@@ -1,0 +1,184 @@
+const fields = [
+  "cvText",
+  "targetSalary",
+  "salaryCurrency",
+  "locationValue",
+  "maxCommuteMinutes",
+  "remotePreference",
+  "preferredContractType",
+  "currentSeniority",
+  "backendUrl",
+  "skills",
+  "dealbreakers",
+  "careerGoals"
+];
+
+let selectedPlan = "free";
+let testerPermissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS };
+
+init();
+
+async function init() {
+  const bootstrap = await sendRuntimeMessage({ type: "GET_BOOTSTRAP" });
+  if (bootstrap?.ok) {
+    fillForm(bootstrap.profile);
+    selectedPlan = bootstrap.credits.plan;
+    testerPermissions = bootstrap.permissions || testerPermissions;
+    renderPlanButtons();
+    renderTesterAccess();
+    renderCreditStatus(bootstrap.credits);
+  }
+
+  document.getElementById("settingsForm").addEventListener("submit", saveSettings);
+  document.getElementById("resetButton").addEventListener("click", resetData);
+  document.getElementById("testerAccessButton").addEventListener("click", unlockTesterAccess);
+  document.querySelectorAll("[data-plan]").forEach((button) => {
+    button.addEventListener("click", () => setPlan(button.dataset.plan));
+  });
+}
+
+function fillForm(profile) {
+  document.getElementById("cvText").value = profile.cvText || "";
+  document.getElementById("targetSalary").value = profile.targetSalary || "";
+  document.getElementById("salaryCurrency").value = profile.salaryCurrency || "GBP";
+  document.getElementById("locationValue").value = profile.location || "";
+  document.getElementById("maxCommuteMinutes").value = profile.maxCommuteMinutes || 45;
+  document.getElementById("remotePreference").value = profile.remotePreference || "hybrid";
+  document.getElementById("preferredContractType").value = profile.preferredContractType || "full-time";
+  document.getElementById("currentSeniority").value = profile.currentSeniority || "senior";
+  document.getElementById("backendUrl").value = profile.backendUrl || "";
+  document.getElementById("skills").value = (profile.skills || []).join(", ");
+  document.getElementById("dealbreakers").value = (profile.dealbreakers || []).join(", ");
+  document.getElementById("careerGoals").value = profile.careerGoals || "";
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  const profile = {
+    cvText: value("cvText"),
+    targetSalary: value("targetSalary"),
+    salaryCurrency: value("salaryCurrency") || "GBP",
+    location: value("locationValue"),
+    maxCommuteMinutes: Number(value("maxCommuteMinutes") || 45),
+    remotePreference: value("remotePreference"),
+    preferredContractType: value("preferredContractType"),
+    currentSeniority: value("currentSeniority"),
+    backendUrl: value("backendUrl"),
+    skills: splitList(value("skills")),
+    dealbreakers: splitList(value("dealbreakers")),
+    careerGoals: value("careerGoals")
+  };
+
+  const response = await sendRuntimeMessage({ type: "SAVE_PROFILE", profile });
+  showStatus(response?.ok ? "Settings saved." : "Could not save settings.");
+}
+
+async function setPlan(plan) {
+  selectedPlan = plan;
+  const response = await sendRuntimeMessage({ type: "SET_PLAN", plan });
+  if (!response?.ok) {
+    selectedPlan = response?.credits?.plan || selectedPlan;
+    renderPlanButtons();
+    showStatus(response?.error || "Could not set credit plan.");
+    return;
+  }
+  renderPlanButtons();
+  renderCreditStatus(response.credits);
+}
+
+async function unlockTesterAccess() {
+  const accessCode = value("testerAccessCode");
+  const response = await sendRuntimeMessage({ type: "SET_TESTING_ACCESS", accessCode });
+  testerPermissions = response?.permissions || testerPermissions;
+  renderTesterAccess();
+  showStatus(response?.ok ? "Dev testing credits unlocked." : response?.error || "Could not unlock dev credits.");
+}
+
+async function resetData() {
+  const response = await sendRuntimeMessage({ type: "RESET_LOCAL_DATA" });
+  showStatus(response?.ok ? "Local data reset. Reloading..." : "Could not reset local data.");
+  if (response?.ok) setTimeout(() => location.reload(), 700);
+}
+
+function value(id) {
+  return document.getElementById(id).value.trim();
+}
+
+function splitList(input) {
+  return input.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function renderPlanButtons() {
+  document.querySelectorAll("[data-plan]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.plan === selectedPlan);
+  });
+}
+
+function renderTesterAccess() {
+  const devPlanButton = document.querySelector("[data-plan='dev_testing']");
+  devPlanButton.hidden = !testerPermissions.devCredits;
+  document.getElementById("testerAccessButton").textContent = testerPermissions.devCredits
+    ? "Dev credits unlocked"
+    : "Unlock dev credits";
+}
+
+function renderCreditStatus(credits) {
+  document.getElementById("creditStatus").textContent = `${credits.remaining} credits remaining on ${credits.plan.replace("_", " ")}.`;
+}
+
+function showStatus(message) {
+  document.getElementById("status").textContent = message;
+  setTimeout(() => {
+    document.getElementById("status").textContent = "";
+  }, 2500);
+}
+
+function hasChromeRuntime() {
+  return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+}
+
+async function sendRuntimeMessage(message) {
+  if (hasChromeRuntime()) return chrome.runtime.sendMessage(message);
+
+  const key = "rolecheck_options_preview";
+  const saved = JSON.parse(localStorage.getItem(key) || "{}");
+  const profile = { ...RoleCheckShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
+  const credits = saved.credits || { ...RoleCheckShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
+  const permissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
+
+  if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits, permissions };
+  if (message.type === "SAVE_PROFILE") {
+    localStorage.setItem(key, JSON.stringify({ profile: message.profile, credits, permissions }));
+    return { ok: true, profile: message.profile };
+  }
+  if (message.type === "SET_TESTING_ACCESS") {
+    const nextPermissions = {
+      ...permissions,
+      devCredits: message.accessCode === RoleCheckShared.DEV_CREDITS_ACCESS_CODE
+    };
+    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions: nextPermissions }));
+    return nextPermissions.devCredits
+      ? { ok: true, permissions: nextPermissions }
+      : { ok: false, error: "Invalid tester access code.", permissions: nextPermissions };
+  }
+  if (message.type === "SET_PLAN") {
+    if (message.plan === "dev_testing" && !permissions.devCredits) {
+      return { ok: false, error: "Dev testing credits require tester access.", credits };
+    }
+    const nextCredits = {
+      ...credits,
+      plan: message.plan,
+      remaining: RoleCheckShared.PLAN_LIMITS[message.plan] || RoleCheckShared.PLAN_LIMITS.free,
+      totalUsed: 0,
+      lastReset: Date.now()
+    };
+    localStorage.setItem(key, JSON.stringify({ profile, credits: nextCredits, permissions }));
+    return { ok: true, credits: nextCredits };
+  }
+  if (message.type === "RESET_LOCAL_DATA") {
+    localStorage.removeItem(key);
+    return { ok: true };
+  }
+
+  return { ok: false };
+}

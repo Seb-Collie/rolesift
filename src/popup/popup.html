@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header class="top">
+        <div class="mark">R</div>
+        <div>
+          <h1>RoleCheck</h1>
+          <p>AI job-fit screener</p>
+        </div>
+      </header>
+
+      <section class="credits">
+        <div>
+          <span id="creditsRemaining">--</span>
+          <small id="creditsPlan">credits</small>
+        </div>
+        <button id="optionsButton">Settings</button>
+      </section>
+
+      <div class="actions">
+        <button data-scan="quick">Quick scan <small>2 credits</small></button>
+        <button data-scan="full" class="primary">Full + CV <small>5 credits</small></button>
+        <button data-scan="deep">Deep scan <small>10 credits</small></button>
+      </div>
+
+      <button id="openPanel" class="ghost">Open overlay on this tab</button>
+      <p id="status" class="status"></p>
+    </main>
+
+    <script src="../lib/shared.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>
+

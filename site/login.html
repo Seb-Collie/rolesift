@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Login</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="setup-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Login</strong>
+          <small>Local prototype auth</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a href="dashboard.html" role="menuitem">Student dashboard</a>
+            <a href="setup.html" role="menuitem">Setup profile</a>
+            <a href="../src/options/options.html" role="menuitem">Extension options</a>
+          </div>
+        </div>
+        <a class="nav-link" href="index.html#pricing">Pricing</a>
+        <a class="nav-login active" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main class="auth-shell">
+      <section class="login-panel">
+        <div>
+          <span class="eyebrow">Protected student area</span>
+          <h1>Log in to see application insights.</h1>
+          <p>This is mock local authentication for the static prototype. It stores a demo session in browser localStorage only.</p>
+        </div>
+        <form id="mockLoginForm" class="auth-form">
+          <label>Email
+            <input id="loginEmail" type="email" placeholder="student@example.com">
+          </label>
+          <label>Password
+            <input type="password" placeholder="Any value for local demo">
+          </label>
+          <button type="submit">Log in locally</button>
+          <button type="button" id="demoLoginButton" class="secondary-control">Continue as demo student</button>
+        </form>
+        <p class="privacy-line">Production would need real auth, secure backend storage, encryption, deletion controls, and a privacy policy before storing CV or job data.</p>
+      </section>
+
+      <section class="login-panel">
+        <div>
+          <span class="eyebrow">Preview-build sub-login</span>
+          <h1>Preview build access</h1>
+          <p>Use this only for the local protected dashboard. Internal metrics and pricing statistics are kept out of the public site UI.</p>
+        </div>
+        <form id="devLoginForm" class="auth-form">
+          <label>Preview-build access code
+            <input id="devAccessCode" placeholder="Access code">
+          </label>
+          <button type="submit">Unlock preview dashboard</button>
+        </form>
+        <p id="devLoginStatus" class="status-line"></p>
+        <div class="guide-links">
+          <a href="../src/options/options.html">Open extension options</a>
+        </div>
+      </section>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,520 @@
+(function () {
+  const STORAGE_KEYS = {
+    session: "rolecheck_site_session",
+    devSession: "rolecheck_dev_session",
+    planOverrides: "rolecheck_plan_overrides"
+  };
+
+  const API_PRICING = {
+    model: "GPT-5.4 mini",
+    inputPerMillion: 0.75,
+    outputPerMillion: 4.5,
+    source: "https://openai.com/api/pricing/"
+  };
+
+  const SCAN_COSTS = {
+    quick: calculateCost(2000, 500),
+    full: calculateCost(6000, 1200),
+    deep: calculateCost(12000, 2500)
+  };
+
+  const AVG_SCAN_COST = (
+    SCAN_COSTS.quick * 0.5 +
+    SCAN_COSTS.full * 0.35 +
+    SCAN_COSTS.deep * 0.15
+  );
+
+  const DEFAULT_PLANS = [
+    {
+      key: "free",
+      name: "Free",
+      price: "£0",
+      allowance: "8 scans lifetime",
+      weeklyScans: 0,
+      monthlyScans: 8,
+      note: "Try before application season.",
+      featured: false
+    },
+    {
+      key: "starter",
+      name: "Starter",
+      price: "£4.99/mo",
+      allowance: "10 scans weekly",
+      weeklyScans: 10,
+      monthlyScans: 43,
+      note: "For light weekly applications.",
+      featured: false
+    },
+    {
+      key: "pro",
+      name: "Pro",
+      price: "£8.99/mo",
+      allowance: "20 scans weekly",
+      weeklyScans: 20,
+      monthlyScans: 87,
+      note: "For active graduate schemes.",
+      featured: true
+    },
+    {
+      key: "sprint",
+      name: "Graduate Sprint",
+      price: "£14.99/mo",
+      allowance: "40 scans weekly",
+      weeklyScans: 40,
+      monthlyScans: 173,
+      note: "For heavy application weeks.",
+      featured: false
+    }
+  ];
+
+  const mockJobs = [
+    { title: "Graduate Data Analyst", category: "Data", status: "apply", risk: "low", salary: 82, contract: "Permanent", cvFit: 86, scanType: "full", application: "planned" },
+    { title: "Junior Software Engineer", category: "Tech", status: "apply", risk: "low", salary: 78, contract: "Permanent", cvFit: 91, scanType: "deep", application: "completed" },
+    { title: "Entry-Level Marketing Executive", category: "Marketing", status: "risky", risk: "high", salary: 12, contract: "Unclear", cvFit: 64, scanType: "quick", application: "skipped" },
+    { title: "Graduate Operations Associate", category: "Operations", status: "skip", risk: "medium", salary: 44, contract: "Fixed-term", cvFit: 49, scanType: "full", application: "skipped" },
+    { title: "Junior Product Designer", category: "Design", status: "skip", risk: "low", salary: 55, contract: "Permanent", cvFit: 46, scanType: "deep", application: "planned" },
+    { title: "Finance Graduate Scheme", category: "Finance", status: "apply", risk: "low", salary: 74, contract: "Permanent", cvFit: 79, scanType: "full", application: "completed" },
+    { title: "Remote Sales Trainee", category: "Sales", status: "risky", risk: "high", salary: 18, contract: "Commission", cvFit: 58, scanType: "quick", application: "skipped" },
+    { title: "Research Assistant Internship", category: "Research", status: "apply", risk: "low", salary: 61, contract: "Internship", cvFit: 82, scanType: "full", application: "planned" }
+  ];
+
+  document.addEventListener("DOMContentLoaded", () => {
+    renderPlanCards();
+    renderCostMath();
+    initLogin();
+    renderUserDashboard();
+    renderDeveloperDashboard();
+  });
+
+  function calculateCost(inputTokens, outputTokens) {
+    return (inputTokens / 1000000) * API_PRICING.inputPerMillion + (outputTokens / 1000000) * API_PRICING.outputPerMillion;
+  }
+
+  function getPlans() {
+    const overrides = readJson(STORAGE_KEYS.planOverrides, {});
+    return DEFAULT_PLANS.map((plan) => ({ ...plan, ...(overrides[plan.key] || {}) }));
+  }
+
+  function renderPlanCards() {
+    document.querySelectorAll("[data-plan-cards]").forEach((target) => {
+      const showInternalStats = target.hasAttribute("data-show-plan-stats");
+      target.innerHTML = getPlans().map((plan) => {
+        const monthlyCost = plan.monthlyScans * AVG_SCAN_COST;
+        const fourX = monthlyCost * 4;
+        return `
+          <article class="${plan.featured ? "featured" : ""}">
+            <small>${plan.allowance}</small>
+            <h3>${escapeHtml(plan.name)}</h3>
+            <strong>${escapeHtml(plan.price)}</strong>
+            <span>${escapeHtml(plan.note)}</span>
+            ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo · 4x API floor ${formatUsd(fourX)}</em>` : ""}
+          </article>
+        `;
+      }).join("");
+    });
+  }
+
+  function renderCostMath() {
+    document.querySelectorAll("[data-cost-math]").forEach((target) => {
+      target.innerHTML = `
+        <h4>API usage assumptions</h4>
+        <div><strong>Model</strong><span>${API_PRICING.model}: $${API_PRICING.inputPerMillion.toFixed(2)} input / $${API_PRICING.outputPerMillion.toFixed(2)} output per 1M tokens.</span></div>
+        <div><strong>Quick scan</strong><span>2k input + 500 output = ${formatUsd(SCAN_COSTS.quick)} estimated API cost.</span></div>
+        <div><strong>Full scan</strong><span>6k input + 1.2k output = ${formatUsd(SCAN_COSTS.full)} estimated API cost.</span></div>
+        <div><strong>Deep scan</strong><span>12k input + 2.5k output = ${formatUsd(SCAN_COSTS.deep)} estimated API cost.</span></div>
+        <div><strong>Average mix</strong><span>50% quick, 35% full, 15% deep = ${formatUsd(AVG_SCAN_COST)} per scan before SaaS overhead.</span></div>
+        <div><strong>GBP pricing</strong><span>Subscriptions are converted and rounded into GBP for UK students; API estimates remain USD.</span></div>
+        <div><strong>Pricing rule</strong><span>2x API cost is too low for support, payment fees, storage, and margin, so plans use a 4x+ SaaS floor.</span></div>
+      `;
+    });
+  }
+
+  function initLogin() {
+    const loginForm = document.getElementById("mockLoginForm");
+    if (loginForm) {
+      loginForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const email = document.getElementById("loginEmail").value.trim() || "student@rolecheck.local";
+        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email, role: "student", createdAt: Date.now() }));
+        window.location.href = "dashboard.html";
+      });
+    }
+
+    const demoButton = document.getElementById("demoLoginButton");
+    if (demoButton) {
+      demoButton.addEventListener("click", () => {
+        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email: "demo@student.local", role: "student", createdAt: Date.now() }));
+        window.location.href = "dashboard.html";
+      });
+    }
+
+    const devForm = document.getElementById("devLoginForm");
+    if (devForm) {
+      devForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const code = document.getElementById("devAccessCode").value.trim().toLowerCase();
+        const status = document.getElementById("devLoginStatus");
+        if (["rolecheck-dev", "applyproof-dev", "preview"].includes(code)) {
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", createdAt: Date.now() }));
+          window.location.href = "developer-dashboard.html";
+          return;
+        }
+        status.textContent = "Invalid developer code for this local prototype.";
+      });
+    }
+
+    document.querySelectorAll("[data-logout]").forEach((button) => {
+      button.addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_KEYS.session);
+        localStorage.removeItem(STORAGE_KEYS.devSession);
+        window.location.href = "login.html";
+      });
+    });
+  }
+
+  function renderUserDashboard() {
+    const dashboard = document.getElementById("userDashboard");
+    if (!dashboard) return;
+
+    const session = readJson(STORAGE_KEYS.session, null);
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected prototype area</span>
+          <h1>Log in to view your job-search dashboard.</h1>
+          <p>This is local mock auth only. Production would require real authentication, encrypted backend storage, and a privacy policy before CV or job data is stored.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="login.html">Go to login</a>
+            <button class="button secondary light" id="dashboardDemoButton">Continue as demo student</button>
+          </div>
+        </section>
+      `;
+      document.getElementById("dashboardDemoButton").addEventListener("click", () => {
+        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email: "demo@student.local", role: "student", createdAt: Date.now() }));
+        renderUserDashboard();
+      });
+      return;
+    }
+
+    const metrics = buildUserMetrics();
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Student dashboard</span>
+          <h1>Welcome back, ${escapeHtml(session.email.split("@")[0])}</h1>
+          <p>Prototype data only. Real production dashboards would store CV, profile, and application data securely on a backend.</p>
+        </div>
+        <button class="button secondary light" data-logout>Log out</button>
+      </section>
+
+      <section class="metric-grid">
+        <article><span>${metrics.total}</span><small>Total jobs scanned</small></article>
+        <article><span>${metrics.apply}</span><small>Worth applying</small></article>
+        <article><span>${metrics.skipped}</span><small>Skipped early</small></article>
+        <article><span>${metrics.risky}</span><small>Risky listings</small></article>
+        <article><span>${metrics.planned}</span><small>Applications planned</small></article>
+        <article><span>${metrics.completed}</span><small>Applications completed</small></article>
+        <article><span>14 / 20</span><small>Weekly scans used</small></article>
+        <article><span>6</span><small>Scans remaining</small></article>
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card wide">
+          <h2>Job decisions</h2>
+          <div class="decision-list">
+            ${mockJobs.map((job) => `
+              <div>
+                <strong>${escapeHtml(job.title)}</strong>
+                <span>${escapeHtml(job.category)} · ${escapeHtml(job.contract)} · ${escapeHtml(statusLabel(job.status))}</span>
+                <b class="${job.status}">${escapeHtml(job.status)}</b>
+              </div>
+            `).join("")}
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Common red flags</h2>
+          <ul class="insight-list">
+            <li>No salary or only “competitive” salary.</li>
+            <li>Entry-level title with mid-level requirements.</li>
+            <li>Commission-only or unclear contract setup.</li>
+            <li>Large unpaid task before interview.</li>
+          </ul>
+        </article>
+        <article class="dashboard-card">
+          <h2>Salary realism trend</h2>
+          <div class="mini-chart" aria-label="Salary realism trend">
+            ${[58, 64, 49, 72, 78, 69, 82].map((value) => `<span style="height:${value}%"></span>`).join("")}
+          </div>
+          <p>Average salary realism: <strong>${metrics.avgSalary}%</strong></p>
+        </article>
+        <article class="dashboard-card">
+          <h2>Contract breakdown</h2>
+          <div class="stack-list">
+            ${contractBreakdown().map((item) => `<div><span>${escapeHtml(item.label)}</span><b>${item.count}</b></div>`).join("")}
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>CV fit average</h2>
+          <div class="score-ring">${metrics.avgCvFit}<small>/100</small></div>
+          <p>Your strongest current matches are data, software, and research roles.</p>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Suggested next actions</h2>
+          <div class="action-list">
+            <label><input type="checkbox"> Apply to Graduate Data Analyst and Finance Graduate Scheme first.</label>
+            <label><input type="checkbox"> Ask salary and contract questions before any marketing/sales applications.</label>
+            <label><input type="checkbox"> Add quantified project examples to improve CV fit for analyst roles.</label>
+            <label><input type="checkbox"> Avoid unpaid tasks longer than two hours unless salary and employer identity are clear.</label>
+          </div>
+        </article>
+      </section>
+    `;
+    initLogin();
+  }
+
+  function renderDeveloperDashboard() {
+    const dashboard = document.getElementById("developerDashboard");
+    if (!dashboard) return;
+
+    const session = readJson(STORAGE_KEYS.devSession, null);
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Developer preview access</span>
+          <h1>Sub-login required for prototype data dashboards.</h1>
+          <p>This does not protect real data. It is a local preview gate for editing mock plan settings and inspecting fake aggregate metrics. Production would require server-side authorization before showing internal data.</p>
+          <form id="inlineDevLoginForm" class="inline-login">
+            <label>Developer code
+              <input id="inlineDevAccessCode" placeholder="Access code">
+            </label>
+            <button type="submit">Unlock dashboard</button>
+          </form>
+          <p id="inlineDevStatus" class="status-line"></p>
+          <div class="hero-actions">
+            <a class="button secondary light" href="login.html">Use login page</a>
+            <a class="button secondary light" href="../src/options/options.html">Open extension options</a>
+          </div>
+        </section>
+      `;
+      document.getElementById("inlineDevLoginForm").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const code = document.getElementById("inlineDevAccessCode").value.trim().toLowerCase();
+        if (["rolecheck-dev", "applyproof-dev", "preview"].includes(code)) {
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", createdAt: Date.now() }));
+          renderDeveloperDashboard();
+        } else {
+          document.getElementById("inlineDevStatus").textContent = "Invalid developer code for this local build.";
+        }
+      });
+      return;
+    }
+
+    const plans = getPlans();
+    const devMetrics = buildDeveloperMetrics(plans);
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Developer dashboard</span>
+          <h1>Preview-build insights and controls</h1>
+          <p>All numbers are mocked for local development. Production needs server-side auth, audit logs, encrypted storage, and backend-validated entitlements.</p>
+        </div>
+        <button class="button secondary light" data-logout>Log out</button>
+      </section>
+
+      <section class="metric-grid">
+        <article><span>${devMetrics.visits}</span><small>Visits</small></article>
+        <article><span>${devMetrics.signups}</span><small>Signups</small></article>
+        <article><span>${devMetrics.scansStarted}</span><small>Scans started</small></article>
+        <article><span>${devMetrics.deepScans}</span><small>Deep scans</small></article>
+        <article><span>${devMetrics.applications}</span><small>Applications tracked</small></article>
+        <article><span>${formatUsd(devMetrics.avgCost)}</span><small>Avg API cost / scan</small></article>
+        <article><span>${formatGbp(devMetrics.revenue)}</span><small>Estimated MRR</small></article>
+        <article><span>${devMetrics.margin}%</span><small>Gross margin est.</small></article>
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card wide">
+          <h2>Conversion funnel</h2>
+          <div class="funnel">
+            ${[
+              ["Visits", devMetrics.visits],
+              ["Signups", devMetrics.signups],
+              ["Scans started", devMetrics.scansStarted],
+              ["Deep scans", devMetrics.deepScans],
+              ["Applications tracked", devMetrics.applications]
+            ].map(([label, value]) => `<div><span style="width:${Math.max(12, value / devMetrics.visits * 100)}%"></span><strong>${escapeHtml(label)}</strong><b>${value}</b></div>`).join("")}
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Scan type mix</h2>
+          <div class="stack-list">
+            <div><span>Quick</span><b>50%</b></div>
+            <div><span>Full + CV</span><b>35%</b></div>
+            <div><span>Deep</span><b>15%</b></div>
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Plans selected</h2>
+          <div class="stack-list">
+            <div><span>Free</span><b>41%</b></div>
+            <div><span>Starter</span><b>28%</b></div>
+            <div><span>Pro</span><b>21%</b></div>
+            <div><span>Sprint</span><b>10%</b></div>
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Common categories</h2>
+          <ul class="insight-list">
+            <li>Data analyst graduate roles</li>
+            <li>Software engineering internships</li>
+            <li>Marketing and sales trainee roles</li>
+            <li>Finance graduate schemes</li>
+          </ul>
+        </article>
+        <article class="dashboard-card">
+          <h2>Risk signals</h2>
+          <ul class="insight-list">
+            <li>No salary range</li>
+            <li>Commission-only ambiguity</li>
+            <li>WhatsApp or unofficial contact route</li>
+            <li>Unpaid task before salary confirmed</li>
+          </ul>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Internal pricing statistics</h2>
+          <p>Consumer-facing prices are GBP. API estimates stay USD-denominated because current model pricing is quoted in USD. These assumptions should stay inside developer/admin views until a production billing model is approved.</p>
+          <div class="pricing-grid plan-grid internal-plan-grid" data-plan-cards data-show-plan-stats="true"></div>
+          <div class="unit-economics" data-cost-math></div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Domain strategy</h2>
+          <ul class="insight-list">
+            <li>Preferred direction: applyproof.co for a short student-friendly brand.</li>
+            <li>Keep rolecheckpro.com as a continuity option if the current name is retained.</li>
+            <li>Re-check domain availability before purchase; public availability can change.</li>
+          </ul>
+        </article>
+        <article class="dashboard-card">
+          <h2>Internal QA checklist</h2>
+          <div class="action-list">
+            <label><input type="checkbox"> Validate public nav has no developer dashboard link.</label>
+            <label><input type="checkbox"> Confirm pricing stats only render after developer sub-login.</label>
+            <label><input type="checkbox"> Check extension preview and options links after every nav edit.</label>
+          </div>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Edit mock plan settings</h2>
+          <form id="planEditor" class="plan-editor">
+            ${plans.map((plan) => `
+              <fieldset>
+                <legend>${escapeHtml(plan.name)}</legend>
+                <label>Price <input name="${plan.key}:price" value="${escapeHtml(plan.price)}"></label>
+                <label>Allowance <input name="${plan.key}:allowance" value="${escapeHtml(plan.allowance)}"></label>
+                <label>Note <input name="${plan.key}:note" value="${escapeHtml(plan.note)}"></label>
+              </fieldset>
+            `).join("")}
+            <button type="submit">Save mock plan edits</button>
+            <button type="button" class="secondary-control" id="resetPlanEditor">Reset plans</button>
+          </form>
+          <p id="planEditorStatus" class="status-line"></p>
+        </article>
+      </section>
+    `;
+    renderPlanCards();
+    renderCostMath();
+    initLogin();
+    initPlanEditor();
+  }
+
+  function initPlanEditor() {
+    const form = document.getElementById("planEditor");
+    if (!form) return;
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const next = {};
+      DEFAULT_PLANS.forEach((plan) => {
+        next[plan.key] = {
+          price: data.get(`${plan.key}:price`),
+          allowance: data.get(`${plan.key}:allowance`),
+          note: data.get(`${plan.key}:note`)
+        };
+      });
+      localStorage.setItem(STORAGE_KEYS.planOverrides, JSON.stringify(next));
+      document.getElementById("planEditorStatus").textContent = "Mock plan settings saved locally.";
+      renderPlanCards();
+    });
+    document.getElementById("resetPlanEditor").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEYS.planOverrides);
+      renderDeveloperDashboard();
+    });
+  }
+
+  function buildUserMetrics() {
+    const total = mockJobs.length;
+    const apply = mockJobs.filter((job) => job.status === "apply").length;
+    const skipped = mockJobs.filter((job) => job.status === "skip" || job.application === "skipped").length;
+    const risky = mockJobs.filter((job) => job.status === "risky").length;
+    const planned = mockJobs.filter((job) => job.application === "planned").length;
+    const completed = mockJobs.filter((job) => job.application === "completed").length;
+    const avgSalary = Math.round(mockJobs.reduce((sum, job) => sum + job.salary, 0) / total);
+    const avgCvFit = Math.round(mockJobs.reduce((sum, job) => sum + job.cvFit, 0) / total);
+    return { total, apply, skipped, risky, planned, completed, avgSalary, avgCvFit };
+  }
+
+  function buildDeveloperMetrics(plans) {
+    const visits = 1840;
+    const signups = 286;
+    const scansStarted = 4210;
+    const deepScans = 631;
+    const applications = 744;
+    const revenue = plans.reduce((sum, plan) => {
+      const price = Number(String(plan.price).replace(/[^0-9.]/g, "")) || 0;
+      const seats = { free: 0, starter: 84, pro: 61, sprint: 28 }[plan.key] || 0;
+      return sum + price * seats;
+    }, 0);
+    const apiCost = scansStarted * AVG_SCAN_COST;
+    const margin = Math.round(((revenue - apiCost) / revenue) * 100);
+    return { visits, signups, scansStarted, deepScans, applications, revenue, avgCost: AVG_SCAN_COST, margin };
+  }
+
+  function contractBreakdown() {
+    const map = new Map();
+    mockJobs.forEach((job) => map.set(job.contract, (map.get(job.contract) || 0) + 1));
+    return Array.from(map.entries()).map(([label, count]) => ({ label, count }));
+  }
+
+  function statusLabel(status) {
+    return {
+      apply: "worth applying",
+      skip: "skip",
+      risky: "check first"
+    }[status] || status;
+  }
+
+  function readJson(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null") || fallback;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function formatUsd(value) {
+    if (value < 0.01) return `$${value.toFixed(4)}`;
+    return `$${value.toFixed(2)}`;
+  }
+
+  function formatGbp(value) {
+    return `£${value.toFixed(2)}`;
+  }
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+})();

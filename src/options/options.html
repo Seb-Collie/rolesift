@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Settings</title>
+    <link rel="stylesheet" href="../../site/site.css">
+    <link rel="stylesheet" href="options.css">
+  </head>
+  <body>
+    <header class="top-nav">
+      <a class="brand" href="../../site/index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck</strong>
+          <small>Extension options</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="../../site/index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger active" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../../preview/index.html" role="menuitem">Live preview</a>
+            <a href="../../site/dashboard.html" role="menuitem">Student dashboard</a>
+            <a href="../../site/setup.html" role="menuitem">Setup profile</a>
+            <a class="active-sub" href="options.html" role="menuitem">Extension options</a>
+          </div>
+        </div>
+        <a class="nav-link" href="../../site/index.html#pricing">Pricing</a>
+        <a class="nav-login" href="../../site/login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main class="page">
+      <header class="settings-header">
+        <div class="mark">R</div>
+        <div>
+          <h1>RoleCheck Settings</h1>
+          <p>Profile, CV fit, preferences, credits, and backend settings.</p>
+        </div>
+      </header>
+
+      <section class="setup-steps" aria-label="Setup process">
+        <article class="active">
+          <span>1</span>
+          <strong>Your CV</strong>
+          <p>Paste CV text locally so Full and Deep scans can check skill and seniority fit.</p>
+        </article>
+        <article>
+          <span>2</span>
+          <strong>Job prefs</strong>
+          <p>Add salary, commute, contract, flexibility, and dealbreaker expectations.</p>
+        </article>
+        <article>
+          <span>3</span>
+          <strong>Backend</strong>
+          <p>Leave blank for local mock scans, or add your API when you are ready.</p>
+        </article>
+        <article>
+          <span>4</span>
+          <strong>Review</strong>
+          <p>Save, open the preview, and run Quick, Full, and Deep scans.</p>
+        </article>
+      </section>
+
+      <form id="settingsForm">
+        <section>
+          <h2>Your CV</h2>
+          <p class="hint">Stored locally. If a backend URL is configured, Full and Deep scans may send profile/CV data to that backend.</p>
+          <textarea id="cvText" rows="9" placeholder="Paste CV text here"></textarea>
+        </section>
+
+        <section>
+          <h2>Job Preferences</h2>
+          <div class="grid">
+            <label>Target salary
+              <input id="targetSalary" type="number" min="0" placeholder="70000">
+            </label>
+            <label>Currency
+              <input id="salaryCurrency" placeholder="GBP">
+            </label>
+            <label>Location
+              <input id="locationValue" placeholder="London, UK">
+            </label>
+            <label>Max commute minutes
+              <input id="maxCommuteMinutes" type="number" min="0" placeholder="45">
+            </label>
+            <label>Remote preference
+              <select id="remotePreference">
+                <option value="remote">Remote</option>
+                <option value="hybrid">Hybrid</option>
+                <option value="on-site">On-site</option>
+                <option value="any">Any</option>
+              </select>
+            </label>
+            <label>Contract preference
+              <select id="preferredContractType">
+                <option value="full-time">Full-time</option>
+                <option value="part-time">Part-time</option>
+                <option value="contract">Contract</option>
+                <option value="freelance">Freelance</option>
+                <option value="any">Any</option>
+              </select>
+            </label>
+            <label>Current seniority
+              <select id="currentSeniority">
+                <option value="junior">Junior</option>
+                <option value="mid">Mid-level</option>
+                <option value="senior">Senior</option>
+                <option value="lead">Lead</option>
+                <option value="staff">Staff / Principal</option>
+              </select>
+            </label>
+            <label>Backend URL
+              <input id="backendUrl" placeholder="https://api.yourdomain.com">
+            </label>
+          </div>
+          <label>Skills
+            <input id="skills" placeholder="React, TypeScript, Node.js">
+          </label>
+          <label>Dealbreakers
+            <input id="dealbreakers" placeholder="commission-only, unpaid trial">
+          </label>
+          <label>Career goals
+            <textarea id="careerGoals" rows="4" placeholder="What kind of role is worth applying to?"></textarea>
+          </label>
+        </section>
+
+        <section>
+          <h2>Credits</h2>
+          <div class="plans">
+            <button type="button" data-plan="free">Free<br><small>10/month</small></button>
+            <button type="button" data-plan="starter">Starter<br><small>100/month</small></button>
+            <button type="button" data-plan="pro">Pro<br><small>300/month</small></button>
+            <button type="button" data-plan="job_hunt">Job Hunt<br><small>250 once</small></button>
+            <button type="button" data-plan="dev_testing" class="dev-plan" hidden>Dev Testing<br><small>10,000 once</small></button>
+          </div>
+          <div class="tester-access">
+            <label>Tester access code
+              <input id="testerAccessCode" type="password" autocomplete="off" placeholder="Enter tester code">
+            </label>
+            <button type="button" id="testerAccessButton" class="secondary">Unlock dev credits</button>
+          </div>
+          <p id="creditStatus" class="hint"></p>
+        </section>
+
+        <div class="bar">
+          <button type="button" id="resetButton" class="secondary">Reset local data</button>
+          <button type="submit">Save settings</button>
+        </div>
+      </form>
+
+      <p id="status" class="status"></p>
+    </main>
+
+    <script src="../lib/shared.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

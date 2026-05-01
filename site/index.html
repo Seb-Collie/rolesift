@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleCheck helps students and graduates scan job listings before applying so they can avoid wasted applications, vague roles, and poor-fit graduate jobs.">
+    <title>RoleCheck - Apply Smarter To Graduate Jobs</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body>
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck</strong>
+          <small>Graduate job-fit scanner</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link active" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a href="dashboard.html" role="menuitem">Student dashboard</a>
+            <a href="setup.html" role="menuitem">Setup profile</a>
+            <a href="../src/options/options.html" role="menuitem">Extension options</a>
+          </div>
+        </div>
+        <a class="nav-link" href="index.html#pricing">Pricing</a>
+        <a class="nav-login" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero graduate-hero">
+        <div class="hero-copy">
+          <span class="eyebrow">For students, graduates, and early-career applicants</span>
+          <h1>Apply smarter, not everywhere.</h1>
+          <p>RoleCheck scans graduate jobs, internships, and entry-level roles before you apply. It helps you spot weak listings, unrealistic expectations, missing salary detail, risky contact signals, and whether your CV actually fits.</p>
+          <div class="stats" aria-label="RoleCheck graduate job-search benefits">
+            <div>
+              <span>8</span>
+              <small>free lifetime scans</small>
+            </div>
+            <div>
+              <span>40/wk</span>
+              <small>highest plan limit</small>
+            </div>
+            <div>
+              <span>1 min</span>
+              <small>to sanity-check a role</small>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <a class="button primary" href="login.html">Start a protected demo</a>
+            <a class="button secondary" href="../preview/index.html">Try the extension preview</a>
+          </div>
+          <div class="badges">
+            <span>Graduate schemes</span>
+            <span>Internships</span>
+            <span>Mass applications</span>
+            <span>CV fit</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Built for high-volume graduate applications</h2>
+          <p>RoleCheck is not trying to write every application for you. It helps you decide which roles deserve your time before you spend an evening rewriting your CV.</p>
+        </div>
+        <div class="value-grid">
+          <article>
+            <strong>Reduce bad applications</strong>
+            <p>Skip listings that are too vague, underpaid, unrealistic, or clearly outside your current CV strength.</p>
+          </article>
+          <article>
+            <strong>Find realistic grad roles</strong>
+            <p>Check seniority, contract type, salary signals, commute, flexibility, and whether “entry-level” really means entry-level.</p>
+          </article>
+          <article>
+            <strong>Ask better questions</strong>
+            <p>Get direct questions to ask recruiters before you apply, interview, or complete a long unpaid task.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>See it in action</h2>
+          <p>These examples mirror the extension overlay and the dashboard insight categories.</p>
+        </div>
+        <div class="example-grid" id="exampleGrid"></div>
+      </section>
+
+      <section class="section split">
+        <div class="section-head">
+          <h2>How it works</h2>
+          <p>A compact workflow for students applying across LinkedIn, Google Jobs, careers pages, and pasted job descriptions.</p>
+        </div>
+        <div class="steps">
+          <article>
+            <span>1</span>
+            <h3>Scan before applying</h3>
+            <p>Open a role, use the extension overlay, or paste selected job text into the preview flow.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>Review the fit</h3>
+            <p>Check CV fit, salary realism, scam signals, role expectations, career value, and flexibility.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>Track decisions</h3>
+            <p>The dashboard groups jobs into apply, skip, risky, planned, and completed application buckets.</p>
+          </article>
+          <article>
+            <span>4</span>
+            <h3>Improve the search</h3>
+            <p>Use weekly trends to see where your applications are strongest and where you are wasting effort.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="chrome-panel" id="pricing">
+        <div class="chrome-copy">
+          <h2>Plans for application season</h2>
+          <p>RoleCheck prices around scans, not mystery credits. Pick a weekly allowance that matches how many graduate roles you are realistically reviewing.</p>
+          <ol>
+            <li><strong>Free</strong> gives a one-time starter allowance for trying the product.</li>
+            <li><strong>Starter</strong> is enough for a steady weekly shortlist.</li>
+            <li><strong>Pro</strong> and <strong>Graduate Sprint</strong> are built for application-heavy weeks.</li>
+          </ol>
+          <a class="button primary" href="login.html">Start with free scans</a>
+        </div>
+
+        <div class="tabs public-pricing-panel">
+          <h3>Scans per week</h3>
+          <p>Student-friendly plans use clear weekly limits and GBP pricing.</p>
+          <div class="pricing-grid plan-grid" data-plan-cards></div>
+          <p class="price-note">Local prototype scans are mocked. Production billing, account sync, and secure scan limits require a backend before launch.</p>
+        </div>
+      </section>
+
+      <section class="section dashboard-tease">
+        <div class="section-head">
+          <h2>Dashboard insights after you start scanning</h2>
+          <p>RoleCheck turns a messy job hunt into a set of decisions you can actually understand.</p>
+        </div>
+        <div class="metric-grid compact">
+          <article><span>68</span><small>jobs scanned</small></article>
+          <article><span>19</span><small>worth applying</small></article>
+          <article><span>31</span><small>skipped early</small></article>
+          <article><span>12</span><small>risky listings</small></article>
+        </div>
+      </section>
+
+      <section class="section checklist">
+        <div class="section-head">
+          <h2>Privacy note</h2>
+          <p>RoleCheck handles sensitive CV and application data. This public prototype uses mock/local data; a production launch needs proper auth, secure backend storage, and a clear privacy policy.</p>
+        </div>
+        <div class="check-grid">
+          <label><input type="checkbox"> Local mock scans do not send CV data anywhere.</label>
+          <label><input type="checkbox"> Real backend scans may send profile and CV fields to the configured backend.</label>
+          <label><input type="checkbox"> Users should be able to delete CV and job-history data in production.</label>
+          <label><input type="checkbox"> Account, billing, and dashboard data must be protected server-side before launch.</label>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Graduate job-fit scanner · local product prototype</span>
+      <a href="login.html">Log in</a>
+      <a href="../preview/index.html">Live preview</a>
+      <a href="setup.html">Setup</a>
+    </footer>
+
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

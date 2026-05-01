@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Setup</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="setup-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Setup</strong>
+          <small>Profile · CV · Preferences</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger active" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a href="dashboard.html" role="menuitem">Student dashboard</a>
+            <a class="active-sub" href="setup.html" role="menuitem">Setup profile</a>
+            <a href="../src/options/options.html" role="menuitem">Extension options</a>
+          </div>
+        </div>
+        <a class="nav-link" href="index.html#pricing">Pricing</a>
+        <a class="nav-login" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main class="setup-shell">
+      <div class="setup-progress">
+        <span class="active">1 <small>Your CV</small></span>
+        <span>2 <small>Job Prefs</small></span>
+        <span>3 <small>Profile</small></span>
+        <span>4 <small>Review</small></span>
+      </div>
+
+      <section class="setup-card">
+        <h1>Upload your CV</h1>
+        <p>RoleCheck uses your CV to score job fit for graduate schemes, internships, and entry-level roles. In local mock mode your CV is stored in the browser only. If you configure a real backend, Full and Deep scans may send profile/CV data to that backend.</p>
+        <div class="drop-zone">
+          <span>Upload</span>
+          <strong>Drop your CV here</strong>
+          <small>or paste text below - PDF, Word, or TXT later</small>
+        </div>
+        <textarea placeholder="Paste your CV or resume text here...&#10;&#10;Senior Frontend Engineer at Acme (2021-present)&#10;- Led migration to React 18&#10;- Introduced TypeScript across 40k LOC"></textarea>
+        <div class="setup-actions">
+          <a class="button secondary" href="index.html">Back</a>
+          <a class="button primary" href="../src/options/options.html">Open extension options</a>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
