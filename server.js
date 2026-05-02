@@ -23,8 +23,7 @@ async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
 
   if (url.pathname === "/") {
-    res.writeHead(308, { "Location": "/site/index.html" });
-    res.end();
+    serveStatic("/site/index.html", req, res);
     return;
   }
 

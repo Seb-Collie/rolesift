@@ -5,6 +5,7 @@
   "main": "server.js",
   "description": "No-build Chrome Extension MVP for AI job-fit screening.",
   "scripts": {
+    "build:vercel": "node scripts/build-vercel.js",
     "preview": "node server.js",
     "dev": "node server.js",
     "static": "python3 -m http.server 4173",
