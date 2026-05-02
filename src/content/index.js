@@ -201,6 +201,9 @@
     if (!response) return "Scan failed.";
     if (response.code === "SCAN_LIMIT_REACHED") {
       const allowed = response.creditsAllowed === null ? "unlimited" : response.creditsAllowed;
+      if (response.currentPlan === "free") {
+        return `Free allowance used (${response.creditsUsed ?? response.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
+      }
       return `Not enough credits on ${response.currentPlan || "free"} plan (${response.creditsUsed ?? response.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (response.code === "RATE_LIMITED") {
@@ -278,8 +281,9 @@
   function scanUsageLabel(usage) {
     if (usage.currentPlan === "free") {
       const remaining = creditsRemaining(usage);
-      if (remaining === 0) return "No free credits remaining";
-      return `${remaining} free ${remaining === 1 ? "credit" : "credits"}`;
+      if (remaining === 0) return "No free scans remaining";
+      const quickScans = Math.floor(remaining / 2);
+      return `${quickScans} free Quick ${quickScans === 1 ? "scan" : "scans"}`;
     }
     if (usage.creditsAllowed === null || usage.scansAllowed === null) return "Unlimited credits";
     const remaining = creditsRemaining(usage);

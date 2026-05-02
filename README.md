@@ -470,17 +470,17 @@ Expected response shape:
 - `/api/scan-allowance` returns the authenticated user's current server-side allowance for extension UI display.
 - Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
 - Server scan limits are:
-  - `free`: 3 successful scans lifetime.
-  - `starter`: 43 successful scans per calendar month.
-  - `pro`: 87 successful scans per calendar month.
-  - `sprint`: 173 successful scans per calendar month.
+  - `free`: 8 lifetime credits, equal to 4 free Quick scans.
+  - `starter`: 20 credits per week.
+  - `pro`: 50 credits per week.
+  - `sprint`: 100 credits per week.
 - Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions so current scan access recognizes paid plans. Longer term, subscription status should become the primary entitlement source.
-- Successful scans are counted from `public.usage_events` rows where `event_type = 'scan_completed'`.
-- A `scan_completed` usage event is inserted only after a successful placeholder/model analysis result.
+- Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
+- Credit usage is inserted only after a successful placeholder/model analysis result.
 - Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
-- Free users are shown allowance as `3 free scans`, then `2 free scans`, then `1 free scan`, then `No free scans remaining` with a link to `site/pricing.html`.
+- Free users are shown allowance as `4 free Quick scans`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
 - The route validates `jobDescription`, `cvText`, and `scanType`.
@@ -543,11 +543,10 @@ Test A, logged-out user:
 Test B, free user allowance:
 
 1. Create or log in as a user whose `public.profiles.plan` is `free`.
-2. Run scan 1 and confirm success.
-3. Confirm `usage_events` has 1 `scan_completed` row for that user.
-4. Run scans 2 and 3 and confirm the count reaches 3.
-5. Run scan 4 and confirm the response has `error = "SCAN_LIMIT_REACHED"`.
-6. Confirm the count remains 3.
+2. Run 4 Quick scans and confirm each succeeds.
+3. Confirm `usage_events` has 8 `scan_credit_used` rows for that user.
+4. Run a 5th Quick scan and confirm the response has `error = "SCAN_LIMIT_REACHED"`.
+5. Confirm the `scan_credit_used` count remains 8.
 
 Test C, failed scan does not consume usage:
 
@@ -585,10 +584,10 @@ Authenticated backend scans do not trust those local counters. Backend scan allo
 
 Current backend scan plans are:
 
-- Free: 3 successful scans lifetime.
-- Starter: 43 successful scans monthly.
-- Pro: 87 successful scans monthly.
-- Sprint: 173 successful scans monthly.
+- Free: 8 lifetime credits, equal to 4 free Quick scans.
+- Starter: 20 credits weekly.
+- Pro: 50 credits weekly.
+- Sprint: 100 credits weekly.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 

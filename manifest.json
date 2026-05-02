@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RoleCheck - AI Job-Fit Review",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Overlays an AI job-fit review onto job listings. Checks salary realism, scam risk, CV fit, contract clarity, career value, commute, and flexibility.",
   "permissions": [
     "storage",
@@ -15,12 +15,24 @@
     "https://www.google.co.uk/search*",
     "http://localhost/*",
     "http://127.0.0.1/*",
+    "https://rolecheck-five.vercel.app/*",
     "https://api.rolecheck.example/*"
   ],
   "background": {
     "service_worker": "src/background/index.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://rolecheck-five.vercel.app/*"
+      ],
+      "js": [
+        "src/content/siteAuthBridge.js"
+      ],
+      "run_at": "document_idle"
+    },
     {
       "matches": [
         "https://www.linkedin.com/jobs/*",

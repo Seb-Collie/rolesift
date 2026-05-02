@@ -1,7 +1,7 @@
 (function () {
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
   const PLAN_LIMITS = {
-    free: 6,
+    free: 8,
     starter: 20,
     pro: 50,
     sprint: 100,

@@ -30,6 +30,8 @@ async function handleAccountStatus(req, res) {
       plan: allowance.currentPlan,
       subscription_status: allowance.subscriptionStatus || "none",
       credits_remaining: allowance.creditsRemaining,
+      credit_allowance: allowance.creditsAllowed,
+      lifetime_credit_allowance: allowance.creditWindow === "lifetime" ? allowance.creditsAllowed : null,
       weekly_credit_allowance: allowance.creditsAllowed,
       credit_window: allowance.creditWindow,
       scan_costs: {

@@ -8,7 +8,7 @@ const SCAN_CREDIT_COSTS = {
 };
 
 const PLAN_LIMITS = {
-  free: { creditsAllowed: 6, window: "lifetime" },
+  free: { creditsAllowed: 8, window: "lifetime" },
   starter: { creditsAllowed: 20, window: "week" },
   pro: { creditsAllowed: 50, window: "week" },
   sprint: { creditsAllowed: 100, window: "week" }

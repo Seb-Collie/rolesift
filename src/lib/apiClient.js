@@ -106,6 +106,9 @@
   function formatAnalysisError(data, status) {
     if (data?.error === "SCAN_LIMIT_REACHED") {
       const allowed = data.creditsAllowed === null ? "unlimited" : data.creditsAllowed;
+      if (data.currentPlan === "free") {
+        return `Free allowance used (${data.creditsUsed ?? data.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
+      }
       return `Not enough credits on ${data.currentPlan || "free"} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";

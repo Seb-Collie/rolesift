@@ -126,8 +126,8 @@ a {
 
 .nav-login {
   border: 1px solid var(--ink);
-  background: var(--ink);
-  color: #fff;
+  background: #fff;
+  color: var(--ink);
 }
 
 .nav-link.active,
@@ -181,10 +181,15 @@ a {
 }
 
 .nav-dropdown a:hover,
-.nav-dropdown a:focus,
-.nav-dropdown a.active-sub {
+.nav-dropdown a:focus {
   background: #f1f5f9;
   color: var(--ink);
+  outline: 0;
+}
+
+.nav-dropdown a.active-sub {
+  background: var(--ink);
+  color: #fff;
   outline: 0;
 }
 
@@ -1007,6 +1012,11 @@ footer {
   color: #fff;
 }
 
+.setup-progress .complete {
+  background: #dcfce7;
+  color: #166534;
+}
+
 .setup-progress small {
   font-size: 11px;
 }
@@ -1025,6 +1035,35 @@ footer {
 .setup-card p {
   color: var(--muted);
   line-height: 1.55;
+}
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.input-label {
+  display: grid;
+  gap: 6px;
+  color: #48566b;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.input-label input,
+.input-label select,
+.input-label textarea,
+.setup-card input,
+.setup-card select {
+  width: 100%;
+  border: 1px solid #d8e0eb;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  padding: 11px 12px;
+  font: 600 14px/1.3 inherit;
 }
 
 .drop-zone {
@@ -1055,6 +1094,10 @@ footer {
   padding: 14px;
   resize: vertical;
   font: 500 14px/1.55 inherit;
+}
+
+.setup-save-status {
+  margin: 0 0 14px;
 }
 
 .setup-page .button.secondary {
@@ -1279,6 +1322,21 @@ footer {
   margin: 0;
   color: #b45309;
   font-size: 12px;
+  font-weight: 800;
+}
+
+.status-line.success {
+  color: #15803d;
+}
+
+.status-line.error {
+  color: #b91c1c;
+}
+
+.auth-switch {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -1673,6 +1731,10 @@ footer {
   .setup-actions {
     gap: 8px;
     margin-top: 18px;
+  }
+
+  .setup-grid {
+    grid-template-columns: 1fr;
   }
 
   .button {

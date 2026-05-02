@@ -66,9 +66,26 @@
     return {
       authenticated: Boolean(session?.access_token),
       displayName: displayNameFromUser(session?.user),
-      email: session?.user?.email || "",
       expiresAt: session?.expires_at || 0
     };
+  }
+
+  async function syncSessionFromSite(siteSession, backendUrl = "") {
+    validateSiteSession(siteSession);
+    await saveSession(siteSession, {
+      syncedFromSite: true,
+      siteOrigin: String(backendUrl || "").replace(/\/$/, "")
+    });
+    return getAuthState();
+  }
+
+  async function clearSyncedSessionFromSite(backendUrl = "") {
+    const session = await getSession();
+    const siteOrigin = String(backendUrl || "").replace(/\/$/, "");
+    if (session?.syncedFromSite && (!siteOrigin || session.siteOrigin === siteOrigin)) {
+      await clearSession();
+    }
+    return getAuthState();
   }
 
   async function backendAuthFetch(backendUrl, path, options = {}) {
@@ -91,13 +108,14 @@
     return data;
   }
 
-  async function saveSession(data) {
+  async function saveSession(data, metadata = {}) {
     const expiresIn = Number(data.expires_in || 3600);
     const session = {
       access_token: data.access_token,
       refresh_token: data.refresh_token,
       expires_at: data.expires_at || Math.floor(Date.now() / 1000) + expiresIn,
-      user: data.user || null
+      user: sanitizeUser(data.user),
+      ...metadata
     };
     await chrome.storage.local.set({ [SESSION_KEY]: session });
   }
@@ -115,9 +133,31 @@
     return {
       authenticated: Boolean(data.access_token),
       displayName: displayNameFromUser(data.user),
-      email: data.user?.email || "",
       expiresAt: data.expires_at || 0
     };
+  }
+
+  function validateSiteSession(session) {
+    if (!session?.access_token || !session?.user?.id) {
+      throw new Error("Site session is missing a valid access token.");
+    }
+  }
+
+  function sanitizeUser(user) {
+    if (!user?.id) return null;
+    return {
+      id: String(user.id),
+      user_metadata: sanitizeMetadata(user.user_metadata)
+    };
+  }
+
+  function sanitizeMetadata(metadata) {
+    if (!metadata || typeof metadata !== "object") return {};
+    const allowedKeys = ["display_name", "full_name", "name"];
+    return allowedKeys.reduce((next, key) => {
+      if (metadata[key]) next[key] = String(metadata[key]).slice(0, 120);
+      return next;
+    }, {});
   }
 
   function displayNameFromUser(user) {
@@ -155,6 +195,8 @@
     signOut,
     getAccessToken,
     getAuthState,
+    syncSessionFromSite,
+    clearSyncedSessionFromSite,
     clearSession
   };
 })();

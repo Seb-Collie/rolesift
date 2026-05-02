@@ -47,7 +47,7 @@ async function handleRequest(req, res) {
     return;
   }
 
-  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh)$/);
+  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh|resend)$/);
   if (authMatch) {
     await handleAuthRoute(req, res, authMatch[1]);
     return;

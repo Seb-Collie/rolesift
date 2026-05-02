@@ -165,7 +165,8 @@ function renderAuthStatus(auth, message = "") {
   const status = document.getElementById("authStatus");
   const logoutButton = document.getElementById("authLogoutButton");
   const loggedIn = Boolean(auth?.authenticated);
-  status.textContent = message || (loggedIn ? `Logged in as ${auth.email || "RoleCheck user"}.` : "Log in to scan this job with the backend.");
+  const displayName = String(auth?.displayName || "").trim();
+  status.textContent = message || (loggedIn ? (displayName ? `Logged in as ${displayName}.` : "Signed in.") : "Log in to scan this job with the backend.");
   logoutButton.disabled = !loggedIn;
 }
 
@@ -203,7 +204,7 @@ async function sendRuntimeMessage(message) {
   const profile = { ...RoleCheckShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
   const credits = saved.credits || { ...RoleCheckShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
   const permissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
-  const auth = saved.auth || { authenticated: false, email: "" };
+  const auth = saved.auth || { authenticated: false };
 
   if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits, permissions, auth };
   if (message.type === "SAVE_PROFILE") {
@@ -239,12 +240,12 @@ async function sendRuntimeMessage(message) {
     return { ok: true };
   }
   if (["AUTH_LOGIN", "AUTH_SIGNUP"].includes(message.type)) {
-    const nextAuth = { authenticated: true, email: message.email || "preview@example.com" };
+    const nextAuth = { authenticated: true, displayName: "" };
     localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
     return { ok: true, auth: nextAuth };
   }
   if (message.type === "AUTH_LOGOUT") {
-    const nextAuth = { authenticated: false, email: "" };
+    const nextAuth = { authenticated: false };
     localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
     return { ok: true, auth: nextAuth };
   }

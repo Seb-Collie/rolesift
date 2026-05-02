@@ -35,7 +35,7 @@ async function proxyAuthRequest(req, action, body) {
 
   if (action === "signup") {
     const credentials = validateCredentials(body);
-    path = "/auth/v1/signup";
+    path = `/auth/v1/signup?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
     requestBody = { email: credentials.email, password: credentials.password };
   } else if (action === "login") {
     const credentials = validateCredentials(body);
@@ -45,6 +45,10 @@ async function proxyAuthRequest(req, action, body) {
     if (!body.refresh_token) throw badRequest("refresh_token is required.");
     path = "/auth/v1/token?grant_type=refresh_token";
     requestBody = { refresh_token: body.refresh_token };
+  } else if (action === "resend") {
+    const email = validateEmail(body?.email);
+    path = `/auth/v1/resend?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
+    requestBody = { type: "signup", email };
   } else if (action === "logout") {
     path = "/auth/v1/logout";
     authorization = req.headers.authorization || "";
@@ -101,13 +105,42 @@ async function proxyAuthRequest(req, action, body) {
   return { ok: true, ...data };
 }
 
+function buildEmailRedirectUrl(req, requestedRedirect) {
+  const baseUrl = getAppBaseUrl(req);
+  const safeRedirect = safeSiteRedirect(requestedRedirect) || "/site/confirm-email.html?confirmed=true";
+  return `${baseUrl}${safeRedirect}`;
+}
+
+function getAppBaseUrl(req) {
+  const configured = String(process.env.APP_BASE_URL || process.env.ROLECHECK_APP_BASE_URL || "").replace(/\/$/, "");
+  if (configured) return configured;
+
+  const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1:4173";
+  const protocol = req.headers["x-forwarded-proto"] || (String(host).includes("localhost") || String(host).includes("127.0.0.1") ? "http" : "https");
+  return `${protocol}://${host}`.replace(/\/$/, "");
+}
+
+function safeSiteRedirect(value) {
+  const redirect = String(value || "").trim();
+  if (!redirect) return "";
+  if (!redirect.startsWith("/site/")) return "";
+  if (/[\r\n]/.test(redirect)) return "";
+  return redirect;
+}
+
 function validateCredentials(body) {
-  const email = String(body?.email || "").trim().toLowerCase();
+  const email = validateEmail(body?.email);
   const password = String(body?.password || "");
   if (!email || !password) throw badRequest("Email and password are required.");
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest("Enter a valid email address.");
   if (password.length < 8) throw badRequest("Password must be at least 8 characters.");
   return { email, password };
+}
+
+function validateEmail(value) {
+  const email = String(value || "").trim().toLowerCase();
+  if (!email) throw badRequest("Email is required.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest("Enter a valid email address.");
+  return email;
 }
 
 async function createUserProfileIfMissing(config, user, accessToken) {

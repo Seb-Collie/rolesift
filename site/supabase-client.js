@@ -54,7 +54,11 @@
     validateCredentials(email, password);
     const data = await localAuthFetch("/api/auth/signup", {
       method: "POST",
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({
+        email,
+        password,
+        redirectTo: "/site/confirm-email.html?confirmed=true"
+      })
     });
     if (data.access_token) {
       saveSession(data);
@@ -63,6 +67,17 @@
       data.profileStatus = data.profileStatus || { ok: false, skipped: true, reason: "email_confirmation_required" };
     }
     return data;
+  }
+
+  async function resendConfirmation(email) {
+    const cleanEmail = validateEmail(email);
+    return localAuthFetch("/api/auth/resend", {
+      method: "POST",
+      body: JSON.stringify({
+        email: cleanEmail,
+        redirectTo: "/site/confirm-email.html?confirmed=true"
+      })
+    });
   }
 
   async function signIn(email, password) {
@@ -251,13 +266,18 @@
   }
 
   function validateCredentials(email, password) {
+    validateEmail(email);
+    if (String(password || "").length < 8) {
+      throw new Error("Password must be at least 8 characters.");
+    }
+  }
+
+  function validateEmail(email) {
     const cleanEmail = String(email || "").trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       throw new Error("Enter a valid email address.");
     }
-    if (String(password || "").length < 8) {
-      throw new Error("Password must be at least 8 characters.");
-    }
+    return cleanEmail;
   }
 
   function throwAuthError(data, statusCode) {
@@ -301,6 +321,7 @@
     signUp,
     signIn,
     signOut,
+    resendConfirmation,
     getUser,
     getSession,
     getAccessToken,

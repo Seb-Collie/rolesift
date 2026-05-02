@@ -35,11 +35,11 @@
       key: "free",
       name: "Free",
       price: "£0",
-      allowance: "6 credits lifetime",
-      equivalent: "Up to 3 Quick scans",
+      allowance: "4 free Quick scans",
+      equivalent: "8 lifetime credits",
       weeklyCredits: 0,
-      monthlyCredits: 6,
-      note: "Try the product before application season.",
+      monthlyCredits: 8,
+      note: "Upgrade when your free scans are used.",
       featured: false
     },
     {
@@ -95,6 +95,9 @@
     renderCostMath();
     initCheckoutButtons();
     await initLogin();
+    await initCreateAccount();
+    initConfirmEmailPage();
+    initProfileSetup();
     await renderUserDashboard();
     renderDeveloperDashboard();
     await renderProfileMenu();
@@ -201,16 +204,17 @@
     if (!nav) return;
     const routes = getNavRoutes();
     nav.innerHTML = `
-      <a class="nav-link ${isCurrentPage("index.html") ? "active" : ""}" href="${routes.home}">Home</a>
+      <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
       <div class="nav-group" data-dropdown>
         <button class="nav-link nav-trigger ${isProductSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
         <div class="nav-dropdown" role="menu">
           <a class="${isCurrentPreview() ? "active-sub" : ""}" href="${routes.preview}" role="menuitem">Live Preview</a>
-          <a class="${isCurrentPage("pricing.html") ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+          <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+          <a class="${isCurrentPage("download-extension.html") ? "active-sub" : ""}" href="${routes.download}" role="menuitem">Download Extension</a>
         </div>
       </div>
       <div class="nav-group profile-menu" data-dropdown data-profile-menu>
-        <button class="nav-login nav-trigger profile-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+        <button class="nav-login nav-trigger profile-trigger ${isProfileSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">
           <span data-profile-label>Log in</span>
         </button>
         <div class="nav-dropdown profile-dropdown" role="menu">
@@ -228,10 +232,18 @@
       const trigger = group.querySelector(".nav-trigger");
       const open = () => openDropdown(group);
       const close = () => closeDropdown(group);
-      group.addEventListener("mouseenter", () => openDropdown(group));
-      group.addEventListener("mouseleave", () => closeDropdown(group));
-      group.addEventListener("pointerenter", open);
-      group.addEventListener("pointerleave", close);
+      group.addEventListener("mouseenter", () => {
+        if (supportsHover()) open();
+      });
+      group.addEventListener("mouseleave", () => {
+        if (supportsHover()) close();
+      });
+      group.addEventListener("pointerenter", (event) => {
+        if (isHoverPointer(event)) open();
+      });
+      group.addEventListener("pointerleave", (event) => {
+        if (isHoverPointer(event)) close();
+      });
       group.addEventListener("focusin", open);
       group.addEventListener("focusout", () => {
         window.setTimeout(() => {
@@ -241,7 +253,11 @@
       trigger?.addEventListener("focus", open);
       trigger?.addEventListener("click", (event) => {
         event.preventDefault();
-        openDropdown(group);
+        if (group.classList.contains("is-open")) {
+          closeDropdown(group);
+        } else {
+          openDropdown(group);
+        }
       });
       trigger?.addEventListener("keydown", (event) => {
         if (event.key === "Escape") {
@@ -253,6 +269,9 @@
           openDropdown(group);
           group.querySelector(".nav-dropdown a, .nav-dropdown button")?.focus();
         }
+      });
+      group.querySelectorAll(".nav-dropdown a, .nav-dropdown button").forEach((item) => {
+        item.addEventListener("click", () => closeAllDropdowns());
       });
     });
     document.addEventListener("pointerdown", (event) => {
@@ -278,6 +297,16 @@
 
   function closeAllDropdowns() {
     document.querySelectorAll(".nav-group.is-open").forEach(closeDropdown);
+  }
+
+  function isHoverPointer(event) {
+    if (event.pointerType && event.pointerType !== "mouse") return false;
+    return supportsHover();
+  }
+
+  function supportsHover() {
+    const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
+    return hoverQuery ? hoverQuery.matches : true;
   }
 
   async function renderProfileMenu() {
@@ -372,15 +401,16 @@
     if (!state.authenticated) {
       return `
         ${summary}
-        <a href="${routes.login}" role="menuitem">Log in</a>
-        <a href="${routes.options}" role="menuitem">Extension Options</a>
+        <a class="${isCurrentPage("login.html") ? "active-sub" : ""}" href="${routes.login}" role="menuitem">Log in</a>
+        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="create-account.html" role="menuitem">Create account</a>
+        <a class="${isCurrentOptions() ? "active-sub" : ""}" href="${routes.options}" role="menuitem">Extension Options</a>
       `;
     }
     return `
       ${summary}
-      <a href="${routes.dashboard}" role="menuitem">Dashboard</a>
-      <a href="${routes.setup}" role="menuitem">Profile Setup</a>
-      <a href="${routes.options}" role="menuitem">Extension Options</a>
+      <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
+      <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Profile Setup</a>
+      <a class="${isCurrentOptions() ? "active-sub" : ""}" href="${routes.options}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
     `;
   }
@@ -388,7 +418,9 @@
   function accountAllowanceLabel(allowance) {
     if (allowance.currentPlan === "free") {
       const remaining = remainingCredits(allowance);
-      return remaining === 0 ? "No free credits remaining" : `${remaining} free ${remaining === 1 ? "credit" : "credits"} remaining`;
+      if (remaining === 0) return "No free scans remaining";
+      const quickScans = Math.floor(remaining / 2);
+      return `${quickScans} free Quick ${quickScans === 1 ? "scan" : "scans"} remaining`;
     }
     return `${remainingCredits(allowance)} of ${allowance.creditsAllowed ?? allowance.scansAllowed} weekly credits remaining`;
   }
@@ -421,6 +453,7 @@
         home: "../site/index.html",
         preview: "index.html",
         pricing: "../site/pricing.html",
+        download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
         setup: "../site/setup.html",
         options: "../src/options/options.html",
@@ -432,6 +465,7 @@
         home: "../../site/index.html",
         preview: "../../preview/index.html",
         pricing: "../../site/pricing.html",
+        download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
         setup: "../../site/setup.html",
         options: "options.html",
@@ -442,6 +476,7 @@
       home: "index.html",
       preview: "../preview/index.html",
       pricing: "pricing.html",
+      download: "download-extension.html",
       dashboard: "dashboard.html",
       setup: "setup.html",
       options: "../src/options/options.html",
@@ -450,15 +485,45 @@
   }
 
   function isCurrentPage(file) {
-    return window.location.pathname.endsWith(`/${file}`) || window.location.pathname.endsWith(file);
+    const current = currentFileName();
+    return current === file;
+  }
+
+  function currentFileName() {
+    const pathname = window.location.pathname.replace(/\/+$/, "");
+    if (!pathname || pathname === "/") return "index.html";
+    return pathname.split("/").pop() || "index.html";
+  }
+
+  function isHomeSection() {
+    return !isCurrentPreview() && !isCurrentOptions() && currentFileName() === "index.html" && !isPricingSection();
   }
 
   function isCurrentPreview() {
     return window.location.pathname.includes("/preview/");
   }
 
+  function isCurrentOptions() {
+    return window.location.pathname.includes("/src/options/");
+  }
+
+  function isPricingSection() {
+    return isCurrentPage("pricing.html") || (isCurrentPage("index.html") && window.location.hash === "#pricing");
+  }
+
   function isProductSection() {
-    return isCurrentPreview() || isCurrentPage("pricing.html");
+    return isCurrentPreview() || isPricingSection() || isCurrentPage("download-extension.html");
+  }
+
+  function isProfileSection() {
+    return isCurrentOptions() ||
+      isCurrentPage("login.html") ||
+      isCurrentPage("create-account.html") ||
+      isCurrentPage("confirm-email.html") ||
+      isCurrentPage("dashboard.html") ||
+      isCurrentPage("setup.html") ||
+      isCurrentPage("developer.html") ||
+      isCurrentPage("developer-dashboard.html");
   }
 
   function showCheckoutStatus(message, isError = false) {
@@ -498,10 +563,10 @@
 
     const signupButton = document.getElementById("signupButton");
     if (signupButton) {
-      signupButton.addEventListener("click", async () => {
-        const email = document.getElementById("loginEmail").value.trim();
-        const password = document.getElementById("loginPassword").value;
-        await handleSupabaseAuth("signup", () => window.RoleCheckAuth.signUp(email, password));
+      signupButton.addEventListener("click", () => {
+        const email = document.getElementById("loginEmail")?.value.trim();
+        const suffix = email ? `?email=${encodeURIComponent(email)}` : "";
+        window.location.href = `create-account.html${suffix}`;
       });
     }
 
@@ -527,6 +592,181 @@
         window.location.href = "login.html";
       });
     });
+  }
+
+  async function initCreateAccount() {
+    const form = document.getElementById("createAccountForm");
+    if (!form) return;
+
+    const emailInput = document.getElementById("signupEmail");
+    const passwordInput = document.getElementById("signupPassword");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("email") && emailInput) emailInput.value = params.get("email");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = document.getElementById("signupStatus");
+      if (!window.RoleCheckAuth) {
+        if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
+        return;
+      }
+
+      try {
+        setSignupLoading(true);
+        if (status) status.textContent = "Creating account...";
+        const result = await window.RoleCheckAuth.signUp(emailInput.value.trim(), passwordInput.value);
+        const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
+        if (confirmationNeeded) {
+          window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}`;
+          return;
+        }
+        if (status) status.textContent = "Account created. Opening setup...";
+        window.location.href = "setup.html";
+      } catch (error) {
+        if (status) status.textContent = error.message || "Could not create account.";
+      } finally {
+        setSignupLoading(false);
+      }
+    });
+  }
+
+  function setSignupLoading(isLoading) {
+    const button = document.getElementById("createAccountButton");
+    const emailInput = document.getElementById("signupEmail");
+    const passwordInput = document.getElementById("signupPassword");
+    [button, emailInput, passwordInput].forEach((element) => {
+      if (element) element.disabled = isLoading;
+    });
+    if (button) button.textContent = isLoading ? "Creating account..." : "Create account";
+  }
+
+  function initConfirmEmailPage() {
+    const panel = document.getElementById("confirmEmailPanel");
+    if (!panel) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const email = params.get("email") || "";
+    const confirmed = params.get("confirmed") === "true" || hashParams.get("type") === "signup";
+    const error = params.get("error_description") || params.get("error") || hashParams.get("error_description") || hashParams.get("error");
+    const status = document.getElementById("confirmEmailStatus");
+    const resendButton = document.getElementById("resendConfirmationButton");
+    const emailInput = document.getElementById("confirmationEmail");
+
+    if (emailInput && email) emailInput.value = email;
+    if (status && error) {
+      status.textContent = "Email confirmation link failed or expired. Request a new confirmation email, then try again.";
+      status.classList.add("error");
+    } else if (status && confirmed) {
+      status.textContent = "Email confirmed. You can now return to RoleCheck and log in.";
+      status.classList.add("success");
+    }
+
+    resendButton?.addEventListener("click", async () => {
+      if (!window.RoleCheckAuth) {
+        status.textContent = "Auth helper did not load. Start the RoleCheck dev server.";
+        status.classList.add("error");
+        return;
+      }
+      try {
+        resendButton.disabled = true;
+        status.classList.remove("error", "success");
+        status.textContent = "Sending confirmation email...";
+        await window.RoleCheckAuth.resendConfirmation(emailInput.value.trim());
+        status.textContent = "Confirmation email sent. Check your inbox.";
+        status.classList.add("success");
+      } catch (resendError) {
+        status.textContent = resendError.message || "Could not resend confirmation email.";
+        status.classList.add("error");
+      } finally {
+        resendButton.disabled = false;
+      }
+    });
+  }
+
+  function initProfileSetup() {
+    const setup = document.querySelector("[data-profile-setup]");
+    if (!setup) return;
+
+    const state = {
+      step: 1,
+      total: 4,
+      saved: false,
+      data: readJson("rolecheck_profile_setup", {})
+    };
+
+    fillSetupForm(state.data);
+    renderSetupStep(state);
+
+    setup.querySelectorAll("[data-setup-next]").forEach((button) => {
+      button.addEventListener("click", () => {
+        saveSetupDraft(state);
+        if (state.step < state.total) {
+          state.step += 1;
+          renderSetupStep(state);
+        }
+      });
+    });
+
+    setup.querySelectorAll("[data-setup-back]").forEach((button) => {
+      button.addEventListener("click", () => {
+        saveSetupDraft(state);
+        if (state.step > 1) {
+          state.step -= 1;
+          renderSetupStep(state);
+        }
+      });
+    });
+
+    setup.querySelector("[data-setup-save]")?.addEventListener("click", () => {
+      saveSetupDraft(state, true);
+    });
+  }
+
+  function fillSetupForm(data) {
+    document.querySelectorAll("[data-profile-field]").forEach((field) => {
+      const key = field.dataset.profileField;
+      if (Object.prototype.hasOwnProperty.call(data, key)) field.value = data[key];
+    });
+  }
+
+  function saveSetupDraft(state, explicit = false) {
+    const data = {};
+    document.querySelectorAll("[data-profile-field]").forEach((field) => {
+      data[field.dataset.profileField] = field.value.trim();
+    });
+    const payload = {
+      ...data,
+      savedAt: Date.now(),
+      storage: "local-prototype"
+    };
+    localStorage.setItem("rolecheck_profile_setup", JSON.stringify(payload));
+    state.data = payload;
+    state.saved = true;
+    renderSetupStatus(explicit
+      ? "Profile saved locally for this prototype. CV and preferences are not written to Supabase until encrypted backend persistence is added."
+      : "Saved just now.");
+  }
+
+  function renderSetupStep(state) {
+    document.querySelectorAll("[data-setup-step]").forEach((panel) => {
+      panel.hidden = Number(panel.dataset.setupStep) !== state.step;
+    });
+    document.querySelectorAll("[data-step-indicator]").forEach((indicator) => {
+      const step = Number(indicator.dataset.stepIndicator);
+      indicator.classList.toggle("active", step === state.step);
+      indicator.classList.toggle("complete", step < state.step);
+    });
+    const focusTarget = document.querySelector(`[data-setup-step="${state.step}"] input, [data-setup-step="${state.step}"] textarea, [data-setup-step="${state.step}"] select`);
+    focusTarget?.focus({ preventScroll: true });
+  }
+
+  function renderSetupStatus(message, isError = false) {
+    const status = document.getElementById("setupSaveStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
   }
 
   async function handleSupabaseAuth(action, successMessage) {
@@ -594,6 +834,7 @@
           <p>Prototype data only. Real production dashboards would store CV, profile, and application data securely on a backend.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
+        <a class="button secondary light" href="download-extension.html">Download Extension</a>
       </section>
 
       <section class="metric-grid">

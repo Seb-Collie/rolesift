@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Install the RoleCheck Chrome extension during local prototype testing.">
+    <title>Download RoleCheck Extension</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="guide-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Extension</strong>
+          <small>Install · connect · scan</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger active" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a href="pricing.html" role="menuitem">Pricing</a>
+            <a class="active-sub" href="download-extension.html" role="menuitem">Download Extension</a>
+          </div>
+        </div>
+        <a class="nav-login" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main class="guide-shell">
+      <section class="guide-hero">
+        <span class="eyebrow">Chrome extension prototype</span>
+        <h1>Install RoleCheck for local testing.</h1>
+        <p>The extension overlays job-fit checks on supported job pages, reads selected job text, and connects to your RoleCheck account for authenticated scans.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../preview/index.html">Try live preview</a>
+          <a class="button secondary light" href="dashboard.html">Return to dashboard</a>
+        </div>
+      </section>
+
+      <section class="guide-grid">
+        <article>
+          <span>1</span>
+          <h2>Current availability</h2>
+          <p>RoleCheck is not yet published in the Chrome Web Store. During testing, load it as an unpacked extension from this local project folder.</p>
+        </article>
+        <article>
+          <span>2</span>
+          <h2>Install in developer mode</h2>
+          <p>Open <strong>chrome://extensions</strong>, enable Developer mode, choose <strong>Load unpacked</strong>, then select this project folder: <strong>rolecheck-extension</strong>.</p>
+        </article>
+        <article>
+          <span>3</span>
+          <h2>Permissions explained</h2>
+          <p>Storage saves local settings. Active tab and scripting let RoleCheck open the overlay on the current job page. Host permissions allow supported job pages and your local/dev backend.</p>
+        </article>
+        <article>
+          <span>4</span>
+          <h2>Connect your account</h2>
+          <p>Log in on the RoleCheck site first. The extension can then recognise the same local account session on supported RoleCheck pages and read plan/credit status from the backend.</p>
+        </article>
+        <article>
+          <span>5</span>
+          <h2>Start scanning</h2>
+          <p>Open LinkedIn Jobs, Google Jobs, or select job text on a page, then use the extension popup or context menu to run Quick, Full + CV, or Deep scans.</p>
+        </article>
+        <article>
+          <span>6</span>
+          <h2>Next setup step</h2>
+          <p>Add profile preferences and Insert CV text from setup so Full + CV and Deep scans have better context.</p>
+          <a href="setup.html">Open profile setup</a>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Graduate job-fit scanner · extension prototype</span>
+      <a href="index.html">Home</a>
+      <a href="dashboard.html">Dashboard</a>
+      <a href="setup.html">Profile setup</a>
+    </footer>
+
+    <script src="supabase-client.js"></script>
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -85,6 +85,17 @@ async function handleMessage(message) {
     return { ok: true, profile, credits, permissions, auth, scanAllowance, accountStatus, backendAvailable };
   }
 
+  if (message.type === "SYNC_SITE_AUTH_SESSION") {
+    const auth = await Auth.syncSessionFromSite(message.session, message.backendUrl);
+    const profile = await adoptBackendUrlFromSite(message.backendUrl);
+    return { ok: true, auth, profile };
+  }
+
+  if (message.type === "CLEAR_SITE_AUTH_SESSION") {
+    const auth = await Auth.clearSyncedSessionFromSite(message.backendUrl);
+    return { ok: true, auth };
+  }
+
   if (message.type === "GET_PROFILE") {
     return { ok: true, profile: await getProfile() };
   }
@@ -295,6 +306,30 @@ function analysisFailureResponse(error, credits, cost) {
 async function getProfile() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.profile);
   return { ...Shared.DEFAULT_PROFILE, ...(data[STORAGE_KEYS.profile] || {}) };
+}
+
+async function adoptBackendUrlFromSite(backendUrl) {
+  const nextBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  if (!nextBackendUrl) return getProfile();
+
+  const profile = await getProfile();
+  if (!shouldAdoptBackendUrl(profile.backendUrl, nextBackendUrl)) return profile;
+
+  const nextProfile = { ...profile, backendUrl: nextBackendUrl };
+  await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
+  return nextProfile;
+}
+
+function shouldAdoptBackendUrl(currentUrl, nextUrl) {
+  const current = String(currentUrl || "").replace(/\/$/, "");
+  if (!current) return true;
+  if (current === "https://api.rolecheck.example") return true;
+  if (isLocalOrigin(current) && isLocalOrigin(nextUrl)) return true;
+  return false;
+}
+
+function isLocalOrigin(url) {
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(url || ""));
 }
 
 async function getCredits() {

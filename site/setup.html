@@ -22,32 +22,116 @@
           <div class="nav-dropdown" role="menu">
             <a href="../preview/index.html" role="menuitem">Live preview</a>
             <a href="pricing.html" role="menuitem">Pricing</a>
+            <a href="download-extension.html" role="menuitem">Download Extension</a>
           </div>
         </div>
         <a class="nav-login" href="login.html">Log in</a>
       </nav>
     </header>
 
-    <main class="setup-shell">
+    <main class="setup-shell" data-profile-setup>
       <div class="setup-progress">
-        <span class="active">1 <small>Your CV</small></span>
-        <span>2 <small>Job Prefs</small></span>
-        <span>3 <small>Profile</small></span>
-        <span>4 <small>Review</small></span>
+        <span class="active" data-step-indicator="1">1 <small>Profile</small></span>
+        <span data-step-indicator="2">2 <small>Insert CV</small></span>
+        <span data-step-indicator="3">3 <small>Job Prefs</small></span>
+        <span data-step-indicator="4">4 <small>Review</small></span>
       </div>
 
-      <section class="setup-card">
-        <h1>Upload your CV</h1>
-        <p>RoleCheck uses your CV to score job fit for graduate schemes, internships, and entry-level roles. In local mock mode your CV is stored in the browser only. If you configure a real backend, Full and Deep scans may send profile/CV data to that backend.</p>
-        <div class="drop-zone">
-          <span>Upload</span>
-          <strong>Drop your CV here</strong>
-          <small>or paste text below - PDF, Word, or TXT later</small>
+      <p id="setupSaveStatus" class="status-line setup-save-status">Profile setup saves locally in this prototype.</p>
+
+      <section class="setup-card" data-setup-step="1">
+        <h1>Basic profile details</h1>
+        <p>Add the basics RoleCheck uses to frame job-fit checks. These fields are optional for the prototype, but they improve scan guidance.</p>
+        <div class="setup-grid">
+          <label class="input-label">Display name
+            <input data-profile-field="displayName" placeholder="Seb">
+          </label>
+          <label class="input-label">Current stage
+            <select data-profile-field="currentStage">
+              <option value="">Choose one</option>
+              <option value="student">Student</option>
+              <option value="graduate">Graduate</option>
+              <option value="early-career">Early career</option>
+            </select>
+          </label>
+          <label class="input-label">Location
+            <input data-profile-field="location" placeholder="London, UK">
+          </label>
+          <label class="input-label">Target salary
+            <input data-profile-field="targetSalary" type="number" min="0" placeholder="28000">
+          </label>
         </div>
-        <textarea placeholder="Paste your CV or resume text here...&#10;&#10;Senior Frontend Engineer at Acme (2021-present)&#10;- Led migration to React 18&#10;- Introduced TypeScript across 40k LOC"></textarea>
         <div class="setup-actions">
-          <a class="button secondary" href="index.html">Back</a>
-          <a class="button primary" href="../src/options/options.html">Open extension options</a>
+          <a class="button secondary" href="dashboard.html">Back to dashboard</a>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="2" hidden>
+        <h1>Insert CV</h1>
+        <p>Paste your CV text so Full + CV and Deep scans can estimate skill and seniority fit. This prototype saves CV text locally only; production needs encrypted backend storage before storing CVs server-side.</p>
+        <div class="drop-zone">
+          <span>Insert CV</span>
+          <strong>Paste your CV text below</strong>
+          <small>Upload support can be added later; this build supports pasted text.</small>
+        </div>
+        <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="3" hidden>
+        <h1>Role and job preferences</h1>
+        <p>Tell RoleCheck what a worthwhile application looks like. Optional fields can be left blank.</p>
+        <div class="setup-grid">
+          <label class="input-label">Preferred contract
+            <select data-profile-field="preferredContractType">
+              <option value="">Any</option>
+              <option value="full-time">Full-time</option>
+              <option value="internship">Internship</option>
+              <option value="fixed-term">Fixed-term</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </label>
+          <label class="input-label">Remote preference
+            <select data-profile-field="remotePreference">
+              <option value="">Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="on-site">On-site</option>
+            </select>
+          </label>
+          <label class="input-label">Max commute minutes
+            <input data-profile-field="maxCommuteMinutes" type="number" min="0" placeholder="45">
+          </label>
+          <label class="input-label">Target roles
+            <input data-profile-field="targetRoles" placeholder="Data analyst, software engineer, product intern">
+          </label>
+        </div>
+        <label class="input-label">Dealbreakers
+          <textarea data-profile-field="dealbreakers" rows="4" placeholder="Commission-only, unpaid trial, no salary range, vague employer details"></textarea>
+        </label>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="4" hidden>
+        <h1>Review and extension setup</h1>
+        <p>Save your local prototype profile, then install or open the extension. Backend persistence for CV/preferences is intentionally not enabled until encrypted storage is added.</p>
+        <div class="check-grid">
+          <label><input type="checkbox" checked> Basic profile details reviewed.</label>
+          <label><input type="checkbox" checked> Insert CV section completed or intentionally skipped.</label>
+          <label><input type="checkbox" checked> Job preferences reviewed.</label>
+          <label><input type="checkbox"> Extension installed in Chrome developer mode.</label>
+        </div>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button secondary" type="button" data-setup-save>Save profile</button>
+          <a class="button primary" href="download-extension.html">Download Extension</a>
         </div>
       </section>
     </main>

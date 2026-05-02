@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Create RoleCheck Account</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="setup-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>Create RoleCheck Account</strong>
+          <small>Protected student access</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a href="pricing.html" role="menuitem">Pricing</a>
+            <a href="download-extension.html" role="menuitem">Download Extension</a>
+          </div>
+        </div>
+        <a class="nav-login active" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main class="auth-shell auth-shell-single">
+      <section class="login-panel">
+        <div>
+          <span class="eyebrow">New account</span>
+          <h1>Create your RoleCheck account.</h1>
+          <p>Use an email you can access. If email confirmation is enabled in Supabase, you must confirm before continuing to setup or backend scans.</p>
+        </div>
+        <form id="createAccountForm" class="auth-form">
+          <label>Email
+            <input id="signupEmail" type="email" autocomplete="email" required placeholder="student@example.com">
+          </label>
+          <label>Password
+            <input id="signupPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
+          </label>
+          <button type="submit" id="createAccountButton">Create account</button>
+        </form>
+        <p class="auth-switch">Already have an account? <a href="login.html">Log in.</a></p>
+        <p id="signupStatus" class="status-line"></p>
+        <p class="privacy-line">RoleCheck does not ask for your CV during account creation. Add profile details later from setup.</p>
+      </section>
+    </main>
+
+    <script src="supabase-client.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
