@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Extension Options</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="guide-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span><strong>Extension Options</strong><small>Connect · troubleshoot · configure</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="guide-shell">
+      <section class="guide-hero">
+        <span class="eyebrow">Extension help</span>
+        <h1>Connect the RoleCheck extension to your account.</h1>
+        <p>Use this page when the popup says not signed in, backend unavailable, or credits unavailable.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../src/options/options.html">Open technical options</a>
+          <a class="button secondary light" href="download-extension.html">Install guide</a>
+        </div>
+      </section>
+
+      <section class="guide-grid">
+        <article><span>1</span><h2>Install state</h2><p>The extension is currently loaded as an unpacked local build, not from the Chrome Web Store. Version is shown in the popup header.</p></article>
+        <article><span>2</span><h2>Backend URL</h2><p>Local development uses <strong>http://127.0.0.1:4173</strong>. Production should use the deployed app base URL once Vercel auth and API routes are live.</p></article>
+        <article><span>3</span><h2>Sign-in bridge</h2><p>Log in on the RoleCheck website, then reload/open the extension. RoleCheck pages sync the safe Supabase session into extension storage.</p></article>
+        <article><span>4</span><h2>If it says not signed in</h2><p>Reload the unpacked extension, open the website while logged in, then open the popup again. Confirm the backend URL is not blank in technical options.</p></article>
+        <article><span>5</span><h2>Chrome storage</h2><p>CV text, preferences, backend URL, and local mock settings live in extension/browser storage for this prototype.</p></article>
+        <article><span>6</span><h2>Next step</h2><p>Use Profile Setup to Insert CV and job preferences, then scan jobs from the popup or overlay.</p><a href="setup.html">Open profile setup</a></article>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Extension support page</span>
+      <a href="download-extension.html">Download Extension</a>
+      <a href="../src/options/options.html">Technical options</a>
+    </footer>
+
+    <script src="supabase-client.js"></script>
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

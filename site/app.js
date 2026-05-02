@@ -98,6 +98,7 @@
     await initCreateAccount();
     initConfirmEmailPage();
     initProfileSetup();
+    initAccountSettings();
     await renderUserDashboard();
     renderDeveloperDashboard();
     await renderProfileMenu();
@@ -205,11 +206,13 @@
     const routes = getNavRoutes();
     nav.innerHTML = `
       <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
+      <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}">Features</a>
+      <a class="nav-link ${isCurrentPage("trust-security.html") ? "active" : ""}" href="${routes.trust}">Trust & Security</a>
+      <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}">Pricing</a>
       <div class="nav-group" data-dropdown>
         <button class="nav-link nav-trigger ${isProductSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
         <div class="nav-dropdown" role="menu">
           <a class="${isCurrentPreview() ? "active-sub" : ""}" href="${routes.preview}" role="menuitem">Live Preview</a>
-          <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
           <a class="${isCurrentPage("download-extension.html") ? "active-sub" : ""}" href="${routes.download}" role="menuitem">Download Extension</a>
         </div>
       </div>
@@ -374,6 +377,22 @@
     }
   }
 
+  async function fetchAccountStatus(token) {
+    if (!token) return null;
+    try {
+      const response = await fetch("/api/account-status", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (!response.ok) return null;
+      return response.json();
+    } catch {
+      return null;
+    }
+  }
+
   function setProfileMenuState(state) {
     const menu = document.querySelector("[data-profile-menu]");
     if (!menu) return;
@@ -402,15 +421,16 @@
       return `
         ${summary}
         <a class="${isCurrentPage("login.html") ? "active-sub" : ""}" href="${routes.login}" role="menuitem">Log in</a>
-        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="create-account.html" role="menuitem">Create account</a>
-        <a class="${isCurrentOptions() ? "active-sub" : ""}" href="${routes.options}" role="menuitem">Extension Options</a>
+        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="${routes.createAccount}" role="menuitem">Create account</a>
+        <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       `;
     }
     return `
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
+      <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Profile Setup</a>
-      <a class="${isCurrentOptions() ? "active-sub" : ""}" href="${routes.options}" role="menuitem">Extension Options</a>
+      <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
     `;
   }
@@ -451,36 +471,51 @@
     if (window.location.pathname.includes("/preview/")) {
       return {
         home: "../site/index.html",
+        features: "../site/features.html",
+        trust: "../site/trust-security.html",
         preview: "index.html",
         pricing: "../site/pricing.html",
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
+        settings: "../site/settings.html",
         setup: "../site/setup.html",
         options: "../src/options/options.html",
-        login: "../site/login.html"
+        extensionOptions: "../site/extension-options.html",
+        login: "../site/login.html",
+        createAccount: "../site/create-account.html"
       };
     }
     if (window.location.pathname.includes("/src/options/")) {
       return {
         home: "../../site/index.html",
+        features: "../../site/features.html",
+        trust: "../../site/trust-security.html",
         preview: "../../preview/index.html",
         pricing: "../../site/pricing.html",
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
+        settings: "../../site/settings.html",
         setup: "../../site/setup.html",
         options: "options.html",
-        login: "../../site/login.html"
+        extensionOptions: "../../site/extension-options.html",
+        login: "../../site/login.html",
+        createAccount: "../../site/create-account.html"
       };
     }
     return {
       home: "index.html",
+      features: "features.html",
+      trust: "trust-security.html",
       preview: "../preview/index.html",
       pricing: "pricing.html",
       download: "download-extension.html",
       dashboard: "dashboard.html",
+      settings: "settings.html",
       setup: "setup.html",
       options: "../src/options/options.html",
-      login: "login.html"
+      extensionOptions: "extension-options.html",
+      login: "login.html",
+      createAccount: "create-account.html"
     };
   }
 
@@ -512,7 +547,7 @@
   }
 
   function isProductSection() {
-    return isCurrentPreview() || isPricingSection() || isCurrentPage("download-extension.html");
+    return isCurrentPreview() || isCurrentPage("download-extension.html");
   }
 
   function isProfileSection() {
@@ -521,6 +556,8 @@
       isCurrentPage("create-account.html") ||
       isCurrentPage("confirm-email.html") ||
       isCurrentPage("dashboard.html") ||
+      isCurrentPage("settings.html") ||
+      isCurrentPage("extension-options.html") ||
       isCurrentPage("setup.html") ||
       isCurrentPage("developer.html") ||
       isCurrentPage("developer-dashboard.html");
@@ -700,7 +737,7 @@
 
     setup.querySelectorAll("[data-setup-next]").forEach((button) => {
       button.addEventListener("click", () => {
-        saveSetupDraft(state);
+        if (!saveSetupDraft(state)) return;
         if (state.step < state.total) {
           state.step += 1;
           renderSetupStep(state);
@@ -731,21 +768,28 @@
   }
 
   function saveSetupDraft(state, explicit = false) {
-    const data = {};
-    document.querySelectorAll("[data-profile-field]").forEach((field) => {
-      data[field.dataset.profileField] = field.value.trim();
-    });
-    const payload = {
-      ...data,
-      savedAt: Date.now(),
-      storage: "local-prototype"
-    };
-    localStorage.setItem("rolecheck_profile_setup", JSON.stringify(payload));
-    state.data = payload;
-    state.saved = true;
-    renderSetupStatus(explicit
-      ? "Profile saved locally for this prototype. CV and preferences are not written to Supabase until encrypted backend persistence is added."
-      : "Saved just now.");
+    try {
+      const data = {};
+      document.querySelectorAll("[data-profile-field]").forEach((field) => {
+        data[field.dataset.profileField] = field.value.trim();
+      });
+      const payload = {
+        ...data,
+        savedAt: Date.now(),
+        storage: "local-prototype"
+      };
+      localStorage.setItem("rolecheck_profile_setup", JSON.stringify(payload));
+      state.data = payload;
+      state.saved = true;
+      renderSetupStatus(explicit
+        ? "Profile saved locally for this prototype. CV and preferences are not written to Supabase until encrypted backend persistence is added."
+        : "Saved just now.");
+      return true;
+    } catch {
+      state.saved = false;
+      renderSetupStatus("Could not save profile setup in this browser. Check storage permissions and try again.", true);
+      return false;
+    }
   }
 
   function renderSetupStep(state) {
@@ -763,6 +807,64 @@
 
   function renderSetupStatus(message, isError = false) {
     const status = document.getElementById("setupSaveStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  async function initAccountSettings() {
+    const form = document.getElementById("accountSettingsForm");
+    if (!form) return;
+
+    const saved = readJson("rolecheck_account_settings", {});
+    form.querySelectorAll("[data-settings-field]").forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(saved, field.dataset.settingsField)) {
+        field.value = saved[field.dataset.settingsField];
+      }
+    });
+
+    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    const user = window.RoleCheckAuth ? await window.RoleCheckAuth.getUser() : null;
+    const account = token ? await fetchAccountStatus(token) : null;
+    renderSettingsAccountState(user, account);
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const payload = {};
+      form.querySelectorAll("[data-settings-field]").forEach((field) => {
+        payload[field.dataset.settingsField] = field.value.trim();
+      });
+      payload.savedAt = Date.now();
+      payload.storage = "local-prototype";
+      try {
+        localStorage.setItem("rolecheck_account_settings", JSON.stringify(payload));
+        renderSettingsStatus("Settings saved locally. Backend persistence needs a profile/preferences migration before production.");
+      } catch {
+        renderSettingsStatus("Save failed. Check browser storage permissions and try again.", true);
+      }
+    });
+  }
+
+  function renderSettingsAccountState(user, account) {
+    const target = document.getElementById("settingsAccountState");
+    if (!target) return;
+    if (!user) {
+      target.innerHTML = `
+        <article><span>Not signed in</span><small>Log in to view account and credit state.</small></article>
+      `;
+      return;
+    }
+    target.innerHTML = `
+      <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
+      <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
+      <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${account?.credit_window === "lifetime" ? "Lifetime" : "Weekly"} credits</small></article>
+      <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
+    `;
+  }
+
+  function renderSettingsStatus(message, isError = false) {
+    const status = document.getElementById("settingsSaveStatus");
     if (!status) return;
     status.textContent = message;
     status.classList.toggle("error", Boolean(isError));
@@ -825,27 +927,33 @@
       return;
     }
 
+    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    const account = token ? await fetchAccountStatus(token) : null;
+    const planName = account?.ok ? formatPlanName(account.plan) : "Unavailable";
+    const allowance = account?.ok ? account.credit_allowance ?? account.weekly_credit_allowance : null;
+    const creditsRemaining = account?.ok ? account.credits_remaining : null;
+    const creditWindow = account?.credit_window === "lifetime" ? "lifetime" : "weekly";
     const metrics = buildUserMetrics();
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Student dashboard</span>
           <h1>Welcome back, ${escapeHtml(String(session.email || "student").split("@")[0])}</h1>
-          <p>Prototype data only. Real production dashboards would store CV, profile, and application data securely on a backend.</p>
+          <p>${account?.ok ? `Account connected · ${escapeHtml(planName)} plan · ${escapeHtml(String(account.subscription_status || "none"))} subscription state.` : "Account state unavailable. Log in again or restart the RoleCheck dev server."}</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button secondary light" href="download-extension.html">Download Extension</a>
       </section>
 
       <section class="metric-grid">
+        <article><span>${escapeHtml(planName)}</span><small>Current plan</small></article>
+        <article><span>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</span><small>${escapeHtml(creditWindow)} credits</small></article>
         <article><span>${metrics.total}</span><small>Total jobs scanned</small></article>
         <article><span>${metrics.apply}</span><small>Worth applying</small></article>
         <article><span>${metrics.skipped}</span><small>Skipped early</small></article>
         <article><span>${metrics.risky}</span><small>Risky listings</small></article>
         <article><span>${metrics.planned}</span><small>Applications planned</small></article>
         <article><span>${metrics.completed}</span><small>Applications completed</small></article>
-        <article><span>14 / 20</span><small>Weekly scans used</small></article>
-        <article><span>6</span><small>Scans remaining</small></article>
       </section>
 
       <section class="dashboard-grid">
@@ -860,6 +968,26 @@
               </div>
             `).join("")}
           </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Account status</h2>
+          <div class="stack-list">
+            <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
+            <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
+            <div><span>Credits</span><b>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</b></div>
+          </div>
+          <div class="hero-actions">
+            <a class="button secondary light" href="settings.html">Settings</a>
+            <a class="button primary dark" href="pricing.html">Upgrade plan</a>
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Recent scan status</h2>
+          <ul class="insight-list">
+            <li>Recent scan history is not persisted yet.</li>
+            <li>Production history should read from encrypted job_scans rows owned by the signed-in user.</li>
+            <li>Usage events already drive server-side credit allowance.</li>
+          </ul>
         </article>
         <article class="dashboard-card">
           <h2>Common red flags</h2>

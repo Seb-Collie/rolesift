@@ -25,6 +25,7 @@ async function handleAccountStatus(req, res) {
       ok: true,
       user: {
         id: user.id,
+        email: user.email || "",
         display_name: displayNameFromUser(user)
       },
       plan: allowance.currentPlan,

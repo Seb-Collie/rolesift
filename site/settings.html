@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Settings</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span><strong>RoleCheck Settings</strong><small>Account · preferences · profile</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Account settings</span>
+          <h1>Manage your RoleCheck preferences.</h1>
+          <p>These prototype settings save locally. Production backend persistence needs a profile/preferences migration before launch.</p>
+        </div>
+        <a class="button secondary light" href="setup.html">CV/profile setup</a>
+      </section>
+
+      <section class="metric-grid compact" id="settingsAccountState">
+        <article><span>Loading</span><small>Account status</small></article>
+      </section>
+
+      <section class="dashboard-card wide">
+        <h2>Preferences</h2>
+        <form id="accountSettingsForm" class="plan-editor">
+          <label>Display name
+            <input data-settings-field="displayName" placeholder="Your preferred name">
+          </label>
+          <label>Target job types
+            <input data-settings-field="targetJobTypes" placeholder="Graduate schemes, internships, data roles">
+          </label>
+          <label>Contact preference
+            <select data-settings-field="contactPreference">
+              <option value="">No preference set</option>
+              <option value="product-updates">Product updates only</option>
+              <option value="account-only">Account and billing only</option>
+              <option value="none">No non-essential contact</option>
+            </select>
+          </label>
+          <label>Notes
+            <input data-settings-field="notes" placeholder="Anything you want RoleCheck to remember locally">
+          </label>
+          <button type="submit">Save settings</button>
+        </form>
+        <p id="settingsSaveStatus" class="status-line">Settings have not been saved in this browser yet.</p>
+        <div class="hero-actions">
+          <a class="button secondary light" href="pricing.html">Manage plan</a>
+          <a class="button secondary light" href="extension-options.html">Extension Options</a>
+        </div>
+      </section>
+    </main>
+
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

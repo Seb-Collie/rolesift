@@ -37,6 +37,7 @@ rolecheck-extension/
   stripe-webhook-server.mjs
   index.html
   api/
+    account-status.js
     analyze-job.js
     auth-routes.js
     create-checkout-session.js
@@ -50,11 +51,18 @@ rolecheck-extension/
       20260502000000_profile_creation_notes.sql
   site/
     index.html
-    setup.html
-    developer.html
+    features.html
+    trust-security.html
     pricing.html
     login.html
+    create-account.html
+    confirm-email.html
     dashboard.html
+    settings.html
+    setup.html
+    download-extension.html
+    extension-options.html
+    developer.html
     developer-dashboard.html
     app.js
     site.css
@@ -232,6 +240,7 @@ STRIPE_WEBHOOK_SECRET
 STRIPE_STARTER_PRICE_ID
 STRIPE_PRO_PRICE_ID
 STRIPE_SPRINT_PRICE_ID
+APP_BASE_URL
 ```
 
 `NEXT_PUBLIC_SUPABASE_URL` must be the Supabase project API URL from Supabase Project Settings -> API. It should look like:
@@ -243,6 +252,8 @@ https://YOUR_PROJECT_REF.supabase.co
 Do not use the Supabase dashboard/project page URL for `NEXT_PUBLIC_SUPABASE_URL`; that page cannot serve `/auth/v1/signup` and will make signup return `404`.
 
 The local Node server will try to normalize an accidental dashboard/project URL at runtime and log a warning without printing the value, but `.env.local` should still be corrected to the API URL.
+
+`APP_BASE_URL` is used by the backend auth proxy when building Supabase email-confirmation redirects. Use `http://127.0.0.1:4173` for local dev and `https://rolecheck-five.vercel.app` for the current Vercel deployment.
 
 `SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/admin work and is not used by frontend or Chrome extension code.
 
@@ -277,13 +288,15 @@ In your Supabase dashboard, manually check:
 
 1. Authentication -> Sign In / Providers -> Email is enabled.
 2. Email/password signup is enabled.
-3. Site URL is set to your local app URL. For this repo's default Node server use `http://127.0.0.1:4173`; if you later run the web app on port 3000, use `http://localhost:3000`.
+3. Site URL is set to your production RoleCheck URL, for example `https://rolecheck-five.vercel.app`. For local-only testing, `http://127.0.0.1:4173` is acceptable.
 4. Redirect URLs include:
    - `http://127.0.0.1:4173/**`
-   - `http://127.0.0.1:4173/site/pricing.html`
+   - `http://127.0.0.1:4173/site/confirm-email.html`
+   - `http://localhost:4173/**`
    - `http://localhost:3000/**`
-   - your future production domain.
-5. Email confirmation can be on or off. If it is on, signup will show a confirmation-required message and the user can log in after confirming their email.
+   - `https://rolecheck-five.vercel.app/**`
+   - your future production domain, for example `https://yourdomain.com/**`.
+5. Email confirmation can be on or off. If it is on, signup sends users to `/site/confirm-email.html`; after confirming, users return to RoleCheck and log in.
 
 ### Server-Side Database Helpers
 
@@ -330,7 +343,9 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 
 - Website homepage loads at `/site/index.html`.
 - Login page loads at `/site/login.html`.
-- A student can create an account with Supabase email/password auth.
+- A student can create an account from `/site/create-account.html` with Supabase email/password auth.
+- Confirmation waiting page loads at `/site/confirm-email.html`.
+- Download Extension page loads at `/site/download-extension.html`.
 - Student dashboard loads after Supabase login.
 - Developer dashboard unlocks from the developer access button on the login page.
 - After developer unlock, live preview and protected site pages open without another login prompt until logout/local storage reset.
@@ -360,13 +375,14 @@ http://127.0.0.1:4173/site/login.html
 
 Test flow:
 
-1. Enter a valid email and a password of at least 8 characters.
-2. Click `Create account`.
-3. If Supabase email confirmation is disabled, the app creates the session, ensures a `profiles` row exists through the RLS-backed auth proxy/browser fallback, and opens the dashboard.
-4. If email confirmation is enabled, check the email inbox, confirm the email, then return to the login page and log in. The login/app-load fallback will create the profile row once the user has a valid session.
-5. Try a wrong password to confirm the login page shows `Wrong email or password.`
-6. Try an existing email during signup to confirm the login page shows the already-registered error.
-7. In the Chrome extension popup, configure a backend URL in Options, log out, and confirm the popup shows `Log in to scan this job`.
+1. Use the `Create an account` link to open `/site/create-account.html`.
+2. Enter a valid email and a password of at least 8 characters.
+3. Click `Create account`.
+4. If Supabase email confirmation is enabled, RoleCheck opens `/site/confirm-email.html`. Check the inbox, confirm the email, then return to login.
+5. If Supabase email confirmation is disabled, Supabase may return an active session and RoleCheck can open setup immediately.
+6. Try a wrong password to confirm the login page shows `Wrong email or password.`
+7. Try an existing email during signup to confirm the create-account page shows the already-registered error.
+8. In the Chrome extension popup, configure a backend URL in Options, log out, and confirm the popup shows `Log in to scan this job`.
 
 To verify profile creation:
 
@@ -377,6 +393,16 @@ To verify profile creation:
 5. Sign up or log in again with the same user and confirm no duplicate profile row is created.
 
 If you edited `.env.local`, stop and restart `node server.js`. The server reads env vars at startup.
+
+## Profile Setup Persistence
+
+`/site/setup.html` is a four-step local prototype flow: profile details, Insert CV, job preferences, and extension setup. It saves the draft in browser `localStorage` under `rolecheck_profile_setup` and shows a visible saved/error state.
+
+Raw CV and preference fields are not written to Supabase yet. To persist them server-side, add a dedicated encrypted profile/preferences table or encrypted columns, then write only encrypted payloads from trusted backend routes. Do not store raw CV text in `public.profiles`.
+
+## Download Extension Page
+
+`/site/download-extension.html` explains the current unpacked Chrome extension install flow. RoleCheck is not presented as publicly available in the Chrome Web Store until that submission actually exists.
 
 ## Backend Contract
 
