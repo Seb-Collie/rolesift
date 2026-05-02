@@ -18,8 +18,12 @@
     activeTab: "scores",
     scanType: "full",
     error: "",
+    errorCode: "",
+    errorDetails: null,
     lastCost: null,
     lastElapsedMs: null,
+    serverUsage: null,
+    previewMode: Boolean(window.RoleCheckPreview),
     isRescan: false
   };
 
@@ -56,6 +60,7 @@
     if (response?.ok) {
       state.profile = { ...Shared.DEFAULT_PROFILE, ...(response.profile || {}) };
       state.credits = { ...Shared.DEFAULT_CREDITS, ...(response.credits || {}) };
+      state.serverUsage = response.scanAllowance || null;
     }
   }
 
@@ -146,6 +151,8 @@
       detectJob();
       if (!state.currentJob) {
         state.error = "No job detected. Highlight the job text, then scan again.";
+        state.errorCode = "NO_JOB_DETECTED";
+        state.errorDetails = null;
         state.overlayState = "error";
         state.panelOpen = true;
         render();
@@ -156,6 +163,8 @@
     state.scanType = scanType;
     state.overlayState = "scanning";
     state.error = "";
+    state.errorCode = "";
+    state.errorDetails = null;
     state.panelOpen = true;
     render();
 
@@ -168,7 +177,9 @@
 
     if (!response?.ok) {
       state.overlayState = "error";
-      state.error = response?.error || "Scan failed.";
+      state.errorCode = response?.code || "";
+      state.errorDetails = response || null;
+      state.error = scanErrorMessage(response);
       if (response?.credits) state.credits = response.credits;
       render();
       return;
@@ -180,9 +191,23 @@
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
+    state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
     render();
+  }
+
+  function scanErrorMessage(response) {
+    if (!response) return "Scan failed.";
+    if (response.code === "SCAN_LIMIT_REACHED") {
+      const allowed = response.scansAllowed === null ? "unlimited" : response.scansAllowed;
+      return `Scan limit reached on ${response.currentPlan || "free"} plan (${response.scansUsed}/${allowed}). Upgrade to continue.`;
+    }
+    if (response.code === "RATE_LIMITED") {
+      return response.error || "Too many scan attempts. Please wait before trying again.";
+    }
+    if (response.loggedOut) return "Log in to scan this job.";
+    return response.error || "Scan failed.";
   }
 
   function render() {
@@ -227,7 +252,7 @@
             </div>
           </div>
           <div class="rc-head-actions">
-            <span class="rc-credit">${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}</span>
+            <span class="rc-credit">${escapeHtml(scanAllowanceLabel())}</span>
             <button class="rc-size-btn" data-action="toggle-panel-size" aria-label="${sizeActionLabel}" title="${sizeActionLabel}">${sizeLabel}</button>
             <button class="rc-icon-btn" data-action="close-panel" aria-label="Close">x</button>
           </div>
@@ -239,6 +264,34 @@
     `;
   }
 
+  function scanAllowanceLabel() {
+    if (state.previewMode) return "Preview mode";
+    if (state.profile.backendUrl) {
+      if (state.serverUsage) {
+        return scanUsageLabel(state.serverUsage);
+      }
+      return "Server scans";
+    }
+    return `${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}`;
+  }
+
+  function scanUsageLabel(usage) {
+    if (usage.currentPlan === "free") {
+      const remaining = scansRemaining(usage);
+      if (remaining === 0) return "No free scans remaining";
+      return `${remaining} free ${remaining === 1 ? "scan" : "scans"}`;
+    }
+    if (usage.scansAllowed === null) return "Unlimited scans";
+    const remaining = scansRemaining(usage);
+    return `${remaining} credits remaining`;
+  }
+
+  function scansRemaining(usage) {
+    if (!usage || usage.scansAllowed === null) return null;
+    if (Number.isFinite(usage.scansRemaining)) return Math.max(0, usage.scansRemaining);
+    return Math.max(0, Number(usage.scansAllowed || 0) - Number(usage.scansUsed || 0));
+  }
+
   function renderPanelBody() {
     if (state.overlayState === "scanning") {
       return `<div class="rc-empty"><span class="rc-spinner"></span><p>Analysing job posting...</p></div>`;
@@ -248,7 +301,8 @@
       return `
         <div class="rc-alert">
           <strong>${escapeHtml(state.error || "Something went wrong.")}</strong>
-          <p>Try selected-text scan or open the options page to check your credit/profile settings.</p>
+          <p>${escapeHtml(errorHelpText())}</p>
+          ${renderErrorAction()}
         </div>
         ${renderScanControls()}
       `;
@@ -270,8 +324,30 @@
       ${renderTabs()}
       ${renderTabContent()}
       ${renderScanControls()}
-      <p class="rc-meta">${escapeHtml(state.scanType)} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : ""}</p>
+      <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
     `;
+  }
+
+  function errorHelpText() {
+    if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side scan allowance is used up. Local settings cannot override this.";
+    if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
+    if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
+    return "Try selected-text scan or open the options page to check your backend login and profile settings.";
+  }
+
+  function renderErrorAction() {
+    if (state.errorCode !== "SCAN_LIMIT_REACHED") return "";
+    const upgradeUrl = state.errorDetails?.upgradeUrl || "/pricing";
+    return `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="${escapeHtml(upgradeUrl)}">View plans</button>`;
+  }
+
+  function resultMetaText() {
+    const elapsed = state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : "";
+    if (state.previewMode) return `${state.scanType} preview scan · no credits used${elapsed}`;
+    if (state.serverUsage) {
+      return `${state.scanType} scan · ${state.serverUsage.currentPlan} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
+    }
+    return `${state.scanType} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${elapsed}`;
   }
 
   function renderVerdict() {
@@ -409,6 +485,8 @@
       ["full", "Full + CV", Shared.SCAN_COSTS.full],
       ["deep", "Deep", Shared.SCAN_COSTS.deep]
     ];
+    const usesBackend = Boolean(state.profile.backendUrl);
+    const noFreeScans = usesBackend && state.serverUsage?.currentPlan === "free" && scansRemaining(state.serverUsage) === 0;
     const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
     const isRescan = Boolean(
       state.result &&
@@ -420,21 +498,39 @@
 
     return `
       <div class="rc-scan-controls">
+        ${noFreeScans ? `
+          <div class="rc-limit-inline">
+            <strong>No free scans remaining</strong>
+            <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/pricing">View plans</button>
+          </div>
+        ` : ""}
         <div class="rc-scan-types">
           ${options.map(([type, label, cost]) => {
             const typeCost = state.result && activeHash === state.resultJobHash && type === state.resultScanType
               ? Shared.RESCAN_COST
               : cost;
             return `
-            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}">
-              <span>${label}</span><small>${typeCost} credits</small>
+            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${noFreeScans ? "disabled" : ""}>
+              <span>${label}</span><small>${scanCostLabel(typeCost, usesBackend)}</small>
             </button>
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan">${isRescan ? "Re-scan" : "Scan this job"} · ${buttonCost} credits</button>
+        <button class="rc-primary" data-action="scan" ${noFreeScans ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost, usesBackend)}</button>
       </div>
     `;
+  }
+
+  function scanCostLabel(typeCost, usesBackend) {
+    if (state.previewMode) return "No credits";
+    if (usesBackend) return "Server scans";
+    return `${typeCost} credits`;
+  }
+
+  function primaryScanCostLabel(buttonCost, usesBackend) {
+    if (state.previewMode) return "";
+    if (usesBackend) return "";
+    return ` · ${buttonCost} credits`;
   }
 
   app.addEventListener("click", (event) => {
@@ -459,7 +555,25 @@
       render();
     }
     if (action === "scan") {
+      if (state.profile.backendUrl && state.serverUsage?.currentPlan === "free" && scansRemaining(state.serverUsage) === 0) {
+        state.overlayState = "error";
+        state.errorCode = "SCAN_LIMIT_REACHED";
+        state.errorDetails = {
+          code: "SCAN_LIMIT_REACHED",
+          currentPlan: "free",
+          scansUsed: state.serverUsage.scansUsed || state.serverUsage.scansAllowed,
+          scansAllowed: state.serverUsage.scansAllowed,
+          scansRemaining: 0,
+          upgradeUrl: "/pricing"
+        };
+        state.error = "No free scans remaining. View plans to continue.";
+        render();
+        return;
+      }
       runScan(state.scanType);
+    }
+    if (action === "open-upgrade") {
+      openUpgradePage(target.dataset.upgradeUrl || "/pricing");
     }
     if (scanType) {
       state.scanType = scanType;
@@ -517,6 +631,14 @@
     }
   }
 
+  function openUpgradePage(path) {
+    const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
+    const targetUrl = backendUrl
+      ? `${backendUrl}${path === "/pricing" ? "/site/index.html#pricing" : path}`
+      : path;
+    window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
   function panelPositionStyle() {
     if (!state.panelPosition) return "";
     return `left:${state.panelPosition.left}px; top:${state.panelPosition.top}px; right:auto; bottom:auto;`;
@@ -557,7 +679,7 @@
   async function previewMessage(message) {
     const key = "rolecheck_preview_state";
     const saved = JSON.parse(localStorage.getItem(key) || "{}");
-    const credits = saved.credits || { remaining: 47, totalUsed: 0, lastReset: Date.now(), plan: "pro" };
+    const credits = { remaining: "∞", totalUsed: 0, lastReset: Date.now(), plan: "preview" };
     const profile = saved.profile || { ...Shared.DEFAULT_PROFILE, cvText: "Senior frontend engineer with React, TypeScript, testing, accessibility, and product experience." };
     const cache = saved.cache || {};
 
@@ -565,14 +687,11 @@
     if (message.type === "SCAN_JOB") {
       const hash = Shared.computeJobHash(message.job);
       const isRescan = Boolean(cache[hash] && cache[hash].scanType === message.scanType);
-      const cost = Shared.getScanCost(message.scanType, isRescan);
-      if (credits.remaining < cost) return { ok: false, error: "Not enough credits.", credits };
       const result = isRescan ? cache[hash].result : Shared.createMockAnalysis(message.job, profile, message.scanType);
-      const nextCredits = { ...credits, remaining: credits.remaining - cost, totalUsed: credits.totalUsed + cost };
       cache[hash] = { result, scanType: message.scanType, cachedAt: Date.now() };
-      localStorage.setItem(key, JSON.stringify({ credits: nextCredits, profile, cache }));
+      localStorage.setItem(key, JSON.stringify({ profile, cache }));
       await new Promise((resolve) => setTimeout(resolve, 900));
-      return { ok: true, result, credits: nextCredits, cost, isRescan, elapsedMs: 1900 };
+      return { ok: true, result, credits, cost: 0, isRescan, elapsedMs: 1900, previewMode: true };
     }
     return { ok: false, error: "Preview message not implemented." };
   }
@@ -685,10 +804,14 @@
       .rc-deep-dive p { margin: 5px 0 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-alert { border: 1px solid #fecaca; background: #fff5f5; border-radius: 12px; padding: 12px; color: #991b1b; font-size: 12px; line-height: 1.45; }
       .rc-alert p { margin: 6px 0 0; color: #7f1d1d; }
+      .rc-secondary-action { margin-top: 10px; min-height: 32px; border: 1px solid #fecaca; border-radius: 7px; background: #fff; color: #991b1b; padding: 0 11px; font-weight: 900; cursor: pointer; }
+      .rc-secondary-action:hover { border-color: #991b1b; }
       .rc-scan-controls { margin-top: 14px; }
+      .rc-limit-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-bottom: 9px; border: 1px solid #fecaca; border-radius: 9px; background: #fff5f5; color: #991b1b; font-size: 12px; }
       .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
       .rc-scan-types button { border: 1px solid #dce3ec; background: #fff; border-radius: 7px; padding: 9px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
       .rc-scan-types button.active { background: #111827; border-color: #111827; color: #fff; }
+      .rc-scan-types button:disabled, .rc-primary:disabled { opacity: .5; cursor: not-allowed; }
       .rc-scan-types span { font-size: 12px; font-weight: 800; }
       .rc-scan-types small { font-size: 10px; opacity: .78; }
       .rc-primary { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; }

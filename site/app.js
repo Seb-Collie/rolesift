@@ -533,10 +533,11 @@
   }
 
   function authSuccessMessage(action, result) {
-    if (action === "signup" && !result?.access_token) return "Account created. Check your email to confirm it, then log in.";
+    if (result?.profileStatus?.reason === "email_confirmation_required_profile_pending") return "Account created. Check your email, then log in so RoleCheck can finish creating your profile.";
     if (result?.profileStatus?.reason === "profiles_table_missing") return "Account ready. TODO: apply the Supabase profiles migration.";
     if (result?.profileStatus?.reason === "profile_rls_rejected") return `Account ready. Profile row was blocked by RLS: ${result.profileStatus.minimalFix}`;
     if (result?.profileStatus?.reason === "profile_create_failed") return `Account ready. Profile row was not created: ${result.profileStatus.minimalFix}`;
+    if (action === "signup" && !result?.access_token) return "Account created. Check your email to confirm it, then log in.";
     if (action === "signup") return "Account created. Opening your dashboard...";
     return "Logged in. Opening your dashboard...";
   }

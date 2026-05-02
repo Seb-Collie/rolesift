@@ -7,6 +7,7 @@ loadEnvLocal();
 
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAuthRoute } = require("./api/auth-routes");
+const { handleScanAllowance } = require("./api/scan-allowance");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
 
 logStartupEnvStatus();
@@ -19,6 +20,11 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/scan-allowance") {
+    await handleScanAllowance(req, res);
     return;
   }
 

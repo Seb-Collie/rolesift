@@ -26,6 +26,7 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 - Student insights dashboard at `site/dashboard.html`.
 - Developer/admin preview dashboard at `site/developer-dashboard.html`.
 - Preview sandbox at `preview/index.html`.
+- Preview scans use fixed local/mock analyses and do not spend credits, scan allowance, or API calls.
 
 ## File Structure
 
@@ -37,11 +38,14 @@ rolecheck-extension/
   api/
     analyze-job.js
     auth-routes.js
+    scan-allowance.js
+    scan-access.js
     supabase-auth.js
     supabase-db.js
   supabase/
     migrations/
       20260501000000_create_rolecheck_user_data.sql
+      20260502000000_profile_creation_notes.sql
   site/
     index.html
     setup.html
@@ -123,6 +127,7 @@ POST http://127.0.0.1:4173/api/auth/login
 POST http://127.0.0.1:4173/api/auth/logout
 POST http://127.0.0.1:4173/api/auth/refresh
 POST http://127.0.0.1:4173/api/analyze-job
+GET  http://127.0.0.1:4173/api/scan-allowance
 GET  http://127.0.0.1:4173/api/supabase-config
 ```
 
@@ -164,10 +169,11 @@ Do not treat this as full production authorization yet. The RLS migration below 
 
 ## Supabase Database Schema And RLS
 
-The project now includes a manual Supabase migration at:
+The project includes manual Supabase migrations at:
 
 ```text
 supabase/migrations/20260501000000_create_rolecheck_user_data.sql
+supabase/migrations/20260502000000_profile_creation_notes.sql
 ```
 
 It creates these privacy-sensitive user-data tables:
@@ -182,6 +188,8 @@ consent_records
 ```
 
 RLS is enabled on every table. Authenticated users can only access rows where `auth.uid() = user_id`. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, or consent records.
+
+Profile creation is handled at the app/API level after signup, login, and app load with the logged-in user's access token. This keeps profile inserts under RLS, so `profiles.user_id` must equal `auth.uid()`. Do not create a trigger on `auth.users` for this MVP; Supabase hosted projects may reject that with `must be owner of relation users`.
 
 Subscription rows are readable by the owning user, but there are no authenticated insert/update/delete policies for `subscriptions`. Future Stripe webhook or trusted server-side subscription logic should run only on the backend and use server-only credentials. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the website, extension, popup, options page, or content script.
 
@@ -198,9 +206,10 @@ Option A, Supabase SQL Editor:
 
 1. Open your Supabase project.
 2. Go to SQL Editor.
-3. Paste the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
-4. Run the SQL.
-5. Confirm RLS is enabled for all six tables in Table Editor.
+3. Paste and run the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
+4. Do not run any `auth.users` trigger SQL for this MVP.
+5. Confirm RLS is enabled for all six user-data tables in Table Editor.
+6. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
 
 Option B, Supabase CLI if you have it configured:
 
@@ -300,7 +309,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 - Setup/profile page loads at `/site/setup.html`.
 - Extension sandbox loads at `/preview/index.html`.
 - RoleCheck pill opens in the sandbox.
-- Full + CV scan returns a mock result and deducts credits.
+- Preview Full + CV scan returns a mock result without deducting credits.
 - Options page saves profile/CV locally.
 - Popup opens from the Chrome toolbar after loading unpacked.
 - Selected-text scan appears in the right-click menu on normal pages.
@@ -325,11 +334,19 @@ Test flow:
 
 1. Enter a valid email and a password of at least 8 characters.
 2. Click `Create account`.
-3. If Supabase email confirmation is disabled, the app creates the session, attempts to create a `profiles` row, and opens the dashboard.
-4. If email confirmation is enabled, check the email inbox, confirm the email, then return to the login page and log in.
+3. If Supabase email confirmation is disabled, the app creates the session, ensures a `profiles` row exists through the RLS-backed auth proxy/browser fallback, and opens the dashboard.
+4. If email confirmation is enabled, check the email inbox, confirm the email, then return to the login page and log in. The login/app-load fallback will create the profile row once the user has a valid session.
 5. Try a wrong password to confirm the login page shows `Wrong email or password.`
 6. Try an existing email during signup to confirm the login page shows the already-registered error.
 7. In the Chrome extension popup, configure a backend URL in Options, log out, and confirm the popup shows `Log in to scan this job`.
+
+To verify profile creation:
+
+1. In Supabase, open Authentication -> Users and copy the test user's id.
+2. Open Table Editor -> `public.profiles`.
+3. Confirm there is one row where `user_id` equals the Auth user id.
+4. Confirm `email` matches the Auth user email and `plan` is `free`.
+5. Sign up or log in again with the same user and confirm no duplicate profile row is created.
 
 If you edited `.env.local`, stop and restart `node server.js`. The server reads env vars at startup.
 
@@ -374,39 +391,39 @@ Expected response shape:
 
 ```json
 {
-  "overallVerdict": "apply",
-  "overallScore": 84,
-  "confidence": "medium",
-  "summary": "Short verdict.",
-  "scores": {
-    "cvFit": 79,
-    "salaryRealism": 88,
-    "contractClarity": 82,
-    "scamRisk": 95,
-    "careerValue": 80,
-    "commuteFlexibility": 86,
-    "roleExpectationClarity": 78
-  },
-  "flags": [],
-  "positiveSignals": [],
-  "missingInformation": [],
-  "questionsToAsk": [],
-  "cvFitNotes": {
-    "matchedSkills": [],
-    "missingSkills": [],
-    "seniorityAssessment": "",
-    "applicationAdvice": ""
-  },
-  "deepDive": {
-    "expectationAudit": [],
-    "careerValueRead": [],
-    "riskReview": [],
-    "applicationStrategy": [],
-    "pricing": {
-      "estimatedBackendCost": "$0.08-$0.25 per deep scan",
-      "consumerCreditCharge": "10 credits",
-      "profitabilityNote": "Keep backend cost below about $0.12-$0.15, or charge 12-15 credits."
+  "ok": true,
+  "result": {
+    "fitScore": 84,
+    "riskScore": 12,
+    "decision": "Apply",
+    "overallVerdict": "apply",
+    "overallScore": 84,
+    "confidence": "medium",
+    "summary": "Short verdict.",
+    "scores": {
+      "cvFit": 79,
+      "salaryRealism": 88,
+      "contractClarity": 82,
+      "scamRisk": 95,
+      "careerValue": 80,
+      "commuteFlexibility": 86,
+      "roleExpectationClarity": 78
+    },
+    "flags": [],
+    "positiveSignals": [],
+    "missingInformation": [],
+    "questionsToAsk": [],
+    "cvFitNotes": {
+      "matchedSkills": [],
+      "missingSkills": [],
+      "seniorityAssessment": "",
+      "applicationAdvice": ""
     }
+  },
+  "usage": {
+    "currentPlan": "free",
+    "scansUsed": 1,
+    "scansAllowed": 3
   }
 }
 ```
@@ -420,6 +437,20 @@ Expected response shape:
 - Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
+- Before parsing scan input or calling OpenAI, `/api/analyze-job` checks scan allowance through `api/scan-access.js`.
+- `/api/scan-allowance` returns the authenticated user's current server-side allowance for extension UI display.
+- Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
+- Server scan limits are:
+  - `free`: 3 successful scans lifetime.
+  - `basic`: 35 successful scans per calendar month.
+  - `standard`: 80 successful scans per calendar month.
+  - `pro`: unlimited normal usage, still subject to anti-abuse rate limits.
+- Successful scans are counted from `public.usage_events` rows where `event_type = 'scan_completed'`.
+- A `scan_completed` usage event is inserted only after a successful placeholder/model analysis result.
+- Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
+- Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
+- Free users are shown allowance as `3 free scans`, then `2 free scans`, then `1 free scan`, then `No free scans remaining` with a link to `site/index.html#pricing`.
+- Higher plans continue to show a numeric remaining allowance in the extension UI.
 - If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
 - The route validates `jobDescription`, `cvText`, and `scanType`.
 - The route does not log job descriptions or CV text.
@@ -469,20 +500,64 @@ curl -i http://127.0.0.1:4173/api/analyze-job \
   -d '{"jobDescription":"This should be blocked before body parsing because no Authorization header is present.","scanType":"quick"}'
 ```
 
+### Manual Scan-Limit Test Plan
+
+Test A, logged-out user:
+
+1. Log out of the site and extension.
+2. Try to scan with a backend URL configured.
+3. Confirm the request returns `401`.
+4. Confirm no `usage_events` row is created.
+
+Test B, free user allowance:
+
+1. Create or log in as a user whose `public.profiles.plan` is `free`.
+2. Run scan 1 and confirm success.
+3. Confirm `usage_events` has 1 `scan_completed` row for that user.
+4. Run scans 2 and 3 and confirm the count reaches 3.
+5. Run scan 4 and confirm the response has `error = "SCAN_LIMIT_REACHED"`.
+6. Confirm the count remains 3.
+
+Test C, failed scan does not consume usage:
+
+1. Send an authenticated request with an empty or very short `jobDescription`.
+2. Confirm the request is rejected.
+3. Confirm no new `scan_completed` event is inserted.
+
+Test D, plan source:
+
+1. Keep `public.profiles.plan = free`.
+2. Send a request body that includes any frontend value such as `"plan": "pro"`.
+3. Confirm the backend still applies the `free` limit because it reads from `public.profiles.plan`.
+
+Test E, rate limit:
+
+1. Trigger more than 5 authenticated scan attempts within one minute.
+2. Confirm the response has `error = "RATE_LIMITED"`.
+3. Confirm rate-limited attempts do not create `usage_events` rows.
+
+Test F, preview sandbox:
+
+1. Open `/preview/index.html` while logged out.
+2. Run Quick, Full, and Deep scans repeatedly.
+3. Confirm the overlay says preview/no credits and no `usage_events` rows are created.
+
 ## Privacy Note
 
 CV text and preferences are stored in `chrome.storage.local`. If no backend URL is configured, scans are mocked locally. If a backend URL is configured, job data and the profile fields needed for the chosen scan may be sent to that backend. Do not claim "CV never leaves the browser" once a real backend is enabled unless CV matching is performed fully on-device.
 
 ## Credits And Tester Access
 
-Credits in this MVP are not purchased or issued by a payment provider. They are local counters stored in `chrome.storage.local` under `rolecheck_credits`, with the available amount coming from `PLAN_LIMITS` in `src/lib/shared.js`.
+Credits in this MVP are not purchased or issued by a payment provider. Offline/mock scans still use local counters stored in `chrome.storage.local` under `rolecheck_credits`, with the available amount coming from `PLAN_LIMITS` in `src/lib/shared.js`.
 
-The public website now markets subscriptions as scans rather than credits:
+Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from `public.profiles.plan` and `public.usage_events`.
 
-- Free: 8 scans lifetime.
-- Starter: 10 scans weekly.
-- Pro: 20 scans weekly.
-- Graduate Sprint: 40 scans weekly.
+Current backend scan plans are:
+
+- Free: 3 successful scans lifetime.
+- Basic: 35 successful scans monthly.
+- Standard: 80 successful scans monthly.
+- Pro: unlimited normal usage, still subject to rate limits.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 

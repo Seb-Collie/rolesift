@@ -16,12 +16,34 @@
       body: JSON.stringify(payload)
     });
 
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(`Analysis API failed with ${response.status}`);
+      const error = new Error(formatAnalysisError(data, response.status));
+      error.statusCode = response.status;
+      error.code = data.error || "ANALYSIS_API_FAILED";
+      error.details = data;
+      throw error;
     }
 
-    const data = await response.json();
-    return data.result || data;
+    const result = data.result || data;
+    if (data.usage && result && typeof result === "object") result.serverUsage = data.usage;
+    return result;
+  }
+
+  async function getScanAllowance(backendUrl, accessToken = "") {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return null;
+
+    const response = await fetch(`${baseUrl}/api/scan-allowance`, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${accessToken}`
+      }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return null;
+    return data;
   }
 
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {
@@ -65,5 +87,15 @@
     };
   }
 
-  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload };
+  function formatAnalysisError(data, status) {
+    if (data?.error === "SCAN_LIMIT_REACHED") {
+      const allowed = data.scansAllowed === null ? "unlimited" : data.scansAllowed;
+      return `Scan limit reached on ${data.currentPlan || "free"} plan (${data.scansUsed}/${allowed}). Upgrade to continue.`;
+    }
+    if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
+    if (status === 401) return "Log in to RoleCheck before running backend scans.";
+    return data?.message || data?.error || `Analysis API failed with ${status}`;
+  }
+
+  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload, getScanAllowance };
 })();

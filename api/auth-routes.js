@@ -87,10 +87,15 @@ async function proxyAuthRequest(req, action, body) {
     throw error;
   }
 
-  if ((action === "signup" || action === "login") && data.access_token) {
-    data.profileStatus = await createProfileIfPossible(config, data);
+  if ((action === "signup" || action === "login" || action === "refresh") && data.access_token && data.user) {
+    data.profileStatus = await createUserProfileIfMissing(config, data.user, data.access_token);
   } else if (action === "signup") {
-    data.profileStatus = { ok: false, skipped: true, reason: "email_confirmation_required" };
+    data.profileStatus = {
+      ok: false,
+      skipped: true,
+      reason: "email_confirmation_required_profile_pending",
+      minimalFix: "Confirm the email and log in so the RLS-backed profile insert can run."
+    };
   }
 
   return { ok: true, ...data };
@@ -105,23 +110,25 @@ function validateCredentials(body) {
   return { email, password };
 }
 
-async function createProfileIfPossible(config, data) {
-  if (!data?.access_token || !data?.user?.id) return { ok: false, skipped: true, reason: "missing_user_session" };
+async function createUserProfileIfMissing(config, user, accessToken) {
+  if (!accessToken || !user?.id) return { ok: false, skipped: true, reason: "missing_user_session" };
 
   try {
     const baseUrl = config.url.replace(/\/$/, "");
     const headers = {
       "apikey": config.anonKey,
-      "Authorization": `Bearer ${data.access_token}`,
+      "Authorization": `Bearer ${accessToken}`,
       "Accept": "application/json",
       "Content-Type": "application/json"
     };
 
-    const existing = await fetch(`${baseUrl}/rest/v1/profiles?user_id=eq.${encodeURIComponent(data.user.id)}&select=id&limit=1`, {
+    const existing = await fetch(`${baseUrl}/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,email,plan&limit=1`, {
       headers
     });
     const existingData = await existing.json().catch(() => []);
-    if (existing.ok && Array.isArray(existingData) && existingData.length) return { ok: true, created: false };
+    if (existing.ok && Array.isArray(existingData) && existingData.length) {
+      return { ok: true, created: false, profile: sanitizeProfile(existingData[0]) };
+    }
     if (!existing.ok && isMissingProfileTable(existingData, existing.status)) {
       return { ok: false, skipped: true, reason: "profiles_table_missing" };
     }
@@ -134,13 +141,23 @@ async function createProfileIfPossible(config, data) {
         "Prefer": "return=minimal"
       },
       body: JSON.stringify({
-        user_id: data.user.id,
-        email: data.user.email || "",
+        user_id: user.id,
+        email: user.email || "",
         plan: "free"
       })
     });
     const createdData = await created.json().catch(() => ({}));
-    if (created.ok || created.status === 409) return { ok: true, created: created.ok };
+    if (created.ok) return { ok: true, created: true };
+    if (created.status === 409) {
+      const afterConflict = await fetch(`${baseUrl}/rest/v1/profiles?user_id=eq.${encodeURIComponent(user.id)}&select=id,user_id,email,plan&limit=1`, {
+        headers
+      });
+      const afterConflictData = await afterConflict.json().catch(() => []);
+      if (afterConflict.ok && Array.isArray(afterConflictData) && afterConflictData.length) {
+        return { ok: true, created: false, profile: sanitizeProfile(afterConflictData[0]) };
+      }
+      return { ok: true, created: false };
+    }
     if (isMissingProfileTable(createdData, created.status)) {
       return { ok: false, skipped: true, reason: "profiles_table_missing" };
     }
@@ -154,6 +171,16 @@ async function createProfileIfPossible(config, data) {
       minimalFix: "Check that the Supabase migration has been applied and that the profiles table allows authenticated users to insert their own user_id."
     };
   }
+}
+
+function sanitizeProfile(profile) {
+  if (!profile || typeof profile !== "object") return null;
+  return {
+    id: profile.id || "",
+    user_id: profile.user_id || "",
+    email: profile.email || "",
+    plan: profile.plan || "free"
+  };
 }
 
 function isMissingProfileTable(data, statusCode) {
@@ -261,4 +288,4 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleAuthRoute };
+module.exports = { handleAuthRoute, createUserProfileIfMissing };

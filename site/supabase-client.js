@@ -1,5 +1,6 @@
 (function () {
   const SESSION_KEY = "rolecheck_supabase_session";
+  const PROFILE_STATUS_KEY = "rolecheck_profile_status";
   let configPromise = null;
 
   function normalizeBaseUrl() {
@@ -57,6 +58,7 @@
     });
     if (data.access_token) {
       saveSession(data);
+      data.profileStatus = data.profileStatus?.ok ? data.profileStatus : await ensureProfileForSession(data);
     } else {
       data.profileStatus = data.profileStatus || { ok: false, skipped: true, reason: "email_confirmation_required" };
     }
@@ -70,6 +72,7 @@
       body: JSON.stringify({ email, password })
     });
     saveSession(data);
+    data.profileStatus = data.profileStatus?.ok ? data.profileStatus : await ensureProfileForSession(data);
     return data;
   }
 
@@ -115,7 +118,20 @@
     const token = await getAccessToken();
     if (!token) return null;
     const session = getSession();
+    await ensureProfileForSession(session);
     return session?.user || null;
+  }
+
+  async function ensureProfileForSession(session) {
+    if (!session?.access_token || !session?.user?.id) {
+      return { ok: false, skipped: true, reason: "missing_user_session" };
+    }
+    const profileStatus = await createUserProfileIfMissing(session.user, session.access_token);
+    localStorage.setItem(PROFILE_STATUS_KEY, JSON.stringify({
+      ...profileStatus,
+      checkedAt: Date.now()
+    }));
+    return profileStatus;
   }
 
   async function localAuthFetch(path, options = {}) {
@@ -163,7 +179,15 @@
         return { ok: false, skipped: true, reason: "profiles_table_missing" };
       }
       if (error.statusCode === 409) return { ok: true, created: false };
-      return { ok: false, skipped: true, reason: "profile_create_failed" };
+      return {
+        ok: false,
+        skipped: true,
+        reason: isRlsProfileError(error) ? "profile_rls_rejected" : "profile_create_failed",
+        cause: error.message || "Profile creation failed.",
+        minimalFix: isRlsProfileError(error)
+          ? "Apply the profiles RLS policies so authenticated users can insert rows where user_id equals auth.uid()."
+          : "Check that the profiles table exists and the base RLS migration has been applied."
+      };
     }
   }
 
@@ -215,6 +239,7 @@
 
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(PROFILE_STATUS_KEY);
   }
 
   async function requireAuth(redirectTo = "login.html") {
@@ -261,6 +286,14 @@
     const message = String(error?.message || "").toLowerCase();
     return error?.statusCode === 404 ||
       message.includes("profiles") && (message.includes("not found") || message.includes("does not exist"));
+  }
+
+  function isRlsProfileError(error) {
+    const message = String(error?.message || "").toLowerCase();
+    return error?.statusCode === 401 ||
+      error?.statusCode === 403 ||
+      message.includes("row-level security") ||
+      message.includes("permission denied");
   }
 
   window.RoleCheckAuth = {

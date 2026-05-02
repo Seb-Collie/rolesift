@@ -2,7 +2,12 @@ const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MAX_CV_TEXT_CHARS = 45_000;
 const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "deep"]);
-const { requireSupabaseUser } = require("./supabase-auth");
+const {
+  canRunScan,
+  checkScanRateLimit,
+  getAuthenticatedUser,
+  recordSuccessfulScan
+} = require("./scan-access");
 
 function setCorsHeaders(req, res) {
   const origin = req.headers.origin || "";
@@ -12,7 +17,7 @@ function setCorsHeaders(req, res) {
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
@@ -31,19 +36,69 @@ async function handleAnalyzeJob(req, res) {
   }
 
   try {
-    await requireSupabaseUser(req);
+    const user = await getAuthenticatedUser(req);
+    const allowance = await canRunScan(user.id, user.accessToken);
+    if (!allowance.allowed) {
+      sendJson(res, 402, scanLimitPayload(allowance));
+      return;
+    }
+
+    const rateLimit = checkScanRateLimit(user.id);
+    if (!rateLimit.allowed) {
+      sendJson(res, 429, {
+        ok: false,
+        error: "RATE_LIMITED",
+        message: "Too many scan attempts. Please wait before trying again.",
+        retryAfterSeconds: rateLimit.retryAfterSeconds
+      });
+      return;
+    }
+
     const rawBody = await readRequestBody(req);
     const payload = parseJsonBody(rawBody);
     const input = validateAnalysisPayload(payload);
     const result = await analyzeJobServerSide(input);
-    sendJson(res, 200, result);
+    await recordSuccessfulScan(user.id, user.accessToken);
+    sendJson(res, 200, {
+      ok: true,
+      result,
+      usage: usageAfterSuccessfulScan(allowance)
+    });
   } catch (error) {
     const status = Number(error.statusCode || 500);
     sendJson(res, status, {
       ok: false,
-      error: status >= 500 ? "Analysis service error." : error.message
+      error: status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED",
+      message: status >= 500 ? "Analysis service error." : error.message
     });
   }
+}
+
+function scanLimitPayload(allowance) {
+  return {
+    ok: false,
+    error: "SCAN_LIMIT_REACHED",
+    currentPlan: allowance.currentPlan,
+    scansUsed: allowance.scansUsed,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: scansRemaining(allowance),
+    upgradeUrl: "/pricing"
+  };
+}
+
+function usageAfterSuccessfulScan(allowance) {
+  return {
+    currentPlan: allowance.currentPlan,
+    scansUsed: allowance.scansUsed + 1,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: allowance.scansAllowed === null ? null : Math.max(0, allowance.scansAllowed - allowance.scansUsed - 1),
+    period: allowance.scansAllowed === null ? "unlimited" : undefined
+  };
+}
+
+function scansRemaining(allowance) {
+  if (allowance.scansAllowed === null) return null;
+  return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
 }
 
 async function analyzeJobServerSide(input) {
@@ -297,16 +352,22 @@ function buildPlaceholderAnalysis(input, source) {
 
 function normalizeAnalysisResult(result, source) {
   const safeResult = result && typeof result === "object" ? result : {};
+  const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
+  const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
+  const scamSafety = clampNumber(safeResult.scores?.scamRisk ?? (100 - clampNumber(safeResult.riskScore, 0, 100, 50)), 0, 100, 50);
   return {
-    overallVerdict: oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], "maybe"),
-    overallScore: clampNumber(safeResult.overallScore, 0, 100, 50),
+    fitScore: overallScore,
+    riskScore: clampNumber(safeResult.riskScore ?? (100 - scamSafety), 0, 100, 50),
+    decision: verdictToDecision(overallVerdict),
+    overallVerdict,
+    overallScore,
     confidence: oneOf(safeResult.confidence, ["low", "medium", "high"], "low"),
     summary: cleanText(safeResult.summary || "Analysis completed."),
     scores: {
       cvFit: clampNumber(safeResult.scores?.cvFit, 0, 100, 50),
       salaryRealism: clampNumber(safeResult.scores?.salaryRealism, 0, 100, 50),
       contractClarity: clampNumber(safeResult.scores?.contractClarity, 0, 100, 50),
-      scamRisk: clampNumber(safeResult.scores?.scamRisk, 0, 100, 50),
+      scamRisk: scamSafety,
       careerValue: clampNumber(safeResult.scores?.careerValue, 0, 100, 50),
       commuteFlexibility: clampNumber(safeResult.scores?.commuteFlexibility, 0, 100, 50),
       roleExpectationClarity: clampNumber(safeResult.scores?.roleExpectationClarity, 0, 100, 50)
@@ -321,9 +382,35 @@ function normalizeAnalysisResult(result, source) {
       seniorityAssessment: cleanText(safeResult.cvFitNotes?.seniorityAssessment || ""),
       applicationAdvice: cleanText(safeResult.cvFitNotes?.applicationAdvice || "")
     },
+    matchedStrengths: arrayOfText(safeResult.matchedStrengths, 12),
+    cvGaps: arrayOfText(safeResult.cvGaps, 12),
+    jobRedFlags: arrayOfText(safeResult.jobRedFlags, 12),
+    companyConcerns: arrayOfText(safeResult.companyConcerns, 12),
+    hiddenDangers: arrayOfText(safeResult.hiddenDangers, 12),
+    likelyApplicationProcess: arrayOfText(safeResult.likelyApplicationProcess, 12),
+    applicationStrategy: arrayOfText(safeResult.applicationStrategy, 12),
+    tailoredOutreachMessage: cleanText(safeResult.tailoredOutreachMessage || ""),
+    interviewPrep: arrayOfText(safeResult.interviewPrep, 12),
+    finalRecommendation: cleanText(safeResult.finalRecommendation || ""),
     deepDive: safeResult.deepDive || null,
     analysisSource: source
   };
+}
+
+function decisionToVerdict(decision) {
+  const cleanDecision = String(decision || "").trim().toLowerCase();
+  if (cleanDecision === "yes" || cleanDecision === "apply") return "apply";
+  if (cleanDecision === "no" || cleanDecision === "skip") return "skip";
+  return "maybe";
+}
+
+function verdictToDecision(verdict) {
+  return {
+    apply: "Apply",
+    maybe: "Maybe",
+    skip: "Skip",
+    high_risk: "Skip"
+  }[verdict] || "Maybe";
 }
 
 function analysisShape() {

@@ -1,0 +1,202 @@
+const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
+
+const PLAN_LIMITS = {
+  free: { scansAllowed: 3, window: "lifetime" },
+  basic: { scansAllowed: 35, window: "month" },
+  standard: { scansAllowed: 80, window: "month" },
+  pro: { scansAllowed: null, window: "month" }
+};
+
+const RATE_LIMITS = [
+  { windowMs: 60_000, maxAttempts: 5 },
+  { windowMs: 60 * 60_000, maxAttempts: 30 }
+];
+
+const scanAttemptsByUser = new Map();
+
+async function getAuthenticatedUser(req) {
+  const accessToken = extractBearerToken(req);
+  const user = await requireSupabaseUser(req);
+  return {
+    id: user.id,
+    email: user.email || "",
+    accessToken
+  };
+}
+
+async function getUserPlan(userId, accessToken) {
+  const rows = await supabaseRest(accessToken, `profiles?user_id=eq.${encodeValue(userId)}&select=plan&limit=1`);
+  const plan = normalizePlan(rows[0]?.plan || "free");
+  return plan;
+}
+
+async function getScanUsage(userId, plan, accessToken) {
+  const normalizedPlan = normalizePlan(plan);
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    event_type: "eq.scan_completed",
+    select: "id"
+  });
+
+  if (PLAN_LIMITS[normalizedPlan].window === "month") {
+    const { start, end } = getCurrentMonthWindow();
+    query.set("created_at", `gte.${start}`);
+    query.append("created_at", `lt.${end}`);
+  }
+
+  const { count, rows } = await supabaseRestWithCount(accessToken, `usage_events?${query.toString()}`);
+  return Number.isFinite(count) ? count : rows.length;
+}
+
+async function canRunScan(userId, accessToken) {
+  const currentPlan = await getUserPlan(userId, accessToken);
+  const scansUsed = await getScanUsage(userId, currentPlan, accessToken);
+  const scansAllowed = PLAN_LIMITS[currentPlan].scansAllowed;
+
+  if (scansAllowed === null) {
+    return { allowed: true, currentPlan, scansUsed, scansAllowed: null };
+  }
+
+  if (scansUsed >= scansAllowed) {
+    return {
+      allowed: false,
+      currentPlan,
+      scansUsed,
+      scansAllowed,
+      reason: "SCAN_LIMIT_REACHED"
+    };
+  }
+
+  return { allowed: true, currentPlan, scansUsed, scansAllowed };
+}
+
+async function recordSuccessfulScan(userId, accessToken, scanId = null) {
+  const payload = {
+    user_id: userId,
+    event_type: "scan_completed",
+    scan_id: scanId || null
+  };
+  const rows = await supabaseRest(accessToken, "usage_events", {
+    method: "POST",
+    prefer: "return=representation",
+    body: payload
+  });
+  return rows[0] || null;
+}
+
+function checkScanRateLimit(userId) {
+  const now = Date.now();
+  const existing = scanAttemptsByUser.get(userId) || [];
+  const retained = existing.filter((timestamp) => now - timestamp < RATE_LIMITS[RATE_LIMITS.length - 1].windowMs);
+
+  for (const limit of RATE_LIMITS) {
+    const attempts = retained.filter((timestamp) => now - timestamp < limit.windowMs).length;
+    if (attempts >= limit.maxAttempts) {
+      scanAttemptsByUser.set(userId, retained);
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((limit.windowMs - (now - retained[0])) / 1000))
+      };
+    }
+  }
+
+  retained.push(now);
+  scanAttemptsByUser.set(userId, retained);
+  return { allowed: true };
+}
+
+function getCurrentMonthWindow(now = new Date()) {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+async function supabaseRest(accessToken, path, options = {}) {
+  const { rows } = await supabaseRestWithCount(accessToken, path, options);
+  return rows;
+}
+
+async function supabaseRestWithCount(accessToken, path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  if (!accessToken) {
+    const error = new Error("Authentication required.");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const headers = {
+    "apikey": config.anonKey,
+    "Authorization": `Bearer ${accessToken}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+  else if (options.method === undefined || options.method === "GET") headers.Prefer = "count=exact";
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await response.text();
+  const data = text ? parseJsonResponse(text) : null;
+
+  if (!response.ok) {
+    const error = new Error(safeDatabaseError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+
+  const count = parseContentRangeCount(response.headers.get("content-range"));
+  return {
+    rows: Array.isArray(data) ? data : data ? [data] : [],
+    count
+  };
+}
+
+function parseContentRangeCount(value) {
+  const match = String(value || "").match(/\/(\d+|\*)$/);
+  if (!match || match[1] === "*") return NaN;
+  const count = Number(match[1]);
+  return Number.isFinite(count) ? count : NaN;
+}
+
+function parseJsonResponse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Database response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeDatabaseError(data) {
+  if (!data || typeof data !== "object") return "Database request failed.";
+  return data.message || data.hint || "Database request failed.";
+}
+
+function normalizePlan(plan) {
+  const cleanPlan = String(plan || "free").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+module.exports = {
+  getAuthenticatedUser,
+  getUserPlan,
+  getScanUsage,
+  canRunScan,
+  recordSuccessfulScan,
+  getCurrentMonthWindow,
+  checkScanRateLimit,
+  normalizePlan
+};

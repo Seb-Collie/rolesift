@@ -67,9 +67,13 @@ async function handleMessage(message) {
 
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
-    if (profile.backendUrl) await Auth.getAccessToken(profile.backendUrl);
+    let scanAllowance = null;
+    if (profile.backendUrl) {
+      const accessToken = await Auth.getAccessToken(profile.backendUrl);
+      scanAllowance = await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
+    }
     const auth = await Auth.getAuthState();
-    return { ok: true, profile, credits, permissions, auth };
+    return { ok: true, profile, credits, permissions, auth, scanAllowance };
   }
 
   if (message.type === "GET_PROFILE") {
@@ -167,10 +171,11 @@ async function scanJob(job, scanType, profileOverride) {
   const profile = { ...storedProfile, ...(profileOverride || {}) };
   const jobHash = Shared.computeJobHash(job);
   const cached = cache[jobHash];
+  const usesBackend = Boolean(profile.backendUrl);
   const isSameScanCached = Boolean(cached && cached.scanType === scanType);
   const cost = Shared.getScanCost(scanType, isSameScanCached);
 
-  if (credits.remaining < cost) {
+  if (!usesBackend && credits.remaining < cost) {
     return {
       ok: false,
       error: `Not enough credits. ${scanType} scan needs ${cost} credits.`,
@@ -180,11 +185,11 @@ async function scanJob(job, scanType, profileOverride) {
   }
 
   let result;
-  if (isSameScanCached) {
+  if (!usesBackend && isSameScanCached) {
     result = cached.result;
   } else {
     let accessToken = "";
-    if (profile.backendUrl) {
+    if (usesBackend) {
       accessToken = await Auth.getAccessToken(profile.backendUrl);
       if (!accessToken) {
         return {
@@ -196,14 +201,20 @@ async function scanJob(job, scanType, profileOverride) {
         };
       }
     }
-    result = await ApiClient.analyzeJob(job, profile, scanType, accessToken);
+    try {
+      result = await ApiClient.analyzeJob(job, profile, scanType, accessToken);
+    } catch (error) {
+      return analysisFailureResponse(error, credits, cost);
+    }
   }
 
-  const nextCredits = {
-    ...credits,
-    remaining: Math.max(0, credits.remaining - cost),
-    totalUsed: credits.totalUsed + cost
-  };
+  const nextCredits = usesBackend
+    ? credits
+    : {
+        ...credits,
+        remaining: Math.max(0, credits.remaining - cost),
+        totalUsed: credits.totalUsed + cost
+      };
 
   const nextCache = {
     ...cache,
@@ -215,18 +226,56 @@ async function scanJob(job, scanType, profileOverride) {
     }
   };
 
-  await chrome.storage.local.set({
-    [STORAGE_KEYS.credits]: nextCredits,
-    [STORAGE_KEYS.cache]: nextCache
-  });
+  const storageUpdate = usesBackend
+    ? { [STORAGE_KEYS.cache]: nextCache }
+    : { [STORAGE_KEYS.credits]: nextCredits, [STORAGE_KEYS.cache]: nextCache };
+  await chrome.storage.local.set(storageUpdate);
 
   return {
     ok: true,
     result,
     credits: nextCredits,
-    cost,
+    cost: usesBackend ? 0 : cost,
+    serverUsage: result?.serverUsage || null,
+    backendScan: usesBackend,
     isRescan: isSameScanCached,
     elapsedMs: 900 + Math.floor(Math.random() * 1400)
+  };
+}
+
+function analysisFailureResponse(error, credits, cost) {
+  const details = error.details || {};
+  if (error.code === "SCAN_LIMIT_REACHED" || details.error === "SCAN_LIMIT_REACHED") {
+    return {
+      ok: false,
+      code: "SCAN_LIMIT_REACHED",
+      error: error.message || "Scan limit reached. Upgrade to continue.",
+      credits,
+      cost,
+      currentPlan: details.currentPlan || "free",
+      scansUsed: details.scansUsed || 0,
+      scansAllowed: details.scansAllowed ?? 0,
+      scansRemaining: details.scansRemaining ?? 0,
+      upgradeUrl: details.upgradeUrl || "/pricing"
+    };
+  }
+  if (error.code === "RATE_LIMITED" || details.error === "RATE_LIMITED") {
+    return {
+      ok: false,
+      code: "RATE_LIMITED",
+      error: details.message || error.message || "Too many scan attempts. Please wait before trying again.",
+      retryAfterSeconds: details.retryAfterSeconds || 60,
+      credits,
+      cost
+    };
+  }
+  return {
+    ok: false,
+    code: error.code || "ANALYSIS_API_FAILED",
+    error: error.message || "Analysis failed.",
+    loggedOut: error.statusCode === 401,
+    credits,
+    cost
   };
 }
 
