@@ -46,6 +46,22 @@
     return data;
   }
 
+  async function getAccountStatus(backendUrl, accessToken = "") {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return null;
+
+    const response = await fetch(`${baseUrl}/api/account-status`, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${accessToken}`
+      }
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return null;
+    return data;
+  }
+
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {
     const jobDescription = root.RoleCheckShared.cleanText(job.description || job.rawText || [
       job.title,
@@ -97,5 +113,5 @@
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }
 
-  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload, getScanAllowance };
+  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getScanAllowance };
 })();

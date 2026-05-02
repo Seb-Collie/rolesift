@@ -65,6 +65,7 @@
     const session = await getSession();
     return {
       authenticated: Boolean(session?.access_token),
+      displayName: displayNameFromUser(session?.user),
       email: session?.user?.email || "",
       expiresAt: session?.expires_at || 0
     };
@@ -113,9 +114,19 @@
   function authStateFromData(data) {
     return {
       authenticated: Boolean(data.access_token),
+      displayName: displayNameFromUser(data.user),
       email: data.user?.email || "",
       expiresAt: data.expires_at || 0
     };
+  }
+
+  function displayNameFromUser(user) {
+    const metadata = user?.user_metadata || {};
+    return cleanDisplayName(metadata.display_name || metadata.full_name || metadata.name || "");
+  }
+
+  function cleanDisplayName(value) {
+    return String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
   }
 
   function validateCredentials(email, password) {

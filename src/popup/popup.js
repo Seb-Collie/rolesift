@@ -1,23 +1,43 @@
+const accountNameEl = document.getElementById("accountName");
+const accountStateEl = document.getElementById("accountState");
+const planBadgeEl = document.getElementById("planBadge");
 const creditsRemaining = document.getElementById("creditsRemaining");
 const creditsPlan = document.getElementById("creditsPlan");
 const statusEl = document.getElementById("status");
 const authStatusEl = document.getElementById("authStatus");
 const loginButton = document.getElementById("loginButton");
 const pricingButton = document.getElementById("pricingButton");
-let requiresLogin = false;
-let requiresUpgrade = false;
+
+const DEFAULT_LOCAL_APP_URL = "http://127.0.0.1:4173";
+
 let currentProfile = null;
+let currentAuth = null;
+let currentAccountStatus = null;
 let currentAllowance = null;
+let backendAvailable = false;
+let requiresLogin = false;
+let requiresBackend = false;
 
 init();
 
 async function init() {
-  const bootstrap = await chrome.runtime.sendMessage({ type: "GET_BOOTSTRAP" });
-  if (bootstrap?.ok) {
-    currentProfile = bootstrap.profile;
-    currentAllowance = bootstrap.scanAllowance || null;
-    renderCredits(bootstrap.credits, bootstrap.profile, currentAllowance);
-    renderAuthStatus(bootstrap.profile, bootstrap.auth);
+  try {
+    const bootstrap = await chrome.runtime.sendMessage({ type: "GET_BOOTSTRAP" });
+    if (bootstrap?.ok) {
+      currentProfile = bootstrap.profile || {};
+      currentAuth = bootstrap.auth || {};
+      currentAccountStatus = bootstrap.accountStatus?.ok ? bootstrap.accountStatus : null;
+      currentAllowance = bootstrap.scanAllowance || allowanceFromAccountStatus(currentAccountStatus);
+      backendAvailable = Boolean(bootstrap.backendAvailable);
+
+      renderAccount(currentAuth, currentAccountStatus, backendAvailable);
+      renderCredits(currentAuth, currentAccountStatus, backendAvailable);
+      renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
+    } else {
+      renderUnavailableState(bootstrap?.error || "Could not load RoleCheck status.");
+    }
+  } catch (error) {
+    renderUnavailableState("Backend unavailable. Start the RoleCheck dev server.");
   }
 
   document.getElementById("optionsButton").addEventListener("click", () => {
@@ -32,91 +52,202 @@ async function init() {
   pricingButton.addEventListener("click", openPricingPage);
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (requiresLogin) {
-        statusEl.textContent = "Log in from Settings before backend scans.";
-        chrome.runtime.openOptionsPage();
-        return;
-      }
-      if (requiresUpgrade) {
-        statusEl.textContent = "Not enough credits remaining. View plans to continue.";
-        openPricingPage();
-        return;
-      }
-      sendToActiveTab({ type: "SCAN_CURRENT_JOB", scanType: button.dataset.scan });
-    });
+    button.addEventListener("click", () => handleScanClick(button.dataset.scan));
   });
 }
 
-function renderAuthStatus(profile, auth) {
-  requiresLogin = Boolean(profile?.backendUrl) && !auth?.authenticated;
-  requiresUpgrade = Boolean(profile?.backendUrl) && auth?.authenticated && remainingCredits(currentAllowance) !== null &&
-    remainingCredits(currentAllowance) < RoleCheckShared.SCAN_COSTS.quick;
-  authStatusEl.textContent = profile?.backendUrl
-    ? auth?.authenticated
-      ? requiresUpgrade
-        ? "Not enough credits remaining."
-        : `${planStatusLabel(currentAllowance)}${auth.email ? ` · ${auth.email}` : ""}`
-      : "Log in to scan this job."
-    : "Local mock mode. Add a backend URL to use authenticated scans.";
-  loginButton.hidden = !requiresLogin;
-  pricingButton.hidden = !requiresUpgrade;
-  document.querySelectorAll("[data-scan]").forEach((button) => {
-    const cost = RoleCheckShared.SCAN_COSTS[button.dataset.scan] || RoleCheckShared.SCAN_COSTS.full;
-    const remaining = remainingCredits(currentAllowance);
-    button.disabled = requiresLogin || (Boolean(profile?.backendUrl) && remaining !== null && remaining < cost);
-  });
-  document.querySelectorAll("[data-scan-cost]").forEach((label) => {
-    label.textContent = `${RoleCheckShared.SCAN_COSTS[label.dataset.scanCost]} credits`;
-  });
+function renderAccount(auth, accountStatus, backendReady) {
+  const signedIn = Boolean(auth?.authenticated);
+  const displayName = cleanDisplayName(accountStatus?.user?.display_name || auth?.displayName);
+  const plan = normalizePlan(accountStatus?.plan);
+
+  accountNameEl.textContent = signedIn ? (displayName || "Signed in") : "Not signed in";
+  accountStateEl.textContent = signedIn
+    ? backendReady && accountStatus
+      ? "Account connected"
+      : "Account status unavailable"
+    : "Log in before scanning";
+
+  planBadgeEl.textContent = formatPlanName(plan);
+  planBadgeEl.classList.toggle("free-plan", plan === "free");
+  planBadgeEl.classList.toggle("blocked-plan", signedIn && (!backendReady || !accountStatus));
 }
 
-function renderCredits(credits, profile, allowance) {
-  if (profile?.backendUrl && allowance) {
-    if (allowance.currentPlan === "free") {
-      const remaining = remainingCredits(allowance);
-      creditsRemaining.textContent = remaining === 0 ? "No free credits remaining" : `${remaining} free ${remaining === 1 ? "credit" : "credits"}`;
-      creditsPlan.textContent = "Free account";
-      creditsRemaining.classList.add("scan-statement");
-      return;
-    }
-    if (allowance.creditsAllowed === null) {
-      creditsRemaining.textContent = "Unlimited";
-      creditsPlan.textContent = `${allowance.currentPlan} plan`;
-      creditsRemaining.classList.remove("scan-statement");
-      return;
-    }
-    creditsRemaining.textContent = remainingCredits(allowance);
-    creditsPlan.textContent = `${formatPlanName(allowance.currentPlan)} plan · weekly credits`;
-    creditsRemaining.classList.remove("scan-statement");
+function renderCredits(auth, accountStatus, backendReady) {
+  const signedIn = Boolean(auth?.authenticated);
+
+  creditsRemaining.classList.remove("scan-statement");
+
+  if (!signedIn) {
+    creditsRemaining.textContent = "-- / --";
+    creditsPlan.textContent = "Sign in required";
     return;
   }
-  creditsRemaining.textContent = credits.remaining;
-  creditsPlan.textContent = `${credits.plan.replace("_", " ")} plan`;
-  creditsRemaining.classList.remove("scan-statement");
+
+  if (!backendReady || !accountStatus) {
+    creditsRemaining.textContent = "-- / --";
+    creditsPlan.textContent = "Backend unavailable";
+    return;
+  }
+
+  const allowance = creditAllowance(accountStatus);
+  const remaining = creditsLeft(accountStatus);
+  if (allowance === null) {
+    creditsRemaining.textContent = "Unlimited";
+    creditsPlan.textContent = `${formatPlanName(accountStatus.plan)} plan`;
+    return;
+  }
+
+  creditsRemaining.textContent = `${remaining} / ${allowance}`;
+  creditsPlan.textContent = `${creditWindowLabel(accountStatus.credit_window)} credits`;
 }
 
-function remainingCredits(allowance) {
-  if (!allowance) return null;
-  if (Number.isFinite(allowance.creditsRemaining)) return Math.max(0, allowance.creditsRemaining);
-  if (Number.isFinite(allowance.creditsAllowed) && Number.isFinite(allowance.creditsUsed)) {
-    return Math.max(0, allowance.creditsAllowed - allowance.creditsUsed);
+function renderAuthStatus(auth, accountStatus, backendReady) {
+  const signedIn = Boolean(auth?.authenticated);
+  requiresLogin = !signedIn;
+  requiresBackend = !backendReady || !currentProfile?.backendUrl;
+
+  const remaining = accountStatus ? creditsLeft(accountStatus) : null;
+  const hasNoCredits = signedIn && accountStatus && remaining === 0;
+  const hasSomeInsufficientScans = signedIn && accountStatus && hasInsufficientScan(accountStatus);
+
+  if (!signedIn) {
+    authStatusEl.textContent = "Sign in to use authenticated scans.";
+  } else if (requiresBackend || !accountStatus) {
+    authStatusEl.textContent = "Backend unavailable. Start the RoleCheck dev server.";
+  } else if (hasNoCredits) {
+    authStatusEl.textContent = "No credits remaining.";
+  } else if (hasSomeInsufficientScans) {
+    authStatusEl.textContent = "Some scans need more credits.";
+  } else {
+    authStatusEl.textContent = "Authenticated scans enabled.";
   }
-  if (Number.isFinite(allowance.scansRemaining)) return Math.max(0, allowance.scansRemaining);
-  if (Number.isFinite(allowance.scansAllowed) && Number.isFinite(allowance.scansUsed)) {
-    return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
-  }
-  return null;
+
+  loginButton.hidden = !requiresLogin;
+  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans);
+  renderScanButtons(accountStatus, signedIn, backendReady);
 }
 
-function planStatusLabel(allowance) {
-  if (!allowance) return "Plan loading";
-  if (allowance.currentPlan === "free") {
-    const remaining = remainingCredits(allowance);
-    return remaining === 0 ? "Free plan · no credits remaining" : `Free plan · ${remaining} free credits remaining`;
+function renderScanButtons(accountStatus, signedIn, backendReady) {
+  document.querySelectorAll("[data-scan]").forEach((button) => {
+    const scanType = button.dataset.scan;
+    const hasEnoughCredits = canUseScanType(scanType, accountStatus);
+    const blocked = !signedIn || !backendReady || !currentProfile?.backendUrl || !accountStatus || !hasEnoughCredits;
+    button.disabled = blocked;
+    button.classList.toggle("insufficient", signedIn && accountStatus && !hasEnoughCredits);
+    button.title = scanButtonTitle(scanType, signedIn, backendReady, accountStatus);
+  });
+
+  document.querySelectorAll("[data-scan-cost]").forEach((label) => {
+    label.textContent = `${scanCost(label.dataset.scanCost, accountStatus)} credits`;
+  });
+}
+
+function handleScanClick(scanType) {
+  if (requiresLogin) {
+    statusEl.textContent = "Log in to scan this job.";
+    openLoginPage();
+    return;
   }
-  const remaining = remainingCredits(allowance);
-  return `${formatPlanName(allowance.currentPlan)} plan · ${remaining} weekly credits remaining`;
+
+  if (requiresBackend || !currentAccountStatus) {
+    statusEl.textContent = "Backend unavailable. Start the RoleCheck dev server.";
+    return;
+  }
+
+  if (!canUseScanType(scanType, currentAccountStatus)) {
+    statusEl.textContent = "Not enough credits for this scan.";
+    pricingButton.hidden = false;
+    return;
+  }
+
+  sendToActiveTab({ type: "SCAN_CURRENT_JOB", scanType });
+}
+
+function renderUnavailableState(message) {
+  currentProfile = {};
+  currentAuth = {};
+  currentAccountStatus = null;
+  currentAllowance = null;
+  backendAvailable = false;
+  requiresLogin = true;
+  requiresBackend = true;
+
+  accountNameEl.textContent = "Not signed in";
+  accountStateEl.textContent = "Status unavailable";
+  planBadgeEl.textContent = "Free";
+  planBadgeEl.classList.add("free-plan");
+  planBadgeEl.classList.remove("blocked-plan");
+  creditsRemaining.textContent = "-- / --";
+  creditsPlan.textContent = "Backend unavailable";
+  authStatusEl.textContent = message;
+  loginButton.hidden = false;
+  pricingButton.hidden = true;
+  renderScanButtons(null, false, false);
+}
+
+function canUseScanType(scanType, accountStatus) {
+  if (!accountStatus) return false;
+  const allowance = creditAllowance(accountStatus);
+  if (allowance === null) return true;
+  return creditsLeft(accountStatus) >= scanCost(scanType, accountStatus);
+}
+
+function hasInsufficientScan(accountStatus) {
+  return ["quick", "full", "deep"].some((scanType) => !canUseScanType(scanType, accountStatus));
+}
+
+function scanButtonTitle(scanType, signedIn, backendReady, accountStatus) {
+  if (!signedIn) return "Log in to scan jobs.";
+  if (!backendReady || !currentProfile?.backendUrl || !accountStatus) return "Start the RoleCheck dev server to scan.";
+  if (!canUseScanType(scanType, accountStatus)) return "Not enough credits for this scan.";
+  return "";
+}
+
+function scanCost(scanType, accountStatus) {
+  const costs = accountStatus?.scan_costs || currentAllowance?.scanCreditCosts || RoleCheckShared.SCAN_COSTS;
+  if (scanType === "full") return Number(costs.full_cv ?? costs.full ?? RoleCheckShared.SCAN_COSTS.full);
+  return Number(costs[scanType] ?? RoleCheckShared.SCAN_COSTS[scanType] ?? RoleCheckShared.SCAN_COSTS.full);
+}
+
+function creditsLeft(accountStatus) {
+  const value = Number(accountStatus?.credits_remaining ?? currentAllowance?.creditsRemaining ?? 0);
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function creditAllowance(accountStatus) {
+  const value = accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
+  if (value === null) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
+}
+
+function allowanceFromAccountStatus(accountStatus) {
+  if (!accountStatus?.ok) return null;
+  const allowance = creditAllowance(accountStatus);
+  const remaining = creditsLeft(accountStatus);
+  return {
+    ok: true,
+    currentPlan: normalizePlan(accountStatus.plan),
+    creditsAllowed: allowance,
+    creditsRemaining: remaining,
+    creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),
+    creditWindow: accountStatus.credit_window || "week",
+    subscriptionStatus: accountStatus.subscription_status || "none",
+    scanCreditCosts: accountStatus.scan_costs || RoleCheckShared.SCAN_COSTS
+  };
+}
+
+function creditWindowLabel(windowName) {
+  const cleanWindow = String(windowName || "week").toLowerCase();
+  if (cleanWindow === "lifetime") return "lifetime";
+  if (cleanWindow === "month") return "monthly";
+  return "weekly";
+}
+
+function normalizePlan(plan) {
+  const cleanPlan = String(plan || "free").trim().toLowerCase();
+  return ["free", "starter", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
 }
 
 function formatPlanName(plan) {
@@ -125,7 +256,11 @@ function formatPlanName(plan) {
     starter: "Starter",
     pro: "Pro",
     sprint: "Sprint"
-  }[String(plan || "free").toLowerCase()] || "Free";
+  }[normalizePlan(plan)] || "Free";
+}
+
+function cleanDisplayName(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
 
 async function sendToActiveTab(message) {
@@ -161,20 +296,15 @@ async function sendToActiveTab(message) {
 }
 
 function openLoginPage() {
-  const backendUrl = String(currentProfile?.backendUrl || "").replace(/\/$/, "");
-  if (!backendUrl) {
-    statusEl.textContent = "Add your backend URL in Settings first.";
-    chrome.runtime.openOptionsPage();
-    return;
-  }
-  chrome.tabs.create({ url: `${backendUrl}/site/login.html` });
+  chrome.tabs.create({ url: `${appBaseUrl()}/site/login.html` });
 }
 
 function openPricingPage() {
-  const backendUrl = String(currentProfile?.backendUrl || "").replace(/\/$/, "");
-  if (!backendUrl) {
-    chrome.runtime.openOptionsPage();
-    return;
-  }
-  chrome.tabs.create({ url: `${backendUrl}/site/pricing.html` });
+  const baseUrl = appBaseUrl();
+  const hasConfiguredBackend = Boolean(currentProfile?.backendUrl);
+  chrome.tabs.create({ url: hasConfiguredBackend ? `${baseUrl}/site/pricing.html` : `${baseUrl}/site/index.html#pricing` });
+}
+
+function appBaseUrl() {
+  return String(currentProfile?.backendUrl || DEFAULT_LOCAL_APP_URL).replace(/\/$/, "");
 }

@@ -1,0 +1,91 @@
+const {
+  getAuthenticatedUser,
+  getCreditAllowance,
+  getScanCreditCost
+} = require("./scan-access");
+
+async function handleAccountStatus(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "GET") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const user = await getAuthenticatedUser(req);
+    const allowance = await getCreditAllowance(user.id, user.accessToken);
+    sendJson(res, 200, {
+      ok: true,
+      user: {
+        id: user.id,
+        display_name: displayNameFromUser(user)
+      },
+      plan: allowance.currentPlan,
+      subscription_status: allowance.subscriptionStatus || "none",
+      credits_remaining: allowance.creditsRemaining,
+      weekly_credit_allowance: allowance.creditsAllowed,
+      credit_window: allowance.creditWindow,
+      scan_costs: {
+        quick: getScanCreditCost("quick"),
+        full_cv: getScanCreditCost("full_cv"),
+        deep: getScanCreditCost("deep")
+      }
+    });
+  } catch (error) {
+    sendJson(res, error.statusCode || 500, {
+      ok: false,
+      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "ACCOUNT_STATUS_ERROR",
+      message: error.message || "Could not load account status."
+    });
+  }
+}
+
+function displayNameFromUser(user) {
+  const metadata = user?.user_metadata || {};
+  return cleanDisplayName(metadata.display_name || metadata.full_name || metadata.name || "");
+}
+
+function cleanDisplayName(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
+}
+
+module.exports = { handleAccountStatus };

@@ -14,6 +14,8 @@ const PLAN_LIMITS = {
   sprint: { creditsAllowed: 100, window: "week" }
 };
 
+const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
+
 const RATE_LIMITS = [
   { windowMs: 60_000, maxAttempts: 5 },
   { windowMs: 60 * 60_000, maxAttempts: 30 }
@@ -27,14 +29,28 @@ async function getAuthenticatedUser(req) {
   return {
     id: user.id,
     email: user.email || "",
+    user_metadata: user.user_metadata || {},
     accessToken
   };
 }
 
 async function getUserPlan(userId, accessToken) {
-  const rows = await supabaseRest(accessToken, `profiles?user_id=eq.${encodeValue(userId)}&select=plan&limit=1`);
-  const plan = normalizePlan(rows[0]?.plan || "free");
-  return plan;
+  const subscription = await getUserSubscription(userId, accessToken);
+  if (isActiveSubscription(subscription)) return normalizePlan(subscription.plan);
+  return "free";
+}
+
+async function getUserSubscription(userId, accessToken) {
+  try {
+    const rows = await supabaseRest(
+      accessToken,
+      `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end&limit=1`
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
 }
 
 async function getCreditUsage(userId, plan, accessToken) {
@@ -56,7 +72,10 @@ async function getCreditUsage(userId, plan, accessToken) {
 }
 
 async function getCreditAllowance(userId, accessToken) {
-  const currentPlan = await getUserPlan(userId, accessToken);
+  const subscription = await getUserSubscription(userId, accessToken);
+  const currentPlan = isActiveSubscription(subscription)
+    ? normalizePlan(subscription.plan)
+    : "free";
   const creditsUsed = await getCreditUsage(userId, currentPlan, accessToken);
   const creditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
   const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
@@ -68,6 +87,7 @@ async function getCreditAllowance(userId, accessToken) {
     creditsAllowed,
     creditsRemaining,
     creditWindow: PLAN_LIMITS[currentPlan].window,
+    subscriptionStatus: subscription?.status || "none",
     scanCreditCosts: publicScanCreditCosts()
   });
 }
@@ -242,6 +262,23 @@ function normalizePlan(plan) {
   return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
+function isActiveSubscription(subscription) {
+  if (!subscription) return false;
+  const status = String(subscription.status || "").trim().toLowerCase();
+  if (!ACTIVE_SUBSCRIPTION_STATUSES.has(status)) return false;
+  if (!subscription.current_period_end) return true;
+  const periodEnd = new Date(subscription.current_period_end).getTime();
+  return !Number.isFinite(periodEnd) || periodEnd > Date.now();
+}
+
+function isMissingTableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache");
+}
+
 function normalizeScanType(scanType) {
   const cleanType = String(scanType || "full").trim().toLowerCase();
   if (cleanType === "full_cv") return "full";
@@ -276,8 +313,10 @@ function encodeValue(value) {
 module.exports = {
   PLAN_LIMITS,
   SCAN_CREDIT_COSTS,
+  ACTIVE_SUBSCRIPTION_STATUSES,
   getAuthenticatedUser,
   getUserPlan,
+  getUserSubscription,
   getCreditUsage,
   getCreditAllowance,
   canRunScan,

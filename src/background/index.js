@@ -68,12 +68,21 @@ async function handleMessage(message) {
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
     let scanAllowance = null;
+    let accountStatus = null;
+    let backendAvailable = Boolean(profile.backendUrl);
     if (profile.backendUrl) {
       const accessToken = await Auth.getAccessToken(profile.backendUrl);
-      scanAllowance = await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
+      if (accessToken) {
+        try {
+          accountStatus = await ApiClient.getAccountStatus(profile.backendUrl, accessToken);
+          scanAllowance = accountStatus ? scanAllowanceFromAccountStatus(accountStatus) : await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
+        } catch {
+          backendAvailable = false;
+        }
+      }
     }
     const auth = await Auth.getAuthState();
-    return { ok: true, profile, credits, permissions, auth, scanAllowance };
+    return { ok: true, profile, credits, permissions, auth, scanAllowance, accountStatus, backendAvailable };
   }
 
   if (message.type === "GET_PROFILE") {
@@ -316,4 +325,22 @@ async function maybeResetWeeklyCredits(credits) {
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.credits]: resetCredits });
   return resetCredits;
+}
+
+function scanAllowanceFromAccountStatus(accountStatus) {
+  if (!accountStatus?.ok) return null;
+  return {
+    ok: true,
+    currentPlan: accountStatus.plan || "free",
+    creditsUsed: Math.max(0, Number(accountStatus.weekly_credit_allowance || 0) - Number(accountStatus.credits_remaining || 0)),
+    creditsAllowed: Number(accountStatus.weekly_credit_allowance || 0),
+    creditsRemaining: Number(accountStatus.credits_remaining || 0),
+    creditWindow: accountStatus.credit_window || "week",
+    subscriptionStatus: accountStatus.subscription_status || "none",
+    scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
+    scansUsed: Math.max(0, Number(accountStatus.weekly_credit_allowance || 0) - Number(accountStatus.credits_remaining || 0)),
+    scansAllowed: Number(accountStatus.weekly_credit_allowance || 0),
+    scansRemaining: Number(accountStatus.credits_remaining || 0),
+    allowed: Number(accountStatus.credits_remaining || 0) > 0
+  };
 }

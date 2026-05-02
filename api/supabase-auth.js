@@ -62,7 +62,11 @@ async function requireSupabaseUser(req) {
     error.statusCode = 401;
     throw error;
   }
-  return { id: user.id, email: user.email || "" };
+  return {
+    id: user.id,
+    email: user.email || "",
+    user_metadata: sanitizeUserMetadata(user.user_metadata)
+  };
 }
 
 module.exports = {
@@ -128,4 +132,17 @@ function isSupportedSupabaseApiUrl(value) {
   } catch {
     return false;
   }
+}
+
+function sanitizeUserMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
+  return {
+    display_name: cleanMetadataText(metadata.display_name),
+    full_name: cleanMetadataText(metadata.full_name),
+    name: cleanMetadataText(metadata.name)
+  };
+}
+
+function cleanMetadataText(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
 }

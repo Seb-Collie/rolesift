@@ -6,6 +6,7 @@ const ROOT_DIR = __dirname;
 loadEnvLocal();
 
 const { handleAnalyzeJob } = require("./api/analyze-job");
+const { handleAccountStatus } = require("./api/account-status");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
 const { handleScanAllowance } = require("./api/scan-allowance");
@@ -16,11 +17,18 @@ logStartupEnvStatus();
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || "127.0.0.1";
 
-const server = http.createServer(async (req, res) => {
+const server = http.createServer(handleRequest);
+
+async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
 
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/account-status") {
+    await handleAccountStatus(req, res);
     return;
   }
 
@@ -61,11 +69,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   serveStatic(url.pathname, req, res);
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`RoleCheck dev server running at http://${HOST}:${PORT}/`);
-});
+if (require.main === module) {
+  server.listen(PORT, HOST, () => {
+    console.log(`RoleCheck dev server running at http://${HOST}:${PORT}/`);
+  });
+}
 
 function serveStatic(pathname, req, res) {
   const normalizedPath = pathname === "/" ? "index.html" : safePath(pathname);
@@ -184,3 +194,5 @@ function logStartupEnvStatus() {
   };
   console.log(`RoleCheck env status ${JSON.stringify(status)}`);
 }
+
+module.exports = handleRequest;

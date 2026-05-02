@@ -47,6 +47,60 @@ p {
   font-size: 12px;
 }
 
+.account-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid #e3e8f0;
+  border-radius: 12px;
+  background: #fff;
+  margin-bottom: 10px;
+}
+
+.account-card span,
+.account-card small {
+  display: block;
+}
+
+.account-card span {
+  max-width: 190px;
+  color: #172033;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card small {
+  margin-top: 2px;
+  color: #7b8799;
+  font-size: 11px;
+}
+
+#planBadge {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #ecfdf3;
+  color: #16744a;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 6px 8px;
+}
+
+#planBadge.free-plan {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+#planBadge.blocked-plan {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
 .credits {
   display: flex;
   align-items: center;
@@ -60,7 +114,7 @@ p {
 
 .credits span {
   display: block;
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 900;
   line-height: 1;
 }
@@ -138,6 +192,15 @@ button:hover {
 .actions button:disabled {
   cursor: not-allowed;
   opacity: .52;
+}
+
+.actions button.insufficient {
+  border-color: #fecaca;
+  background: #fff7f7;
+}
+
+.actions button.insufficient small {
+  color: #991b1b;
 }
 
 .status {
