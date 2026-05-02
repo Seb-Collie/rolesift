@@ -1,10 +1,10 @@
 (function () {
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
   const PLAN_LIMITS = {
-    free: 10,
-    starter: 100,
-    pro: 300,
-    job_hunt: 250,
+    free: 6,
+    starter: 20,
+    pro: 50,
+    sprint: 100,
     dev_testing: 10000
   };
 
@@ -12,6 +12,7 @@
 
   const SCAN_COSTS = {
     quick: 2,
+    full_cv: 5,
     full: 5,
     deep: 10
   };
@@ -465,7 +466,7 @@
       pricing: {
         estimatedBackendCost: "$0.08-$0.25 per deep scan",
         consumerCreditCharge: "10 credits",
-        profitabilityNote: "At $9.99 for 300 Pro credits, 10 credits is about $0.33 of consumer value. Keep backend cost under about $0.12-$0.15, or raise Deep Scan to 12-15 credits."
+        profitabilityNote: "At £8.99 for 50 weekly Pro credits, a 10-credit deep scan is the premium action. Keep backend cost low enough that heavy deep-scan usage remains profitable."
       }
     };
   }

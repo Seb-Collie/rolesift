@@ -39,7 +39,7 @@ async function init() {
         return;
       }
       if (requiresUpgrade) {
-        statusEl.textContent = "No free scans remaining. View plans to continue.";
+        statusEl.textContent = "Not enough credits remaining. View plans to continue.";
         openPricingPage();
         return;
       }
@@ -50,41 +50,44 @@ async function init() {
 
 function renderAuthStatus(profile, auth) {
   requiresLogin = Boolean(profile?.backendUrl) && !auth?.authenticated;
-  requiresUpgrade = Boolean(profile?.backendUrl) && freeScansRemaining(currentAllowance) === 0;
+  requiresUpgrade = Boolean(profile?.backendUrl) && auth?.authenticated && remainingCredits(currentAllowance) !== null &&
+    remainingCredits(currentAllowance) < RoleCheckShared.SCAN_COSTS.quick;
   authStatusEl.textContent = profile?.backendUrl
     ? auth?.authenticated
       ? requiresUpgrade
-        ? "No free scans remaining."
-        : `Logged in${auth.email ? ` as ${auth.email}` : ""}.`
+        ? "Not enough credits remaining."
+        : `${planStatusLabel(currentAllowance)}${auth.email ? ` · ${auth.email}` : ""}`
       : "Log in to scan this job."
     : "Local mock mode. Add a backend URL to use authenticated scans.";
   loginButton.hidden = !requiresLogin;
   pricingButton.hidden = !requiresUpgrade;
   document.querySelectorAll("[data-scan]").forEach((button) => {
-    button.disabled = requiresLogin || requiresUpgrade;
+    const cost = RoleCheckShared.SCAN_COSTS[button.dataset.scan] || RoleCheckShared.SCAN_COSTS.full;
+    const remaining = remainingCredits(currentAllowance);
+    button.disabled = requiresLogin || (Boolean(profile?.backendUrl) && remaining !== null && remaining < cost);
   });
   document.querySelectorAll("[data-scan-cost]").forEach((label) => {
-    label.textContent = profile?.backendUrl ? "Server scans" : `${RoleCheckShared.SCAN_COSTS[label.dataset.scanCost]} credits`;
+    label.textContent = `${RoleCheckShared.SCAN_COSTS[label.dataset.scanCost]} credits`;
   });
 }
 
 function renderCredits(credits, profile, allowance) {
   if (profile?.backendUrl && allowance) {
     if (allowance.currentPlan === "free") {
-      const remaining = freeScansRemaining(allowance);
-      creditsRemaining.textContent = remaining === 0 ? "No free scans remaining" : `${remaining} free ${remaining === 1 ? "scan" : "scans"}`;
+      const remaining = remainingCredits(allowance);
+      creditsRemaining.textContent = remaining === 0 ? "No free credits remaining" : `${remaining} free ${remaining === 1 ? "credit" : "credits"}`;
       creditsPlan.textContent = "Free account";
       creditsRemaining.classList.add("scan-statement");
       return;
     }
-    if (allowance.scansAllowed === null) {
+    if (allowance.creditsAllowed === null) {
       creditsRemaining.textContent = "Unlimited";
       creditsPlan.textContent = `${allowance.currentPlan} plan`;
       creditsRemaining.classList.remove("scan-statement");
       return;
     }
-    creditsRemaining.textContent = allowance.scansRemaining ?? Math.max(0, allowance.scansAllowed - allowance.scansUsed);
-    creditsPlan.textContent = `${allowance.currentPlan} credits remaining`;
+    creditsRemaining.textContent = remainingCredits(allowance);
+    creditsPlan.textContent = `${formatPlanName(allowance.currentPlan)} plan · weekly credits`;
     creditsRemaining.classList.remove("scan-statement");
     return;
   }
@@ -93,13 +96,36 @@ function renderCredits(credits, profile, allowance) {
   creditsRemaining.classList.remove("scan-statement");
 }
 
-function freeScansRemaining(allowance) {
-  if (!allowance || allowance.currentPlan !== "free") return null;
+function remainingCredits(allowance) {
+  if (!allowance) return null;
+  if (Number.isFinite(allowance.creditsRemaining)) return Math.max(0, allowance.creditsRemaining);
+  if (Number.isFinite(allowance.creditsAllowed) && Number.isFinite(allowance.creditsUsed)) {
+    return Math.max(0, allowance.creditsAllowed - allowance.creditsUsed);
+  }
   if (Number.isFinite(allowance.scansRemaining)) return Math.max(0, allowance.scansRemaining);
   if (Number.isFinite(allowance.scansAllowed) && Number.isFinite(allowance.scansUsed)) {
     return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
   }
   return null;
+}
+
+function planStatusLabel(allowance) {
+  if (!allowance) return "Plan loading";
+  if (allowance.currentPlan === "free") {
+    const remaining = remainingCredits(allowance);
+    return remaining === 0 ? "Free plan · no credits remaining" : `Free plan · ${remaining} free credits remaining`;
+  }
+  const remaining = remainingCredits(allowance);
+  return `${formatPlanName(allowance.currentPlan)} plan · ${remaining} weekly credits remaining`;
+}
+
+function formatPlanName(plan) {
+  return {
+    free: "Free",
+    starter: "Starter",
+    pro: "Pro",
+    sprint: "Sprint"
+  }[String(plan || "free").toLowerCase()] || "Free";
 }
 
 async function sendToActiveTab(message) {
@@ -150,5 +176,5 @@ function openPricingPage() {
     chrome.runtime.openOptionsPage();
     return;
   }
-  chrome.tabs.create({ url: `${backendUrl}/site/index.html#pricing` });
+  chrome.tabs.create({ url: `${backendUrl}/site/pricing.html` });
 }

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleCheck monthly credit plans for students and graduates applying to internships, graduate schemes, and entry-level jobs.">
+    <title>RoleCheck Pricing</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="pricing-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Pricing</strong>
+          <small>Plans · credits · checkout</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <a class="nav-link" href="index.html">Home</a>
+        <div class="nav-group">
+          <button class="nav-link nav-trigger active" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+          <div class="nav-dropdown" role="menu">
+            <a href="../preview/index.html" role="menuitem">Live preview</a>
+            <a class="active-sub" href="pricing.html" role="menuitem">Pricing</a>
+          </div>
+        </div>
+        <a class="nav-login" href="login.html">Log in</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="pricing-hero">
+        <div>
+          <span class="eyebrow">Student-friendly subscriptions</span>
+          <h1>Pick the credit allowance that matches your application season.</h1>
+          <p>Start free, then upgrade when you are actively screening graduate schemes, internships, and entry-level roles. Checkout requires a RoleCheck account so your plan can unlock server-side weekly credits.</p>
+        </div>
+        <div class="pricing-summary">
+          <strong>6 free credits</strong>
+          <span>Then monthly plans from £4.99</span>
+        </div>
+      </section>
+
+      <section class="section pricing-page-panel">
+        <div class="section-head">
+          <h2>Credits per week</h2>
+          <p>Paid plans are billed monthly in GBP. Quick scans cost 2 credits, Full + CV scans cost 5 credits, and Deep scans cost 10 credits. Preview scans stay free because they use fixed local analysis and do not call the backend model route.</p>
+        </div>
+        <div class="pricing-grid plan-grid" data-plan-cards></div>
+        <p class="price-note" data-checkout-status>Choose a paid plan to open Stripe Checkout. If you are not logged in, RoleCheck will send you to login first.</p>
+      </section>
+
+      <section class="section split">
+        <div class="section-head">
+          <h2>How plans unlock scans</h2>
+          <p>Stripe updates the backend subscription record after payment. RoleCheck then updates your account plan and the extension reads your current weekly credit allowance from the server.</p>
+        </div>
+        <div class="steps">
+          <article>
+            <span>1</span>
+            <h3>Log in</h3>
+            <p>Checkout is blocked for anonymous users so plans always map back to a Supabase user.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>Pay with Stripe</h3>
+            <p>Starter, Pro, and Sprint use monthly recurring GBP sandbox prices.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>Refresh extension</h3>
+            <p>The popup and overlay show the current server-side plan and remaining weekly credits.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Graduate job-fit scanner · local product prototype</span>
+      <a href="index.html">Home</a>
+      <a href="../preview/index.html">Live preview</a>
+      <a href="setup.html">Setup</a>
+    </footer>
+
+    <script src="supabase-client.js"></script>
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

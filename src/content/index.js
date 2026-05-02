@@ -200,8 +200,8 @@
   function scanErrorMessage(response) {
     if (!response) return "Scan failed.";
     if (response.code === "SCAN_LIMIT_REACHED") {
-      const allowed = response.scansAllowed === null ? "unlimited" : response.scansAllowed;
-      return `Scan limit reached on ${response.currentPlan || "free"} plan (${response.scansUsed}/${allowed}). Upgrade to continue.`;
+      const allowed = response.creditsAllowed === null ? "unlimited" : response.creditsAllowed;
+      return `Not enough credits on ${response.currentPlan || "free"} plan (${response.creditsUsed ?? response.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (response.code === "RATE_LIMITED") {
       return response.error || "Too many scan attempts. Please wait before trying again.";
@@ -268,28 +268,41 @@
     if (state.previewMode) return "Preview mode";
     if (state.profile.backendUrl) {
       if (state.serverUsage) {
-        return scanUsageLabel(state.serverUsage);
+        return `${formatPlanName(state.serverUsage.currentPlan)} · ${scanUsageLabel(state.serverUsage)}`;
       }
-      return "Server scans";
+      return "Server credits";
     }
     return `${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}`;
   }
 
   function scanUsageLabel(usage) {
     if (usage.currentPlan === "free") {
-      const remaining = scansRemaining(usage);
-      if (remaining === 0) return "No free scans remaining";
-      return `${remaining} free ${remaining === 1 ? "scan" : "scans"}`;
+      const remaining = creditsRemaining(usage);
+      if (remaining === 0) return "No free credits remaining";
+      return `${remaining} free ${remaining === 1 ? "credit" : "credits"}`;
     }
-    if (usage.scansAllowed === null) return "Unlimited scans";
-    const remaining = scansRemaining(usage);
-    return `${remaining} credits remaining`;
+    if (usage.creditsAllowed === null || usage.scansAllowed === null) return "Unlimited credits";
+    const remaining = creditsRemaining(usage);
+    return `${remaining} weekly credits`;
   }
 
-  function scansRemaining(usage) {
-    if (!usage || usage.scansAllowed === null) return null;
+  function creditsRemaining(usage) {
+    if (!usage || usage.creditsAllowed === null || usage.scansAllowed === null) return null;
+    if (Number.isFinite(usage.creditsRemaining)) return Math.max(0, usage.creditsRemaining);
+    if (Number.isFinite(usage.creditsAllowed) && Number.isFinite(usage.creditsUsed)) {
+      return Math.max(0, Number(usage.creditsAllowed || 0) - Number(usage.creditsUsed || 0));
+    }
     if (Number.isFinite(usage.scansRemaining)) return Math.max(0, usage.scansRemaining);
     return Math.max(0, Number(usage.scansAllowed || 0) - Number(usage.scansUsed || 0));
+  }
+
+  function formatPlanName(plan) {
+    return {
+      free: "Free",
+      starter: "Starter",
+      pro: "Pro",
+      sprint: "Sprint"
+    }[String(plan || "free").toLowerCase()] || "Free";
   }
 
   function renderPanelBody() {
@@ -329,7 +342,7 @@
   }
 
   function errorHelpText() {
-    if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side scan allowance is used up. Local settings cannot override this.";
+    if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
     return "Try selected-text scan or open the options page to check your backend login and profile settings.";
@@ -337,7 +350,7 @@
 
   function renderErrorAction() {
     if (state.errorCode !== "SCAN_LIMIT_REACHED") return "";
-    const upgradeUrl = state.errorDetails?.upgradeUrl || "/pricing";
+    const upgradeUrl = state.errorDetails?.upgradeUrl || "/site/pricing.html";
     return `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="${escapeHtml(upgradeUrl)}">View plans</button>`;
   }
 
@@ -345,7 +358,7 @@
     const elapsed = state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : "";
     if (state.previewMode) return `${state.scanType} preview scan · no credits used${elapsed}`;
     if (state.serverUsage) {
-      return `${state.scanType} scan · ${state.serverUsage.currentPlan} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
+    return `${state.scanType} scan · ${formatPlanName(state.serverUsage.currentPlan)} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
     }
     return `${state.scanType} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${elapsed}`;
   }
@@ -486,7 +499,8 @@
       ["deep", "Deep", Shared.SCAN_COSTS.deep]
     ];
     const usesBackend = Boolean(state.profile.backendUrl);
-    const noFreeScans = usesBackend && state.serverUsage?.currentPlan === "free" && scansRemaining(state.serverUsage) === 0;
+    const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
+    const notEnoughForAnyScan = usesBackend && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
     const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
     const isRescan = Boolean(
       state.result &&
@@ -498,10 +512,10 @@
 
     return `
       <div class="rc-scan-controls">
-        ${noFreeScans ? `
+        ${notEnoughForAnyScan ? `
           <div class="rc-limit-inline">
-            <strong>No free scans remaining</strong>
-            <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/pricing">View plans</button>
+            <strong>Not enough credits remaining</strong>
+            <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>
           </div>
         ` : ""}
         <div class="rc-scan-types">
@@ -509,27 +523,26 @@
             const typeCost = state.result && activeHash === state.resultJobHash && type === state.resultScanType
               ? Shared.RESCAN_COST
               : cost;
+            const disabled = notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < typeCost);
             return `
-            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${noFreeScans ? "disabled" : ""}>
+            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${disabled ? "disabled" : ""}>
               <span>${label}</span><small>${scanCostLabel(typeCost, usesBackend)}</small>
             </button>
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan" ${noFreeScans ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost, usesBackend)}</button>
+        <button class="rc-primary" data-action="scan" ${notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < buttonCost) ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
       </div>
     `;
   }
 
   function scanCostLabel(typeCost, usesBackend) {
     if (state.previewMode) return "No credits";
-    if (usesBackend) return "Server scans";
     return `${typeCost} credits`;
   }
 
-  function primaryScanCostLabel(buttonCost, usesBackend) {
+  function primaryScanCostLabel(buttonCost) {
     if (state.previewMode) return "";
-    if (usesBackend) return "";
     return ` · ${buttonCost} credits`;
   }
 
@@ -555,25 +568,31 @@
       render();
     }
     if (action === "scan") {
-      if (state.profile.backendUrl && state.serverUsage?.currentPlan === "free" && scansRemaining(state.serverUsage) === 0) {
+      const selectedCost = Shared.SCAN_COSTS[state.scanType] || Shared.SCAN_COSTS.full;
+      const remainingServerCredits = state.serverUsage ? creditsRemaining(state.serverUsage) : null;
+      if (state.profile.backendUrl && remainingServerCredits !== null && remainingServerCredits < selectedCost) {
         state.overlayState = "error";
         state.errorCode = "SCAN_LIMIT_REACHED";
         state.errorDetails = {
           code: "SCAN_LIMIT_REACHED",
-          currentPlan: "free",
+          currentPlan: state.serverUsage.currentPlan || "free",
+          creditsUsed: state.serverUsage.creditsUsed ?? state.serverUsage.scansUsed ?? 0,
+          creditsAllowed: state.serverUsage.creditsAllowed ?? state.serverUsage.scansAllowed,
+          creditsRemaining: remainingServerCredits,
+          scanCreditCost: selectedCost,
           scansUsed: state.serverUsage.scansUsed || state.serverUsage.scansAllowed,
           scansAllowed: state.serverUsage.scansAllowed,
-          scansRemaining: 0,
-          upgradeUrl: "/pricing"
+          scansRemaining: remainingServerCredits,
+          upgradeUrl: "/site/pricing.html"
         };
-        state.error = "No free scans remaining. View plans to continue.";
+        state.error = "Not enough credits remaining. View plans to continue.";
         render();
         return;
       }
       runScan(state.scanType);
     }
     if (action === "open-upgrade") {
-      openUpgradePage(target.dataset.upgradeUrl || "/pricing");
+      openUpgradePage(target.dataset.upgradeUrl || "/site/pricing.html");
     }
     if (scanType) {
       state.scanType = scanType;
@@ -634,7 +653,7 @@
   function openUpgradePage(path) {
     const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
     const targetUrl = backendUrl
-      ? `${backendUrl}${path === "/pricing" ? "/site/index.html#pricing" : path}`
+      ? `${backendUrl}${path === "/pricing" ? "/site/pricing.html" : path}`
       : path;
     window.open(targetUrl, "_blank", "noopener,noreferrer");
   }

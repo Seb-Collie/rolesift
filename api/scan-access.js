@@ -1,10 +1,17 @@
 const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
 
+const SCAN_CREDIT_COSTS = {
+  quick: 2,
+  full: 5,
+  full_cv: 5,
+  deep: 10
+};
+
 const PLAN_LIMITS = {
-  free: { scansAllowed: 3, window: "lifetime" },
-  basic: { scansAllowed: 35, window: "month" },
-  standard: { scansAllowed: 80, window: "month" },
-  pro: { scansAllowed: null, window: "month" }
+  free: { creditsAllowed: 6, window: "lifetime" },
+  starter: { creditsAllowed: 20, window: "week" },
+  pro: { creditsAllowed: 50, window: "week" },
+  sprint: { creditsAllowed: 100, window: "week" }
 };
 
 const RATE_LIMITS = [
@@ -30,16 +37,16 @@ async function getUserPlan(userId, accessToken) {
   return plan;
 }
 
-async function getScanUsage(userId, plan, accessToken) {
+async function getCreditUsage(userId, plan, accessToken) {
   const normalizedPlan = normalizePlan(plan);
   const query = new URLSearchParams({
     user_id: `eq.${userId}`,
-    event_type: "eq.scan_completed",
+    event_type: "eq.scan_credit_used",
     select: "id"
   });
 
-  if (PLAN_LIMITS[normalizedPlan].window === "month") {
-    const { start, end } = getCurrentMonthWindow();
+  if (PLAN_LIMITS[normalizedPlan].window === "week") {
+    const { start, end } = getCurrentWeekWindow();
     query.set("created_at", `gte.${start}`);
     query.append("created_at", `lt.${end}`);
   }
@@ -48,34 +55,72 @@ async function getScanUsage(userId, plan, accessToken) {
   return Number.isFinite(count) ? count : rows.length;
 }
 
-async function canRunScan(userId, accessToken) {
+async function getCreditAllowance(userId, accessToken) {
   const currentPlan = await getUserPlan(userId, accessToken);
-  const scansUsed = await getScanUsage(userId, currentPlan, accessToken);
-  const scansAllowed = PLAN_LIMITS[currentPlan].scansAllowed;
+  const creditsUsed = await getCreditUsage(userId, currentPlan, accessToken);
+  const creditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
+  const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
 
-  if (scansAllowed === null) {
-    return { allowed: true, currentPlan, scansUsed, scansAllowed: null };
-  }
-
-  if (scansUsed >= scansAllowed) {
-    return {
-      allowed: false,
-      currentPlan,
-      scansUsed,
-      scansAllowed,
-      reason: "SCAN_LIMIT_REACHED"
-    };
-  }
-
-  return { allowed: true, currentPlan, scansUsed, scansAllowed };
+  return addLegacyAllowanceAliases({
+    allowed: creditsAllowed === null || creditsRemaining > 0,
+    currentPlan,
+    creditsUsed,
+    creditsAllowed,
+    creditsRemaining,
+    creditWindow: PLAN_LIMITS[currentPlan].window,
+    scanCreditCosts: publicScanCreditCosts()
+  });
 }
 
-async function recordSuccessfulScan(userId, accessToken, scanId = null) {
-  const payload = {
+async function canRunScan(userId, accessToken, scanType = "full") {
+  const allowance = await getCreditAllowance(userId, accessToken);
+  const normalizedScanType = normalizeScanType(scanType);
+  const scanCreditCost = getScanCreditCost(normalizedScanType);
+
+  if (allowance.creditsAllowed === null) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: true,
+      scanType: normalizedScanType,
+      scanCreditCost
+    });
+  }
+
+  if (allowance.creditsRemaining < scanCreditCost) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "SCAN_LIMIT_REACHED"
+    });
+  }
+
+  return addLegacyAllowanceAliases({
+    ...allowance,
+    allowed: true,
+    scanType: normalizedScanType,
+    scanCreditCost
+  });
+}
+
+async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const creditCost = getScanCreditCost(normalizedScanType);
+  const payload = [{
     user_id: userId,
-    event_type: "scan_completed",
+    event_type: `scan_completed_${normalizedScanType}`,
     scan_id: scanId || null
-  };
+  }];
+
+  for (let index = 0; index < creditCost; index += 1) {
+    payload.push({
+      user_id: userId,
+      event_type: "scan_credit_used",
+      scan_id: scanId || null
+    });
+  }
+
   const rows = await supabaseRest(accessToken, "usage_events", {
     method: "POST",
     prefer: "return=representation",
@@ -108,6 +153,17 @@ function checkScanRateLimit(userId) {
 function getCurrentMonthWindow(now = new Date()) {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+
+function getCurrentWeekWindow(now = new Date()) {
+  const current = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+  const day = current.getUTCDay();
+  const daysSinceMonday = (day + 6) % 7;
+  const start = new Date(current);
+  start.setUTCDate(current.getUTCDate() - daysSinceMonday);
+  const end = new Date(start);
+  end.setUTCDate(start.getUTCDate() + 7);
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
@@ -186,17 +242,50 @@ function normalizePlan(plan) {
   return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
+function normalizeScanType(scanType) {
+  const cleanType = String(scanType || "full").trim().toLowerCase();
+  if (cleanType === "full_cv") return "full";
+  return Object.prototype.hasOwnProperty.call(SCAN_CREDIT_COSTS, cleanType) ? cleanType : "full";
+}
+
+function getScanCreditCost(scanType) {
+  return SCAN_CREDIT_COSTS[normalizeScanType(scanType)] || SCAN_CREDIT_COSTS.full;
+}
+
+function publicScanCreditCosts() {
+  return {
+    quick: SCAN_CREDIT_COSTS.quick,
+    full_cv: SCAN_CREDIT_COSTS.full_cv,
+    deep: SCAN_CREDIT_COSTS.deep
+  };
+}
+
+function addLegacyAllowanceAliases(allowance) {
+  return {
+    ...allowance,
+    scansUsed: allowance.creditsUsed,
+    scansAllowed: allowance.creditsAllowed,
+    scansRemaining: allowance.creditsRemaining
+  };
+}
+
 function encodeValue(value) {
   return encodeURIComponent(String(value));
 }
 
 module.exports = {
+  PLAN_LIMITS,
+  SCAN_CREDIT_COSTS,
   getAuthenticatedUser,
   getUserPlan,
-  getScanUsage,
+  getCreditUsage,
+  getCreditAllowance,
   canRunScan,
   recordSuccessfulScan,
   getCurrentMonthWindow,
+  getCurrentWeekWindow,
   checkScanRateLimit,
-  normalizePlan
+  normalizePlan,
+  normalizeScanType,
+  getScanCreditCost
 };

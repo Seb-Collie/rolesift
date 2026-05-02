@@ -22,12 +22,9 @@
           <button class="nav-link nav-trigger" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
           <div class="nav-dropdown" role="menu">
             <a href="../preview/index.html" role="menuitem">Live preview</a>
-            <a href="dashboard.html" role="menuitem">Student dashboard</a>
-            <a href="setup.html" role="menuitem">Setup profile</a>
-            <a href="../src/options/options.html" role="menuitem">Extension options</a>
+            <a href="pricing.html" role="menuitem">Pricing</a>
           </div>
         </div>
-        <a class="nav-link" href="index.html#pricing">Pricing</a>
         <a class="nav-login" href="login.html">Log in</a>
       </nav>
     </header>
@@ -40,12 +37,12 @@
           <p>RoleCheck scans graduate jobs, internships, and entry-level roles before you apply. It helps you spot weak listings, unrealistic expectations, missing salary detail, risky contact signals, and whether your CV actually fits.</p>
           <div class="stats" aria-label="RoleCheck graduate job-search benefits">
             <div>
-              <span>8</span>
+              <span>3</span>
               <small>free lifetime scans</small>
             </div>
             <div>
-              <span>40/wk</span>
-              <small>highest plan limit</small>
+              <span>100</span>
+              <small>weekly credits on Sprint</small>
             </div>
             <div>
               <span>1 min</span>
@@ -123,23 +120,28 @@
         </div>
       </section>
 
-      <section class="chrome-panel" id="pricing">
+      <section class="chrome-panel">
         <div class="chrome-copy">
           <h2>Plans for application season</h2>
-          <p>RoleCheck prices around scans, not mystery credits. Pick a weekly allowance that matches how many graduate roles you are realistically reviewing.</p>
+          <p>RoleCheck prices around credits, not mystery scan labels. Quick scans cost 2 credits, Full + CV costs 5 credits, and Deep costs 10 credits.</p>
           <ol>
-            <li><strong>Free</strong> gives a one-time starter allowance for trying the product.</li>
-            <li><strong>Starter</strong> is enough for a steady weekly shortlist.</li>
-            <li><strong>Pro</strong> and <strong>Graduate Sprint</strong> are built for application-heavy weeks.</li>
+            <li><strong>Free</strong> gives 6 lifetime credits for trying the product.</li>
+            <li><strong>Starter</strong> gives 20 weekly credits, enough for up to 10 Quick scans or 4 Full + CV scans.</li>
+            <li><strong>Pro</strong> and <strong>Sprint</strong> are built for heavier application weeks with 50 and 100 weekly credits.</li>
           </ol>
-          <a class="button primary" href="login.html">Start with free scans</a>
+          <a class="button primary" href="pricing.html">View pricing</a>
         </div>
 
         <div class="tabs public-pricing-panel">
-          <h3>Scans per week</h3>
-          <p>Student-friendly plans use clear weekly limits and GBP pricing.</p>
-          <div class="pricing-grid plan-grid" data-plan-cards></div>
-          <p class="price-note">Local prototype scans are mocked. Production billing, account sync, and secure scan limits require a backend before launch.</p>
+          <h3>Checkout now lives on pricing</h3>
+          <p>Keep the homepage focused on the product story, then use the dedicated pricing page when you are ready to start a protected checkout session.</p>
+          <div class="credit-list">
+            <div><span>Free trial</span><small>6 lifetime credits</small><b>£0</b></div>
+            <div><span>Starter</span><small>20 credits weekly</small><b>£4.99</b></div>
+            <div><span>Pro</span><small>50 credits weekly</small><b>£8.99</b></div>
+            <div><span>Sprint</span><small>100 credits weekly</small><b>£14.99</b></div>
+          </div>
+          <p class="price-note">Paid checkout is available from <a href="pricing.html">the pricing page</a>.</p>
         </div>
       </section>
 
@@ -175,9 +177,11 @@
       <span>Graduate job-fit scanner · local product prototype</span>
       <a href="login.html">Log in</a>
       <a href="../preview/index.html">Live preview</a>
+      <a href="pricing.html">Pricing</a>
       <a href="setup.html">Setup</a>
     </footer>
 
+    <script src="supabase-client.js"></script>
     <script src="site.js"></script>
     <script src="app.js"></script>
   </body>

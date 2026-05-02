@@ -1,4 +1,4 @@
-const { canRunScan, getAuthenticatedUser } = require("./scan-access");
+const { getCreditAllowance, getAuthenticatedUser } = require("./scan-access");
 
 async function handleScanAllowance(req, res) {
   setCorsHeaders(req, res);
@@ -16,10 +16,15 @@ async function handleScanAllowance(req, res) {
 
   try {
     const user = await getAuthenticatedUser(req);
-    const allowance = await canRunScan(user.id, user.accessToken);
+    const allowance = await getCreditAllowance(user.id, user.accessToken);
     sendJson(res, 200, {
       ok: true,
       currentPlan: allowance.currentPlan,
+      creditsUsed: allowance.creditsUsed,
+      creditsAllowed: allowance.creditsAllowed,
+      creditsRemaining: allowance.creditsRemaining,
+      creditWindow: allowance.creditWindow,
+      scanCreditCosts: allowance.scanCreditCosts,
       scansUsed: allowance.scansUsed,
       scansAllowed: allowance.scansAllowed,
       scansRemaining: scansRemaining(allowance),
@@ -35,8 +40,8 @@ async function handleScanAllowance(req, res) {
 }
 
 function scansRemaining(allowance) {
-  if (allowance.scansAllowed === null) return null;
-  return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
+  if (allowance.creditsAllowed === null) return null;
+  return Math.max(0, allowance.creditsRemaining);
 }
 
 function setCorsHeaders(req, res) {

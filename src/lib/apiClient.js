@@ -89,8 +89,8 @@
 
   function formatAnalysisError(data, status) {
     if (data?.error === "SCAN_LIMIT_REACHED") {
-      const allowed = data.scansAllowed === null ? "unlimited" : data.scansAllowed;
-      return `Scan limit reached on ${data.currentPlan || "free"} plan (${data.scansUsed}/${allowed}). Upgrade to continue.`;
+      const allowed = data.creditsAllowed === null ? "unlimited" : data.creditsAllowed;
+      return `Not enough credits on ${data.currentPlan || "free"} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
     if (status === 401) return "Log in to RoleCheck before running backend scans.";

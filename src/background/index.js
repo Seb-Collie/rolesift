@@ -253,10 +253,14 @@ function analysisFailureResponse(error, credits, cost) {
       credits,
       cost,
       currentPlan: details.currentPlan || "free",
+      creditsUsed: details.creditsUsed ?? details.scansUsed ?? 0,
+      creditsAllowed: details.creditsAllowed ?? details.scansAllowed ?? 0,
+      creditsRemaining: details.creditsRemaining ?? details.scansRemaining ?? 0,
+      scanCreditCost: details.scanCreditCost ?? cost,
       scansUsed: details.scansUsed || 0,
       scansAllowed: details.scansAllowed ?? 0,
       scansRemaining: details.scansRemaining ?? 0,
-      upgradeUrl: details.upgradeUrl || "/pricing"
+      upgradeUrl: details.upgradeUrl || "/site/pricing.html"
     };
   }
   if (error.code === "RATE_LIMITED" || details.error === "RATE_LIMITED") {
@@ -287,7 +291,7 @@ async function getProfile() {
 async function getCredits() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.credits);
   const credits = { ...Shared.DEFAULT_CREDITS, ...(data[STORAGE_KEYS.credits] || {}) };
-  return maybeResetMonthlyCredits(credits);
+  return maybeResetWeeklyCredits(credits);
 }
 
 async function getPermissions() {
@@ -300,10 +304,10 @@ async function getCache() {
   return data[STORAGE_KEYS.cache] || {};
 }
 
-async function maybeResetMonthlyCredits(credits) {
-  const monthMs = 30 * 24 * 60 * 60 * 1000;
-  if (["job_hunt", "dev_testing"].includes(credits.plan)) return credits;
-  if (Date.now() - credits.lastReset < monthMs) return credits;
+async function maybeResetWeeklyCredits(credits) {
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  if (["free", "dev_testing"].includes(credits.plan)) return credits;
+  if (Date.now() - credits.lastReset < weekMs) return credits;
 
   const resetCredits = {
     ...credits,

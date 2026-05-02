@@ -35,39 +35,43 @@
       key: "free",
       name: "Free",
       price: "£0",
-      allowance: "8 scans lifetime",
-      weeklyScans: 0,
-      monthlyScans: 8,
-      note: "Try before application season.",
+      allowance: "6 credits lifetime",
+      equivalent: "Up to 3 Quick scans",
+      weeklyCredits: 0,
+      monthlyCredits: 6,
+      note: "Try the product before application season.",
       featured: false
     },
     {
       key: "starter",
       name: "Starter",
       price: "£4.99/mo",
-      allowance: "10 scans weekly",
-      weeklyScans: 10,
-      monthlyScans: 43,
-      note: "For light weekly applications.",
+      allowance: "20 credits weekly",
+      equivalent: "Up to 10 Quick scans / 4 Full + CV / 2 Deep",
+      weeklyCredits: 20,
+      monthlyCredits: 87,
+      note: "For light weekly application screening.",
       featured: false
     },
     {
       key: "pro",
       name: "Pro",
       price: "£8.99/mo",
-      allowance: "20 scans weekly",
-      weeklyScans: 20,
-      monthlyScans: 87,
-      note: "For active graduate schemes.",
+      allowance: "50 credits weekly",
+      equivalent: "Up to 25 Quick scans / 10 Full + CV / 5 Deep",
+      weeklyCredits: 50,
+      monthlyCredits: 217,
+      note: "For active graduate scheme shortlists.",
       featured: true
     },
     {
       key: "sprint",
-      name: "Graduate Sprint",
+      name: "Sprint",
       price: "£14.99/mo",
-      allowance: "40 scans weekly",
-      weeklyScans: 40,
-      monthlyScans: 173,
+      allowance: "100 credits weekly",
+      equivalent: "Up to 50 Quick scans / 20 Full + CV / 10 Deep",
+      weeklyCredits: 100,
+      monthlyCredits: 435,
       note: "For heavy application weeks.",
       featured: false
     }
@@ -85,11 +89,15 @@
   ];
 
   document.addEventListener("DOMContentLoaded", async () => {
+    renderTopNavigation();
+    initDropdowns();
     renderPlanCards();
     renderCostMath();
+    initCheckoutButtons();
     await initLogin();
     await renderUserDashboard();
     renderDeveloperDashboard();
+    await renderProfileMenu();
   });
 
   function calculateCost(inputTokens, outputTokens) {
@@ -105,19 +113,359 @@
     document.querySelectorAll("[data-plan-cards]").forEach((target) => {
       const showInternalStats = target.hasAttribute("data-show-plan-stats");
       target.innerHTML = getPlans().map((plan) => {
-        const monthlyCost = plan.monthlyScans * AVG_SCAN_COST;
+        const estimatedMonthlyScans = Math.max(1, Math.round((plan.monthlyCredits || 0) / 5));
+        const monthlyCost = estimatedMonthlyScans * AVG_SCAN_COST;
         const fourX = monthlyCost * 4;
         return `
           <article class="${plan.featured ? "featured" : ""}">
             <small>${plan.allowance}</small>
             <h3>${escapeHtml(plan.name)}</h3>
             <strong>${escapeHtml(plan.price)}</strong>
+            <span>${escapeHtml(plan.equivalent || "")}</span>
             <span>${escapeHtml(plan.note)}</span>
-            ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo · 4x API floor ${formatUsd(fourX)}</em>` : ""}
+            ${!showInternalStats ? renderPlanAction(plan) : ""}
+            ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo at roughly ${estimatedMonthlyScans} blended scans · 4x API floor ${formatUsd(fourX)}</em>` : ""}
           </article>
         `;
       }).join("");
     });
+  }
+
+  function renderPlanAction(plan) {
+    if (plan.key === "free") {
+      return `<a class="button secondary light plan-action" href="login.html">Start free</a>`;
+    }
+    return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}">Choose ${escapeHtml(plan.name)}</button>`;
+  }
+
+  function initCheckoutButtons() {
+    document.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-checkout-plan]");
+      if (!button) return;
+      event.preventDefault();
+      await startCheckout(button.dataset.checkoutPlan, button);
+    });
+  }
+
+  async function startCheckout(plan, button) {
+    const cleanPlan = String(plan || "").trim().toLowerCase();
+    if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
+      showCheckoutStatus("Choose Starter, Pro, or Sprint.", true);
+      return;
+    }
+
+    if (!window.RoleCheckAuth) {
+      showCheckoutStatus(authHelperMissingMessage(), true);
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    if (!token) {
+      window.location.href = `login.html?from=${encodeURIComponent("pricing.html")}`;
+      return;
+    }
+
+    try {
+      button.disabled = true;
+      button.textContent = "Opening Checkout...";
+      showCheckoutStatus("Creating a secure Stripe Checkout session...");
+      const response = await fetch("/api/create-checkout-session", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ plan: cleanPlan })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.url) {
+        throw new Error(data.message || "Could not create checkout session.");
+      }
+      window.location.href = data.url;
+    } catch (error) {
+      showCheckoutStatus(error.message || "Could not open Stripe Checkout.", true);
+      button.disabled = false;
+      button.textContent = `Choose ${button.closest("article")?.querySelector("h3")?.textContent || "plan"}`;
+    }
+  }
+
+  function authHelperMissingMessage() {
+    if (window.location.protocol === "file:") {
+      return "Open RoleCheck through http://127.0.0.1:4173/site/index.html before checkout.";
+    }
+    return "Auth helper did not load. Refresh the page and check that supabase-client.js is available.";
+  }
+
+  function renderTopNavigation() {
+    const nav = document.querySelector(".main-menu");
+    if (!nav) return;
+    const routes = getNavRoutes();
+    nav.innerHTML = `
+      <a class="nav-link ${isCurrentPage("index.html") ? "active" : ""}" href="${routes.home}">Home</a>
+      <div class="nav-group" data-dropdown>
+        <button class="nav-link nav-trigger ${isProductSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+        <div class="nav-dropdown" role="menu">
+          <a class="${isCurrentPreview() ? "active-sub" : ""}" href="${routes.preview}" role="menuitem">Live Preview</a>
+          <a class="${isCurrentPage("pricing.html") ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+        </div>
+      </div>
+      <div class="nav-group profile-menu" data-dropdown data-profile-menu>
+        <button class="nav-login nav-trigger profile-trigger" type="button" aria-haspopup="true" aria-expanded="false">
+          <span data-profile-label>Log in</span>
+        </button>
+        <div class="nav-dropdown profile-dropdown" role="menu">
+          ${profileMenuMarkup({ authenticated: false })}
+        </div>
+      </div>
+    `;
+  }
+
+  function initDropdowns() {
+    const nav = document.querySelector(".main-menu");
+    if (!nav) return;
+    const groups = Array.from(nav.querySelectorAll("[data-dropdown]"));
+    groups.forEach((group) => {
+      const trigger = group.querySelector(".nav-trigger");
+      const open = () => openDropdown(group);
+      const close = () => closeDropdown(group);
+      group.addEventListener("mouseenter", () => openDropdown(group));
+      group.addEventListener("mouseleave", () => closeDropdown(group));
+      group.addEventListener("pointerenter", open);
+      group.addEventListener("pointerleave", close);
+      group.addEventListener("focusin", open);
+      group.addEventListener("focusout", () => {
+        window.setTimeout(() => {
+          if (!group.contains(document.activeElement)) closeDropdown(group);
+        }, 0);
+      });
+      trigger?.addEventListener("focus", open);
+      trigger?.addEventListener("click", (event) => {
+        event.preventDefault();
+        openDropdown(group);
+      });
+      trigger?.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          closeDropdown(group);
+          trigger.focus();
+        }
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          openDropdown(group);
+          group.querySelector(".nav-dropdown a, .nav-dropdown button")?.focus();
+        }
+      });
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!nav.contains(event.target)) closeAllDropdowns();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeAllDropdowns();
+    });
+  }
+
+  function openDropdown(targetGroup) {
+    document.querySelectorAll(".nav-group.is-open").forEach((group) => {
+      if (group !== targetGroup) closeDropdown(group);
+    });
+    targetGroup.classList.add("is-open");
+    targetGroup.querySelector(".nav-trigger")?.setAttribute("aria-expanded", "true");
+  }
+
+  function closeDropdown(group) {
+    group.classList.remove("is-open");
+    group.querySelector(".nav-trigger")?.setAttribute("aria-expanded", "false");
+  }
+
+  function closeAllDropdowns() {
+    document.querySelectorAll(".nav-group.is-open").forEach(closeDropdown);
+  }
+
+  async function renderProfileMenu() {
+    const menu = document.querySelector("[data-profile-menu]");
+    if (!menu) return;
+
+    const developerSession = readJson(STORAGE_KEYS.devSession, null);
+    if (developerSession?.role === "developer") {
+      setProfileMenuState({
+        label: "Profile",
+        email: developerSession.name || "Developer preview",
+        plan: "Developer preview",
+        allowance: "All local preview pages unlocked",
+        authenticated: true
+      });
+      return;
+    }
+
+    if (!window.RoleCheckAuth) {
+      setProfileMenuState({
+        label: "Log in",
+        email: "Not signed in",
+        plan: "No active account",
+        allowance: "Log in to view plan and scans",
+        authenticated: false
+      });
+      return;
+    }
+
+    const user = await window.RoleCheckAuth.getUser();
+    if (!user) {
+      setProfileMenuState({
+        label: "Log in",
+        email: "Not signed in",
+        plan: "Free account available",
+        allowance: "Create an account to start scanning",
+        authenticated: false
+      });
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    const allowance = token ? await fetchScanAllowance(token) : null;
+    setProfileMenuState({
+      label: shortEmail(user.email),
+      email: user.email || "Signed in",
+      plan: allowance ? `${formatPlanName(allowance.currentPlan)} plan` : "Plan unavailable",
+      allowance: allowance ? accountAllowanceLabel(allowance) : "Could not load scan allowance",
+      authenticated: true
+    });
+  }
+
+  async function fetchScanAllowance(token) {
+    try {
+      const response = await fetch("/api/scan-allowance", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (!response.ok) return null;
+      return response.json();
+    } catch {
+      return null;
+    }
+  }
+
+  function setProfileMenuState(state) {
+    const menu = document.querySelector("[data-profile-menu]");
+    if (!menu) return;
+    const dropdown = menu.querySelector(".profile-dropdown");
+    menu.querySelector("[data-profile-label]").textContent = state.label;
+    dropdown.innerHTML = profileMenuMarkup(state);
+    dropdown.querySelector("[data-profile-logout]")?.addEventListener("click", async () => {
+      if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
+      localStorage.removeItem(STORAGE_KEYS.session);
+      localStorage.removeItem(STORAGE_KEYS.devSession);
+      closeAllDropdowns();
+      window.location.href = getNavRoutes().login;
+    });
+  }
+
+  function profileMenuMarkup(state) {
+    const routes = getNavRoutes();
+    const summary = `
+      <div class="account-summary">
+        <strong>${escapeHtml(state.email || "Not signed in")}</strong>
+        <span>${escapeHtml(state.plan || "No active account")}</span>
+        <small>${escapeHtml(state.allowance || "Log in to view plan and scans")}</small>
+      </div>
+    `;
+    if (!state.authenticated) {
+      return `
+        ${summary}
+        <a href="${routes.login}" role="menuitem">Log in</a>
+        <a href="${routes.options}" role="menuitem">Extension Options</a>
+      `;
+    }
+    return `
+      ${summary}
+      <a href="${routes.dashboard}" role="menuitem">Dashboard</a>
+      <a href="${routes.setup}" role="menuitem">Profile Setup</a>
+      <a href="${routes.options}" role="menuitem">Extension Options</a>
+      <button type="button" role="menuitem" data-profile-logout>Log out</button>
+    `;
+  }
+
+  function accountAllowanceLabel(allowance) {
+    if (allowance.currentPlan === "free") {
+      const remaining = remainingCredits(allowance);
+      return remaining === 0 ? "No free credits remaining" : `${remaining} free ${remaining === 1 ? "credit" : "credits"} remaining`;
+    }
+    return `${remainingCredits(allowance)} of ${allowance.creditsAllowed ?? allowance.scansAllowed} weekly credits remaining`;
+  }
+
+  function remainingCredits(allowance) {
+    if (Number.isFinite(allowance.creditsRemaining)) return Math.max(0, allowance.creditsRemaining);
+    if (Number.isFinite(allowance.creditsAllowed) && Number.isFinite(allowance.creditsUsed)) {
+      return Math.max(0, allowance.creditsAllowed - allowance.creditsUsed);
+    }
+    if (Number.isFinite(allowance.scansRemaining)) return Math.max(0, allowance.scansRemaining);
+    if (Number.isFinite(allowance.scansAllowed) && Number.isFinite(allowance.scansUsed)) {
+      return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
+    }
+    return 0;
+  }
+
+  function formatPlanName(plan) {
+    const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
+    return names[String(plan || "free").toLowerCase()] || "Free";
+  }
+
+  function shortEmail(email) {
+    const name = String(email || "Account").split("@")[0] || "Account";
+    return name.length > 14 ? `${name.slice(0, 13)}...` : name;
+  }
+
+  function getNavRoutes() {
+    if (window.location.pathname.includes("/preview/")) {
+      return {
+        home: "../site/index.html",
+        preview: "index.html",
+        pricing: "../site/pricing.html",
+        dashboard: "../site/dashboard.html",
+        setup: "../site/setup.html",
+        options: "../src/options/options.html",
+        login: "../site/login.html"
+      };
+    }
+    if (window.location.pathname.includes("/src/options/")) {
+      return {
+        home: "../../site/index.html",
+        preview: "../../preview/index.html",
+        pricing: "../../site/pricing.html",
+        dashboard: "../../site/dashboard.html",
+        setup: "../../site/setup.html",
+        options: "options.html",
+        login: "../../site/login.html"
+      };
+    }
+    return {
+      home: "index.html",
+      preview: "../preview/index.html",
+      pricing: "pricing.html",
+      dashboard: "dashboard.html",
+      setup: "setup.html",
+      options: "../src/options/options.html",
+      login: "login.html"
+    };
+  }
+
+  function isCurrentPage(file) {
+    return window.location.pathname.endsWith(`/${file}`) || window.location.pathname.endsWith(file);
+  }
+
+  function isCurrentPreview() {
+    return window.location.pathname.includes("/preview/");
+  }
+
+  function isProductSection() {
+    return isCurrentPreview() || isCurrentPage("pricing.html");
+  }
+
+  function showCheckoutStatus(message, isError = false) {
+    const target = document.querySelector("[data-checkout-status]") || document.querySelector(".price-note");
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle("error", Boolean(isError));
   }
 
   function renderCostMath() {

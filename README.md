@@ -34,10 +34,12 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 rolecheck-extension/
   manifest.json
   server.js
+  stripe-webhook-server.mjs
   index.html
   api/
     analyze-job.js
     auth-routes.js
+    create-checkout-session.js
     scan-allowance.js
     scan-access.js
     supabase-auth.js
@@ -50,6 +52,7 @@ rolecheck-extension/
     index.html
     setup.html
     developer.html
+    pricing.html
     login.html
     dashboard.html
     developer-dashboard.html
@@ -223,6 +226,12 @@ This repo does not print or require secret values. Local auth still expects thes
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
+STRIPE_SECRET_KEY
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+STRIPE_WEBHOOK_SECRET
+STRIPE_STARTER_PRICE_ID
+STRIPE_PRO_PRICE_ID
+STRIPE_SPRINT_PRICE_ID
 ```
 
 `NEXT_PUBLIC_SUPABASE_URL` must be the Supabase project API URL from Supabase Project Settings -> API. It should look like:
@@ -235,7 +244,25 @@ Do not use the Supabase dashboard/project page URL for `NEXT_PUBLIC_SUPABASE_URL
 
 The local Node server will try to normalize an accidental dashboard/project URL at runtime and log a warning without printing the value, but `.env.local` should still be corrected to the API URL.
 
-`SUPABASE_SERVICE_ROLE_KEY` is reserved for future server-only webhook/admin work and is not used by frontend or Chrome extension code.
+`SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/admin work and is not used by frontend or Chrome extension code.
+
+Stripe sandbox price IDs are not secrets, but `.env.local` is still gitignored and must not be committed. Add the current sandbox price IDs in this shape:
+
+```text
+STRIPE_STARTER_PRICE_ID=price_...
+STRIPE_PRO_PRICE_ID=price_...
+STRIPE_SPRINT_PRICE_ID=price_...
+```
+
+The RoleCheck dev/preview server and Stripe webhook listener are separate:
+
+```bash
+npm run dev
+node stripe-webhook-server.mjs
+stripe listen --forward-to http://127.0.0.1:4242/webhook
+```
+
+Open the frontend preview at `http://127.0.0.1:4173/preview/index.html`. Do not use that frontend URL as the Stripe webhook endpoint; webhooks forward to `http://127.0.0.1:4242/webhook`.
 
 `/api/supabase-config` returns only the public browser config fields:
 
@@ -253,6 +280,7 @@ In your Supabase dashboard, manually check:
 3. Site URL is set to your local app URL. For this repo's default Node server use `http://127.0.0.1:4173`; if you later run the web app on port 3000, use `http://localhost:3000`.
 4. Redirect URLs include:
    - `http://127.0.0.1:4173/**`
+   - `http://127.0.0.1:4173/site/pricing.html`
    - `http://localhost:3000/**`
    - your future production domain.
 5. Email confirmation can be on or off. If it is on, signup will show a confirmation-required message and the user can log in after confirming their email.
@@ -431,6 +459,7 @@ Expected response shape:
 ### Safe Backend Architecture
 
 - The backend route lives at `api/analyze-job.js`.
+- The authenticated Stripe Checkout route lives at `api/create-checkout-session.js`.
 - The local API-capable dev server lives at `server.js`.
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
@@ -442,14 +471,16 @@ Expected response shape:
 - Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
 - Server scan limits are:
   - `free`: 3 successful scans lifetime.
-  - `basic`: 35 successful scans per calendar month.
-  - `standard`: 80 successful scans per calendar month.
-  - `pro`: unlimited normal usage, still subject to anti-abuse rate limits.
+  - `starter`: 43 successful scans per calendar month.
+  - `pro`: 87 successful scans per calendar month.
+  - `sprint`: 173 successful scans per calendar month.
+- Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
+- Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions so current scan access recognizes paid plans. Longer term, subscription status should become the primary entitlement source.
 - Successful scans are counted from `public.usage_events` rows where `event_type = 'scan_completed'`.
 - A `scan_completed` usage event is inserted only after a successful placeholder/model analysis result.
 - Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
-- Free users are shown allowance as `3 free scans`, then `2 free scans`, then `1 free scan`, then `No free scans remaining` with a link to `site/index.html#pricing`.
+- Free users are shown allowance as `3 free scans`, then `2 free scans`, then `1 free scan`, then `No free scans remaining` with a link to `site/pricing.html`.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
 - The route validates `jobDescription`, `cvText`, and `scanType`.
@@ -555,9 +586,9 @@ Authenticated backend scans do not trust those local counters. Backend scan allo
 Current backend scan plans are:
 
 - Free: 3 successful scans lifetime.
-- Basic: 35 successful scans monthly.
-- Standard: 80 successful scans monthly.
-- Pro: unlimited normal usage, still subject to rate limits.
+- Starter: 43 successful scans monthly.
+- Pro: 87 successful scans monthly.
+- Sprint: 173 successful scans monthly.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 

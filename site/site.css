@@ -142,19 +142,9 @@ a {
   flex: 0 0 auto;
 }
 
-.nav-group::after {
-  content: "";
-  position: absolute;
-  top: 100%;
-  right: 0;
-  width: 210px;
-  height: 8px;
-  pointer-events: auto;
-}
-
 .nav-dropdown {
   position: absolute;
-  top: calc(100% + 6px);
+  top: 100%;
   right: 0;
   width: 210px;
   display: grid;
@@ -171,8 +161,7 @@ a {
   transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
 }
 
-.nav-group:hover .nav-dropdown,
-.nav-group:focus-within .nav-dropdown {
+.nav-group.is-open .nav-dropdown {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -194,6 +183,68 @@ a {
 .nav-dropdown a:hover,
 .nav-dropdown a:focus,
 .nav-dropdown a.active-sub {
+  background: #f1f5f9;
+  color: var(--ink);
+  outline: 0;
+}
+
+.profile-menu .nav-dropdown {
+  width: 255px;
+}
+
+.profile-dropdown {
+  gap: 6px;
+}
+
+.account-summary {
+  display: grid;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+  padding: 4px 8px 10px;
+}
+
+.account-summary strong,
+.account-summary span,
+.account-summary small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-summary strong {
+  font-size: 13px;
+}
+
+.account-summary span {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.account-summary small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.profile-dropdown button {
+  min-height: 34px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #405066;
+  padding: 0 10px;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.profile-dropdown button:hover,
+.profile-dropdown button:focus {
   background: #f1f5f9;
   color: var(--ink);
   outline: 0;
@@ -665,6 +716,98 @@ code {
   color: #66758b;
   font-size: 12px;
   line-height: 1.45;
+}
+
+.price-note.error {
+  color: #b42318;
+}
+
+.price-note a {
+  color: var(--ink);
+  font-weight: 900;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plan-action {
+  width: 100%;
+  margin-top: 14px;
+  border: 0;
+  cursor: pointer;
+}
+
+.pricing-grid .button.primary {
+  background: var(--ink);
+  color: #fff;
+}
+
+.pricing-grid .button.secondary.light {
+  border-color: var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+
+.pricing-grid .button:disabled {
+  cursor: wait;
+  opacity: .72;
+}
+
+.pricing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 20px;
+  align-items: end;
+  border-radius: 8px;
+  background: #111827;
+  color: #fff;
+  padding: 34px;
+}
+
+.pricing-hero h1,
+.pricing-hero p {
+  margin: 0;
+}
+
+.pricing-hero h1 {
+  max-width: 760px;
+  margin-top: 10px;
+  font-size: clamp(34px, 6vw, 62px);
+  line-height: .98;
+}
+
+.pricing-hero p {
+  max-width: 710px;
+  margin-top: 16px;
+  color: #cbd5e1;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.pricing-summary {
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .08);
+  padding: 16px;
+}
+
+.pricing-summary strong {
+  font-size: 28px;
+}
+
+.pricing-summary span {
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.pricing-page-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 18px;
+  padding: 20px;
 }
 
 .tab-panel h3 {
@@ -1476,10 +1619,15 @@ footer {
     width: 190px;
   }
 
-  .nav-group::after {
-    left: 0;
+  .profile-menu .nav-dropdown {
+    left: 50%;
     right: auto;
-    width: 190px;
+    width: min(255px, calc(100vw - 20px));
+    transform: translate(-50%, -2px);
+  }
+
+  .profile-menu.is-open .nav-dropdown {
+    transform: translate(-50%, 0);
   }
 
   main {
@@ -1542,6 +1690,11 @@ footer {
   .section-head h2,
   .chrome-copy h2 {
     font-size: 23px;
+  }
+
+  .pricing-hero {
+    grid-template-columns: 1fr;
+    padding: 24px 18px;
   }
 
   .pricing-grid,

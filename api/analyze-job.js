@@ -1,11 +1,13 @@
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MAX_CV_TEXT_CHARS = 45_000;
-const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "deep"]);
+const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
 const {
   canRunScan,
   checkScanRateLimit,
   getAuthenticatedUser,
+  getScanCreditCost,
+  normalizeScanType,
   recordSuccessfulScan
 } = require("./scan-access");
 
@@ -37,7 +39,10 @@ async function handleAnalyzeJob(req, res) {
 
   try {
     const user = await getAuthenticatedUser(req);
-    const allowance = await canRunScan(user.id, user.accessToken);
+    const rawBody = await readRequestBody(req);
+    const payload = parseJsonBody(rawBody);
+    const input = validateAnalysisPayload(payload);
+    const allowance = await canRunScan(user.id, user.accessToken, input.scanType);
     if (!allowance.allowed) {
       sendJson(res, 402, scanLimitPayload(allowance));
       return;
@@ -54,11 +59,8 @@ async function handleAnalyzeJob(req, res) {
       return;
     }
 
-    const rawBody = await readRequestBody(req);
-    const payload = parseJsonBody(rawBody);
-    const input = validateAnalysisPayload(payload);
     const result = await analyzeJobServerSide(input);
-    await recordSuccessfulScan(user.id, user.accessToken);
+    await recordSuccessfulScan(user.id, user.accessToken, null, input.scanType);
     sendJson(res, 200, {
       ok: true,
       result,
@@ -79,26 +81,36 @@ function scanLimitPayload(allowance) {
     ok: false,
     error: "SCAN_LIMIT_REACHED",
     currentPlan: allowance.currentPlan,
+    creditsUsed: allowance.creditsUsed,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsRemaining,
+    scanCreditCost: allowance.scanCreditCost,
+    scanType: allowance.scanType,
     scansUsed: allowance.scansUsed,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: scansRemaining(allowance),
-    upgradeUrl: "/pricing"
+    upgradeUrl: "/site/pricing.html"
   };
 }
 
 function usageAfterSuccessfulScan(allowance) {
   return {
     currentPlan: allowance.currentPlan,
-    scansUsed: allowance.scansUsed + 1,
+    creditsUsed: allowance.creditsUsed + allowance.scanCreditCost,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    scanCreditCost: allowance.scanCreditCost,
+    scanType: allowance.scanType,
+    scansUsed: allowance.scansUsed + allowance.scanCreditCost,
     scansAllowed: allowance.scansAllowed,
-    scansRemaining: allowance.scansAllowed === null ? null : Math.max(0, allowance.scansAllowed - allowance.scansUsed - 1),
-    period: allowance.scansAllowed === null ? "unlimited" : undefined
+    scansRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    period: allowance.creditWindow
   };
 }
 
 function scansRemaining(allowance) {
-  if (allowance.scansAllowed === null) return null;
-  return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
+  if (allowance.creditsAllowed === null) return null;
+  return Math.max(0, allowance.creditsRemaining);
 }
 
 async function analyzeJobServerSide(input) {
@@ -219,12 +231,13 @@ function parseJsonBody(rawBody) {
 }
 
 function validateAnalysisPayload(payload) {
-  const scanType = cleanText(payload.scanType || "full").toLowerCase();
+  const rawScanType = cleanText(payload.scanType || "full").toLowerCase();
+  const scanType = normalizeScanType(rawScanType);
   const jobDescription = cleanText(payload.jobDescription || payload.job?.description || payload.job?.rawText || "");
   const cvText = cleanText(payload.cvText ?? payload.profile?.cvText ?? "");
 
-  if (!ALLOWED_SCAN_TYPES.has(scanType)) {
-    const error = new Error("scanType must be one of: quick, full, deep.");
+  if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
+    const error = new Error("scanType must be one of: quick, full_cv, or deep.");
     error.statusCode = 400;
     throw error;
   }
@@ -249,6 +262,7 @@ function validateAnalysisPayload(payload) {
 
   return {
     scanType,
+    scanCreditCost: getScanCreditCost(scanType),
     jobDescription,
     cvText,
     jobMetadata: sanitizeRecord(payload.jobMetadata || {}),
