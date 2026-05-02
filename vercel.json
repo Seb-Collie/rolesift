@@ -2,12 +2,19 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{index.html,manifest.json,server.js,api/**,site/**,preview/**,src/**}"
+      "includeFiles": "{server.js,api/**}"
     }
   },
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/site/index.html",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/api/:path*",
       "destination": "/api/index"
     }
   ]
