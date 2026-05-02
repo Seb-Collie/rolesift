@@ -1,23 +1,26 @@
 {
   "version": 2,
-  "buildCommand": "npm run build:vercel",
-  "outputDirectory": "public",
-  "functions": {
-    "api/index.js": {
-      "includeFiles": "{server.js,api/**}"
-    }
-  },
-  "redirects": [
+  "builds": [
     {
-      "source": "/",
-      "destination": "/site/index.html",
-      "permanent": false
-    }
+      "src": "api/index.js",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": "{server.js,api/**}"
+      }
+    },
+    { "src": "site/**", "use": "@vercel/static" },
+    { "src": "preview/**", "use": "@vercel/static" },
+    { "src": "src/**", "use": "@vercel/static" },
+    { "src": "index.html", "use": "@vercel/static" },
+    { "src": "manifest.json", "use": "@vercel/static" }
   ],
-  "rewrites": [
-    {
-      "source": "/api/:path*",
-      "destination": "/api/index"
-    }
+  "routes": [
+    { "src": "/api/(.*)", "dest": "/api/index.js" },
+    { "src": "/", "dest": "/site/index.html" },
+    { "src": "/site/(.*)", "dest": "/site/$1" },
+    { "src": "/preview/(.*)", "dest": "/preview/$1" },
+    { "src": "/src/(.*)", "dest": "/src/$1" },
+    { "src": "/manifest.json", "dest": "/manifest.json" },
+    { "src": "/index.html", "dest": "/index.html" }
   ]
 }
