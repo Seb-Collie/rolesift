@@ -2,7 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ROOT_DIR = __dirname;
+const ROOT_DIR = resolveProjectRoot();
 loadEnvLocal();
 
 const { handleAnalyzeJob } = require("./api/analyze-job");
@@ -21,6 +21,12 @@ const server = http.createServer(handleRequest);
 
 async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+
+  if (url.pathname === "/") {
+    res.writeHead(308, { "Location": "/site/index.html" });
+    res.end();
+    return;
+  }
 
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
@@ -136,6 +142,23 @@ function contentType(filePath) {
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon"
   }[extension] || "application/octet-stream";
+}
+
+function resolveProjectRoot() {
+  const candidates = [
+    __dirname,
+    process.cwd(),
+    path.resolve(__dirname, ".."),
+    path.resolve(process.cwd(), "..")
+  ];
+
+  for (const candidate of Array.from(new Set(candidates))) {
+    if (fs.existsSync(path.join(candidate, "site", "index.html"))) {
+      return candidate;
+    }
+  }
+
+  return __dirname;
 }
 
 function loadEnvLocal() {
