@@ -1,7 +1,8 @@
-importScripts("../lib/shared.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
+importScripts("../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
 
 const Shared = self.RoleCheckShared;
 const ApiClient = self.RoleCheckApiClient;
+const Auth = self.RoleCheckSupabaseAuth;
 
 const STORAGE_KEYS = {
   profile: "rolecheck_profile",
@@ -66,7 +67,9 @@ async function handleMessage(message) {
 
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
-    return { ok: true, profile, credits, permissions };
+    if (profile.backendUrl) await Auth.getAccessToken(profile.backendUrl);
+    const auth = await Auth.getAuthState();
+    return { ok: true, profile, credits, permissions, auth };
   }
 
   if (message.type === "GET_PROFILE") {
@@ -114,7 +117,22 @@ async function handleMessage(message) {
 
   if (message.type === "RESET_LOCAL_DATA") {
     await chrome.storage.local.remove(Object.values(STORAGE_KEYS));
+    await Auth.clearSession();
     return { ok: true };
+  }
+
+  if (message.type === "AUTH_SIGNUP") {
+    return authenticateExtension(message, Auth.signUp);
+  }
+
+  if (message.type === "AUTH_LOGIN") {
+    return authenticateExtension(message, Auth.signIn);
+  }
+
+  if (message.type === "AUTH_LOGOUT") {
+    const profile = await getProfile();
+    const auth = await Auth.signOut(message.backendUrl || profile.backendUrl);
+    return { ok: true, auth };
   }
 
   if (message.type === "SCAN_JOB") {
@@ -122,6 +140,20 @@ async function handleMessage(message) {
   }
 
   return { ok: false, error: `Unhandled message type: ${message.type}` };
+}
+
+async function authenticateExtension(message, authMethod) {
+  const profile = await getProfile();
+  const backendUrl = message.backendUrl || profile.backendUrl;
+  if (!backendUrl) return { ok: false, error: "Add a backend URL before logging in." };
+  if (!message.email || !message.password) return { ok: false, error: "Email and password are required." };
+
+  try {
+    const auth = await authMethod(backendUrl, message.email, message.password);
+    return { ok: true, auth };
+  } catch (error) {
+    return { ok: false, error: error.message || "Authentication failed.", auth: await Auth.getAuthState() };
+  }
 }
 
 async function scanJob(job, scanType, profileOverride) {
@@ -151,7 +183,20 @@ async function scanJob(job, scanType, profileOverride) {
   if (isSameScanCached) {
     result = cached.result;
   } else {
-    result = await ApiClient.analyzeJob(job, profile, scanType);
+    let accessToken = "";
+    if (profile.backendUrl) {
+      accessToken = await Auth.getAccessToken(profile.backendUrl);
+      if (!accessToken) {
+        return {
+          ok: false,
+          error: "Log in to RoleCheck before running backend scans.",
+          loggedOut: true,
+          credits,
+          cost
+        };
+      }
+    }
+    result = await ApiClient.analyzeJob(job, profile, scanType, accessToken);
   }
 
   const nextCredits = {

@@ -1,0 +1,131 @@
+function getSupabasePublicConfig() {
+  const rawUrl = String(process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
+  const normalizedUrl = normalizeSupabaseUrl(rawUrl);
+  const anonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "").trim();
+  const configError = getPublicConfigError(rawUrl, normalizedUrl, anonKey);
+  const configWarning = !configError && rawUrl && rawUrl !== normalizedUrl
+    ? "NEXT_PUBLIC_SUPABASE_URL was a dashboard/project URL and was normalized at runtime. Update .env.local to the project API URL."
+    : "";
+  return { url: normalizedUrl, anonKey, configured: !configError, configError, configWarning };
+}
+
+function sendSupabaseConfig(req, res) {
+  const config = getSupabasePublicConfig();
+  res.writeHead(config.configured ? 200 : 503, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify({
+    supabaseUrl: config.configured ? config.url : "",
+    supabaseAnonKey: config.configured ? config.anonKey : ""
+  }));
+}
+
+function extractBearerToken(req) {
+  const header = String(req.headers.authorization || "");
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : "";
+}
+
+async function requireSupabaseUser(req) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    const error = new Error("Authentication required.");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase auth is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+    method: "GET",
+    headers: {
+      "apikey": config.anonKey,
+      "Authorization": `Bearer ${token}`
+    }
+  });
+
+  if (!response.ok) {
+    const error = new Error("Invalid or expired session.");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const user = await response.json();
+  if (!user?.id) {
+    const error = new Error("Invalid auth user.");
+    error.statusCode = 401;
+    throw error;
+  }
+  return { id: user.id, email: user.email || "" };
+}
+
+module.exports = {
+  getSupabasePublicConfig,
+  sendSupabaseConfig,
+  extractBearerToken,
+  requireSupabaseUser
+};
+
+function getPublicConfigError(rawUrl, normalizedUrl, anonKey) {
+  if (!rawUrl) return "NEXT_PUBLIC_SUPABASE_URL is missing.";
+  if (!isValidHttpUrl(rawUrl)) return "NEXT_PUBLIC_SUPABASE_URL must be a valid http(s) URL.";
+  if (!isSupportedSupabaseApiUrl(normalizedUrl)) {
+    return "NEXT_PUBLIC_SUPABASE_URL does not look like a Supabase API URL. Use the project API URL from Supabase Project Settings -> API, for example https://YOUR_PROJECT_REF.supabase.co.";
+  }
+  if (!anonKey) return "NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.";
+  return "";
+}
+
+function normalizeSupabaseUrl(value) {
+  const raw = String(value || "").trim().replace(/\/+$/, "");
+  const projectRef = extractDashboardProjectRef(raw);
+  return projectRef ? `https://${projectRef}.supabase.co` : raw;
+}
+
+function isValidHttpUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function isSupabaseDashboardUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.hostname === "supabase.com" && url.pathname.includes("/dashboard/project/");
+  } catch {
+    return false;
+  }
+}
+
+function extractDashboardProjectRef(value) {
+  if (!isSupabaseDashboardUrl(value)) return "";
+  try {
+    const url = new URL(value);
+    const match = url.pathname.match(/\/dashboard\/project\/([a-z0-9-]+)/i);
+    return match ? match[1] : "";
+  } catch {
+    return "";
+  }
+}
+
+function isSupportedSupabaseApiUrl(value) {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    return hostname.endsWith(".supabase.co") ||
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1";
+  } catch {
+    return false;
+  }
+}

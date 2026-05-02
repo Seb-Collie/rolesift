@@ -22,7 +22,7 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 - Mock analysis engine so the extension works without a backend.
 - Backend API abstraction for later AI integration.
 - Static graduate-focused marketing website at `site/index.html`.
-- Mock local login page at `site/login.html`.
+- Supabase email/password login and signup page at `site/login.html`.
 - Student insights dashboard at `site/dashboard.html`.
 - Developer/admin preview dashboard at `site/developer-dashboard.html`.
 - Preview sandbox at `preview/index.html`.
@@ -32,7 +32,16 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 ```text
 rolecheck-extension/
   manifest.json
+  server.js
   index.html
+  api/
+    analyze-job.js
+    auth-routes.js
+    supabase-auth.js
+    supabase-db.js
+  supabase/
+    migrations/
+      20260501000000_create_rolecheck_user_data.sql
   site/
     index.html
     setup.html
@@ -69,7 +78,7 @@ rolecheck-extension/
 From this folder:
 
 ```bash
-python3 -m http.server 4173
+npm run dev
 ```
 
 Then open:
@@ -94,17 +103,180 @@ http://127.0.0.1:4173/src/options/options.html
 The website is now positioned for students, graduates, and early-career applicants doing high-volume applications. The preview simulates a LinkedIn job page and loads the same content overlay used by the extension.
 The site, login, dashboards, preview, setup page, options page, and developer guide all link back to each other so you can move through the project without touching the file tree.
 
-## Mock Login And Dashboards
+For auth and backend route testing, use the local Node server instead of the Python static server. The Python server can serve files, but it cannot handle `/api/auth/signup`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/refresh`, or `/api/analyze-job`.
 
-The login and dashboards are static prototype screens only:
+```bash
+npm run dev
+```
 
-- Student login stores a mock local session in `localStorage`.
+Or, if `npm` is not available in your shell:
+
+```bash
+node server.js
+```
+
+That serves the same static files and also handles:
+
+```text
+POST http://127.0.0.1:4173/api/auth/signup
+POST http://127.0.0.1:4173/api/auth/login
+POST http://127.0.0.1:4173/api/auth/logout
+POST http://127.0.0.1:4173/api/auth/refresh
+POST http://127.0.0.1:4173/api/analyze-job
+GET  http://127.0.0.1:4173/api/supabase-config
+```
+
+If you intentionally need a file-only static server, run `npm run static`. Signup and login will not work on that server.
+
+If port `4173` is already in use, run the Node server on another port:
+
+```bash
+PORT=4174 npm run dev
+```
+
+Or:
+
+```bash
+PORT=4174 node server.js
+```
+
+## Login And Dashboards
+
+The student login now uses Supabase Auth when served through the Node dev server:
+
+- Required public auth variables are read from `.env.local` by `server.js`: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+- These variables must be non-empty for signup/login to work locally.
+- `server.js` loads `.env.local` before API routes are imported. It uses `dotenv` when installed and falls back to its local parser if dependencies have not been installed yet.
+- Server startup logs only whether required env vars are present, never their values.
+- `SUPABASE_SERVICE_ROLE_KEY` may exist in `.env.local` for future server-only admin work, but this prototype does not use it.
+- Frontend code only receives the public Supabase URL and anon key at runtime through `/api/supabase-config`.
+- `SUPABASE_SERVICE_ROLE_KEY` must never be used in frontend or Chrome extension code.
+- Signup, login, and logout are available from `site/login.html`.
+- On authenticated signup/login, the app attempts to create a `profiles` row through RLS. If the migration has not been applied yet, signup/login still works and the app reports the migration TODO.
+- If profile creation is blocked by RLS, the auth endpoint returns `profileStatus.reason = "profile_rls_rejected"` with a safe cause and minimal fix. Usually the fix is to apply the profiles grants and the `profiles_select_own` / `profiles_insert_own` policies from `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
+- Dashboard, setup/profile, and scan preview pages redirect to login when no Supabase session exists.
 - The student dashboard shows mock job-search metrics: jobs scanned, apply/skip/risky decisions, applications planned/completed, weekly usage, remaining scans, salary realism, contract breakdown, CV fit, and next actions.
-- Developer dashboard uses a local sub-login code: `rolecheck-dev`.
-- Developer setup pages and extension setup pages do not require login.
+- Developer dashboard uses a separate prototype-only developer login panel from `site/login.html`, backed by easily changed local constants in `site/app.js`.
+- Once developer access is unlocked, protected prototype pages such as the live preview, setup page, and dashboard bypass the Supabase login prompt through a local `rolecheck_dev_session`.
 - Developer dashboard metrics and plan editing are mock/local only.
 
-Do not treat this as production authentication. Production would require secure backend auth, server-side authorization, encrypted storage, audit logs, deletion controls, and a privacy policy before storing CV/profile/job application data.
+Do not treat this as full production authorization yet. The RLS migration below must be applied before storing user data, and production still needs server-side encryption, audit logs, user-facing export/deletion controls, and a privacy policy before storing CV/profile/job application data.
+
+## Supabase Database Schema And RLS
+
+The project now includes a manual Supabase migration at:
+
+```text
+supabase/migrations/20260501000000_create_rolecheck_user_data.sql
+```
+
+It creates these privacy-sensitive user-data tables:
+
+```text
+profiles
+cvs
+job_scans
+usage_events
+subscriptions
+consent_records
+```
+
+RLS is enabled on every table. Authenticated users can only access rows where `auth.uid() = user_id`. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, or consent records.
+
+Subscription rows are readable by the owning user, but there are no authenticated insert/update/delete policies for `subscriptions`. Future Stripe webhook or trusted server-side subscription logic should run only on the backend and use server-only credentials. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the website, extension, popup, options page, or content script.
+
+The schema is ready for encrypted storage only:
+
+- `cvs.encrypted_cv_text` is for encrypted CV payloads.
+- `job_scans.encrypted_job_description` is for encrypted job listing payloads.
+- Raw CV text and raw job descriptions should not be written to Supabase until server-side encryption is implemented.
+- `api/supabase-db.js` rejects raw `cvText`, `rawCvText`, `jobDescription`, and `rawJobDescription` inputs for storage helpers.
+
+### Apply The Migration Manually
+
+Option A, Supabase SQL Editor:
+
+1. Open your Supabase project.
+2. Go to SQL Editor.
+3. Paste the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
+4. Run the SQL.
+5. Confirm RLS is enabled for all six tables in Table Editor.
+
+Option B, Supabase CLI if you have it configured:
+
+```bash
+supabase db push
+```
+
+This repo does not print or require secret values. Local auth still expects these env var names to exist in `.env.local` when using the Node server:
+
+```text
+NEXT_PUBLIC_SUPABASE_URL
+NEXT_PUBLIC_SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY
+```
+
+`NEXT_PUBLIC_SUPABASE_URL` must be the Supabase project API URL from Supabase Project Settings -> API. It should look like:
+
+```text
+https://YOUR_PROJECT_REF.supabase.co
+```
+
+Do not use the Supabase dashboard/project page URL for `NEXT_PUBLIC_SUPABASE_URL`; that page cannot serve `/auth/v1/signup` and will make signup return `404`.
+
+The local Node server will try to normalize an accidental dashboard/project URL at runtime and log a warning without printing the value, but `.env.local` should still be corrected to the API URL.
+
+`SUPABASE_SERVICE_ROLE_KEY` is reserved for future server-only webhook/admin work and is not used by frontend or Chrome extension code.
+
+`/api/supabase-config` returns only the public browser config fields:
+
+```text
+supabaseUrl
+supabaseAnonKey
+```
+
+### Supabase Auth Dashboard Settings
+
+In your Supabase dashboard, manually check:
+
+1. Authentication -> Sign In / Providers -> Email is enabled.
+2. Email/password signup is enabled.
+3. Site URL is set to your local app URL. For this repo's default Node server use `http://127.0.0.1:4173`; if you later run the web app on port 3000, use `http://localhost:3000`.
+4. Redirect URLs include:
+   - `http://127.0.0.1:4173/**`
+   - `http://localhost:3000/**`
+   - your future production domain.
+5. Email confirmation can be on or off. If it is on, signup will show a confirmation-required message and the user can log in after confirming their email.
+
+### Server-Side Database Helpers
+
+`api/supabase-db.js` exports helper functions for future backend routes:
+
+```text
+getUserProfile
+createUserProfileIfMissing
+saveCv
+getUserCv
+deleteCv
+saveJobScan
+listJobScans
+deleteJobScan
+recordUsageEvent
+getSubscription
+recordConsent
+```
+
+These helpers call Supabase REST with the current user's bearer token, so RLS still applies. They do not use `SUPABASE_SERVICE_ROLE_KEY`.
+
+### Manual Two-User RLS Test Checklist
+
+1. Create two Supabase Auth users: User A and User B.
+2. Sign in as User A and insert one row in each user-data table with `user_id = auth.uid()`.
+3. Sign in as User B and run `select *` against each table through the Supabase client or REST API. User A rows must not appear.
+4. As User B, attempt to update or delete User A rows by id. The request should affect zero rows or be rejected by RLS.
+5. As User B, attempt to insert a row using User A's `user_id`. The insert must be rejected.
+6. As User B, attempt to insert `usage_events` with `scan_id` pointing at User A's scan. The insert must be rejected.
+7. Test an unauthenticated/anon request. It must not read, insert, update, or delete rows in these tables.
 
 ## Load As A Chrome Extension
 
@@ -121,8 +293,10 @@ Do not treat this as production authentication. Production would require secure 
 
 - Website homepage loads at `/site/index.html`.
 - Login page loads at `/site/login.html`.
-- Student dashboard loads after local mock login.
-- Developer dashboard unlocks with `rolecheck-dev`.
+- A student can create an account with Supabase email/password auth.
+- Student dashboard loads after Supabase login.
+- Developer dashboard unlocks from the developer access button on the login page.
+- After developer unlock, live preview and protected site pages open without another login prompt until logout/local storage reset.
 - Setup/profile page loads at `/site/setup.html`.
 - Extension sandbox loads at `/preview/index.html`.
 - RoleCheck pill opens in the sandbox.
@@ -132,21 +306,67 @@ Do not treat this as production authentication. Production would require secure 
 - Selected-text scan appears in the right-click menu on normal pages.
 - No real API keys are present in the extension.
 
+## Test Account Creation Locally
+
+Use the Node server, because the static Python server cannot serve auth API/config routes:
+
+```bash
+npm install
+node server.js
+```
+
+Then open:
+
+```text
+http://127.0.0.1:4173/site/login.html
+```
+
+Test flow:
+
+1. Enter a valid email and a password of at least 8 characters.
+2. Click `Create account`.
+3. If Supabase email confirmation is disabled, the app creates the session, attempts to create a `profiles` row, and opens the dashboard.
+4. If email confirmation is enabled, check the email inbox, confirm the email, then return to the login page and log in.
+5. Try a wrong password to confirm the login page shows `Wrong email or password.`
+6. Try an existing email during signup to confirm the login page shows the already-registered error.
+7. In the Chrome extension popup, configure a backend URL in Options, log out, and confirm the popup shows `Log in to scan this job`.
+
+If you edited `.env.local`, stop and restart `node server.js`. The server reads env vars at startup.
+
 ## Backend Contract
 
-The extension works with mocks until a backend URL is configured in Options. When configured, it posts to:
+The extension works with mocks until a backend URL is configured in Options. When configured, it posts to the backend only. The extension must never call OpenAI directly.
+
+Local backend route:
+
+```text
+POST /api/analyze-job
+```
+
+Configured extension route:
 
 ```text
 POST {backendUrl}/api/analyze-job
 ```
 
-Payload:
+Payload sent by the extension:
 
 ```json
 {
-  "job": {},
-  "profile": {},
-  "scanType": "quick"
+  "jobDescription": "Clean job listing text...",
+  "cvText": "Optional CV/profile text for full and deep scans...",
+  "scanType": "quick",
+  "jobMetadata": {
+    "title": "Frontend Engineer",
+    "company": "Example Ltd",
+    "location": "London",
+    "salaryRange": "GBP 45,000 - 55,000"
+  },
+  "preferences": {
+    "targetSalary": "45000",
+    "salaryCurrency": "GBP",
+    "remotePreference": "hybrid"
+  }
 }
 ```
 
@@ -189,6 +409,64 @@ Expected response shape:
     }
   }
 }
+```
+
+### Safe Backend Architecture
+
+- The backend route lives at `api/analyze-job.js`.
+- The local API-capable dev server lives at `server.js`.
+- `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
+- OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
+- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
+- `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
+- If unauthenticated, the route returns `401` and does not read CV/job payload data.
+- If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
+- The route validates `jobDescription`, `cvText`, and `scanType`.
+- The route does not log job descriptions or CV text.
+- Production should set `ROLECHECK_ALLOWED_ORIGINS` to trusted origins only.
+- Extension signup/login/logout goes through backend auth proxy routes under `/api/auth/*`, using the Supabase anon key server-side only.
+
+### Test The Backend Route Locally
+
+Start the API-capable server:
+
+```bash
+npm run dev
+```
+
+Or:
+
+```bash
+node server.js
+```
+
+Log in through:
+
+```text
+http://127.0.0.1:4173/site/login.html
+```
+
+For direct API testing, first obtain a Supabase access token through your normal local login flow or your own Supabase test tooling. Then send a placeholder analysis request with the token:
+
+```bash
+curl -s http://127.0.0.1:4173/api/analyze-job \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer YOUR_SUPABASE_ACCESS_TOKEN" \
+  -d '{
+    "jobDescription": "Frontend Engineer role in London. Responsibilities include building accessible React interfaces, working with product teams, testing features, and maintaining design system components. Salary GBP 45000 - 55000. Full-time hybrid role.",
+    "cvText": "Graduate developer with React, JavaScript, testing, and accessibility experience.",
+    "scanType": "full"
+  }'
+```
+
+You should receive RoleCheck-shaped JSON with `analysisSource` set to `placeholder` unless model-backed analysis is enabled server-side.
+
+An unauthenticated request should return `401`:
+
+```bash
+curl -i http://127.0.0.1:4173/api/analyze-job \
+  -H "Content-Type: application/json" \
+  -d '{"jobDescription":"This should be blocked before body parsing because no Authorization header is present.","scanType":"quick"}'
 ```
 
 ## Privacy Note

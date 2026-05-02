@@ -6,7 +6,7 @@
     <title>RoleCheck Setup</title>
     <link rel="stylesheet" href="site.css">
   </head>
-  <body class="setup-page">
+  <body class="setup-page" data-auth-required data-login-path="login.html">
     <header class="top-nav">
       <a class="brand" href="index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
@@ -54,5 +54,7 @@
         </div>
       </section>
     </main>
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
   </body>
 </html>

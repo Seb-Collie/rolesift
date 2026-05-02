@@ -5,6 +5,12 @@
     planOverrides: "rolecheck_plan_overrides"
   };
 
+  // Prototype-only developer gate. Replace with server-side authorization before production.
+  const DEVELOPER_ACCOUNT = {
+    name: "SebCollie",
+    password: "Seb30rol"
+  };
+
   const API_PRICING = {
     model: "GPT-5.4 mini",
     inputPerMillion: 0.75,
@@ -78,11 +84,11 @@
     { title: "Research Assistant Internship", category: "Research", status: "apply", risk: "low", salary: 61, contract: "Internship", cvFit: 82, scanType: "full", application: "planned" }
   ];
 
-  document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("DOMContentLoaded", async () => {
     renderPlanCards();
     renderCostMath();
-    initLogin();
-    renderUserDashboard();
+    await initLogin();
+    await renderUserDashboard();
     renderDeveloperDashboard();
   });
 
@@ -129,22 +135,25 @@
     });
   }
 
-  function initLogin() {
+  async function initLogin() {
+    initLoginModeToggle();
+
     const loginForm = document.getElementById("mockLoginForm");
     if (loginForm) {
-      loginForm.addEventListener("submit", (event) => {
+      loginForm.addEventListener("submit", async (event) => {
         event.preventDefault();
-        const email = document.getElementById("loginEmail").value.trim() || "student@rolecheck.local";
-        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email, role: "student", createdAt: Date.now() }));
-        window.location.href = "dashboard.html";
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        await handleSupabaseAuth("login", () => window.RoleCheckAuth.signIn(email, password));
       });
     }
 
-    const demoButton = document.getElementById("demoLoginButton");
-    if (demoButton) {
-      demoButton.addEventListener("click", () => {
-        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email: "demo@student.local", role: "student", createdAt: Date.now() }));
-        window.location.href = "dashboard.html";
+    const signupButton = document.getElementById("signupButton");
+    if (signupButton) {
+      signupButton.addEventListener("click", async () => {
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        await handleSupabaseAuth("signup", () => window.RoleCheckAuth.signUp(email, password));
       });
     }
 
@@ -152,19 +161,19 @@
     if (devForm) {
       devForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        const code = document.getElementById("devAccessCode").value.trim().toLowerCase();
         const status = document.getElementById("devLoginStatus");
-        if (["rolecheck-dev", "applyproof-dev", "preview"].includes(code)) {
-          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", createdAt: Date.now() }));
-          window.location.href = "developer-dashboard.html";
+        if (isValidDeveloperLogin(document.getElementById("devName").value, document.getElementById("devPassword").value)) {
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: DEVELOPER_ACCOUNT.name, createdAt: Date.now() }));
+          window.location.href = developerRedirectTarget();
           return;
         }
-        status.textContent = "Invalid developer code for this local prototype.";
+        status.textContent = "Invalid developer details for this local prototype.";
       });
     }
 
     document.querySelectorAll("[data-logout]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", async () => {
+        if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
         localStorage.removeItem(STORAGE_KEYS.session);
         localStorage.removeItem(STORAGE_KEYS.devSession);
         window.location.href = "login.html";
@@ -172,27 +181,59 @@
     });
   }
 
-  function renderUserDashboard() {
+  async function handleSupabaseAuth(action, successMessage) {
+    const status = document.getElementById("loginStatus");
+    if (!window.RoleCheckAuth) {
+      if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
+      return;
+    }
+    try {
+      setAuthLoading(true, action);
+      if (status) status.textContent = action === "signup" ? "Creating account..." : "Checking account...";
+      const result = await successMessage();
+      const authenticated = Boolean(result?.access_token || window.RoleCheckAuth.getSession()?.access_token);
+      if (status) status.textContent = authSuccessMessage(action, result);
+      if (!authenticated) return;
+      const params = new URLSearchParams(window.location.search);
+      window.location.href = params.get("from") || "dashboard.html";
+    } catch (error) {
+      if (status) status.textContent = error.message || "Authentication failed.";
+    } finally {
+      setAuthLoading(false, action);
+    }
+  }
+
+  async function getSiteUser() {
+    const developerSession = readJson(STORAGE_KEYS.devSession, null);
+    if (developerSession?.role === "developer") {
+      return {
+        email: `${developerSession.name || "developer"}@rolecheck.dev`,
+        role: "developer",
+        id: "developer-preview"
+      };
+    }
+
+    if (!window.RoleCheckAuth) return readJson(STORAGE_KEYS.session, null);
+    const user = await window.RoleCheckAuth.getUser();
+    return user ? { email: user.email || "student", role: "student", id: user.id } : null;
+  }
+
+  async function renderUserDashboard() {
     const dashboard = document.getElementById("userDashboard");
     if (!dashboard) return;
 
-    const session = readJson(STORAGE_KEYS.session, null);
+    const session = await getSiteUser();
     if (!session) {
       dashboard.innerHTML = `
         <section class="auth-wall">
-          <span class="eyebrow">Protected prototype area</span>
+          <span class="eyebrow">Protected account area</span>
           <h1>Log in to view your job-search dashboard.</h1>
-          <p>This is local mock auth only. Production would require real authentication, encrypted backend storage, and a privacy policy before CV or job data is stored.</p>
+          <p>Dashboard, account, and scan pages require a Supabase session before sensitive job or CV data can be used.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="login.html">Go to login</a>
-            <button class="button secondary light" id="dashboardDemoButton">Continue as demo student</button>
           </div>
         </section>
       `;
-      document.getElementById("dashboardDemoButton").addEventListener("click", () => {
-        localStorage.setItem(STORAGE_KEYS.session, JSON.stringify({ email: "demo@student.local", role: "student", createdAt: Date.now() }));
-        renderUserDashboard();
-      });
       return;
     }
 
@@ -201,7 +242,7 @@
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Student dashboard</span>
-          <h1>Welcome back, ${escapeHtml(session.email.split("@")[0])}</h1>
+          <h1>Welcome back, ${escapeHtml(String(session.email || "student").split("@")[0])}</h1>
           <p>Prototype data only. Real production dashboards would store CV, profile, and application data securely on a backend.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
@@ -269,7 +310,7 @@
         </article>
       </section>
     `;
-    initLogin();
+    await initLogin();
   }
 
   function renderDeveloperDashboard() {
@@ -284,8 +325,11 @@
           <h1>Sub-login required for prototype data dashboards.</h1>
           <p>This does not protect real data. It is a local preview gate for editing mock plan settings and inspecting fake aggregate metrics. Production would require server-side authorization before showing internal data.</p>
           <form id="inlineDevLoginForm" class="inline-login">
-            <label>Developer code
-              <input id="inlineDevAccessCode" placeholder="Access code">
+            <label>Developer name
+              <input id="inlineDevName" placeholder="Developer name">
+            </label>
+            <label>Developer password
+              <input id="inlineDevPassword" type="password" placeholder="Developer password">
             </label>
             <button type="submit">Unlock dashboard</button>
           </form>
@@ -298,12 +342,16 @@
       `;
       document.getElementById("inlineDevLoginForm").addEventListener("submit", (event) => {
         event.preventDefault();
-        const code = document.getElementById("inlineDevAccessCode").value.trim().toLowerCase();
-        if (["rolecheck-dev", "applyproof-dev", "preview"].includes(code)) {
-          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", createdAt: Date.now() }));
+        if (isValidDeveloperLogin(document.getElementById("inlineDevName").value, document.getElementById("inlineDevPassword").value)) {
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: DEVELOPER_ACCOUNT.name, createdAt: Date.now() }));
+          const target = developerRedirectTarget();
+          if (target !== "developer-dashboard.html") {
+            window.location.href = target;
+            return;
+          }
           renderDeveloperDashboard();
         } else {
-          document.getElementById("inlineDevStatus").textContent = "Invalid developer code for this local build.";
+          document.getElementById("inlineDevStatus").textContent = "Invalid developer details for this local build.";
         }
       });
       return;
@@ -448,6 +496,67 @@
       localStorage.removeItem(STORAGE_KEYS.planOverrides);
       renderDeveloperDashboard();
     });
+  }
+
+  function initLoginModeToggle() {
+    const studentPanel = document.getElementById("studentLoginPanel");
+    const developerPanel = document.getElementById("developerLoginPanel");
+    const developerButton = document.getElementById("developerAccessButton");
+    const backButton = document.getElementById("backToStudentLogin");
+    if (!studentPanel || !developerPanel || !developerButton) return;
+
+    developerButton.addEventListener("click", () => {
+      studentPanel.hidden = true;
+      developerPanel.hidden = false;
+      developerButton.hidden = true;
+      document.getElementById("devName")?.focus();
+    });
+
+    backButton?.addEventListener("click", () => {
+      developerPanel.hidden = true;
+      studentPanel.hidden = false;
+      developerButton.hidden = false;
+      document.getElementById("loginEmail")?.focus();
+    });
+  }
+
+  function setAuthLoading(isLoading, action) {
+    const loginButton = document.getElementById("loginSubmitButton");
+    const signupButton = document.getElementById("signupButton");
+    const emailInput = document.getElementById("loginEmail");
+    const passwordInput = document.getElementById("loginPassword");
+    [loginButton, signupButton, emailInput, passwordInput].forEach((element) => {
+      if (element) element.disabled = isLoading;
+    });
+    if (loginButton) loginButton.textContent = isLoading && action === "login" ? "Logging in..." : "Log in";
+    if (signupButton) signupButton.textContent = isLoading && action === "signup" ? "Creating..." : "Create account";
+  }
+
+  function authSuccessMessage(action, result) {
+    if (action === "signup" && !result?.access_token) return "Account created. Check your email to confirm it, then log in.";
+    if (result?.profileStatus?.reason === "profiles_table_missing") return "Account ready. TODO: apply the Supabase profiles migration.";
+    if (result?.profileStatus?.reason === "profile_rls_rejected") return `Account ready. Profile row was blocked by RLS: ${result.profileStatus.minimalFix}`;
+    if (result?.profileStatus?.reason === "profile_create_failed") return `Account ready. Profile row was not created: ${result.profileStatus.minimalFix}`;
+    if (action === "signup") return "Account created. Opening your dashboard...";
+    return "Logged in. Opening your dashboard...";
+  }
+
+  function isValidDeveloperLogin(name, password) {
+    return String(name || "").trim().toLowerCase() === DEVELOPER_ACCOUNT.name.toLowerCase() &&
+      String(password || "") === DEVELOPER_ACCOUNT.password;
+  }
+
+  function developerRedirectTarget() {
+    const params = new URLSearchParams(window.location.search);
+    const from = params.get("from");
+    return safeLocalRedirect(from) || "developer-dashboard.html";
+  }
+
+  function safeLocalRedirect(path) {
+    if (!path || typeof path !== "string") return "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return "";
+    if (!path.startsWith("/") && !path.startsWith("./") && !path.startsWith("../")) return "";
+    return path;
   }
 
   function buildUserMetrics() {

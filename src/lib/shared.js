@@ -1,5 +1,5 @@
 (function () {
-  const root = typeof window !== "undefined" ? window : self;
+  const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
   const PLAN_LIMITS = {
     free: 10,
     starter: 100,

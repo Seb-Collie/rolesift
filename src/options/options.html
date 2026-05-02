@@ -129,6 +129,25 @@
 
         <section>
           <h2>Credits</h2>
+          <div class="auth-box">
+            <h3>Account login</h3>
+            <p class="hint">Required for backend scans. The extension uses Supabase anon auth only; service role keys never run in extension code.</p>
+            <div class="grid">
+              <label>Email
+                <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com">
+              </label>
+              <label>Password
+                <input id="authPassword" type="password" autocomplete="current-password" placeholder="Your password">
+              </label>
+            </div>
+            <div class="auth-actions">
+              <button type="button" id="authLoginButton" class="secondary">Log in</button>
+              <button type="button" id="authSignupButton" class="secondary">Create account</button>
+              <button type="button" id="authLogoutButton" class="secondary">Log out</button>
+            </div>
+            <p id="authStatus" class="hint"></p>
+          </div>
+
           <div class="plans">
             <button type="button" data-plan="free">Free<br><small>10/month</small></button>
             <button type="button" data-plan="starter">Starter<br><small>100/month</small></button>

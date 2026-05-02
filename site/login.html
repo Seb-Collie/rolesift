@@ -31,37 +31,42 @@
       </nav>
     </header>
 
-    <main class="auth-shell">
-      <section class="login-panel">
+    <main class="auth-shell auth-shell-single">
+      <section class="login-panel" id="studentLoginPanel">
         <div>
           <span class="eyebrow">Protected student area</span>
-          <h1>Log in to see application insights.</h1>
-          <p>This is mock local authentication for the static prototype. It stores a demo session in browser localStorage only.</p>
+          <h1>Log in to scan jobs and view insights.</h1>
+          <p>Create a RoleCheck account before running backend scans. Supabase handles signup and login; secret server keys never run in the browser.</p>
         </div>
         <form id="mockLoginForm" class="auth-form">
           <label>Email
-            <input id="loginEmail" type="email" placeholder="student@example.com">
+            <input id="loginEmail" type="email" autocomplete="email" required placeholder="student@example.com">
           </label>
           <label>Password
-            <input type="password" placeholder="Any value for local demo">
+            <input id="loginPassword" type="password" autocomplete="current-password" minlength="8" required placeholder="Your password">
           </label>
-          <button type="submit">Log in locally</button>
-          <button type="button" id="demoLoginButton" class="secondary-control">Continue as demo student</button>
+          <button type="submit" id="loginSubmitButton">Log in</button>
+          <button type="button" id="signupButton" class="secondary-control">Create account</button>
         </form>
-        <p class="privacy-line">Production would need real auth, secure backend storage, encryption, deletion controls, and a privacy policy before storing CV or job data.</p>
+        <p id="loginStatus" class="status-line"></p>
+        <p class="privacy-line">Production still needs database ownership checks, deletion/export controls, and a full privacy policy before storing CV or job data at scale.</p>
       </section>
 
-      <section class="login-panel">
+      <section class="login-panel developer-login-panel" id="developerLoginPanel" hidden>
         <div>
-          <span class="eyebrow">Preview-build sub-login</span>
-          <h1>Preview build access</h1>
-          <p>Use this only for the local protected dashboard. Internal metrics and pricing statistics are kept out of the public site UI.</p>
+          <span class="eyebrow">Developer access</span>
+          <h1>Preview build controls.</h1>
+          <p>Prototype-only developer login for local dashboards and mock pricing controls. These details are intentionally easy to change before production.</p>
         </div>
         <form id="devLoginForm" class="auth-form">
-          <label>Preview-build access code
-            <input id="devAccessCode" placeholder="Access code">
+          <label>Developer name
+            <input id="devName" autocomplete="username" placeholder="Developer name">
+          </label>
+          <label>Developer password
+            <input id="devPassword" type="password" autocomplete="current-password" placeholder="Developer password">
           </label>
           <button type="submit">Unlock preview dashboard</button>
+          <button type="button" id="backToStudentLogin" class="secondary-control">Back to student login</button>
         </form>
         <p id="devLoginStatus" class="status-line"></p>
         <div class="guide-links">
@@ -69,6 +74,8 @@
         </div>
       </section>
     </main>
+    <button class="developer-access-button" id="developerAccessButton" type="button">Developer access</button>
+    <script src="supabase-client.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

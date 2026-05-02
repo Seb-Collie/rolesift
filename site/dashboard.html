@@ -6,7 +6,7 @@
     <title>RoleCheck Student Dashboard</title>
     <link rel="stylesheet" href="site.css">
   </head>
-  <body class="dashboard-page">
+  <body class="dashboard-page" data-auth-required data-login-path="login.html">
     <header class="top-nav">
       <a class="brand" href="index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
@@ -31,6 +31,8 @@
       </nav>
     </header>
     <main id="userDashboard" class="dashboard-shell"></main>
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -116,9 +116,21 @@ button:hover {
   margin-top: 10px;
 }
 
+.login-callout {
+  width: 100%;
+  margin: 0 0 10px;
+  border-color: #111827;
+  background: #111827;
+  color: #fff;
+}
+
+.actions button:disabled {
+  cursor: not-allowed;
+  opacity: .52;
+}
+
 .status {
   min-height: 18px;
   margin-top: 10px;
   text-align: center;
 }
-

@@ -48,6 +48,11 @@ h2 {
   margin-bottom: 10px;
 }
 
+h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
 .settings-header p,
 .hint,
 .status {
@@ -156,6 +161,21 @@ textarea {
   gap: 10px;
 }
 
+.auth-box {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 .tester-access label {
   margin-top: 0;
 }
@@ -214,6 +234,7 @@ button[type="submit"] small {
   .grid,
   .plans,
   .tester-access,
+  .auth-actions,
   .setup-steps {
     grid-template-columns: 1fr;
   }

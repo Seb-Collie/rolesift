@@ -27,11 +27,15 @@ async function init() {
     renderPlanButtons();
     renderTesterAccess();
     renderCreditStatus(bootstrap.credits);
+    renderAuthStatus(bootstrap.auth);
   }
 
   document.getElementById("settingsForm").addEventListener("submit", saveSettings);
   document.getElementById("resetButton").addEventListener("click", resetData);
   document.getElementById("testerAccessButton").addEventListener("click", unlockTesterAccess);
+  document.getElementById("authLoginButton").addEventListener("click", () => runAuthAction("AUTH_LOGIN"));
+  document.getElementById("authSignupButton").addEventListener("click", () => runAuthAction("AUTH_SIGNUP"));
+  document.getElementById("authLogoutButton").addEventListener("click", () => runAuthAction("AUTH_LOGOUT"));
   document.querySelectorAll("[data-plan]").forEach((button) => {
     button.addEventListener("click", () => setPlan(button.dataset.plan));
   });
@@ -94,6 +98,37 @@ async function unlockTesterAccess() {
   showStatus(response?.ok ? "Dev testing credits unlocked." : response?.error || "Could not unlock dev credits.");
 }
 
+async function runAuthAction(type) {
+  const backendUrl = value("backendUrl");
+  const message = {
+    type,
+    backendUrl,
+    email: value("authEmail"),
+    password: value("authPassword")
+  };
+  if (type !== "AUTH_LOGOUT" && !backendUrl) {
+    renderAuthStatus({ authenticated: false }, "Add your backend URL before logging in.");
+    return;
+  }
+
+  setAuthLoading(true, type);
+  renderAuthStatus(null, type === "AUTH_SIGNUP" ? "Creating account..." : type === "AUTH_LOGIN" ? "Logging in..." : "Logging out...");
+  try {
+    const response = await sendRuntimeMessage(message);
+    renderAuthStatus(response?.auth, response?.ok ? authSuccessMessage(type, response.auth) : response?.error || "Auth failed.");
+  } catch (error) {
+    renderAuthStatus(null, error.message || "Auth failed.");
+  } finally {
+    setAuthLoading(false, type);
+  }
+}
+
+function authSuccessMessage(type, auth) {
+  if (type === "AUTH_LOGOUT") return "Logged out.";
+  if (type === "AUTH_SIGNUP" && !auth?.authenticated) return "Signup created. Check your email if confirmation is enabled, then log in.";
+  return "Logged in.";
+}
+
 async function resetData() {
   const response = await sendRuntimeMessage({ type: "RESET_LOCAL_DATA" });
   showStatus(response?.ok ? "Local data reset. Reloading..." : "Could not reset local data.");
@@ -126,6 +161,29 @@ function renderCreditStatus(credits) {
   document.getElementById("creditStatus").textContent = `${credits.remaining} credits remaining on ${credits.plan.replace("_", " ")}.`;
 }
 
+function renderAuthStatus(auth, message = "") {
+  const status = document.getElementById("authStatus");
+  const logoutButton = document.getElementById("authLogoutButton");
+  const loggedIn = Boolean(auth?.authenticated);
+  status.textContent = message || (loggedIn ? `Logged in as ${auth.email || "RoleCheck user"}.` : "Log in to scan this job with the backend.");
+  logoutButton.disabled = !loggedIn;
+}
+
+function setAuthLoading(isLoading, type) {
+  const loginButton = document.getElementById("authLoginButton");
+  const signupButton = document.getElementById("authSignupButton");
+  const logoutButton = document.getElementById("authLogoutButton");
+  const emailInput = document.getElementById("authEmail");
+  const passwordInput = document.getElementById("authPassword");
+  [loginButton, signupButton, emailInput, passwordInput].forEach((element) => {
+    if (element) element.disabled = isLoading;
+  });
+  if (logoutButton && isLoading) logoutButton.disabled = true;
+  if (loginButton) loginButton.textContent = isLoading && type === "AUTH_LOGIN" ? "Logging in..." : "Log in";
+  if (signupButton) signupButton.textContent = isLoading && type === "AUTH_SIGNUP" ? "Creating..." : "Create account";
+  if (logoutButton) logoutButton.textContent = isLoading && type === "AUTH_LOGOUT" ? "Logging out..." : "Log out";
+}
+
 function showStatus(message) {
   document.getElementById("status").textContent = message;
   setTimeout(() => {
@@ -145,10 +203,11 @@ async function sendRuntimeMessage(message) {
   const profile = { ...RoleCheckShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
   const credits = saved.credits || { ...RoleCheckShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
   const permissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
+  const auth = saved.auth || { authenticated: false, email: "" };
 
-  if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits, permissions };
+  if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits, permissions, auth };
   if (message.type === "SAVE_PROFILE") {
-    localStorage.setItem(key, JSON.stringify({ profile: message.profile, credits, permissions }));
+    localStorage.setItem(key, JSON.stringify({ profile: message.profile, credits, permissions, auth }));
     return { ok: true, profile: message.profile };
   }
   if (message.type === "SET_TESTING_ACCESS") {
@@ -156,7 +215,7 @@ async function sendRuntimeMessage(message) {
       ...permissions,
       devCredits: message.accessCode === RoleCheckShared.DEV_CREDITS_ACCESS_CODE
     };
-    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions: nextPermissions }));
+    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions: nextPermissions, auth }));
     return nextPermissions.devCredits
       ? { ok: true, permissions: nextPermissions }
       : { ok: false, error: "Invalid tester access code.", permissions: nextPermissions };
@@ -172,12 +231,22 @@ async function sendRuntimeMessage(message) {
       totalUsed: 0,
       lastReset: Date.now()
     };
-    localStorage.setItem(key, JSON.stringify({ profile, credits: nextCredits, permissions }));
+    localStorage.setItem(key, JSON.stringify({ profile, credits: nextCredits, permissions, auth }));
     return { ok: true, credits: nextCredits };
   }
   if (message.type === "RESET_LOCAL_DATA") {
     localStorage.removeItem(key);
     return { ok: true };
+  }
+  if (["AUTH_LOGIN", "AUTH_SIGNUP"].includes(message.type)) {
+    const nextAuth = { authenticated: true, email: message.email || "preview@example.com" };
+    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
+    return { ok: true, auth: nextAuth };
+  }
+  if (message.type === "AUTH_LOGOUT") {
+    const nextAuth = { authenticated: false, email: "" };
+    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
+    return { ok: true, auth: nextAuth };
   }
 
   return { ok: false };

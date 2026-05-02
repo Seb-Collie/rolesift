@@ -13,6 +13,8 @@
     "https://www.linkedin.com/jobs/*",
     "https://www.google.com/search*",
     "https://www.google.co.uk/search*",
+    "http://localhost/*",
+    "http://127.0.0.1/*",
     "https://api.rolecheck.example/*"
   ],
   "background": {
@@ -41,4 +43,3 @@
   },
   "options_page": "src/options/options.html"
 }
-

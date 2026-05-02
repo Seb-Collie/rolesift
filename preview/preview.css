@@ -3,7 +3,9 @@ body.preview-page {
 }
 
 .preview-main {
-  max-width: 1180px;
+  max-width: 1480px;
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
 .preview-hero {
@@ -51,19 +53,20 @@ body.preview-page {
 
 .preview-board {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 1fr;
+  gap: 12px;
   margin-top: 18px;
 }
 
 .preview-copy {
   align-self: start;
-  display: grid;
-  gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
-  padding: 16px;
+  padding: 13px 14px;
   box-shadow: 0 14px 34px rgba(15, 23, 42, .05);
 }
 
@@ -91,6 +94,7 @@ body.preview-page {
 }
 
 .preview-browser {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border: 1px solid #d3deeb;
@@ -153,9 +157,9 @@ body.preview-page {
 
 .linkedin-shell {
   display: grid;
-  grid-template-columns: 245px minmax(0, 1fr);
-  grid-template-rows: 58px minmax(0, 560px);
-  min-height: 620px;
+  grid-template-columns: 285px minmax(0, 1fr);
+  grid-template-rows: 58px minmax(0, 680px);
+  min-height: 740px;
   background: #f3f6f8;
 }
 
@@ -272,7 +276,7 @@ body.preview-page {
 }
 
 .job-card {
-  max-width: 690px;
+  max-width: 780px;
   margin: 0 auto 34px;
   overflow: hidden;
   border: 1px solid #d8e1ea;
@@ -387,12 +391,13 @@ body.preview-page {
   }
 
   .preview-copy {
-    order: 2;
+    flex-wrap: wrap;
   }
 
   .linkedin-shell {
     grid-template-columns: 1fr;
     grid-template-rows: auto auto minmax(0, 560px);
+    min-height: 760px;
   }
 
   .job-list {
@@ -425,7 +430,7 @@ body.preview-page {
   }
 
   .linkedin-shell {
-    min-width: 680px;
+    min-width: 760px;
   }
 
   .preview-browser {

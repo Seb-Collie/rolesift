@@ -1,12 +1,20 @@
 const creditsRemaining = document.getElementById("creditsRemaining");
 const creditsPlan = document.getElementById("creditsPlan");
 const statusEl = document.getElementById("status");
+const authStatusEl = document.getElementById("authStatus");
+const loginButton = document.getElementById("loginButton");
+let requiresLogin = false;
+let currentProfile = null;
 
 init();
 
 async function init() {
   const bootstrap = await chrome.runtime.sendMessage({ type: "GET_BOOTSTRAP" });
-  if (bootstrap?.ok) renderCredits(bootstrap.credits);
+  if (bootstrap?.ok) {
+    currentProfile = bootstrap.profile;
+    renderCredits(bootstrap.credits);
+    renderAuthStatus(bootstrap.profile, bootstrap.auth);
+  }
 
   document.getElementById("optionsButton").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
@@ -16,10 +24,30 @@ async function init() {
     sendToActiveTab({ type: "OPEN_PANEL" });
   });
 
+  loginButton.addEventListener("click", openLoginPage);
+
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => {
+      if (requiresLogin) {
+        statusEl.textContent = "Log in from Settings before backend scans.";
+        chrome.runtime.openOptionsPage();
+        return;
+      }
       sendToActiveTab({ type: "SCAN_CURRENT_JOB", scanType: button.dataset.scan });
     });
+  });
+}
+
+function renderAuthStatus(profile, auth) {
+  requiresLogin = Boolean(profile?.backendUrl) && !auth?.authenticated;
+  authStatusEl.textContent = profile?.backendUrl
+    ? auth?.authenticated
+      ? `Logged in${auth.email ? ` as ${auth.email}` : ""}.`
+      : "Log in to scan this job."
+    : "Local mock mode. Add a backend URL to use authenticated scans.";
+  loginButton.hidden = !requiresLogin;
+  document.querySelectorAll("[data-scan]").forEach((button) => {
+    button.disabled = requiresLogin;
   });
 }
 
@@ -58,4 +86,14 @@ async function sendToActiveTab(message) {
       statusEl.textContent = "Open a normal job page first.";
     }
   }
+}
+
+function openLoginPage() {
+  const backendUrl = String(currentProfile?.backendUrl || "").replace(/\/$/, "");
+  if (!backendUrl) {
+    statusEl.textContent = "Add your backend URL in Settings first.";
+    chrome.runtime.openOptionsPage();
+    return;
+  }
+  chrome.tabs.create({ url: `${backendUrl}/site/login.html` });
 }

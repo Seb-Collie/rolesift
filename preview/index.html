@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="../site/site.css">
     <link rel="stylesheet" href="preview.css">
   </head>
-  <body class="preview-page">
+  <body class="preview-page" data-auth-required data-login-path="../site/login.html">
     <header class="top-nav">
       <a class="brand" href="../site/index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
@@ -36,8 +36,8 @@
       <section class="preview-hero">
         <div>
           <span class="eyebrow">Chrome Extension preview</span>
-          <h1>Scan a job inside a smaller live preview.</h1>
-          <p>Switch between mock listings, then use the RoleCheck pill in the bottom corner to run Quick, Full, or Deep scans. The job board keeps LinkedIn-style colours, but the page now sits inside the main RoleCheck site experience.</p>
+          <h1>Scan a job inside a wider live preview.</h1>
+          <p>Switch between mock listings, then use the RoleCheck pill inside the bordered browser frame to run Quick, Full, or Deep scans. The extension opens as a compact popup and can expand into a larger report view inside the sandbox.</p>
         </div>
         <div class="preview-actions">
           <a class="button primary dark" href="../src/options/options.html">Open options</a>
@@ -102,6 +102,8 @@
       </section>
     </main>
 
+    <script src="../site/supabase-client.js"></script>
+    <script src="../site/page-guard.js"></script>
     <script src="../site/site.js"></script>
     <script src="../src/lib/shared.js"></script>
     <script src="preview.js"></script>

@@ -1,0 +1,174 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT_DIR = __dirname;
+loadEnvLocal();
+
+const { handleAnalyzeJob } = require("./api/analyze-job");
+const { handleAuthRoute } = require("./api/auth-routes");
+const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
+
+logStartupEnvStatus();
+
+const PORT = Number(process.env.PORT || 4173);
+const HOST = process.env.HOST || "127.0.0.1";
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+
+  if (url.pathname === "/api/analyze-job") {
+    await handleAnalyzeJob(req, res);
+    return;
+  }
+
+  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh)$/);
+  if (authMatch) {
+    await handleAuthRoute(req, res, authMatch[1]);
+    return;
+  }
+
+  if (url.pathname === "/api/supabase-config") {
+    sendSupabaseConfig(req, res);
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/")) {
+    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({
+      ok: false,
+      error: "API route not found. Start the RoleCheck Node server with `node server.js`; the Python static server cannot handle API routes."
+    }));
+    return;
+  }
+
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Method not allowed");
+    return;
+  }
+
+  serveStatic(url.pathname, req, res);
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`RoleCheck dev server running at http://${HOST}:${PORT}/`);
+});
+
+function serveStatic(pathname, req, res) {
+  const normalizedPath = pathname === "/" ? "index.html" : safePath(pathname);
+  if (!normalizedPath) {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
+
+  let filePath = path.join(ROOT_DIR, normalizedPath);
+
+  if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+    filePath = path.join(filePath, "index.html");
+  }
+
+  const relativePath = path.relative(ROOT_DIR, filePath);
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+    return;
+  }
+
+  const headers = { "Content-Type": contentType(filePath) };
+  res.writeHead(200, headers);
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  fs.createReadStream(filePath).pipe(res);
+}
+
+function safePath(pathname) {
+  try {
+    const decoded = decodeURIComponent(pathname);
+    const normalized = path.normalize(decoded).replace(/^(\.\.[/\\])+/, "");
+    if (normalized.includes("\0")) return "";
+    return normalized.replace(/^[/\\]/, "");
+  } catch {
+    return "";
+  }
+}
+
+function normalizeApiPath(pathname) {
+  if (pathname === "/") return pathname;
+  return pathname.replace(/\/+$/, "");
+}
+
+function contentType(filePath) {
+  const extension = path.extname(filePath).toLowerCase();
+  return {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon"
+  }[extension] || "application/octet-stream";
+}
+
+function loadEnvLocal() {
+  const envPath = path.join(ROOT_DIR, ".env.local");
+  if (!fs.existsSync(envPath)) return;
+
+  if (loadWithDotenv(envPath)) return;
+  loadWithFallbackParser(envPath);
+}
+
+function loadWithDotenv(envPath) {
+  try {
+    require("dotenv").config({ path: envPath, override: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadWithFallbackParser(envPath) {
+  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  for (const line of lines) {
+    let trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (trimmed.startsWith("export ")) trimmed = trimmed.slice(7).trim();
+    const separatorIndex = trimmed.indexOf("=");
+    if (separatorIndex === -1) continue;
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const rawValue = trimmed.slice(separatorIndex + 1).trim();
+    if (!key || process.env[key]) continue;
+    process.env[key] = unquoteEnvValue(rawValue);
+  }
+}
+
+function unquoteEnvValue(value) {
+  if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+function logStartupEnvStatus() {
+  const supabaseConfig = getSupabasePublicConfig();
+  const status = {
+    envLocalPresent: fs.existsSync(path.join(ROOT_DIR, ".env.local")),
+    required: {
+      NEXT_PUBLIC_SUPABASE_URL: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+    },
+    supabasePublicConfigValid: supabaseConfig.configured,
+    supabasePublicConfigIssue: supabaseConfig.configured ? "" : supabaseConfig.configError,
+    supabasePublicConfigWarning: supabaseConfig.configWarning || "",
+    optionalServerOnly: {
+      SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY)
+    }
+  };
+  console.log(`RoleCheck env status ${JSON.stringify(status)}`);
+}

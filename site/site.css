@@ -995,6 +995,11 @@ footer {
   gap: 16px;
 }
 
+.auth-shell-single {
+  max-width: 560px;
+  grid-template-columns: 1fr;
+}
+
 .login-panel,
 .auth-wall,
 .dashboard-head,
@@ -1010,6 +1015,14 @@ footer {
   align-content: start;
   gap: 18px;
   padding: 22px;
+}
+
+.login-panel[hidden] {
+  display: none;
+}
+
+.developer-login-panel {
+  border-color: #cbd5e1;
 }
 
 .login-panel .eyebrow,
@@ -1081,6 +1094,13 @@ footer {
   cursor: pointer;
 }
 
+.auth-form button:disabled,
+.inline-login button:disabled,
+.secondary-control:disabled {
+  cursor: wait;
+  opacity: .62;
+}
+
 .secondary-control,
 .button.secondary.light {
   border-color: var(--line);
@@ -1117,6 +1137,27 @@ footer {
   color: #b45309;
   font-size: 12px;
   font-weight: 800;
+}
+
+.developer-access-button {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 20;
+  min-height: 32px;
+  border: 1px solid #d8e0eb;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .94);
+  color: #526176;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .12);
+  padding: 0 11px;
+  font: 900 11px/1 Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.developer-access-button:hover {
+  border-color: var(--ink);
+  color: var(--ink);
 }
 
 .dashboard-shell {

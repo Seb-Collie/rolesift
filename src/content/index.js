@@ -12,7 +12,9 @@
     resultScanType: "",
     profile: { ...Shared.DEFAULT_PROFILE },
     credits: { ...Shared.DEFAULT_CREDITS },
-    panelOpen: false,
+    panelOpen: Boolean(window.RoleCheckPreview),
+    panelExpanded: false,
+    panelPosition: null,
     activeTab: "scores",
     scanType: "full",
     error: "",
@@ -23,8 +25,15 @@
 
   const host = document.createElement("div");
   host.id = "rolecheck-host";
-  host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; pointer-events: none;";
-  document.documentElement.appendChild(host);
+  const previewFrame = window.RoleCheckPreview ? document.querySelector(".preview-browser") : null;
+  if (previewFrame) {
+    host.className = "rolecheck-preview-host";
+    host.style.cssText = "all: initial; position: absolute; inset: 42px 0 0 0; z-index: 20; pointer-events: none;";
+    previewFrame.appendChild(host);
+  } else {
+    host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; pointer-events: none;";
+    document.documentElement.appendChild(host);
+  }
 
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
@@ -178,7 +187,7 @@
 
   function render() {
     app.innerHTML = `
-      ${renderPill()}
+      ${state.panelOpen ? "" : renderPill()}
       ${state.panelOpen ? renderPanel() : ""}
     `;
   }
@@ -204,8 +213,11 @@
   }
 
   function renderPanel() {
+    const sizeLabel = state.panelExpanded ? "Compact" : "Expand";
+    const sizeActionLabel = state.panelExpanded ? "Collapse report" : "Expand report";
+    const positionStyle = panelPositionStyle();
     return `
-      <aside class="rc-panel" aria-label="RoleCheck review panel">
+      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleCheck review panel">
         <header class="rc-panel-head">
           <div class="rc-brand">
             <span class="rc-shield">R</span>
@@ -216,6 +228,7 @@
           </div>
           <div class="rc-head-actions">
             <span class="rc-credit">${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}</span>
+            <button class="rc-size-btn" data-action="toggle-panel-size" aria-label="${sizeActionLabel}" title="${sizeActionLabel}">${sizeLabel}</button>
             <button class="rc-icon-btn" data-action="close-panel" aria-label="Close">x</button>
           </div>
         </header>
@@ -438,6 +451,11 @@
     }
     if (action === "close-panel") {
       state.panelOpen = false;
+      state.panelExpanded = false;
+      render();
+    }
+    if (action === "toggle-panel-size") {
+      state.panelExpanded = !state.panelExpanded;
       render();
     }
     if (action === "scan") {
@@ -452,6 +470,78 @@
       render();
     }
   });
+
+  app.addEventListener("pointerdown", startPanelDrag);
+
+  function startPanelDrag(event) {
+    const header = event.target.closest(".rc-panel-head");
+    if (!header || event.target.closest("button")) return;
+
+    const panel = event.target.closest(".rc-panel");
+    if (!panel) return;
+
+    event.preventDefault();
+    const hostRect = getPanelDragBounds();
+    const panelRect = panel.getBoundingClientRect();
+    const drag = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: panelRect.left - hostRect.left,
+      originTop: panelRect.top - hostRect.top,
+      panelWidth: panelRect.width,
+      panelHeight: panelRect.height,
+      hostRect
+    };
+
+    panel.classList.add("rc-panel-dragging");
+    window.addEventListener("pointermove", onPanelDragMove);
+    window.addEventListener("pointerup", stopPanelDrag);
+    window.addEventListener("pointercancel", stopPanelDrag);
+
+    function onPanelDragMove(moveEvent) {
+      moveEvent.preventDefault();
+      const nextLeft = drag.originLeft + moveEvent.clientX - drag.startX;
+      const nextTop = drag.originTop + moveEvent.clientY - drag.startY;
+      state.panelPosition = {
+        left: clampPanelPosition(nextLeft, 8, drag.hostRect.width - drag.panelWidth - 8),
+        top: clampPanelPosition(nextTop, 8, drag.hostRect.height - drag.panelHeight - 8)
+      };
+      applyPanelPosition(panel);
+    }
+
+    function stopPanelDrag() {
+      panel.classList.remove("rc-panel-dragging");
+      window.removeEventListener("pointermove", onPanelDragMove);
+      window.removeEventListener("pointerup", stopPanelDrag);
+      window.removeEventListener("pointercancel", stopPanelDrag);
+    }
+  }
+
+  function panelPositionStyle() {
+    if (!state.panelPosition) return "";
+    return `left:${state.panelPosition.left}px; top:${state.panelPosition.top}px; right:auto; bottom:auto;`;
+  }
+
+  function applyPanelPosition(panel) {
+    if (!state.panelPosition) return;
+    panel.style.left = `${state.panelPosition.left}px`;
+    panel.style.top = `${state.panelPosition.top}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+  }
+
+  function getPanelDragBounds() {
+    if (host.classList.contains("rolecheck-preview-host")) {
+      const rect = host.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  }
+
+  function clampPanelPosition(value, min, max) {
+    const safeMax = Math.max(min, max);
+    return Math.max(min, Math.min(safeMax, Math.round(value)));
+  }
 
   function hasChromeRuntime() {
     return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
@@ -540,14 +630,18 @@
       .rc-dot-score_ready { background: #22c55e; }
       .rc-dot-error { background: #ef4444; }
       .rc-pill-score { display: inline-flex; min-width: 28px; min-height: 24px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111827; padding: 0 7px; }
-      .rc-panel { pointer-events: auto; position: fixed; top: 0; right: 0; width: 374px; max-width: min(374px, 94vw); height: 100vh; background: #fff; border-left: 1px solid #e5e9f0; box-shadow: -18px 0 44px rgba(15,23,42,.14); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
-      .rc-panel-head { height: 58px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.96); }
-      .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; }
+      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 382px; max-width: calc(100vw - 36px); height: min(560px, calc(100vh - 112px)); background: #fff; border: 1px solid #e1e8f0; border-radius: 8px; box-shadow: 0 22px 54px rgba(15,23,42,.2); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
+      .rc-panel-expanded { right: 20px; bottom: 20px; width: min(680px, calc(100vw - 40px)); height: min(760px, calc(100vh - 40px)); }
+      .rc-panel-head { min-height: 58px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.96); cursor: grab; user-select: none; touch-action: none; }
+      .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
+      .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
       .rc-shield { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #111827; color: #fff; font-size: 12px; font-weight: 800; }
       .rc-title { font-size: 13px; font-weight: 800; color: #172033; }
-      .rc-subtitle { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
-      .rc-head-actions { display: flex; align-items: center; gap: 7px; }
+      .rc-subtitle { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
+      .rc-head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
       .rc-credit { color: #ef4444; font-size: 12px; font-weight: 800; }
+      .rc-size-btn { min-height: 28px; border: 1px solid #dce3ec; border-radius: 999px; background: #fff; color: #526176; padding: 0 9px; font-size: 11px; font-weight: 900; cursor: pointer; }
+      .rc-size-btn:hover { border-color: #111827; color: #111827; }
       .rc-icon-btn { width: 28px; height: 28px; border: 0; background: transparent; color: #91a0b5; cursor: pointer; font-size: 18px; }
       .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 16px 12px 14px; }
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; }
@@ -599,8 +693,14 @@
       .rc-scan-types small { font-size: 10px; opacity: .78; }
       .rc-primary { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; }
       .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
+      :host(.rolecheck-preview-host) { display: block; }
+      :host(.rolecheck-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
+      :host(.rolecheck-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
+      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 386px; max-width: min(386px, calc(100% - 36px)); height: min(540px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 8px; box-shadow: 0 18px 44px rgba(15,23,42,.18); z-index: 3; }
+      :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(610px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
       @keyframes rc-spin { to { transform: rotate(360deg); } }
-      @media (max-width: 520px) { .rc-panel { width: 100vw; max-width: 100vw; } .rc-pill { right: 12px; bottom: 12px; } }
+      @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-credit { display: none; } }
     `;
   }
 })();

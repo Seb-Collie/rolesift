@@ -1,4 +1,4 @@
-(typeof window !== "undefined" ? window : self).RoleCheckPrompt = {
+(typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis)).RoleCheckPrompt = {
   build(job, profile, scanType) {
     return `You are RoleCheck, an expert job-quality and applicant-fit screener.
 
