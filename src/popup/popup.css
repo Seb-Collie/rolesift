@@ -203,6 +203,11 @@ button:hover {
   color: #991b1b;
 }
 
+.actions button.blocked:not(:disabled) {
+  border-color: #f1d5d5;
+  background: #fffafa;
+}
+
 .status {
   min-height: 18px;
   margin-top: 10px;

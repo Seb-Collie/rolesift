@@ -39,7 +39,7 @@
       equivalent: "8 lifetime credits",
       weeklyCredits: 0,
       monthlyCredits: 8,
-      note: "Upgrade when your free scans are used.",
+      note: "Confirm email first. Upgrade when your free scans are used.",
       featured: false
     },
     {
@@ -47,10 +47,10 @@
       name: "Starter",
       price: "£4.99/mo",
       allowance: "20 credits weekly",
-      equivalent: "Up to 10 Quick scans / 4 Full + CV / 2 Deep",
+      equivalent: "Up to 10 Quick scans / 4 Full + CV / no Deep",
       weeklyCredits: 20,
       monthlyCredits: 87,
-      note: "For light weekly application screening.",
+      note: "For light weekly application screening without Deep scans.",
       featured: false
     },
     {
@@ -58,10 +58,10 @@
       name: "Pro",
       price: "£8.99/mo",
       allowance: "50 credits weekly",
-      equivalent: "Up to 25 Quick scans / 10 Full + CV / 5 Deep",
+      equivalent: "Up to 25 Quick scans / 10 Full + CV / 2 Deep weekly",
       weeklyCredits: 50,
       monthlyCredits: 217,
-      note: "For active graduate scheme shortlists.",
+      note: "For active graduate scheme shortlists with capped Deep scans.",
       featured: true
     },
     {
@@ -456,6 +456,31 @@
   function formatPlanName(plan) {
     const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
     return names[String(plan || "free").toLowerCase()] || "Free";
+  }
+
+  function formatAllowedScanTypes(types = []) {
+    if (!Array.isArray(types) || !types.length) return "--";
+    const names = {
+      quick: "Quick",
+      full: "Full + CV",
+      full_cv: "Full + CV",
+      deep: "Deep"
+    };
+    return types.map((type) => names[String(type).toLowerCase()] || type).join(", ");
+  }
+
+  function deepScanStatusLabel(account) {
+    if (!account?.ok) return "--";
+    if (!Array.isArray(account.allowed_scan_types) || !account.allowed_scan_types.includes("deep")) return "Not included";
+    if (account.deep_scans_allowed === null) return "Within credits";
+    return `${account.deep_scans_used || 0} / ${account.deep_scans_allowed} this week`;
+  }
+
+  function emailConfirmationLabel(account) {
+    if (!account?.ok) return "--";
+    if (account.email_confirmed) return "Confirmed";
+    if (account.requires_confirmed_email) return "Confirm before free scans";
+    return "Unconfirmed";
   }
 
   function getNavRoutes() {
@@ -870,6 +895,9 @@
       <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
       <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${account?.credit_window === "lifetime" ? "Lifetime" : "Weekly"} credits</small></article>
+      <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
+      <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Deep scan allowance</small></article>
+      <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
       <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
     `;
   }
@@ -945,6 +973,9 @@
     const allowance = account?.ok ? account.credit_allowance ?? account.weekly_credit_allowance : null;
     const creditsRemaining = account?.ok ? account.credits_remaining : null;
     const creditWindow = account?.credit_window === "lifetime" ? "lifetime" : "weekly";
+    const allowedScans = account?.ok ? formatAllowedScanTypes(account.allowed_scan_types) : "--";
+    const emailStatus = account?.ok ? emailConfirmationLabel(account) : "--";
+    const deepStatus = account?.ok ? deepScanStatusLabel(account) : "--";
     const metrics = buildUserMetrics();
     dashboard.innerHTML = `
       <section class="dashboard-head">
@@ -960,6 +991,9 @@
       <section class="metric-grid">
         <article><span>${escapeHtml(planName)}</span><small>Current plan</small></article>
         <article><span>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</span><small>${escapeHtml(creditWindow)} credits</small></article>
+        <article><span>${escapeHtml(allowedScans)}</span><small>Included scan types</small></article>
+        <article><span>${escapeHtml(deepStatus)}</span><small>Deep scan allowance</small></article>
+        <article><span>${escapeHtml(emailStatus)}</span><small>Email confirmation</small></article>
         <article><span>${metrics.total}</span><small>Total jobs scanned</small></article>
         <article><span>${metrics.apply}</span><small>Worth applying</small></article>
         <article><span>${metrics.skipped}</span><small>Skipped early</small></article>

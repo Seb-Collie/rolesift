@@ -36,6 +36,7 @@ async function init() {
   document.getElementById("authLoginButton").addEventListener("click", () => runAuthAction("AUTH_LOGIN"));
   document.getElementById("authSignupButton").addEventListener("click", () => runAuthAction("AUTH_SIGNUP"));
   document.getElementById("authLogoutButton").addEventListener("click", () => runAuthAction("AUTH_LOGOUT"));
+  document.getElementById("testBackendButton").addEventListener("click", testBackendConnection);
   document.querySelectorAll("[data-plan]").forEach((button) => {
     button.addEventListener("click", () => setPlan(button.dataset.plan));
   });
@@ -98,6 +99,43 @@ async function unlockTesterAccess() {
   showStatus(response?.ok ? "Dev testing credits unlocked." : response?.error || "Could not unlock dev credits.");
 }
 
+async function testBackendConnection() {
+  const backendUrl = normalizeBackendUrl(value("backendUrl") || RoleCheckShared.DEFAULT_PROFILE.backendUrl);
+  const button = document.getElementById("testBackendButton");
+  if (!backendUrl) {
+    showStatus("Add a backend URL first.");
+    renderAuthStatus(null, "Add a backend URL before testing.");
+    return;
+  }
+
+  button.disabled = true;
+  button.textContent = "Testing...";
+  try {
+    const response = await fetch(`${backendUrl}/api/account-status`, {
+      method: "GET",
+      headers: { "Accept": "application/json" }
+    });
+    if (response.status === 401) {
+      showStatus("Backend reachable. Log in to load account status.");
+      renderAuthStatus(null, "Backend reachable. Log in to load account status.");
+      return;
+    }
+    if (response.ok) {
+      showStatus("Backend reachable. Account status endpoint responded.");
+      renderAuthStatus(null, "Backend reachable.");
+      return;
+    }
+    showStatus(`Backend responded with ${response.status}. Check server logs.`);
+    renderAuthStatus(null, `Backend responded with ${response.status}.`);
+  } catch (error) {
+    showStatus("Backend unavailable. Start the dev server or check the URL.");
+    renderAuthStatus(null, "Backend unavailable. Start the dev server or check the URL.");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Test backend connection";
+  }
+}
+
 async function runAuthAction(type) {
   const backendUrl = value("backendUrl");
   const message = {
@@ -141,6 +179,10 @@ function value(id) {
 
 function splitList(input) {
   return input.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function normalizeBackendUrl(url) {
+  return String(url || "").trim().replace(/\/$/, "");
 }
 
 function renderPlanButtons() {

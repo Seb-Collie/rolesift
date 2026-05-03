@@ -112,6 +112,9 @@
       return `Not enough credits on ${data.currentPlan || "free"} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
+    if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
+    if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
+    if (data?.error === "DEEP_SCAN_LIMIT_REACHED") return data.message || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
     if (status === 401) return "Log in to RoleCheck before running backend scans.";
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }

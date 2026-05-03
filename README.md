@@ -275,6 +275,14 @@ stripe listen --forward-to http://127.0.0.1:4242/webhook
 
 Open the frontend preview at `http://127.0.0.1:4173/preview/index.html`. Do not use that frontend URL as the Stripe webhook endpoint; webhooks forward to `http://127.0.0.1:4242/webhook`.
 
+For Vercel/production webhook testing, configure Stripe to send events to:
+
+```text
+https://YOUR_DEPLOYMENT_DOMAIN/api/stripe-webhook
+```
+
+That route verifies `STRIPE_WEBHOOK_SECRET`, handles `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`, then upserts `public.subscriptions` and synchronizes `public.profiles.plan` using server-only Supabase credentials.
+
 `/api/supabase-config` returns only the public browser config fields:
 
 ```text
@@ -501,12 +509,16 @@ Expected response shape:
   - `pro`: 50 credits per week.
   - `sprint`: 100 credits per week.
 - Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
-- Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions so current scan access recognizes paid plans. Longer term, subscription status should become the primary entitlement source.
+- Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
 - Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
 - Credit usage is inserted only after a successful placeholder/model analysis result.
 - Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
-- Free users are shown allowance as `4 free Quick scans`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
+- Free users must confirm their email before using free scans.
+- Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
+- Starter users can run Quick and Full + CV scans. Deep scans are not included in Starter.
+- Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week.
+- Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
 - The route validates `jobDescription`, `cvText`, and `scanType`.
@@ -568,11 +580,19 @@ Test A, logged-out user:
 
 Test B, free user allowance:
 
-1. Create or log in as a user whose `public.profiles.plan` is `free`.
+1. Create or log in as a user with no active paid subscription.
+2. Confirm the user's email before scanning.
 2. Run 4 Quick scans and confirm each succeeds.
 3. Confirm `usage_events` has 8 `scan_credit_used` rows for that user.
 4. Run a 5th Quick scan and confirm the response has `error = "SCAN_LIMIT_REACHED"`.
 5. Confirm the `scan_credit_used` count remains 8.
+
+Test B2, free user restrictions:
+
+1. Create a new free user but do not confirm the email.
+2. Try a Quick scan and confirm the response has `error = "EMAIL_CONFIRMATION_REQUIRED"`.
+3. Confirm no `usage_events` row is created.
+4. Confirm the email, then try a Full + CV scan and confirm the response has `error = "SCAN_TYPE_NOT_ALLOWED"`.
 
 Test C, failed scan does not consume usage:
 
@@ -584,7 +604,7 @@ Test D, plan source:
 
 1. Keep `public.profiles.plan = free`.
 2. Send a request body that includes any frontend value such as `"plan": "pro"`.
-3. Confirm the backend still applies the `free` limit because it reads from `public.profiles.plan`.
+3. Confirm the backend still applies the Free limit because it reads from server-side subscription/profile state, never from the client request body.
 
 Test E, rate limit:
 
@@ -598,22 +618,41 @@ Test F, preview sandbox:
 2. Run Quick, Full, and Deep scans repeatedly.
 3. Confirm the overlay says preview/no credits and no `usage_events` rows are created.
 
+Test G, paid scan-type rules:
+
+1. Set a user to an active Starter subscription and confirm Deep returns `SCAN_TYPE_NOT_ALLOWED`.
+2. Set a user to an active Pro subscription and run two Deep scans successfully.
+3. Run a third Pro Deep scan in the same week and confirm `DEEP_SCAN_LIMIT_REACHED`.
+4. Set a user to an active Sprint subscription and confirm Deep is allowed while credits remain.
+
 ## Privacy Note
 
 CV text and preferences are stored in `chrome.storage.local`. If no backend URL is configured, scans are mocked locally. If a backend URL is configured, job data and the profile fields needed for the chosen scan may be sent to that backend. Do not claim "CV never leaves the browser" once a real backend is enabled unless CV matching is performed fully on-device.
+
+Backend helper code rejects raw CV/job-description storage in `api/supabase-db.js`; encrypted fields are required for `cvs` and `job_scans`. `/api/analyze-job` may receive CV text for analysis, but it does not persist raw CV text or raw job descriptions.
+
+Future production CV storage should be a separate consent-backed migration, for example:
+
+- `user_id uuid references auth.users(id) on delete cascade`
+- `encrypted_cv_text text not null`
+- `consent_given_at timestamptz not null`
+- `updated_at timestamptz default now()`
+- `deletion_requested_at timestamptz`
+
+TODO before production: add explicit consent UI, encrypted storage, deletion/export controls, and audit logging before storing CV text beyond transient scan processing.
 
 ## Credits And Tester Access
 
 Credits in this MVP are not purchased or issued by a payment provider. Offline/mock scans still use local counters stored in `chrome.storage.local` under `rolecheck_credits`, with the available amount coming from `PLAN_LIMITS` in `src/lib/shared.js`.
 
-Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from `public.profiles.plan` and `public.usage_events`.
+Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and `public.usage_events`.
 
 Current backend scan plans are:
 
-- Free: 8 lifetime credits, equal to 4 free Quick scans.
-- Starter: 20 credits weekly.
-- Pro: 50 credits weekly.
-- Sprint: 100 credits weekly.
+- Free: email confirmation required, Quick only, 8 lifetime credits, equal to 4 free Quick scans.
+- Starter: Quick and Full + CV, 20 credits weekly.
+- Pro: Quick, Full + CV, Deep, 50 credits weekly, max 2 Deep scans weekly.
+- Sprint: Quick, Full + CV, Deep, 100 credits weekly.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 

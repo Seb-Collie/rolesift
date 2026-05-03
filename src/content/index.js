@@ -46,9 +46,10 @@
   app.className = "rc-root";
   shadow.append(style, app);
 
-  boot();
+  const bootReady = boot();
 
   async function boot() {
+    bindRuntimeMessages();
     await loadBootstrap();
     detectJob();
     render();
@@ -87,35 +88,6 @@
     }, 800));
     observer.observe(document.body, { childList: true, subtree: true });
 
-    if (hasChromeRuntime()) {
-      chrome.runtime.onMessage.addListener((message) => {
-        if (message?.type === "SCAN_SELECTED_TEXT") {
-          const job = window.RoleCheckSelection.extractFromText(message.text, message.sourceUrl);
-          if (job) {
-            state.currentJob = job;
-            state.panelOpen = true;
-            state.result = null;
-            state.resultJobHash = "";
-            state.resultScanType = "";
-            state.overlayState = "job_detected";
-            render();
-            runScan(state.scanType);
-          }
-        }
-        if (message?.type === "OPEN_PANEL") {
-          detectJob();
-          state.panelOpen = true;
-          render();
-        }
-        if (message?.type === "SCAN_CURRENT_JOB") {
-          detectJob();
-          state.panelOpen = true;
-          render();
-          runScan(message.scanType || state.scanType);
-        }
-      });
-    }
-
     if (window.RoleCheckPreview) {
       window.addEventListener("rolecheck-preview-job-change", () => {
         detectJob();
@@ -125,6 +97,54 @@
         state.overlayState = "job_detected";
         render();
       });
+    }
+  }
+
+  function bindRuntimeMessages() {
+    if (!hasChromeRuntime()) return;
+    chrome.runtime.onMessage.addListener((message) => {
+      handleRuntimeMessage(message);
+    });
+  }
+
+  async function handleRuntimeMessage(message) {
+    if (!message?.type) return;
+
+    if (message.type === "SCAN_SELECTED_TEXT") {
+      await bootReady;
+      const job = window.RoleCheckSelection.extractFromText(message.text, message.sourceUrl);
+      if (job) {
+        state.currentJob = job;
+        resetResult();
+        state.panelOpen = true;
+        state.overlayState = "job_detected";
+        render();
+        runScan(state.scanType);
+      }
+      return;
+    }
+
+    if (message.type === "OPEN_PANEL") {
+      await bootReady;
+      detectJob();
+      state.panelOpen = true;
+      render();
+      return;
+    }
+
+    if (message.type === "SCAN_CURRENT_JOB" || message.type === "OPEN_OVERLAY_AND_START_SCAN") {
+      await bootReady;
+      detectJob();
+      state.panelOpen = true;
+      state.panelExpanded = message.type === "OPEN_OVERLAY_AND_START_SCAN" ? true : state.panelExpanded;
+      render();
+      runScan(normalizeScanType(message.scanType || state.scanType));
+      return;
+    }
+
+    if (message.type === "OPEN_OVERLAY_STATUS") {
+      await bootReady;
+      showOverlayStatus(message.status || {});
     }
   }
 
@@ -147,6 +167,7 @@
   }
 
   async function runScan(scanType) {
+    const normalizedScanType = normalizeScanType(scanType);
     if (!state.currentJob) {
       detectJob();
       if (!state.currentJob) {
@@ -160,7 +181,7 @@
       }
     }
 
-    state.scanType = scanType;
+    state.scanType = normalizedScanType;
     state.overlayState = "scanning";
     state.error = "";
     state.errorCode = "";
@@ -171,7 +192,7 @@
     const response = await sendMessage({
       type: "SCAN_JOB",
       job: state.currentJob,
-      scanType,
+      scanType: normalizedScanType,
       profile: state.profile
     });
 
@@ -187,7 +208,7 @@
 
     state.result = response.result;
     state.resultJobHash = Shared.computeJobHash(state.currentJob);
-    state.resultScanType = scanType;
+    state.resultScanType = normalizedScanType;
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
@@ -195,6 +216,32 @@
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
     render();
+  }
+
+  function showOverlayStatus(status) {
+    detectJob();
+    state.panelOpen = true;
+    state.panelExpanded = Boolean(status.expand ?? true);
+    state.overlayState = status.state || "error";
+    state.errorCode = status.code || "";
+    state.error = status.message || "RoleCheck needs attention.";
+    state.errorDetails = {
+      ...(status.details || {}),
+      helpText: status.helpText || "",
+      upgradeUrl: status.upgradeUrl || ""
+    };
+    render();
+  }
+
+  function resetResult() {
+    state.result = null;
+    state.resultJobHash = "";
+    state.resultScanType = "";
+    state.lastCost = null;
+    state.lastElapsedMs = null;
+    state.error = "";
+    state.errorCode = "";
+    state.errorDetails = null;
   }
 
   function scanErrorMessage(response) {
@@ -208,6 +255,15 @@
     }
     if (response.code === "RATE_LIMITED") {
       return response.error || "Too many scan attempts. Please wait before trying again.";
+    }
+    if (response.code === "EMAIL_CONFIRMATION_REQUIRED") {
+      return response.error || "Please confirm your email before using free scans.";
+    }
+    if (response.code === "SCAN_TYPE_NOT_ALLOWED") {
+      return response.error || "This scan type is not included in your current plan.";
+    }
+    if (response.code === "DEEP_SCAN_LIMIT_REACHED") {
+      return response.error || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
     }
     if (response.loggedOut) return "Log in to scan this job.";
     return response.error || "Scan failed.";
@@ -254,8 +310,11 @@
               <div class="rc-subtitle">${state.currentJob ? escapeHtml(shortJobLine(state.currentJob)) : "No job detected"}</div>
             </div>
           </div>
+          <div class="rc-head-status" title="${escapeHtml(scanAllowanceLabel())}">
+            <span>${escapeHtml(scanPlanLabel())}</span>
+            <small>${escapeHtml(scanCreditLabel())}</small>
+          </div>
           <div class="rc-head-actions">
-            <span class="rc-credit">${escapeHtml(scanAllowanceLabel())}</span>
             <button class="rc-size-btn" data-action="toggle-panel-size" aria-label="${sizeActionLabel}" title="${sizeActionLabel}">${sizeLabel}</button>
             <button class="rc-icon-btn" data-action="close-panel" aria-label="Close">x</button>
           </div>
@@ -278,6 +337,21 @@
     return `${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}`;
   }
 
+  function scanPlanLabel() {
+    if (state.previewMode) return "Preview";
+    if (state.profile.backendUrl && state.serverUsage) return formatPlanName(state.serverUsage.currentPlan);
+    if (state.profile.backendUrl) return "Account";
+    return formatPlanName(state.credits.plan);
+  }
+
+  function scanCreditLabel() {
+    if (state.previewMode) return "No credits used";
+    if (state.profile.backendUrl && state.serverUsage) return scanUsageLabel(state.serverUsage);
+    if (state.profile.backendUrl) return "Credits unavailable";
+    const allowance = Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining;
+    return `${state.credits.remaining} / ${allowance} local credits`;
+  }
+
   function scanUsageLabel(usage) {
     if (usage.currentPlan === "free") {
       const remaining = creditsRemaining(usage);
@@ -287,7 +361,7 @@
     }
     if (usage.creditsAllowed === null || usage.scansAllowed === null) return "Unlimited credits";
     const remaining = creditsRemaining(usage);
-    return `${remaining} weekly credits`;
+    return `${remaining} credits this week`;
   }
 
   function creditsRemaining(usage) {
@@ -298,6 +372,77 @@
     }
     if (Number.isFinite(usage.scansRemaining)) return Math.max(0, usage.scansRemaining);
     return Math.max(0, Number(usage.scansAllowed || 0) - Number(usage.scansUsed || 0));
+  }
+
+  function scanAccessBlock(scanType, usage, explicitCost) {
+    if (!usage) {
+      return {
+        code: "ACCOUNT_STATUS_UNAVAILABLE",
+        message: "Account status unavailable.",
+        helpText: "Open Extension Settings to confirm the backend connection.",
+        showPricing: false
+      };
+    }
+
+    const normalizedScanType = normalizeScanType(scanType);
+    const plan = String(usage.currentPlan || "free").toLowerCase();
+    if (usage.requiresConfirmedEmail && usage.emailConfirmed === false) {
+      return {
+        code: "EMAIL_CONFIRMATION_REQUIRED",
+        message: "Please confirm your email before using free scans.",
+        helpText: "Open your confirmation email, then return to RoleCheck.",
+        showPricing: false
+      };
+    }
+
+    if (!serverAllowsScanType(normalizedScanType, usage)) {
+      return {
+        code: "SCAN_TYPE_NOT_ALLOWED",
+        message: disallowedScanMessage(plan, normalizedScanType),
+        helpText: "Choose an included scan type or upgrade your plan.",
+        showPricing: true
+      };
+    }
+
+    if (normalizedScanType === "deep" && plan === "pro") {
+      const allowed = usage.deepScansAllowed;
+      const used = Number(usage.deepScansUsed || 0);
+      if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
+        return {
+          code: "DEEP_SCAN_LIMIT_REACHED",
+          message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
+          helpText: "Quick and Full + CV scans remain available if you have credits.",
+          showPricing: true
+        };
+      }
+    }
+
+    const remaining = creditsRemaining(usage);
+    const cost = explicitCost || Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    if (remaining !== null && remaining < cost) {
+      return {
+        code: "SCAN_LIMIT_REACHED",
+        message: remaining === 0 ? "No credits remaining." : "Not enough credits for this scan.",
+        helpText: "View plans to continue with this scan type.",
+        showPricing: true
+      };
+    }
+
+    return null;
+  }
+
+  function serverAllowsScanType(scanType, usage) {
+    const allowed = usage.allowedScanTypes || [];
+    if (!allowed.length) return true;
+    const publicType = normalizeScanType(scanType) === "full" ? "full_cv" : normalizeScanType(scanType);
+    return allowed.includes(publicType);
+  }
+
+  function disallowedScanMessage(plan, scanType) {
+    if (plan === "starter" && scanType === "deep") return "Deep scans are not included in Starter.";
+    if (plan === "free" && scanType !== "quick") return "Free users can only use Quick scans.";
+    if (scanType === "deep") return "This scan type requires Pro or Sprint.";
+    return "This scan type is not included in your current plan.";
   }
 
   function formatPlanName(plan) {
@@ -346,6 +491,7 @@
   }
 
   function errorHelpText() {
+    if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
@@ -353,7 +499,7 @@
   }
 
   function renderErrorAction() {
-    if (state.errorCode !== "SCAN_LIMIT_REACHED") return "";
+    if (state.errorCode !== "SCAN_LIMIT_REACHED" && !state.errorDetails?.upgradeUrl) return "";
     const upgradeUrl = state.errorDetails?.upgradeUrl || "/site/pricing.html";
     return `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="${escapeHtml(upgradeUrl)}">View plans</button>`;
   }
@@ -505,6 +651,7 @@
     const usesBackend = Boolean(state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
     const notEnoughForAnyScan = usesBackend && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
+    const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage) : null;
     const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
     const isRescan = Boolean(
       state.result &&
@@ -516,7 +663,12 @@
 
     return `
       <div class="rc-scan-controls">
-        ${notEnoughForAnyScan ? `
+        ${selectedBlock ? `
+          <div class="rc-limit-inline">
+            <strong>${escapeHtml(selectedBlock.message)}</strong>
+            ${selectedBlock.showPricing ? `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>` : ""}
+          </div>
+        ` : notEnoughForAnyScan ? `
           <div class="rc-limit-inline">
             <strong>Not enough credits remaining</strong>
             <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>
@@ -527,7 +679,8 @@
             const typeCost = state.result && activeHash === state.resultJobHash && type === state.resultScanType
               ? Shared.RESCAN_COST
               : cost;
-            const disabled = notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < typeCost);
+            const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost) : null;
+            const disabled = Boolean(typeBlock) || notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < typeCost);
             return `
             <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${disabled ? "disabled" : ""}>
               <span>${label}</span><small>${scanCostLabel(typeCost, usesBackend)}</small>
@@ -535,7 +688,7 @@
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan" ${notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < buttonCost) ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
+        <button class="rc-primary" data-action="scan" ${selectedBlock || notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < buttonCost) ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
       </div>
     `;
   }
@@ -573,6 +726,19 @@
     }
     if (action === "scan") {
       const selectedCost = Shared.SCAN_COSTS[state.scanType] || Shared.SCAN_COSTS.full;
+      const selectedBlock = state.profile.backendUrl ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost) : null;
+      if (selectedBlock) {
+        state.overlayState = "error";
+        state.errorCode = selectedBlock.code;
+        state.errorDetails = {
+          code: selectedBlock.code,
+          helpText: selectedBlock.helpText,
+          upgradeUrl: selectedBlock.showPricing ? "/site/pricing.html" : ""
+        };
+        state.error = selectedBlock.message;
+        render();
+        return;
+      }
       const remainingServerCredits = state.serverUsage ? creditsRemaining(state.serverUsage) : null;
       if (state.profile.backendUrl && remainingServerCredits !== null && remainingServerCredits < selectedCost) {
         state.overlayState = "error";
@@ -723,6 +889,13 @@
     return `${job.title} · ${job.company}`;
   }
 
+  function normalizeScanType(scanType) {
+    const cleanType = String(scanType || "full").toLowerCase();
+    if (cleanType === "full_cv") return "full";
+    if (["quick", "full", "deep"].includes(cleanType)) return cleanType;
+    return "full";
+  }
+
   function verdictLabel(verdict) {
     return {
       apply: "Strong Fit",
@@ -772,38 +945,44 @@
       .rc-dot-score_ready { background: #22c55e; }
       .rc-dot-error { background: #ef4444; }
       .rc-pill-score { display: inline-flex; min-width: 28px; min-height: 24px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111827; padding: 0 7px; }
-      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 382px; max-width: calc(100vw - 36px); height: min(560px, calc(100vh - 112px)); background: #fff; border: 1px solid #e1e8f0; border-radius: 8px; box-shadow: 0 22px 54px rgba(15,23,42,.2); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
+      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 408px; max-width: calc(100vw - 36px); height: min(610px, calc(100vh - 104px)); background: #fff; border: 1px solid #e1e8f0; border-radius: 8px; box-shadow: 0 22px 54px rgba(15,23,42,.2); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
       .rc-panel-expanded { right: 20px; bottom: 20px; width: min(680px, calc(100vw - 40px)); height: min(760px, calc(100vh - 40px)); }
-      .rc-panel-head { min-height: 58px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.96); cursor: grab; user-select: none; touch-action: none; }
+      .rc-panel-head { min-height: 68px; flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(108px, auto) auto; align-items: center; gap: 10px; padding: 11px 12px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.96); cursor: grab; user-select: none; touch-action: none; }
       .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
       .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
+      .rc-brand > div { min-width: 0; }
       .rc-shield { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #111827; color: #fff; font-size: 12px; font-weight: 800; }
       .rc-title { font-size: 13px; font-weight: 800; color: #172033; }
-      .rc-subtitle { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
+      .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
+      .rc-head-status { min-width: 0; max-width: 154px; border: 1px solid #dde6f0; border-radius: 999px; background: #f8fafc; color: #475569; padding: 5px 9px; line-height: 1.15; cursor: default; }
+      .rc-head-status span, .rc-head-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rc-head-status span { color: #172033; font-size: 11px; font-weight: 900; }
+      .rc-head-status small { margin-top: 1px; color: #64748b; font-size: 10px; font-weight: 700; }
       .rc-head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
-      .rc-credit { color: #ef4444; font-size: 12px; font-weight: 800; }
       .rc-size-btn { min-height: 28px; border: 1px solid #dce3ec; border-radius: 999px; background: #fff; color: #526176; padding: 0 9px; font-size: 11px; font-weight: 900; cursor: pointer; }
       .rc-size-btn:hover { border-color: #111827; color: #111827; }
       .rc-icon-btn { width: 28px; height: 28px; border: 0; background: transparent; color: #91a0b5; cursor: pointer; font-size: 18px; }
-      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 16px 12px 14px; }
+      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 16px 14px 18px; scrollbar-gutter: stable; }
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
       .rc-outline-shield { width: 42px; height: 42px; border: 2px solid #e8edf4; border-radius: 14px; display: grid; place-items: center; color: #c0cad7; font-weight: 900; }
       .rc-spinner { width: 36px; height: 36px; border: 3px solid #dbe3ed; border-top-color: #111827; border-radius: 50%; animation: rc-spin 1s linear infinite; }
-      .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 12px; padding: 13px; margin-bottom: 12px; border: 1px solid #e6edf5; }
-      .rc-verdict p { margin: 5px 0 0; font-size: 12px; line-height: 1.45; color: #526176; }
-      .rc-verdict strong { font-size: 30px; line-height: 1; color: #111827; }
+      .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 12px; padding: 14px; margin-bottom: 13px; border: 1px solid #e6edf5; }
+      .rc-verdict > div { min-width: 0; }
+      .rc-verdict p { margin: 5px 0 0; font-size: 12px; line-height: 1.48; color: #526176; overflow-wrap: anywhere; }
+      .rc-verdict strong { flex: 0 0 auto; font-size: 30px; line-height: 1; color: #111827; }
       .rc-verdict small { font-size: 12px; color: #8b98aa; }
-      .rc-verdict-kicker { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .04em; color: #172033; }
+      .rc-verdict-kicker { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0; color: #172033; }
       .rc-verdict-apply { background: #effdf5; border-color: #b9efd1; }
       .rc-verdict-maybe { background: #fff9e8; border-color: #f7dc82; }
       .rc-verdict-skip, .rc-verdict-high_risk { background: #fff1f1; border-color: #f5b4b4; }
-      .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid #edf1f6; margin: 0 -12px 13px; padding: 0 12px; }
+      .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid #edf1f6; margin: 0 -14px 13px; padding: 0 14px; }
       .rc-tabs button { border: 0; background: transparent; padding: 10px 0; font-size: 12px; font-weight: 700; color: #8793a6; cursor: pointer; border-bottom: 2px solid transparent; }
       .rc-tabs button.active { color: #111827; border-bottom-color: #111827; }
-      .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
-      .rc-score-row { display: grid; grid-template-columns: 104px 1fr 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
+      .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
+      .rc-score-row { display: grid; grid-template-columns: minmax(94px, 112px) minmax(0, 1fr) 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
+      .rc-score-row span { min-width: 0; overflow-wrap: anywhere; }
       .rc-bar { height: 6px; background: #edf1f6; border-radius: 999px; overflow: hidden; }
       .rc-bar i { display: block; height: 100%; border-radius: inherit; }
       .rc-score-row strong { text-align: right; color: #172033; }
@@ -829,24 +1008,25 @@
       .rc-alert p { margin: 6px 0 0; color: #7f1d1d; }
       .rc-secondary-action { margin-top: 10px; min-height: 32px; border: 1px solid #fecaca; border-radius: 7px; background: #fff; color: #991b1b; padding: 0 11px; font-weight: 900; cursor: pointer; }
       .rc-secondary-action:hover { border-color: #991b1b; }
-      .rc-scan-controls { margin-top: 14px; }
+      .rc-scan-controls { position: sticky; bottom: -18px; z-index: 2; margin: 16px -2px -6px; padding: 12px 2px 8px; background: linear-gradient(180deg, rgba(255,255,255,.72), #fff 22%); }
       .rc-limit-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-bottom: 9px; border: 1px solid #fecaca; border-radius: 9px; background: #fff5f5; color: #991b1b; font-size: 12px; }
       .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
-      .rc-scan-types button { border: 1px solid #dce3ec; background: #fff; border-radius: 7px; padding: 9px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+      .rc-scan-types button { min-width: 0; border: 1px solid #dce3ec; background: #fff; border-radius: 7px; padding: 9px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
       .rc-scan-types button.active { background: #111827; border-color: #111827; color: #fff; }
       .rc-scan-types button:disabled, .rc-primary:disabled { opacity: .5; cursor: not-allowed; }
-      .rc-scan-types span { font-size: 12px; font-weight: 800; }
+      .rc-scan-types span { max-width: 100%; font-size: 12px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .rc-scan-types small { font-size: 10px; opacity: .78; }
       .rc-primary { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; }
       .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
       :host(.rolecheck-preview-host) { display: block; }
       :host(.rolecheck-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
       :host(.rolecheck-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
-      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 386px; max-width: min(386px, calc(100% - 36px)); height: min(540px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 8px; box-shadow: 0 18px 44px rgba(15,23,42,.18); z-index: 3; }
+      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 408px; max-width: min(408px, calc(100% - 36px)); height: min(590px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 8px; box-shadow: 0 18px 44px rgba(15,23,42,.18); z-index: 3; }
       :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(610px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
       @keyframes rc-spin { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-credit { display: none; } }
+      @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } }
     `;
   }
 })();

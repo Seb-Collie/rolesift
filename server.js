@@ -10,6 +10,7 @@ const { handleAccountStatus } = require("./api/account-status");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
 const { handleScanAllowance } = require("./api/scan-allowance");
+const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
 
 logStartupEnvStatus();
@@ -44,6 +45,11 @@ async function handleRequest(req, res) {
 
   if (url.pathname === "/api/create-checkout-session") {
     await handleCreateCheckoutSession(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/stripe-webhook") {
+    await handleStripeWebhook(req, res);
     return;
   }
 

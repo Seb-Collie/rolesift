@@ -20,13 +20,14 @@ async function handleAccountStatus(req, res) {
 
   try {
     const user = await getAuthenticatedUser(req);
-    const allowance = await getCreditAllowance(user.id, user.accessToken);
+    const allowance = await getCreditAllowance(user, user.accessToken);
     sendJson(res, 200, {
       ok: true,
       user: {
         id: user.id,
         display_name: displayNameFromUser(user)
       },
+      email_confirmed: allowance.emailConfirmed,
       plan: allowance.currentPlan,
       subscription_status: allowance.subscriptionStatus || "none",
       credits_remaining: allowance.creditsRemaining,
@@ -34,6 +35,11 @@ async function handleAccountStatus(req, res) {
       lifetime_credit_allowance: allowance.creditWindow === "lifetime" ? allowance.creditsAllowed : null,
       weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
       credit_window: allowance.creditWindow,
+      allowed_scan_types: allowance.allowedScanTypes,
+      deep_scans_used: allowance.deepScansUsed,
+      deep_scans_allowed: allowance.deepScansAllowed,
+      deep_scans_remaining: allowance.deepScansRemaining,
+      requires_confirmed_email: allowance.requiresConfirmedEmail,
       scan_costs: {
         quick: getScanCreditCost("quick"),
         full_cv: getScanCreditCost("full_cv"),

@@ -42,7 +42,7 @@
         <article>
           <span>3</span>
           <strong>Backend</strong>
-          <p>Leave blank for local mock scans, or add your API when you are ready.</p>
+          <p>Use the local dev backend, or change this when production is ready.</p>
         </article>
         <article>
           <span>4</span>
@@ -100,9 +100,10 @@
               </select>
             </label>
             <label>Backend URL
-              <input id="backendUrl" placeholder="https://api.yourdomain.com">
+              <input id="backendUrl" placeholder="http://127.0.0.1:4173">
             </label>
           </div>
+          <button type="button" id="testBackendButton" class="secondary">Test backend connection</button>
           <label>Skills
             <input id="skills" placeholder="React, TypeScript, Node.js">
           </label>

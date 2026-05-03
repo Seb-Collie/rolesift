@@ -30,7 +30,7 @@
     currentSeniority: "senior",
     dealbreakers: ["commission-only", "unpaid trial", "unclear salary"],
     cvText: "",
-    backendUrl: "",
+    backendUrl: "http://127.0.0.1:4173",
     skills: ["React", "TypeScript", "JavaScript", "Node.js", "CSS", "Testing"]
   };
 

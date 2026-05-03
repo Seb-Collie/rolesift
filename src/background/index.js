@@ -69,20 +69,33 @@ async function handleMessage(message) {
     const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
     let scanAllowance = null;
     let accountStatus = null;
-    let backendAvailable = Boolean(profile.backendUrl);
+    let backendAvailable = false;
+    let backendError = "";
     if (profile.backendUrl) {
       const accessToken = await Auth.getAccessToken(profile.backendUrl);
       if (accessToken) {
         try {
           accountStatus = await ApiClient.getAccountStatus(profile.backendUrl, accessToken);
-          scanAllowance = accountStatus ? scanAllowanceFromAccountStatus(accountStatus) : await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
-        } catch {
+          if (accountStatus?.ok) {
+            backendAvailable = true;
+            scanAllowance = scanAllowanceFromAccountStatus(accountStatus);
+          } else {
+            scanAllowance = await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
+            backendAvailable = Boolean(scanAllowance?.ok);
+            backendError = backendAvailable ? "ACCOUNT_STATUS_UNAVAILABLE" : "BACKEND_UNAVAILABLE";
+          }
+        } catch (error) {
           backendAvailable = false;
+          backendError = error.message || "BACKEND_UNAVAILABLE";
         }
+      } else {
+        backendError = "AUTHENTICATION_REQUIRED";
       }
+    } else {
+      backendError = "BACKEND_URL_MISSING";
     }
     const auth = await Auth.getAuthState();
-    return { ok: true, profile, credits, permissions, auth, scanAllowance, accountStatus, backendAvailable };
+    return { ok: true, profile, credits, permissions, auth, scanAllowance, accountStatus, backendAvailable, backendError };
   }
 
   if (message.type === "SYNC_SITE_AUTH_SESSION") {
@@ -293,6 +306,23 @@ function analysisFailureResponse(error, credits, cost) {
       cost
     };
   }
+  if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED"].includes(error.code) ||
+      ["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED"].includes(details.error)) {
+    return {
+      ok: false,
+      code: details.error || error.code,
+      error: details.message || error.message || "This scan is not available on your current account.",
+      credits,
+      cost,
+      currentPlan: details.currentPlan || "free",
+      emailConfirmed: details.emailConfirmed,
+      allowedScanTypes: details.allowedScanTypes || [],
+      deepScansUsed: details.deepScansUsed ?? 0,
+      deepScansAllowed: details.deepScansAllowed ?? null,
+      deepScansRemaining: details.deepScansRemaining ?? null,
+      upgradeUrl: details.upgradeUrl || "/site/pricing.html"
+    };
+  }
   return {
     ok: false,
     code: error.code || "ANALYSIS_API_FAILED",
@@ -369,11 +399,17 @@ function scanAllowanceFromAccountStatus(accountStatus) {
   return {
     ok: true,
     currentPlan: accountStatus.plan || "free",
+    emailConfirmed: accountStatus.email_confirmed,
     creditsUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     creditsAllowed: Number(allowedCredits),
     creditsRemaining: Number(remainingCredits),
     creditWindow: accountStatus.credit_window || "week",
     subscriptionStatus: accountStatus.subscription_status || "none",
+    allowedScanTypes: accountStatus.allowed_scan_types || [],
+    deepScansUsed: accountStatus.deep_scans_used ?? 0,
+    deepScansAllowed: accountStatus.deep_scans_allowed ?? null,
+    deepScansRemaining: accountStatus.deep_scans_remaining ?? null,
+    requiresConfirmedEmail: accountStatus.requires_confirmed_email,
     scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
     scansUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     scansAllowed: Number(allowedCredits),

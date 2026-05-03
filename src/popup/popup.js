@@ -15,6 +15,7 @@ let currentAuth = null;
 let currentAccountStatus = null;
 let currentAllowance = null;
 let backendAvailable = false;
+let currentBackendError = "";
 let requiresLogin = false;
 let requiresBackend = false;
 
@@ -29,6 +30,7 @@ async function init() {
       currentAccountStatus = bootstrap.accountStatus?.ok ? bootstrap.accountStatus : null;
       currentAllowance = bootstrap.scanAllowance || allowanceFromAccountStatus(currentAccountStatus);
       backendAvailable = Boolean(bootstrap.backendAvailable);
+      currentBackendError = bootstrap.backendError || "";
 
       renderAccount(currentAuth, currentAccountStatus, backendAvailable);
       renderCredits(currentAuth, currentAccountStatus, backendAvailable);
@@ -58,23 +60,29 @@ async function init() {
 
 function renderAccount(auth, accountStatus, backendReady) {
   const signedIn = Boolean(auth?.authenticated);
+  const accountReady = Boolean(accountStatus?.ok);
   const displayName = cleanDisplayName(accountStatus?.user?.display_name || auth?.displayName);
-  const plan = normalizePlan(accountStatus?.plan);
 
   accountNameEl.textContent = signedIn ? (displayName || "Signed in") : "Not signed in";
-  accountStateEl.textContent = signedIn
-    ? backendReady && accountStatus
-      ? "Account connected"
-      : "Account status unavailable"
-    : "Log in before scanning";
+  accountStateEl.textContent = accountStateLabel(signedIn, accountReady, backendReady);
 
-  planBadgeEl.textContent = formatPlanName(plan);
-  planBadgeEl.classList.toggle("free-plan", plan === "free");
-  planBadgeEl.classList.toggle("blocked-plan", signedIn && (!backendReady || !accountStatus));
+  if (!signedIn) {
+    setPlanBadge("Unknown", "blocked");
+    return;
+  }
+
+  if (!accountReady) {
+    setPlanBadge("Unavailable", "blocked");
+    return;
+  }
+
+  const plan = normalizePlan(accountStatus.plan);
+  setPlanBadge(formatPlanName(plan), plan === "free" ? "free" : "paid");
 }
 
 function renderCredits(auth, accountStatus, backendReady) {
   const signedIn = Boolean(auth?.authenticated);
+  const accountReady = Boolean(accountStatus?.ok);
 
   creditsRemaining.classList.remove("scan-statement");
 
@@ -84,7 +92,13 @@ function renderCredits(auth, accountStatus, backendReady) {
     return;
   }
 
-  if (!backendReady || !accountStatus) {
+  if (!currentProfile?.backendUrl) {
+    creditsRemaining.textContent = "-- / --";
+    creditsPlan.textContent = "Backend URL missing";
+    return;
+  }
+
+  if (!backendReady || !accountReady) {
     creditsRemaining.textContent = "-- / --";
     creditsPlan.textContent = "Backend unavailable";
     return;
@@ -104,37 +118,45 @@ function renderCredits(auth, accountStatus, backendReady) {
 
 function renderAuthStatus(auth, accountStatus, backendReady) {
   const signedIn = Boolean(auth?.authenticated);
+  const accountReady = Boolean(accountStatus?.ok);
   requiresLogin = !signedIn;
-  requiresBackend = !backendReady || !currentProfile?.backendUrl;
+  requiresBackend = !currentProfile?.backendUrl || !backendReady || !accountReady;
 
   const remaining = accountStatus ? creditsLeft(accountStatus) : null;
-  const hasNoCredits = signedIn && accountStatus && remaining === 0;
-  const hasSomeInsufficientScans = signedIn && accountStatus && hasInsufficientScan(accountStatus);
+  const hasNoCredits = signedIn && accountReady && remaining === 0;
+  const hasSomeInsufficientScans = signedIn && accountReady && hasInsufficientScan(accountStatus);
+  const needsEmailConfirmation = signedIn && accountReady && requiresConfirmedEmail(accountStatus);
 
   if (!signedIn) {
     authStatusEl.textContent = "Sign in to use authenticated scans.";
-  } else if (requiresBackend || !accountStatus) {
-    authStatusEl.textContent = "Backend unavailable. Start the RoleCheck dev server.";
+  } else if (!currentProfile?.backendUrl) {
+    authStatusEl.textContent = "Set your backend URL in Settings.";
+  } else if (requiresBackend) {
+    authStatusEl.textContent = "Backend unavailable. Start the RoleCheck dev server or check the backend URL.";
+  } else if (needsEmailConfirmation) {
+    authStatusEl.textContent = "Please confirm your email before using free scans.";
   } else if (hasNoCredits) {
     authStatusEl.textContent = "No credits remaining.";
   } else if (hasSomeInsufficientScans) {
-    authStatusEl.textContent = "Some scans need more credits.";
+    authStatusEl.textContent = "Some scans need a higher plan or more credits.";
   } else {
     authStatusEl.textContent = "Authenticated scans enabled.";
   }
 
   loginButton.hidden = !requiresLogin;
-  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans);
+  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation);
   renderScanButtons(accountStatus, signedIn, backendReady);
 }
 
 function renderScanButtons(accountStatus, signedIn, backendReady) {
+  const accountReady = Boolean(accountStatus?.ok);
   document.querySelectorAll("[data-scan]").forEach((button) => {
     const scanType = button.dataset.scan;
-    const hasEnoughCredits = canUseScanType(scanType, accountStatus);
-    const blocked = !signedIn || !backendReady || !currentProfile?.backendUrl || !accountStatus || !hasEnoughCredits;
-    button.disabled = blocked;
-    button.classList.toggle("insufficient", signedIn && accountStatus && !hasEnoughCredits);
+    const block = scanBlockInfo(scanType, accountStatus);
+    const blockedByState = !backendReady || !currentProfile?.backendUrl || !accountReady || Boolean(block);
+    button.disabled = !signedIn;
+    button.classList.toggle("insufficient", signedIn && accountReady && Boolean(block));
+    button.classList.toggle("blocked", signedIn && blockedByState);
     button.title = scanButtonTitle(scanType, signedIn, backendReady, accountStatus);
   });
 
@@ -146,22 +168,55 @@ function renderScanButtons(accountStatus, signedIn, backendReady) {
 function handleScanClick(scanType) {
   if (requiresLogin) {
     statusEl.textContent = "Log in to scan this job.";
+    sendToActiveTab({
+      type: "OPEN_OVERLAY_STATUS",
+      status: {
+        state: "error",
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Log in to scan this job.",
+        helpText: "Open RoleCheck login, then return to this job page."
+      }
+    });
     openLoginPage();
     return;
   }
 
   if (requiresBackend || !currentAccountStatus) {
-    statusEl.textContent = "Backend unavailable. Start the RoleCheck dev server.";
+    statusEl.textContent = currentProfile?.backendUrl
+      ? "Backend unavailable. Start the RoleCheck dev server or check the backend URL."
+      : "Set your backend URL in Settings.";
+    sendToActiveTab({
+      type: "OPEN_OVERLAY_STATUS",
+      status: {
+        state: "error",
+        code: currentProfile?.backendUrl ? "BACKEND_UNAVAILABLE" : "BACKEND_URL_MISSING",
+        message: currentProfile?.backendUrl
+          ? "Backend unavailable. Start the RoleCheck dev server or check the backend URL."
+          : "Set your backend URL in Settings.",
+        helpText: "Open Extension Settings to confirm the backend connection."
+      }
+    });
     return;
   }
 
-  if (!canUseScanType(scanType, currentAccountStatus)) {
-    statusEl.textContent = "Not enough credits for this scan.";
-    pricingButton.hidden = false;
+  const block = scanBlockInfo(scanType, currentAccountStatus);
+  if (block) {
+    statusEl.textContent = block.message;
+    pricingButton.hidden = !block.showPricing;
+    sendToActiveTab({
+      type: "OPEN_OVERLAY_STATUS",
+      status: {
+        state: "error",
+        code: block.code,
+        message: block.message,
+        helpText: block.helpText,
+        upgradeUrl: block.showPricing ? "/site/pricing.html" : ""
+      }
+    });
     return;
   }
 
-  sendToActiveTab({ type: "SCAN_CURRENT_JOB", scanType });
+  sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType });
 }
 
 function renderUnavailableState(message) {
@@ -170,14 +225,13 @@ function renderUnavailableState(message) {
   currentAccountStatus = null;
   currentAllowance = null;
   backendAvailable = false;
+  currentBackendError = "";
   requiresLogin = true;
   requiresBackend = true;
 
   accountNameEl.textContent = "Not signed in";
   accountStateEl.textContent = "Status unavailable";
-  planBadgeEl.textContent = "Free";
-  planBadgeEl.classList.add("free-plan");
-  planBadgeEl.classList.remove("blocked-plan");
+  setPlanBadge("Unknown", "blocked");
   creditsRemaining.textContent = "-- / --";
   creditsPlan.textContent = "Backend unavailable";
   authStatusEl.textContent = message;
@@ -187,27 +241,130 @@ function renderUnavailableState(message) {
 }
 
 function canUseScanType(scanType, accountStatus) {
-  if (!accountStatus) return false;
+  return !scanBlockInfo(scanType, accountStatus);
+}
+
+function scanBlockInfo(scanType, accountStatus) {
+  if (!accountStatus) {
+    return {
+      code: "ACCOUNT_STATUS_UNAVAILABLE",
+      message: "Account status unavailable.",
+      helpText: "Start the RoleCheck dev server or check the backend URL.",
+      showPricing: false
+    };
+  }
+
+  const normalizedScanType = normalizeScanType(scanType);
+  const currentPlan = normalizePlan(accountStatus.plan);
+  if (requiresConfirmedEmail(accountStatus)) {
+    return {
+      code: "EMAIL_CONFIRMATION_REQUIRED",
+      message: "Please confirm your email before using free scans.",
+      helpText: "Open the confirmation email from Supabase, then return to RoleCheck.",
+      showPricing: false
+    };
+  }
+
+  if (!isAllowedScanType(normalizedScanType, accountStatus)) {
+    return {
+      code: "SCAN_TYPE_NOT_ALLOWED",
+      message: disallowedScanMessage(currentPlan, normalizedScanType),
+      helpText: "Choose an included scan type or upgrade your plan.",
+      showPricing: true
+    };
+  }
+
+  if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
+    return {
+      code: "DEEP_SCAN_LIMIT_REACHED",
+      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
+      helpText: "Quick and Full + CV scans remain available if you have credits.",
+      showPricing: true
+    };
+  }
+
   const allowance = creditAllowance(accountStatus);
-  if (allowance === null) return true;
-  return creditsLeft(accountStatus) >= scanCost(scanType, accountStatus);
+  if (allowance === null) return null;
+  const remaining = creditsLeft(accountStatus);
+  const cost = scanCost(normalizedScanType, accountStatus);
+  if (remaining < cost) {
+    return {
+      code: "SCAN_LIMIT_REACHED",
+      message: remaining === 0 ? "No credits remaining." : "Not enough credits for this scan.",
+      helpText: "View plans to continue with this scan type.",
+      showPricing: true
+    };
+  }
+  return null;
 }
 
 function hasInsufficientScan(accountStatus) {
-  return ["quick", "full", "deep"].some((scanType) => !canUseScanType(scanType, accountStatus));
+  return ["quick", "full", "deep"].some((scanType) => Boolean(scanBlockInfo(scanType, accountStatus)));
 }
 
 function scanButtonTitle(scanType, signedIn, backendReady, accountStatus) {
   if (!signedIn) return "Log in to scan jobs.";
-  if (!backendReady || !currentProfile?.backendUrl || !accountStatus) return "Start the RoleCheck dev server to scan.";
-  if (!canUseScanType(scanType, accountStatus)) return "Not enough credits for this scan.";
+  if (!currentProfile?.backendUrl) return "Set your backend URL in Settings.";
+  if (!backendReady || !accountStatus?.ok) return "Start the RoleCheck dev server or check the backend URL.";
+  const block = scanBlockInfo(scanType, accountStatus);
+  if (block) return block.message;
   return "";
+}
+
+function accountStateLabel(signedIn, accountReady, backendReady) {
+  if (!signedIn) return "Log in before scanning";
+  if (!currentProfile?.backendUrl) return "Backend URL missing";
+  if (accountReady && backendReady) return "Account connected";
+  if (currentBackendError === "AUTHENTICATION_REQUIRED") return "Login needs refreshing";
+  return "Account status unavailable";
+}
+
+function setPlanBadge(label, state) {
+  planBadgeEl.textContent = label;
+  planBadgeEl.classList.toggle("free-plan", state === "free");
+  planBadgeEl.classList.toggle("blocked-plan", state === "blocked");
 }
 
 function scanCost(scanType, accountStatus) {
   const costs = accountStatus?.scan_costs || currentAllowance?.scanCreditCosts || RoleCheckShared.SCAN_COSTS;
   if (scanType === "full") return Number(costs.full_cv ?? costs.full ?? RoleCheckShared.SCAN_COSTS.full);
   return Number(costs[scanType] ?? RoleCheckShared.SCAN_COSTS[scanType] ?? RoleCheckShared.SCAN_COSTS.full);
+}
+
+function normalizeScanType(scanType) {
+  const cleanType = String(scanType || "full").toLowerCase();
+  if (cleanType === "full_cv") return "full";
+  if (["quick", "full", "deep"].includes(cleanType)) return cleanType;
+  return "full";
+}
+
+function isAllowedScanType(scanType, accountStatus) {
+  const allowed = accountStatus?.allowed_scan_types || currentAllowance?.allowedScanTypes || [];
+  if (!allowed.length) return true;
+  const publicType = normalizeScanType(scanType) === "full" ? "full_cv" : normalizeScanType(scanType);
+  return allowed.includes(publicType);
+}
+
+function requiresConfirmedEmail(accountStatus) {
+  return Boolean(accountStatus?.requires_confirmed_email) && accountStatus?.email_confirmed === false;
+}
+
+function isProDeepLimitReached(scanType, accountStatus) {
+  if (normalizeScanType(scanType) !== "deep") return false;
+  if (normalizePlan(accountStatus?.plan) !== "pro") return false;
+  const allowed = accountStatus?.deep_scans_allowed ?? currentAllowance?.deepScansAllowed;
+  if (allowed === null || allowed === undefined) return false;
+  const used = Number(accountStatus?.deep_scans_used ?? currentAllowance?.deepScansUsed ?? 0);
+  return Number.isFinite(used) && used >= Number(allowed);
+}
+
+function disallowedScanMessage(plan, scanType) {
+  const currentPlan = normalizePlan(plan);
+  const normalizedScanType = normalizeScanType(scanType);
+  if (currentPlan === "starter" && normalizedScanType === "deep") return "Deep scans are not included in Starter.";
+  if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick scans.";
+  if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
+  return "This scan type is not included in your current plan.";
 }
 
 function creditsLeft(accountStatus) {
@@ -234,7 +391,13 @@ function allowanceFromAccountStatus(accountStatus) {
     creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),
     creditWindow: accountStatus.credit_window || "week",
     subscriptionStatus: accountStatus.subscription_status || "none",
-    scanCreditCosts: accountStatus.scan_costs || RoleCheckShared.SCAN_COSTS
+    scanCreditCosts: accountStatus.scan_costs || RoleCheckShared.SCAN_COSTS,
+    allowedScanTypes: accountStatus.allowed_scan_types || [],
+    emailConfirmed: accountStatus.email_confirmed,
+    requiresConfirmedEmail: accountStatus.requires_confirmed_email,
+    deepScansUsed: accountStatus.deep_scans_used ?? 0,
+    deepScansAllowed: accountStatus.deep_scans_allowed ?? null,
+    deepScansRemaining: accountStatus.deep_scans_remaining ?? null
   };
 }
 

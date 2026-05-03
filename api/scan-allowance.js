@@ -16,15 +16,21 @@ async function handleScanAllowance(req, res) {
 
   try {
     const user = await getAuthenticatedUser(req);
-    const allowance = await getCreditAllowance(user.id, user.accessToken);
+    const allowance = await getCreditAllowance(user, user.accessToken);
     sendJson(res, 200, {
       ok: true,
       currentPlan: allowance.currentPlan,
+      emailConfirmed: allowance.emailConfirmed,
       creditsUsed: allowance.creditsUsed,
       creditsAllowed: allowance.creditsAllowed,
       creditsRemaining: allowance.creditsRemaining,
       creditWindow: allowance.creditWindow,
       scanCreditCosts: allowance.scanCreditCosts,
+      allowedScanTypes: allowance.allowedScanTypes,
+      deepScansUsed: allowance.deepScansUsed,
+      deepScansAllowed: allowance.deepScansAllowed,
+      deepScansRemaining: allowance.deepScansRemaining,
+      requiresConfirmedEmail: allowance.requiresConfirmedEmail,
       scansUsed: allowance.scansUsed,
       scansAllowed: allowance.scansAllowed,
       scansRemaining: scansRemaining(allowance),

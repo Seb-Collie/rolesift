@@ -14,6 +14,29 @@ const PLAN_LIMITS = {
   sprint: { creditsAllowed: 100, window: "week" }
 };
 
+const PLAN_SCAN_RULES = {
+  free: {
+    allowedScanTypes: ["quick"],
+    deepScansAllowed: 0,
+    requiresConfirmedEmail: true
+  },
+  starter: {
+    allowedScanTypes: ["quick", "full"],
+    deepScansAllowed: 0,
+    requiresConfirmedEmail: false
+  },
+  pro: {
+    allowedScanTypes: ["quick", "full", "deep"],
+    deepScansAllowed: 2,
+    requiresConfirmedEmail: false
+  },
+  sprint: {
+    allowedScanTypes: ["quick", "full", "deep"],
+    deepScansAllowed: null,
+    requiresConfirmedEmail: false
+  }
+};
+
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
 
 const RATE_LIMITS = [
@@ -29,6 +52,8 @@ async function getAuthenticatedUser(req) {
   return {
     id: user.id,
     email: user.email || "",
+    email_confirmed_at: user.email_confirmed_at || user.confirmed_at || "",
+    confirmed_at: user.confirmed_at || user.email_confirmed_at || "",
     user_metadata: user.user_metadata || {},
     accessToken
   };
@@ -71,31 +96,101 @@ async function getCreditUsage(userId, plan, accessToken) {
   return Number.isFinite(count) ? count : rows.length;
 }
 
-async function getCreditAllowance(userId, accessToken) {
+async function getDeepScanUsage(userId, plan, accessToken) {
+  const normalizedPlan = normalizePlan(plan);
+  if (!PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes("deep")) return 0;
+
+  const { start, end } = getCurrentWeekWindow();
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    event_type: "eq.scan_completed_deep",
+    select: "id",
+    created_at: `gte.${start}`
+  });
+  query.append("created_at", `lt.${end}`);
+
+  const { count, rows } = await supabaseRestWithCount(accessToken, `usage_events?${query.toString()}`);
+  return Number.isFinite(count) ? count : rows.length;
+}
+
+async function getCreditAllowance(userOrId, accessToken) {
+  const userId = getUserId(userOrId);
+  const emailConfirmed = isEmailConfirmed(userOrId);
   const subscription = await getUserSubscription(userId, accessToken);
   const currentPlan = isActiveSubscription(subscription)
     ? normalizePlan(subscription.plan)
     : "free";
-  const creditsUsed = await getCreditUsage(userId, currentPlan, accessToken);
+  const [creditsUsed, deepScansUsed] = await Promise.all([
+    getCreditUsage(userId, currentPlan, accessToken),
+    getDeepScanUsage(userId, currentPlan, accessToken)
+  ]);
   const creditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
   const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
+  const scanRules = PLAN_SCAN_RULES[currentPlan];
+  const deepScansAllowed = scanRules.deepScansAllowed;
+  const deepScansRemaining = deepScansAllowed === null ? null : Math.max(0, deepScansAllowed - deepScansUsed);
 
   return addLegacyAllowanceAliases({
     allowed: creditsAllowed === null || creditsRemaining > 0,
     currentPlan,
+    emailConfirmed,
     creditsUsed,
     creditsAllowed,
     creditsRemaining,
     creditWindow: PLAN_LIMITS[currentPlan].window,
     subscriptionStatus: subscription?.status || "none",
-    scanCreditCosts: publicScanCreditCosts()
+    scanCreditCosts: publicScanCreditCosts(),
+    allowedScanTypes: publicAllowedScanTypes(scanRules.allowedScanTypes),
+    deepScansUsed,
+    deepScansAllowed,
+    deepScansRemaining,
+    requiresConfirmedEmail: scanRules.requiresConfirmedEmail
   });
 }
 
-async function canRunScan(userId, accessToken, scanType = "full") {
-  const allowance = await getCreditAllowance(userId, accessToken);
+async function canRunScan(userOrId, accessToken, scanType = "full") {
+  const allowance = await getCreditAllowance(userOrId, accessToken);
   const normalizedScanType = normalizeScanType(scanType);
   const scanCreditCost = getScanCreditCost(normalizedScanType);
+
+  if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "EMAIL_CONFIRMATION_REQUIRED",
+      error: "EMAIL_CONFIRMATION_REQUIRED",
+      message: "Please confirm your email before using free scans."
+    });
+  }
+
+  if (!isScanTypeAllowedForPlan(allowance.currentPlan, normalizedScanType)) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "SCAN_TYPE_NOT_ALLOWED",
+      error: "SCAN_TYPE_NOT_ALLOWED",
+      message: disallowedScanMessage(allowance.currentPlan, normalizedScanType)
+    });
+  }
+
+  if (normalizedScanType === "deep" &&
+      allowance.currentPlan === "pro" &&
+      allowance.deepScansAllowed !== null &&
+      allowance.deepScansUsed >= allowance.deepScansAllowed) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "DEEP_SCAN_LIMIT_REACHED",
+      error: "DEEP_SCAN_LIMIT_REACHED",
+      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans."
+    });
+  }
 
   if (allowance.creditsAllowed === null) {
     return addLegacyAllowanceAliases({
@@ -112,7 +207,9 @@ async function canRunScan(userId, accessToken, scanType = "full") {
       allowed: false,
       scanType: normalizedScanType,
       scanCreditCost,
-      reason: "SCAN_LIMIT_REACHED"
+      reason: "SCAN_LIMIT_REACHED",
+      error: "SCAN_LIMIT_REACHED",
+      message: "Not enough credits remaining. View plans to continue."
     });
   }
 
@@ -262,6 +359,20 @@ function normalizePlan(plan) {
   return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
+function getUserId(userOrId) {
+  if (typeof userOrId === "string") return userOrId;
+  if (userOrId?.id) return userOrId.id;
+  return "";
+}
+
+function isEmailConfirmed(userOrId) {
+  if (typeof userOrId === "string") return true;
+  if (!userOrId) return false;
+  if (userOrId.email_confirmed_at || userOrId.confirmed_at) return true;
+  const metadata = userOrId.user_metadata || {};
+  return metadata.email_verified === true || metadata.email_confirmed === true;
+}
+
 function isActiveSubscription(subscription) {
   if (!subscription) return false;
   const status = String(subscription.status || "").trim().toLowerCase();
@@ -285,6 +396,24 @@ function normalizeScanType(scanType) {
   return Object.prototype.hasOwnProperty.call(SCAN_CREDIT_COSTS, cleanType) ? cleanType : "full";
 }
 
+function isScanTypeAllowedForPlan(plan, scanType) {
+  const normalizedPlan = normalizePlan(plan);
+  return PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes(normalizeScanType(scanType));
+}
+
+function disallowedScanMessage(plan, scanType) {
+  const normalizedPlan = normalizePlan(plan);
+  const normalizedScanType = normalizeScanType(scanType);
+  if (normalizedPlan === "starter" && normalizedScanType === "deep") {
+    return "Deep scans are not included in Starter.";
+  }
+  if (normalizedPlan === "free" && normalizedScanType !== "quick") {
+    return "Free users can only use Quick scans.";
+  }
+  if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
+  return "This scan type is not included in your current plan.";
+}
+
 function getScanCreditCost(scanType) {
   return SCAN_CREDIT_COSTS[normalizeScanType(scanType)] || SCAN_CREDIT_COSTS.full;
 }
@@ -295,6 +424,10 @@ function publicScanCreditCosts() {
     full_cv: SCAN_CREDIT_COSTS.full_cv,
     deep: SCAN_CREDIT_COSTS.deep
   };
+}
+
+function publicAllowedScanTypes(scanTypes) {
+  return scanTypes.map((scanType) => scanType === "full" ? "full_cv" : scanType);
 }
 
 function addLegacyAllowanceAliases(allowance) {
@@ -312,12 +445,14 @@ function encodeValue(value) {
 
 module.exports = {
   PLAN_LIMITS,
+  PLAN_SCAN_RULES,
   SCAN_CREDIT_COSTS,
   ACTIVE_SUBSCRIPTION_STATUSES,
   getAuthenticatedUser,
   getUserPlan,
   getUserSubscription,
   getCreditUsage,
+  getDeepScanUsage,
   getCreditAllowance,
   canRunScan,
   recordSuccessfulScan,
@@ -326,5 +461,6 @@ module.exports = {
   checkScanRateLimit,
   normalizePlan,
   normalizeScanType,
-  getScanCreditCost
+  getScanCreditCost,
+  isScanTypeAllowedForPlan
 };

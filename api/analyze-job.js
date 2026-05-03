@@ -42,9 +42,9 @@ async function handleAnalyzeJob(req, res) {
     const rawBody = await readRequestBody(req);
     const payload = parseJsonBody(rawBody);
     const input = validateAnalysisPayload(payload);
-    const allowance = await canRunScan(user.id, user.accessToken, input.scanType);
+    const allowance = await canRunScan(user, user.accessToken, input.scanType);
     if (!allowance.allowed) {
-      sendJson(res, 402, scanLimitPayload(allowance));
+      sendJson(res, scanBlockStatus(allowance), scanBlockPayload(allowance));
       return;
     }
 
@@ -76,16 +76,30 @@ async function handleAnalyzeJob(req, res) {
   }
 }
 
-function scanLimitPayload(allowance) {
+function scanBlockStatus(allowance) {
+  if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
+  if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
+  if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
+  if (allowance.reason === "DEEP_SCAN_LIMIT_REACHED") return 403;
+  return 402;
+}
+
+function scanBlockPayload(allowance) {
   return {
     ok: false,
-    error: "SCAN_LIMIT_REACHED",
+    error: allowance.error || allowance.reason || "SCAN_LIMIT_REACHED",
+    message: allowance.message || "Scan is not available on your current plan.",
     currentPlan: allowance.currentPlan,
+    emailConfirmed: allowance.emailConfirmed,
     creditsUsed: allowance.creditsUsed,
     creditsAllowed: allowance.creditsAllowed,
     creditsRemaining: allowance.creditsRemaining,
     scanCreditCost: allowance.scanCreditCost,
     scanType: allowance.scanType,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansRemaining,
     scansUsed: allowance.scansUsed,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: scansRemaining(allowance),
@@ -101,6 +115,13 @@ function usageAfterSuccessfulScan(allowance) {
     creditsRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
     scanCreditCost: allowance.scanCreditCost,
     scanType: allowance.scanType,
+    emailConfirmed: allowance.emailConfirmed,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.scanType === "deep" ? allowance.deepScansUsed + 1 : allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansAllowed === null
+      ? null
+      : Math.max(0, allowance.deepScansAllowed - allowance.deepScansUsed - (allowance.scanType === "deep" ? 1 : 0)),
     scansUsed: allowance.scansUsed + allowance.scanCreditCost,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
@@ -237,7 +258,7 @@ function validateAnalysisPayload(payload) {
   const cvText = cleanText(payload.cvText ?? payload.profile?.cvText ?? "");
 
   if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
-    const error = new Error("scanType must be one of: quick, full_cv, or deep.");
+    const error = new Error("scanType must be one of: quick, full, full_cv, or deep.");
     error.statusCode = 400;
     throw error;
   }

@@ -65,6 +65,8 @@ async function requireSupabaseUser(req) {
   return {
     id: user.id,
     email: user.email || "",
+    email_confirmed_at: user.email_confirmed_at || user.confirmed_at || "",
+    confirmed_at: user.confirmed_at || user.email_confirmed_at || "",
     user_metadata: sanitizeUserMetadata(user.user_metadata)
   };
 }
