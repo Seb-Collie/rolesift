@@ -34,32 +34,44 @@
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl || !accessToken) return null;
 
-    const response = await fetch(`${baseUrl}/api/scan-allowance`, {
-      method: "GET",
-      headers: {
-        "Accept": "application/json",
-        "Authorization": `Bearer ${accessToken}`
-      }
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) return null;
-    return data;
+    return authenticatedJsonFetch(`${baseUrl}/api/scan-allowance`, accessToken, "SCAN_ALLOWANCE_ERROR");
   }
 
   async function getAccountStatus(backendUrl, accessToken = "") {
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl || !accessToken) return null;
 
-    const response = await fetch(`${baseUrl}/api/account-status`, {
-      method: "GET",
-      headers: {
-        "Accept": "application/json",
-        "Authorization": `Bearer ${accessToken}`
-      }
-    });
+    return authenticatedJsonFetch(`${baseUrl}/api/account-status`, accessToken, "ACCOUNT_STATUS_ERROR");
+  }
+
+  async function authenticatedJsonFetch(url, accessToken, fallbackCode) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${accessToken}`
+        }
+      });
+    } catch (error) {
+      throw apiClientError("Backend unavailable. Start the RoleCheck dev server or check the backend URL.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+    }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return null;
+    if (!response.ok) {
+      const code = data.error || (response.status === 401 ? "AUTHENTICATION_REQUIRED" : fallbackCode);
+      const message = data.message || data.error || (response.status === 401 ? "Please log in again." : `Backend responded with ${response.status}.`);
+      throw apiClientError(message, response.status, code, data);
+    }
     return data;
+  }
+
+  function apiClientError(message, statusCode, code, details = {}) {
+    const error = new Error(message || "RoleCheck API request failed.");
+    error.statusCode = statusCode;
+    error.code = code || "ROLECHECK_API_ERROR";
+    error.details = details;
+    return error;
   }
 
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {

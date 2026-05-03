@@ -667,15 +667,20 @@
   function deepScanStatusLabel(account) {
     if (!account?.ok) return "--";
     if (!Array.isArray(account.allowed_scan_types) || !account.allowed_scan_types.includes("deep")) return "Not included";
-    if (account.deep_scans_allowed === null) return "Within credits";
-    return `${account.deep_scans_used || 0} / ${account.deep_scans_allowed} this week`;
+    if (normalizeSitePlan(account.plan) === "sprint") return "Within credits";
+    if (Number.isFinite(Number(account.deep_scans_remaining_if_applicable))) {
+      return `${Number(account.deep_scans_remaining_if_applicable)} remaining this week`;
+    }
+    return "Within credits";
   }
 
   function emailConfirmationLabel(account) {
     if (!account?.ok) return "--";
-    if (account.email_confirmed) return "Confirmed";
-    if (account.requires_confirmed_email) return "Confirm before free scans";
-    return "Unconfirmed";
+    return "Checked during scan";
+  }
+
+  function accountCreditWindowLabel(account) {
+    return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
   }
 
   function getNavRoutes() {
@@ -1089,7 +1094,7 @@
     target.innerHTML = `
       <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
       <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
-      <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${account?.credit_window === "lifetime" ? "Lifetime" : "Weekly"} credits</small></article>
+      <article><span>${account?.credits_remaining ?? "--"} / ${account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
       <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Deep scan allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
@@ -1165,9 +1170,9 @@
     const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
     const account = token ? await fetchAccountStatus(token) : null;
     const planName = account?.ok ? formatPlanName(account.plan) : "Unavailable";
-    const allowance = account?.ok ? account.credit_allowance ?? account.weekly_credit_allowance : null;
+    const allowance = account?.ok ? account.weekly_credit_allowance : null;
     const creditsRemaining = account?.ok ? account.credits_remaining : null;
-    const creditWindow = account?.credit_window === "lifetime" ? "lifetime" : "weekly";
+    const creditWindow = accountCreditWindowLabel(account).toLowerCase();
     const allowedScans = account?.ok ? formatAllowedScanTypes(account.allowed_scan_types) : "--";
     const emailStatus = account?.ok ? emailConfirmationLabel(account) : "--";
     const deepStatus = account?.ok ? deepScanStatusLabel(account) : "--";

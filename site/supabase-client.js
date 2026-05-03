@@ -160,7 +160,7 @@
         }
       });
     } catch {
-      throw new Error("Could not reach the local auth server. Restart node server.js and open the site from http://127.0.0.1:4173.");
+      throw new Error(authServerUnavailableMessage());
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -255,6 +255,14 @@
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(PROFILE_STATUS_KEY);
+  }
+
+  function authServerUnavailableMessage() {
+    const origin = normalizeBaseUrl();
+    if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+      return "Could not reach the local auth server. Restart node server.js and open the site from http://127.0.0.1:4173.";
+    }
+    return "Could not reach the RoleCheck auth server. Check the deployment API routes and APP_BASE_URL configuration.";
   }
 
   async function requireAuth(redirectTo = "login.html") {

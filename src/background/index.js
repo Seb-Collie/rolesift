@@ -67,35 +67,22 @@ async function handleMessage(message) {
 
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
-    let scanAllowance = null;
-    let accountStatus = null;
-    let backendAvailable = false;
-    let backendError = "";
-    if (profile.backendUrl) {
-      const accessToken = await Auth.getAccessToken(profile.backendUrl);
-      if (accessToken) {
-        try {
-          accountStatus = await ApiClient.getAccountStatus(profile.backendUrl, accessToken);
-          if (accountStatus?.ok) {
-            backendAvailable = true;
-            scanAllowance = scanAllowanceFromAccountStatus(accountStatus);
-          } else {
-            scanAllowance = await ApiClient.getScanAllowance(profile.backendUrl, accessToken);
-            backendAvailable = Boolean(scanAllowance?.ok);
-            backendError = backendAvailable ? "ACCOUNT_STATUS_UNAVAILABLE" : "BACKEND_UNAVAILABLE";
-          }
-        } catch (error) {
-          backendAvailable = false;
-          backendError = error.message || "BACKEND_UNAVAILABLE";
-        }
-      } else {
-        backendError = "AUTHENTICATION_REQUIRED";
-      }
-    } else {
-      backendError = "BACKEND_URL_MISSING";
-    }
+    const backendState = await loadBackendAccountState(profile.backendUrl);
     const auth = await Auth.getAuthState();
-    return { ok: true, profile, credits, permissions, auth, scanAllowance, accountStatus, backendAvailable, backendError };
+    return {
+      ok: true,
+      profile,
+      credits,
+      permissions,
+      auth,
+      scanAllowance: backendState.scanAllowance,
+      accountStatus: backendState.accountStatus,
+      backendAvailable: backendState.backendAvailable,
+      backendError: backendState.backendError,
+      backendMessage: backendState.backendMessage,
+      backendStatusCode: backendState.backendStatusCode,
+      backendUrl: profile.backendUrl || ""
+    };
   }
 
   if (message.type === "SYNC_SITE_AUTH_SESSION") {
@@ -172,11 +159,151 @@ async function handleMessage(message) {
     return { ok: true, auth };
   }
 
+  if (message.type === "TEST_BACKEND_CONNECTION") {
+    return testBackendConnection(message.backendUrl);
+  }
+
   if (message.type === "SCAN_JOB") {
     return scanJob(message.job, message.scanType || "full", message.profile || null);
   }
 
   return { ok: false, error: `Unhandled message type: ${message.type}` };
+}
+
+async function loadBackendAccountState(backendUrl) {
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  const state = {
+    scanAllowance: null,
+    accountStatus: null,
+    backendAvailable: false,
+    backendError: "",
+    backendMessage: "",
+    backendStatusCode: 0
+  };
+
+  if (!cleanBackendUrl) {
+    return {
+      ...state,
+      backendError: "BACKEND_URL_MISSING",
+      backendMessage: "Backend URL missing."
+    };
+  }
+
+  const accessToken = await Auth.getAccessToken(cleanBackendUrl);
+  if (!accessToken) {
+    return {
+      ...state,
+      backendError: "AUTHENTICATION_REQUIRED",
+      backendMessage: "Please log in again."
+    };
+  }
+
+  try {
+    const accountStatus = await ApiClient.getAccountStatus(cleanBackendUrl, accessToken);
+    return {
+      ...state,
+      accountStatus,
+      scanAllowance: scanAllowanceFromAccountStatus(accountStatus),
+      backendAvailable: true
+    };
+  } catch (error) {
+    if (error.statusCode === 401 || error.code === "AUTHENTICATION_REQUIRED") {
+      await Auth.clearSession();
+      return {
+        ...state,
+        backendAvailable: true,
+        backendError: "AUTHENTICATION_REQUIRED",
+        backendMessage: "Please log in again.",
+        backendStatusCode: 401
+      };
+    }
+    if (error.statusCode >= 500 || error.code === "ACCOUNT_STATUS_ERROR") {
+      return {
+        ...state,
+        backendAvailable: true,
+        backendError: "ACCOUNT_STATUS_ERROR",
+        backendMessage: error.message || "Account status error.",
+        backendStatusCode: error.statusCode || 500
+      };
+    }
+    return {
+      ...state,
+      backendAvailable: false,
+      backendError: error.code || "BACKEND_UNAVAILABLE",
+      backendMessage: error.message || "Backend unavailable.",
+      backendStatusCode: error.statusCode || 0
+    };
+  }
+}
+
+async function testBackendConnection(backendUrl) {
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  if (!cleanBackendUrl) {
+    return {
+      ok: false,
+      reachable: false,
+      authenticated: false,
+      backendUrl: "",
+      code: "BACKEND_URL_MISSING",
+      message: "Add a backend URL before testing."
+    };
+  }
+
+  const state = await loadBackendAccountState(cleanBackendUrl);
+  if (state.accountStatus?.ok) {
+    return {
+      ok: true,
+      reachable: true,
+      authenticated: true,
+      backendUrl: cleanBackendUrl,
+      accountStatus: state.accountStatus,
+      message: `Backend reachable. Account status loaded for ${formatPlanName(state.accountStatus.plan)}.`
+    };
+  }
+
+  if (state.backendError === "AUTHENTICATION_REQUIRED") {
+    const reachable = state.backendAvailable || await unauthenticatedAccountStatusIsReachable(cleanBackendUrl);
+    return {
+      ok: false,
+      reachable,
+      authenticated: false,
+      backendUrl: cleanBackendUrl,
+      code: "AUTHENTICATION_REQUIRED",
+      statusCode: 401,
+      message: reachable ? "Backend reachable. Log in to load account status." : "Backend unavailable. Check the backend URL."
+    };
+  }
+
+  return {
+    ok: false,
+    reachable: Boolean(state.backendAvailable),
+    authenticated: false,
+    backendUrl: cleanBackendUrl,
+    code: state.backendError || "BACKEND_UNAVAILABLE",
+    statusCode: state.backendStatusCode || 0,
+    message: state.backendMessage || "Backend unavailable. Check the backend URL."
+  };
+}
+
+async function unauthenticatedAccountStatusIsReachable(backendUrl) {
+  try {
+    const response = await fetch(`${backendUrl}/api/account-status`, {
+      method: "GET",
+      headers: { "Accept": "application/json" }
+    });
+    return response.status === 401 || response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function formatPlanName(plan) {
+  return {
+    free: "Free",
+    starter: "Starter",
+    pro: "Pro",
+    sprint: "Sprint"
+  }[String(plan || "free").toLowerCase()] || "Free";
 }
 
 async function authenticateExtension(message, authMethod) {
@@ -394,22 +521,23 @@ async function maybeResetWeeklyCredits(credits) {
 
 function scanAllowanceFromAccountStatus(accountStatus) {
   if (!accountStatus?.ok) return null;
-  const allowedCredits = accountStatus.credit_allowance ?? accountStatus.weekly_credit_allowance ?? 0;
+  const allowedCredits = accountStatus.weekly_credit_allowance ?? 0;
   const remainingCredits = accountStatus.credits_remaining ?? 0;
+  const deepScansRemaining = accountStatus.deep_scans_remaining_if_applicable;
   return {
     ok: true,
     currentPlan: accountStatus.plan || "free",
-    emailConfirmed: accountStatus.email_confirmed,
+    emailConfirmed: true,
     creditsUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     creditsAllowed: Number(allowedCredits),
     creditsRemaining: Number(remainingCredits),
-    creditWindow: accountStatus.credit_window || "week",
+    creditWindow: accountStatus.plan === "free" ? "lifetime" : "week",
     subscriptionStatus: accountStatus.subscription_status || "none",
     allowedScanTypes: accountStatus.allowed_scan_types || [],
-    deepScansUsed: accountStatus.deep_scans_used ?? 0,
-    deepScansAllowed: accountStatus.deep_scans_allowed ?? null,
-    deepScansRemaining: accountStatus.deep_scans_remaining ?? null,
-    requiresConfirmedEmail: accountStatus.requires_confirmed_email,
+    deepScansUsed: deepScansRemaining === null || deepScansRemaining === undefined ? 0 : Math.max(0, 2 - Number(deepScansRemaining)),
+    deepScansAllowed: deepScansRemaining === null || deepScansRemaining === undefined ? null : 2,
+    deepScansRemaining: deepScansRemaining ?? null,
+    requiresConfirmedEmail: false,
     scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
     scansUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     scansAllowed: Number(allowedCredits),

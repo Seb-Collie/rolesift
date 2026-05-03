@@ -27,19 +27,12 @@ async function handleAccountStatus(req, res) {
         id: user.id,
         display_name: displayNameFromUser(user)
       },
-      email_confirmed: allowance.emailConfirmed,
       plan: allowance.currentPlan,
       subscription_status: allowance.subscriptionStatus || "none",
       credits_remaining: allowance.creditsRemaining,
-      credit_allowance: allowance.creditsAllowed,
-      lifetime_credit_allowance: allowance.creditWindow === "lifetime" ? allowance.creditsAllowed : null,
-      weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
-      credit_window: allowance.creditWindow,
+      weekly_credit_allowance: allowance.creditsAllowed,
       allowed_scan_types: allowance.allowedScanTypes,
-      deep_scans_used: allowance.deepScansUsed,
-      deep_scans_allowed: allowance.deepScansAllowed,
-      deep_scans_remaining: allowance.deepScansRemaining,
-      requires_confirmed_email: allowance.requiresConfirmedEmail,
+      deep_scans_remaining_if_applicable: deepScansRemainingIfApplicable(allowance),
       scan_costs: {
         quick: getScanCreditCost("quick"),
         full_cv: getScanCreditCost("full_cv"),
@@ -47,12 +40,19 @@ async function handleAccountStatus(req, res) {
       }
     });
   } catch (error) {
-    sendJson(res, error.statusCode || 500, {
+    const statusCode = error.statusCode === 401 ? 401 : 500;
+    sendJson(res, statusCode, {
       ok: false,
-      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "ACCOUNT_STATUS_ERROR",
-      message: error.message || "Could not load account status."
+      error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "ACCOUNT_STATUS_ERROR",
+      message: statusCode === 401 ? "Log in to view account status." : "Could not load account status."
     });
   }
+}
+
+function deepScansRemainingIfApplicable(allowance) {
+  if (!Array.isArray(allowance.allowedScanTypes) || !allowance.allowedScanTypes.includes("deep")) return null;
+  if (allowance.deepScansAllowed === null) return null;
+  return allowance.deepScansRemaining;
 }
 
 function displayNameFromUser(user) {

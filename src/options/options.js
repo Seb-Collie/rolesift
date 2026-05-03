@@ -111,29 +111,35 @@ async function testBackendConnection() {
   button.disabled = true;
   button.textContent = "Testing...";
   try {
-    const response = await fetch(`${backendUrl}/api/account-status`, {
-      method: "GET",
-      headers: { "Accept": "application/json" }
-    });
-    if (response.status === 401) {
-      showStatus("Backend reachable. Log in to load account status.");
-      renderAuthStatus(null, "Backend reachable. Log in to load account status.");
-      return;
-    }
-    if (response.ok) {
-      showStatus("Backend reachable. Account status endpoint responded.");
-      renderAuthStatus(null, "Backend reachable.");
-      return;
-    }
-    showStatus(`Backend responded with ${response.status}. Check server logs.`);
-    renderAuthStatus(null, `Backend responded with ${response.status}.`);
+    const response = await sendRuntimeMessage({ type: "TEST_BACKEND_CONNECTION", backendUrl });
+    const message = backendTestMessage(response, backendUrl);
+    showStatus(message);
+    renderAuthStatus(response?.authenticated ? { authenticated: true } : null, message);
   } catch (error) {
-    showStatus("Backend unavailable. Start the dev server or check the URL.");
-    renderAuthStatus(null, "Backend unavailable. Start the dev server or check the URL.");
+    const message = `Backend unavailable at ${backendUrl}. Start the dev server or check the URL.`;
+    showStatus(message);
+    renderAuthStatus(null, message);
   } finally {
     button.disabled = false;
     button.textContent = "Test backend connection";
   }
+}
+
+function backendTestMessage(response, backendUrl) {
+  const url = response?.backendUrl || backendUrl;
+  if (response?.ok && response?.accountStatus?.ok) {
+    return `${response.message || "Backend reachable. Account status loaded."} URL: ${url}`;
+  }
+  if (response?.code === "AUTHENTICATION_REQUIRED") {
+    return `${response.message || "Backend reachable. Log in to load account status."} URL: ${url}`;
+  }
+  if (response?.code === "ACCOUNT_STATUS_ERROR") {
+    return `Account status error${response.statusCode ? ` (${response.statusCode})` : ""}. URL: ${url}`;
+  }
+  if (response?.reachable === false) {
+    return `Backend unavailable at ${url}. Start the dev server or check the URL.`;
+  }
+  return `${response?.message || "Backend test failed."} URL: ${url}`;
 }
 
 async function runAuthAction(type) {

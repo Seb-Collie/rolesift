@@ -63,10 +63,13 @@
 
   async function getAuthState() {
     const session = await getSession();
+    const expiresAt = Number(session?.expires_at || 0);
+    const expired = Boolean(expiresAt && Date.now() >= expiresAt * 1000);
     return {
-      authenticated: Boolean(session?.access_token),
+      authenticated: Boolean(session?.access_token && !expired),
       displayName: displayNameFromUser(session?.user),
-      expiresAt: session?.expires_at || 0
+      expiresAt: expiresAt || 0,
+      expired
     };
   }
 
