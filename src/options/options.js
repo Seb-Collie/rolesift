@@ -250,5 +250,4 @@ async function sendRuntimeMessage(message) {
     return { ok: true, auth: nextAuth };
   }
 
-  return { ok: false };
-}
+  re

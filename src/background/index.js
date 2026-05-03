@@ -364,18 +364,20 @@ async function maybeResetWeeklyCredits(credits) {
 
 function scanAllowanceFromAccountStatus(accountStatus) {
   if (!accountStatus?.ok) return null;
+  const allowedCredits = accountStatus.credit_allowance ?? accountStatus.weekly_credit_allowance ?? 0;
+  const remainingCredits = accountStatus.credits_remaining ?? 0;
   return {
     ok: true,
     currentPlan: accountStatus.plan || "free",
-    creditsUsed: Math.max(0, Number(accountStatus.weekly_credit_allowance || 0) - Number(accountStatus.credits_remaining || 0)),
-    creditsAllowed: Number(accountStatus.weekly_credit_allowance || 0),
-    creditsRemaining: Number(accountStatus.credits_remaining || 0),
+    creditsUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
+    creditsAllowed: Number(allowedCredits),
+    creditsRemaining: Number(remainingCredits),
     creditWindow: accountStatus.credit_window || "week",
     subscriptionStatus: accountStatus.subscription_status || "none",
     scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
-    scansUsed: Math.max(0, Number(accountStatus.weekly_credit_allowance || 0) - Number(accountStatus.credits_remaining || 0)),
-    scansAllowed: Number(accountStatus.weekly_credit_allowance || 0),
-    scansRemaining: Number(accountStatus.credits_remaining || 0),
-    allowed: Number(accountStatus.credits_remaining || 0) > 0
+    scansUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
+    scansAllowed: Number(allowedCredits),
+    scansRemaining: Number(remainingCredits),
+    allowed: Number(remainingCredits) > 0
   };
 }

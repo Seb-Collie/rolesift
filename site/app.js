@@ -206,14 +206,12 @@
     const routes = getNavRoutes();
     nav.innerHTML = `
       <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
-      <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}">Features</a>
-      <a class="nav-link ${isCurrentPage("trust-security.html") ? "active" : ""}" href="${routes.trust}">Trust & Security</a>
-      <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}">Pricing</a>
       <div class="nav-group" data-dropdown>
-        <button class="nav-link nav-trigger ${isProductSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Product</button>
+        <button class="nav-link nav-trigger ${isRolecheckerSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Rolechecker</button>
         <div class="nav-dropdown" role="menu">
-          <a class="${isCurrentPreview() ? "active-sub" : ""}" href="${routes.preview}" role="menuitem">Live Preview</a>
-          <a class="${isCurrentPage("download-extension.html") ? "active-sub" : ""}" href="${routes.download}" role="menuitem">Download Extension</a>
+          <a class="${isCurrentPage("features.html") ? "active-sub" : ""}" href="${routes.features}" role="menuitem">Features</a>
+          <a class="${isCurrentPage("trust-security.html") ? "active-sub" : ""}" href="${routes.trust}" role="menuitem">Trust and Security</a>
+          <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
         </div>
       </div>
       <div class="nav-group profile-menu" data-dropdown data-profile-menu>
@@ -354,7 +352,7 @@
     const token = await window.RoleCheckAuth.getAccessToken();
     const allowance = token ? await fetchScanAllowance(token) : null;
     setProfileMenuState({
-      label: shortEmail(user.email),
+      label: "Profile",
       email: user.email || "Signed in",
       plan: allowance ? `${formatPlanName(allowance.currentPlan)} plan` : "Plan unavailable",
       allowance: allowance ? accountAllowanceLabel(allowance) : "Could not load scan allowance",
@@ -419,17 +417,15 @@
     `;
     if (!state.authenticated) {
       return `
-        ${summary}
         <a class="${isCurrentPage("login.html") ? "active-sub" : ""}" href="${routes.login}" role="menuitem">Log in</a>
         <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="${routes.createAccount}" role="menuitem">Create account</a>
-        <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
+        <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
       `;
     }
     return `
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
-      <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Profile Setup</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
     `;
@@ -460,11 +456,6 @@
   function formatPlanName(plan) {
     const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
     return names[String(plan || "free").toLowerCase()] || "Free";
-  }
-
-  function shortEmail(email) {
-    const name = String(email || "Account").split("@")[0] || "Account";
-    return name.length > 14 ? `${name.slice(0, 13)}...` : name;
   }
 
   function getNavRoutes() {
@@ -567,8 +558,10 @@
     return isCurrentPage("pricing.html") || (isCurrentPage("index.html") && window.location.hash === "#pricing");
   }
 
-  function isProductSection() {
-    return isCurrentPreview() || isCurrentPage("download-extension.html");
+  function isRolecheckerSection() {
+    return isCurrentPage("features.html") ||
+      isCurrentPage("trust-security.html") ||
+      isPricingSection();
   }
 
   function isProfileSection() {
@@ -578,10 +571,7 @@
       isCurrentPage("confirm-email.html") ||
       isCurrentPage("dashboard.html") ||
       isCurrentPage("settings.html") ||
-      isCurrentPage("extension-options.html") ||
-      isCurrentPage("setup.html") ||
-      isCurrentPage("developer.html") ||
-      isCurrentPage("developer-dashboard.html");
+      isCurrentPage("extension-options.html");
   }
 
   function showCheckoutStatus(message, isError = false) {

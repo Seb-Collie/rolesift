@@ -25,7 +25,6 @@ async function handleAccountStatus(req, res) {
       ok: true,
       user: {
         id: user.id,
-        email: user.email || "",
         display_name: displayNameFromUser(user)
       },
       plan: allowance.currentPlan,
@@ -33,7 +32,7 @@ async function handleAccountStatus(req, res) {
       credits_remaining: allowance.creditsRemaining,
       credit_allowance: allowance.creditsAllowed,
       lifetime_credit_allowance: allowance.creditWindow === "lifetime" ? allowance.creditsAllowed : null,
-      weekly_credit_allowance: allowance.creditsAllowed,
+      weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
       credit_window: allowance.creditWindow,
       scan_costs: {
         quick: getScanCreditCost("quick"),

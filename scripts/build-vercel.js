@@ -20,6 +20,7 @@ for (const entry of entries) {
   if (!fs.existsSync(source)) {
     throw new Error(`Missing Vercel static source: ${entry}`);
   }
+  fs.rmSync(destination, { recursive: true, force: true });
   copyRecursive(source, destination);
 }
 

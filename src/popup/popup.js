@@ -216,7 +216,7 @@ function creditsLeft(accountStatus) {
 }
 
 function creditAllowance(accountStatus) {
-  const value = accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
+  const value = accountStatus?.credit_allowance ?? accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
   if (value === null) return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
