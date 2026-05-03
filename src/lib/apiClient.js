@@ -27,6 +27,14 @@
 
     const result = data.result || data;
     if (data.usage && result && typeof result === "object") result.serverUsage = data.usage;
+    if (result && typeof result === "object") {
+      result.roleCheckMeta = {
+        cached: Boolean(data.cached),
+        creditsCharged: Number(data.credits_charged ?? 0),
+        cacheStored: data.cache_stored !== false,
+        scanResultId: data.scan_result_id || ""
+      };
+    }
     return result;
   }
 

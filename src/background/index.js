@@ -4,6 +4,8 @@ const Shared = self.RoleCheckShared;
 const ApiClient = self.RoleCheckApiClient;
 const Auth = self.RoleCheckSupabaseAuth;
 
+const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
 const STORAGE_KEYS = {
   profile: "rolecheck_profile",
   credits: "rolecheck_credits",
@@ -330,9 +332,10 @@ async function scanJob(job, scanType, profileOverride) {
   ]);
   const profile = { ...storedProfile, ...(profileOverride || {}) };
   const jobHash = Shared.computeJobHash(job);
-  const cached = cache[jobHash];
+  const cacheKey = `${jobHash}:${scanType}`;
+  const cached = cache[cacheKey];
   const usesBackend = Boolean(profile.backendUrl);
-  const isSameScanCached = Boolean(cached && cached.scanType === scanType);
+  const isSameScanCached = isRecentCachedScan(cached, scanType);
   const cost = Shared.getScanCost(scanType, isSameScanCached);
 
   if (!usesBackend && credits.remaining < cost) {
@@ -345,7 +348,7 @@ async function scanJob(job, scanType, profileOverride) {
   }
 
   let result;
-  if (!usesBackend && isSameScanCached) {
+  if (isSameScanCached) {
     result = cached.result;
   } else {
     let accessToken = "";
@@ -367,6 +370,9 @@ async function scanJob(job, scanType, profileOverride) {
       return analysisFailureResponse(error, credits, cost);
     }
   }
+  const serverMeta = result?.roleCheckMeta || {};
+  const backendCached = Boolean(serverMeta.cached || (usesBackend && isSameScanCached));
+  const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
 
   const nextCredits = usesBackend
     ? credits
@@ -378,7 +384,7 @@ async function scanJob(job, scanType, profileOverride) {
 
   const nextCache = {
     ...cache,
-    [jobHash]: {
+    [cacheKey]: {
       result,
       scanType,
       sourceUrl: job.sourceUrl || job.applicationUrl,
@@ -395,10 +401,12 @@ async function scanJob(job, scanType, profileOverride) {
     ok: true,
     result,
     credits: nextCredits,
-    cost: usesBackend ? 0 : cost,
+    cost: usesBackend ? backendCreditsCharged : cost,
+    cached: usesBackend ? backendCached : isSameScanCached,
+    cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : true,
     serverUsage: result?.serverUsage || null,
     backendScan: usesBackend,
-    isRescan: isSameScanCached,
+    isRescan: usesBackend ? backendCached : isSameScanCached,
     elapsedMs: 900 + Math.floor(Math.random() * 1400)
   };
 }
@@ -503,6 +511,12 @@ async function getPermissions() {
 async function getCache() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.cache);
   return data[STORAGE_KEYS.cache] || {};
+}
+
+function isRecentCachedScan(cached, scanType) {
+  if (!cached || cached.scanType !== scanType) return false;
+  const cachedAt = Number(cached.cachedAt || 0);
+  return Number.isFinite(cachedAt) && cachedAt > 0 && Date.now() - cachedAt < SCAN_CACHE_WINDOW_MS;
 }
 
 async function maybeResetWeeklyCredits(credits) {

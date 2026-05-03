@@ -22,6 +22,8 @@
     errorDetails: null,
     lastCost: null,
     lastElapsedMs: null,
+    resultCached: false,
+    cacheStored: null,
     serverUsage: null,
     previewMode: Boolean(window.RoleCheckPreview),
     isRescan: false
@@ -83,6 +85,8 @@
         state.resultScanType = "";
         state.lastCost = null;
         state.lastElapsedMs = null;
+        state.resultCached = false;
+        state.cacheStored = null;
         render();
       }
     }, 800));
@@ -94,6 +98,8 @@
         state.result = null;
         state.resultJobHash = "";
         state.resultScanType = "";
+        state.resultCached = false;
+        state.cacheStored = null;
         state.overlayState = "job_detected";
         render();
       });
@@ -212,6 +218,8 @@
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
+    state.resultCached = Boolean(response.cached || response.result?.roleCheckMeta?.cached);
+    state.cacheStored = response.cacheStored ?? response.result?.roleCheckMeta?.cacheStored ?? null;
     state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
@@ -239,6 +247,8 @@
     state.resultScanType = "";
     state.lastCost = null;
     state.lastElapsedMs = null;
+    state.resultCached = false;
+    state.cacheStored = null;
     state.error = "";
     state.errorCode = "";
     state.errorDetails = null;
@@ -483,6 +493,7 @@
 
     return `
       ${renderVerdict()}
+      ${renderResultNotice()}
       ${renderTabs()}
       ${renderTabContent()}
       ${renderScanControls()}
@@ -506,11 +517,23 @@
 
   function resultMetaText() {
     const elapsed = state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : "";
+    if (state.resultCached) return `Loaded previous scan — no credits charged${elapsed}`;
     if (state.previewMode) return `${state.scanType} preview scan · no credits used${elapsed}`;
     if (state.serverUsage) {
-    return `${state.scanType} scan · ${formatPlanName(state.serverUsage.currentPlan)} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
+      const charged = Number.isFinite(state.lastCost) ? `${state.lastCost} credits used · ` : "";
+      return `${state.scanType} scan · ${charged}${formatPlanName(state.serverUsage.currentPlan)} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
     }
     return `${state.scanType} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${elapsed}`;
+  }
+
+  function renderResultNotice() {
+    if (state.resultCached) {
+      return `<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`;
+    }
+    if (state.profile.backendUrl && state.cacheStored === false) {
+      return `<div class="rc-cache-note rc-cache-warning">Scan completed, but result caching is unavailable until the Supabase migration is applied.</div>`;
+    }
+    return "";
   }
 
   function renderVerdict() {
@@ -564,8 +587,20 @@
             <strong>${value}</strong>
           </div>
         `).join("")}
+        ${renderTopReasons()}
         ${renderPositiveSignals()}
       </section>
+    `;
+  }
+
+  function renderTopReasons() {
+    const reasons = state.result.topReasons || [];
+    if (!reasons.length) return "";
+    return `
+      <div class="rc-mini-card">
+        <strong>Top reasons</strong>
+        <ul>${reasons.slice(0, 3).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+      </div>
     `;
   }
 
@@ -593,12 +628,58 @@
       <section class="rc-section">
         <h3>Questions To Ask</h3>
         <ul class="rc-list">${(state.result.questionsToAsk || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        ${renderFullCvExtras()}
         ${renderDeepDive()}
         <h3>CV Fit Notes</h3>
         <p class="rc-note">${escapeHtml(notes.seniorityAssessment || "")}</p>
         <p class="rc-note">${escapeHtml(notes.applicationAdvice || "")}</p>
         ${notes.matchedSkills?.length ? `<div class="rc-tags">${notes.matchedSkills.map((skill) => `<span>${escapeHtml(skill)}</span>`).join("")}</div>` : ""}
       </section>
+    `;
+  }
+
+  function renderFullCvExtras() {
+    const result = state.result || {};
+    const shouldShow = state.scanType !== "quick" && (
+      result.cvEvidence?.length ||
+      result.missingRequirements?.length ||
+      result.transferableStrengths?.length ||
+      result.weaknessesToAddress?.length ||
+      result.cvPositioningBullets?.length ||
+      result.applicationAngle ||
+      result.shouldApply?.reasoning
+    );
+    if (!shouldShow) return "";
+    const groups = [
+      ["CV evidence", result.cvEvidence],
+      ["Missing requirements", result.missingRequirements],
+      ["Transferable strengths", result.transferableStrengths],
+      ["Gaps to address", result.weaknessesToAddress],
+      ["CV positioning", result.cvPositioningBullets]
+    ];
+    return `
+      <div class="rc-tier-extra">
+        <h3>Full + CV Value</h3>
+        ${result.shouldApply?.reasoning ? `
+          <article>
+            <strong>${escapeHtml(result.shouldApply.decision || "Should I apply?")}</strong>
+            <p>${escapeHtml(result.shouldApply.reasoning)}</p>
+            <span>Confidence: ${escapeHtml(result.shouldApply.confidence || result.confidence || "low")}</span>
+          </article>
+        ` : ""}
+        ${result.applicationAngle ? `
+          <article>
+            <strong>Tailored application angle</strong>
+            <p>${escapeHtml(result.applicationAngle)}</p>
+          </article>
+        ` : ""}
+        ${groups.map(([title, items]) => Array.isArray(items) && items.length ? `
+          <article>
+            <strong>${escapeHtml(title)}</strong>
+            <ul>${items.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : "").join("")}
+      </div>
     `;
   }
 
@@ -609,22 +690,34 @@
       ["Expectation Audit", deepDive.expectationAudit],
       ["Career Value Read", deepDive.careerValueRead],
       ["Risk Review", deepDive.riskReview],
-      ["Application Strategy", deepDive.applicationStrategy]
+      ["Application Strategy", deepDive.applicationStrategy],
+      ["Compensation Risks", deepDive.compensationRisks],
+      ["Interview / Task Risks", deepDive.interviewRisks],
+      ["Negotiation Questions", deepDive.negotiationQuestions],
+      ["What Would Change This", deepDive.whatWouldChangeRecommendation],
+      ["Positioning Strategy", deepDive.positioningStrategy],
+      ["Do Not Emphasise", deepDive.doNotEmphasise]
     ];
     return `
       <div class="rc-deep-dive">
         <h3>Deep Scan</h3>
+        ${(deepDive.decisionSummary || deepDive.effortWorthiness) ? `
+          <article>
+            <strong>Decision summary</strong>
+            ${deepDive.decisionSummary ? `<p>${escapeHtml(deepDive.decisionSummary)}</p>` : ""}
+            ${deepDive.effortWorthiness ? `<p>Application effort: ${escapeHtml(deepDive.effortWorthiness)}</p>` : ""}
+          </article>
+        ` : ""}
         ${groups.map(([title, items]) => Array.isArray(items) && items.length ? `
           <article>
             <strong>${escapeHtml(title)}</strong>
             <ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : "").join("")}
-        ${deepDive.pricing ? `
+        ${deepDive.granularScores && Object.keys(deepDive.granularScores).length ? `
           <article>
-            <strong>Cost Control</strong>
-            <p>${escapeHtml(deepDive.pricing.consumerCreditCharge)} · backend estimate ${escapeHtml(deepDive.pricing.estimatedBackendCost)}</p>
-            <p>${escapeHtml(deepDive.pricing.profitabilityNote)}</p>
+            <strong>Granular scores</strong>
+            <ul>${Object.entries(deepDive.granularScores).slice(0, 8).map(([label, value]) => `<li>${escapeHtml(label)}: ${escapeHtml(value)}</li>`).join("")}</ul>
           </article>
         ` : ""}
       </div>
@@ -652,6 +745,7 @@
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
     const notEnoughForAnyScan = usesBackend && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
     const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage) : null;
+    const selectedHardBlock = selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED";
     const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
     const isRescan = Boolean(
       state.result &&
@@ -680,7 +774,7 @@
               ? Shared.RESCAN_COST
               : cost;
             const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost) : null;
-            const disabled = Boolean(typeBlock) || notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < typeCost);
+            const disabled = Boolean(typeBlock && typeBlock.code !== "SCAN_LIMIT_REACHED");
             return `
             <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${disabled ? "disabled" : ""}>
               <span>${label}</span><small>${scanCostLabel(typeCost, usesBackend)}</small>
@@ -688,18 +782,20 @@
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan" ${selectedBlock || notEnoughForAnyScan || (usesBackend && remainingServerCredits !== null && remainingServerCredits < buttonCost) ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
+        <button class="rc-primary" data-action="scan" ${selectedHardBlock ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
       </div>
     `;
   }
 
   function scanCostLabel(typeCost, usesBackend) {
     if (state.previewMode) return "No credits";
+    if (typeCost === 0) return "No charge";
     return `${typeCost} credits`;
   }
 
   function primaryScanCostLabel(buttonCost) {
     if (state.previewMode) return "";
+    if (buttonCost === 0) return " · no charge";
     return ` · ${buttonCost} credits`;
   }
 
@@ -727,7 +823,7 @@
     if (action === "scan") {
       const selectedCost = Shared.SCAN_COSTS[state.scanType] || Shared.SCAN_COSTS.full;
       const selectedBlock = state.profile.backendUrl ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost) : null;
-      if (selectedBlock) {
+      if (selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED") {
         state.overlayState = "error";
         state.errorCode = selectedBlock.code;
         state.errorDetails = {
@@ -740,25 +836,6 @@
         return;
       }
       const remainingServerCredits = state.serverUsage ? creditsRemaining(state.serverUsage) : null;
-      if (state.profile.backendUrl && remainingServerCredits !== null && remainingServerCredits < selectedCost) {
-        state.overlayState = "error";
-        state.errorCode = "SCAN_LIMIT_REACHED";
-        state.errorDetails = {
-          code: "SCAN_LIMIT_REACHED",
-          currentPlan: state.serverUsage.currentPlan || "free",
-          creditsUsed: state.serverUsage.creditsUsed ?? state.serverUsage.scansUsed ?? 0,
-          creditsAllowed: state.serverUsage.creditsAllowed ?? state.serverUsage.scansAllowed,
-          creditsRemaining: remainingServerCredits,
-          scanCreditCost: selectedCost,
-          scansUsed: state.serverUsage.scansUsed || state.serverUsage.scansAllowed,
-          scansAllowed: state.serverUsage.scansAllowed,
-          scansRemaining: remainingServerCredits,
-          upgradeUrl: "/site/pricing.html"
-        };
-        state.error = "Not enough credits remaining. View plans to continue.";
-        render();
-        return;
-      }
       runScan(state.scanType);
     }
     if (action === "open-upgrade") {
@@ -875,9 +952,10 @@
     if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits };
     if (message.type === "SCAN_JOB") {
       const hash = Shared.computeJobHash(message.job);
-      const isRescan = Boolean(cache[hash] && cache[hash].scanType === message.scanType);
-      const result = isRescan ? cache[hash].result : Shared.createMockAnalysis(message.job, profile, message.scanType);
-      cache[hash] = { result, scanType: message.scanType, cachedAt: Date.now() };
+      const cacheKey = `${hash}:${message.scanType}`;
+      const isRescan = isRecentPreviewCacheEntry(cache[cacheKey], message.scanType);
+      const result = isRescan ? cache[cacheKey].result : Shared.createMockAnalysis(message.job, profile, message.scanType);
+      cache[cacheKey] = { result, scanType: message.scanType, cachedAt: Date.now() };
       localStorage.setItem(key, JSON.stringify({ profile, cache }));
       await new Promise((resolve) => setTimeout(resolve, 900));
       return { ok: true, result, credits, cost: 0, isRescan, elapsedMs: 1900, previewMode: true };
@@ -922,6 +1000,12 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#039;");
+  }
+
+  function isRecentPreviewCacheEntry(entry, scanType) {
+    if (!entry || entry.scanType !== scanType) return false;
+    const cachedAt = Number(entry.cachedAt || 0);
+    return Number.isFinite(cachedAt) && cachedAt > 0 && Date.now() - cachedAt < 30 * 24 * 60 * 60 * 1000;
   }
 
   function debounce(fn, delay) {
@@ -977,6 +1061,8 @@
       .rc-verdict-apply { background: #effdf5; border-color: #b9efd1; }
       .rc-verdict-maybe { background: #fff9e8; border-color: #f7dc82; }
       .rc-verdict-skip, .rc-verdict-high_risk { background: #fff1f1; border-color: #f5b4b4; }
+      .rc-cache-note { margin: -2px 0 11px; padding: 9px 10px; border: 1px solid #c7e7d2; border-radius: 9px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; }
+      .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
       .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid #edf1f6; margin: 0 -14px 13px; padding: 0 14px; }
       .rc-tabs button { border: 0; background: transparent; padding: 10px 0; font-size: 12px; font-weight: 700; color: #8793a6; cursor: pointer; border-bottom: 2px solid transparent; }
       .rc-tabs button.active { color: #111827; border-bottom-color: #111827; }
@@ -989,6 +1075,9 @@
       .rc-positive { margin-top: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
       .rc-positive h3 { width: 100%; margin-bottom: 2px; }
       .rc-positive span, .rc-tags span { padding: 5px 8px; border-radius: 999px; background: #e9f8f0; color: #197647; font-size: 11px; font-weight: 700; }
+      .rc-mini-card { margin: 13px 0 4px; padding: 10px; border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; }
+      .rc-mini-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-mini-card ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-flag { padding: 11px; border-radius: 10px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; }
       .rc-flag strong { display: block; color: #172033; font-size: 13px; margin-bottom: 4px; }
       .rc-flag p { margin: 0 0 7px; color: #526176; font-size: 12px; line-height: 1.45; }
@@ -999,6 +1088,12 @@
       .rc-list { margin: 0; padding-left: 18px; color: #526176; font-size: 12px; line-height: 1.6; }
       .rc-note { margin: 0 0 8px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+      .rc-tier-extra { display: grid; gap: 9px; margin: 13px 0 14px; }
+      .rc-tier-extra article { border: 1px solid #e5ebf3; border-radius: 10px; background: #fbfcfe; padding: 10px; }
+      .rc-tier-extra strong { display: block; color: #172033; font-size: 12px; margin-bottom: 5px; }
+      .rc-tier-extra p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
+      .rc-tier-extra span { display: block; margin-top: 6px; color: #8b98aa; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+      .rc-tier-extra ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-deep-dive { display: grid; gap: 9px; margin: 12px 0 14px; }
       .rc-deep-dive article { border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; padding: 10px; }
       .rc-deep-dive strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }

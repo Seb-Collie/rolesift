@@ -14,7 +14,10 @@ Assess:
 7. Commute and flexibility
 8. Missing information
 9. Questions the applicant should ask before applying or interviewing
-10. For deep scans only: deeper expectation audit, career value read, risk review, application strategy, and cost-control note
+10. Tier-specific value:
+   - Quick: fast triage only.
+   - Full + CV: CV evidence, missing requirements, positioning, and apply/not-apply reasoning.
+   - Deep: premium red-flag report, application strategy, negotiation questions, effort-worthiness, and what would change the recommendation.
 
 Rules:
 - Return strict JSON only.
@@ -26,7 +29,10 @@ Rules:
 - Penalize vague responsibilities, unrealistic requirements, unpaid work signals, commission-only ambiguity, suspicious contact methods, and unclear employer identity.
 - Reward clear salary, clear contract type, realistic responsibilities, transparent company identity, skill alignment, flexibility, and career progression.
 - For "deep" scans, provide more specific and actionable reasoning than a quick verdict. Include concrete questions, application strategy, salary/negotiation logic, and why the role is or is not worth the applicant's time.
-- Keep the deep scan commercially realistic: mention that a 10-credit deep scan should stay below roughly $0.12-$0.15 backend cost where possible, or should be priced at 12-15 credits if premium model cost is higher.
+- For "quick" scans, keep the output concise and avoid deep CV tailoring.
+- For "full" scans, make CV fit and application positioning visibly more useful than quick scan.
+- For "deep" scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
+- Keep token use commercially realistic for a single model call; do not mention internal backend cost or profitability in the user-facing result.
 
 Scan type: ${scanType}
 
@@ -52,6 +58,7 @@ Return this exact JSON structure:
     "roleExpectationClarity": 0
   },
   "flags": [],
+  "topReasons": [],
   "positiveSignals": [],
   "missingInformation": [],
   "questionsToAsk": [],
@@ -61,16 +68,31 @@ Return this exact JSON structure:
     "seniorityAssessment": "",
     "applicationAdvice": ""
   },
+  "cvEvidence": [],
+  "missingRequirements": [],
+  "transferableStrengths": [],
+  "weaknessesToAddress": [],
+  "cvPositioningBullets": [],
+  "applicationAngle": "",
+  "shouldApply": {
+    "decision": "Apply | Maybe | Skip",
+    "reasoning": "",
+    "confidence": "low | medium | high"
+  },
   "deepDive": {
     "expectationAudit": [],
     "careerValueRead": [],
     "riskReview": [],
     "applicationStrategy": [],
-    "pricing": {
-      "estimatedBackendCost": "",
-      "consumerCreditCharge": "",
-      "profitabilityNote": ""
-    }
+    "compensationRisks": [],
+    "interviewRisks": [],
+    "negotiationQuestions": [],
+    "effortWorthiness": "low | medium | high",
+    "decisionSummary": "Apply now | Apply only if X | Skip",
+    "whatWouldChangeRecommendation": [],
+    "positioningStrategy": [],
+    "doNotEmphasise": [],
+    "granularScores": {}
   }
 }`;
   }

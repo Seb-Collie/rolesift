@@ -49,6 +49,7 @@ rolecheck-extension/
     migrations/
       20260501000000_create_rolecheck_user_data.sql
       20260502000000_profile_creation_notes.sql
+      20260503000000_create_scan_results_cache.sql
   site/
     index.html
     features.html
@@ -164,7 +165,7 @@ The student login now uses Supabase Auth when served through the Node dev server
 - These variables must be non-empty for signup/login to work locally.
 - `server.js` loads `.env.local` before API routes are imported. It uses `dotenv` when installed and falls back to its local parser if dependencies have not been installed yet.
 - Server startup logs only whether required env vars are present, never their values.
-- `SUPABASE_SERVICE_ROLE_KEY` may exist in `.env.local` for future server-only admin work, but this prototype does not use it.
+- `SUPABASE_SERVICE_ROLE_KEY` may exist in `.env.local` for trusted server-only work such as Stripe subscription updates and scan-result cache writes.
 - Frontend code only receives the public Supabase URL and anon key at runtime through `/api/supabase-config`.
 - `SUPABASE_SERVICE_ROLE_KEY` must never be used in frontend or Chrome extension code.
 - Signup, login, and logout are available from `site/login.html`.
@@ -185,6 +186,7 @@ The project includes manual Supabase migrations at:
 ```text
 supabase/migrations/20260501000000_create_rolecheck_user_data.sql
 supabase/migrations/20260502000000_profile_creation_notes.sql
+supabase/migrations/20260503000000_create_scan_results_cache.sql
 ```
 
 It creates these privacy-sensitive user-data tables:
@@ -196,13 +198,14 @@ job_scans
 usage_events
 subscriptions
 consent_records
+scan_results
 ```
 
 RLS is enabled on every table. Authenticated users can only access rows where `auth.uid() = user_id`. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, or consent records.
 
 Profile creation is handled at the app/API level after signup, login, and app load with the logged-in user's access token. This keeps profile inserts under RLS, so `profiles.user_id` must equal `auth.uid()`. Do not create a trigger on `auth.users` for this MVP; Supabase hosted projects may reject that with `must be owner of relation users`.
 
-Subscription rows are readable by the owning user, but there are no authenticated insert/update/delete policies for `subscriptions`. Future Stripe webhook or trusted server-side subscription logic should run only on the backend and use server-only credentials. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the website, extension, popup, options page, or content script.
+Subscription rows are readable by the owning user, but there are no authenticated insert/update/delete policies for `subscriptions`. Stripe webhook and trusted server-side subscription/cache logic must run only on the backend and use server-only credentials. Never expose `SUPABASE_SERVICE_ROLE_KEY` to the website, extension, popup, options page, or content script.
 
 The schema is ready for encrypted storage only:
 
@@ -210,6 +213,7 @@ The schema is ready for encrypted storage only:
 - `job_scans.encrypted_job_description` is for encrypted job listing payloads.
 - Raw CV text and raw job descriptions should not be written to Supabase until server-side encryption is implemented.
 - `api/supabase-db.js` rejects raw `cvText`, `rawCvText`, `jobDescription`, and `rawJobDescription` inputs for storage helpers.
+- `scan_results` stores scan fingerprints, lightweight job labels, result JSON, and credits charged so duplicate scans can be returned without charging again. It must not store raw job text or raw CV text. Authenticated users can read/delete their own cached results; inserts are backend-only through trusted server-side code.
 
 ### Apply The Migration Manually
 
@@ -218,9 +222,10 @@ Option A, Supabase SQL Editor:
 1. Open your Supabase project.
 2. Go to SQL Editor.
 3. Paste and run the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
-4. Do not run any `auth.users` trigger SQL for this MVP.
-5. Confirm RLS is enabled for all six user-data tables in Table Editor.
-6. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
+4. Paste and run the full contents of `supabase/migrations/20260503000000_create_scan_results_cache.sql`.
+5. Do not run any `auth.users` trigger SQL for this MVP.
+6. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results`.
+7. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
 
 Option B, Supabase CLI if you have it configured:
 
@@ -285,11 +290,14 @@ Optional AI timeout override:
 
 ```text
 OPENAI_TIMEOUT_MS=8000
+OPENAI_MODEL_QUICK=...
+OPENAI_MODEL_FULL=...
+OPENAI_MODEL_DEEP=...
 ```
 
 Do not set any production/Vercel checkout or auth redirect URL to `localhost` or `127.0.0.1`.
 
-`SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/admin work and is not used by frontend or Chrome extension code.
+`SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/cache/admin work and is not used by frontend or Chrome extension code.
 
 Stripe sandbox price IDs are not secrets, but `.env.local` is still gitignored and must not be committed. Add the current sandbox price IDs in this shape:
 
@@ -530,7 +538,7 @@ Expected response shape:
 - The local API-capable dev server lives at `server.js`.
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
-- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. If any of these are missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
+- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. Optional tier-specific model variables `OPENAI_MODEL_QUICK`, `OPENAI_MODEL_FULL`, and `OPENAI_MODEL_DEEP` override `OPENAI_MODEL` for that scan tier. If the key/model config is missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
 - OpenAI provider failures return safe non-secret error codes such as `OPENAI_AUTH_FAILED`, `OPENAI_MODEL_NOT_FOUND`, `OPENAI_RATE_LIMITED`, `OPENAI_TIMEOUT`, or `OPENAI_INVALID_JSON`.
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
@@ -548,6 +556,10 @@ Expected response shape:
 - Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
 - Credit usage is inserted only after a successful model analysis result.
 - Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
+- Recent successful scans can be reused from `public.scan_results` without charging again when the same user, scan tier, normalized job fingerprint, and CV fingerprint match inside the cache window.
+- Cached scan responses return `cached = true` and `credits_charged = 0`.
+- Scan result caching stores fingerprints, lightweight job labels, and result JSON only. It does not store raw job text or raw CV text.
+- Upgrading from Quick to Full + CV or Deep is currently treated as a new scan tier and charged at that tier's normal credit cost. Difference-only upgrade charging is deferred until the billing ledger has explicit charge adjustment records.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
 - Free users must confirm their email before using free scans.
 - Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
@@ -555,6 +567,7 @@ Expected response shape:
 - Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week.
 - Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
+- Quick scans return concise triage. Full + CV scans add CV evidence, gaps, positioning bullets, and application angle. Deep scans add the premium risk report, negotiation questions, effort-worthiness, and recommendation-change criteria while staying to one model call.
 - If the model path is not fully configured, `/api/analyze-job` returns `503` with `error = "AI_BACKEND_NOT_CONFIGURED"` and does not consume credits.
 - If `job_text` is missing or too short, `/api/analyze-job` returns `400` with `error = "NO_JOB_TEXT"` and does not consume credits.
 - The route validates `job_text`, `cv_text`, and `scan_type`. Older camelCase client fields are still accepted for backwards compatibility.

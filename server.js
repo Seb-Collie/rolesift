@@ -220,7 +220,10 @@ function logStartupEnvStatus() {
       SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
       ROLECHECK_USE_OPENAI: process.env.ROLECHECK_USE_OPENAI === "true",
       OPENAI_API_KEY: Boolean(process.env.OPENAI_API_KEY),
-      OPENAI_MODEL: Boolean(process.env.OPENAI_MODEL)
+      OPENAI_MODEL: Boolean(process.env.OPENAI_MODEL),
+      OPENAI_MODEL_QUICK: Boolean(process.env.OPENAI_MODEL_QUICK),
+      OPENAI_MODEL_FULL: Boolean(process.env.OPENAI_MODEL_FULL),
+      OPENAI_MODEL_DEEP: Boolean(process.env.OPENAI_MODEL_DEEP)
     }
   };
   console.log(`RoleCheck env status ${JSON.stringify(status)}`);

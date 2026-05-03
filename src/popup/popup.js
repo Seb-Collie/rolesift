@@ -214,7 +214,7 @@ function handleScanClick(scanType) {
   }
 
   const block = scanBlockInfo(scanType, currentAccountStatus);
-  if (block) {
+  if (block && block.code !== "SCAN_LIMIT_REACHED") {
     statusEl.textContent = block.message;
     pricingButton.hidden = !block.showPricing;
     sendToActiveTab({

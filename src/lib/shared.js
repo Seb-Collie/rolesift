@@ -17,7 +17,7 @@
     deep: 10
   };
 
-  const RESCAN_COST = 1;
+  const RESCAN_COST = 0;
 
   const DEFAULT_PROFILE = {
     targetSalary: "70000",
@@ -346,6 +346,16 @@
         hasClearContract
       })
       : null;
+    const topReasons = unique([
+      scores.cvFit >= 70 ? "CV evidence appears aligned with visible role requirements." : "CV fit needs proof or bridging before applying.",
+      scores.salaryRealism >= 70 ? "Salary signal is usable for application triage." : "Salary or compensation clarity is weak.",
+      flags[0]?.title || positives[0] || "Role quality needs a closer read."
+    ]).slice(0, 3);
+    const cvPositioningBullets = scanType === "quick" ? [] : unique([
+      matchedSkills.length ? `Lead with evidence around ${matchedSkills.slice(0, 3).join(", ")}.` : "Lead with measurable outcomes that map to the role responsibilities.",
+      missingSkills.length ? `Address gaps directly: ${missingSkills.slice(0, 3).join(", ")}.` : "Keep the CV focused on role outcomes rather than a generic skill list.",
+      "Use one short application angle that connects your profile to the job's first-90-day needs."
+    ]);
 
     return {
       overallVerdict: verdict,
@@ -354,6 +364,7 @@
       summary: buildSummary(verdict, job, scores, scanType),
       scores,
       flags,
+      topReasons,
       positiveSignals: unique(positives).slice(0, scanType === "deep" ? 12 : 8),
       missingInformation: unique(missing).slice(0, scanType === "deep" ? 12 : 8),
       questionsToAsk: unique(questions).slice(0, scanType === "deep" ? 10 : 4),
@@ -363,8 +374,28 @@
         seniorityAssessment: assessSeniority(job, profile),
         applicationAdvice: buildApplicationAdvice(verdict, scanType, scores, missingSkills)
       },
+      cvEvidence: scanType === "quick" ? [] : matchedSkills.slice(0, 8).map((skill) => `Visible CV/profile evidence: ${skill}.`),
+      missingRequirements: scanType === "quick" ? [] : missingSkills,
+      transferableStrengths: scanType === "quick" ? [] : matchedSkills.slice(0, 5),
+      weaknessesToAddress: scanType === "quick" ? [] : unique([...missingSkills, ...missing]).slice(0, 8),
+      cvPositioningBullets,
+      applicationAngle: scanType === "quick" ? "" : buildApplicationAdvice(verdict, scanType, scores, missingSkills),
+      shouldApply: {
+        decision: verdictLabelForMock(verdict),
+        reasoning: buildSummary(verdict, job, scores, scanType),
+        confidence: job.description.length > 500 ? "medium" : "low"
+      },
       deepDive
     };
+  }
+
+  function verdictLabelForMock(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
+    }[verdict] || "Maybe";
   }
 
   function flag(severity, category, title, detail) {
@@ -463,10 +494,35 @@
         "Lead the CV with evidence that maps directly to the job outcomes, not a generic skill list.",
         "If the employer requests a large unpaid task before salary or identity is confirmed, treat that as a stop signal."
       ],
-      pricing: {
-        estimatedBackendCost: "$0.08-$0.25 per deep scan",
-        consumerCreditCharge: "10 credits",
-        profitabilityNote: "At £8.99 for 50 weekly Pro credits, a 10-credit deep scan is the premium action. Keep backend cost low enough that heavy deep-scan usage remains profitable."
+      compensationRisks: [salaryRead],
+      interviewRisks: [
+        "Avoid unpaid tasks unless salary, scope, and employer identity are confirmed first.",
+        "Ask how many stages the process has and what each stage measures."
+      ],
+      negotiationQuestions: [
+        "What is the approved salary band and what evidence places a candidate at the top?",
+        "How are probation, training, and review timelines handled?",
+        "Which requirements are hard filters versus nice-to-have experience?"
+      ],
+      effortWorthiness: scores.cvFit >= 70 && scores.scamRisk >= 70 ? "high" : scores.scamRisk < 55 ? "low" : "medium",
+      decisionSummary: scores.scamRisk < 55 ? "Skip until risk signals are resolved." : scores.cvFit >= 70 ? "Apply now with a tailored CV." : "Apply only if the missing information improves.",
+      whatWouldChangeRecommendation: [
+        "A clearer salary band.",
+        "Specific first-90-day outcomes.",
+        "Confirmation of official application route and hiring process."
+      ],
+      positioningStrategy: [
+        "Lead with matched skills and measurable outcomes.",
+        "Connect the CV summary to the role's likely first-quarter problems."
+      ],
+      doNotEmphasise: [
+        "Generic enthusiasm without evidence.",
+        "Skills that are not visible in the job requirements."
+      ],
+      granularScores: {
+        scopeClarity: scores.roleExpectationClarity,
+        compensationConfidence: scores.salaryRealism,
+        applicationEffortValue: Math.round((scores.cvFit + scores.careerValue + scores.scamRisk) / 3)
       }
     };
   }

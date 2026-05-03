@@ -1,6 +1,11 @@
+const crypto = require("node:crypto");
+const { getSupabasePublicConfig } = require("./supabase-auth");
+
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MAX_CV_TEXT_CHARS = 45_000;
+const MAX_CACHE_TEXT_CHARS = 500;
+const SCAN_CACHE_DAYS = 30;
 const DEFAULT_OPENAI_TIMEOUT_MS = 8_000;
 const MIN_OPENAI_TIMEOUT_MS = 3_000;
 const MAX_OPENAI_TIMEOUT_MS = 25_000;
@@ -22,6 +27,7 @@ const SAFE_SERVER_ERROR_CODES = new Set([
 const {
   canRunScan,
   checkScanRateLimit,
+  getCreditAllowance,
   getAuthenticatedUser,
   getScanCreditCost,
   normalizeScanType,
@@ -59,6 +65,21 @@ async function handleAnalyzeJob(req, res) {
     const rawBody = await readRequestBody(req);
     const payload = parseJsonBody(rawBody);
     const input = validateAnalysisPayload(payload);
+    const cacheKey = buildScanCacheKey(user.id, input);
+    const cachedScan = await findCachedScanResult(user.accessToken, user.id, cacheKey);
+    if (cachedScan) {
+      const allowance = await getCreditAllowance(user, user.accessToken);
+      sendJson(res, 200, {
+        ok: true,
+        cached: true,
+        credits_charged: 0,
+        scan_result_id: cachedScan.id,
+        result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache"),
+        usage: usageSnapshot(allowance, input.scanType)
+      });
+      return;
+    }
+
     const allowance = await canRunScan(user, user.accessToken, input.scanType);
     if (!allowance.allowed) {
       sendJson(res, scanBlockStatus(allowance), scanBlockPayload(allowance));
@@ -78,8 +99,13 @@ async function handleAnalyzeJob(req, res) {
 
     const result = await analyzeJobServerSide(input);
     await recordSuccessfulScan(user.id, user.accessToken, null, input.scanType);
+    const storedScan = await storeScanResult(user.accessToken, user.id, result, cacheKey, allowance.scanCreditCost);
     sendJson(res, 200, {
       ok: true,
+      cached: false,
+      credits_charged: allowance.scanCreditCost,
+      cache_stored: Boolean(storedScan),
+      scan_result_id: storedScan?.id || null,
       result,
       usage: usageAfterSuccessfulScan(allowance)
     });
@@ -149,13 +175,35 @@ function usageAfterSuccessfulScan(allowance) {
   };
 }
 
+function usageSnapshot(allowance, scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  return {
+    currentPlan: allowance.currentPlan,
+    creditsUsed: allowance.creditsUsed,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsRemaining,
+    scanCreditCost: 0,
+    requestedScanCreditCost: getScanCreditCost(normalizedScanType),
+    scanType: normalizedScanType,
+    emailConfirmed: allowance.emailConfirmed,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansRemaining,
+    scansUsed: allowance.scansUsed,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: allowance.scansRemaining,
+    period: allowance.creditWindow
+  };
+}
+
 function scansRemaining(allowance) {
   if (allowance.creditsAllowed === null) return null;
   return Math.max(0, allowance.creditsRemaining);
 }
 
 async function analyzeJobServerSide(input) {
-  assertOpenAIConfigured();
+  assertOpenAIConfigured(input.scanType);
 
   try {
     return await callOpenAIForAnalysis(input);
@@ -165,7 +213,7 @@ async function analyzeJobServerSide(input) {
   }
 }
 
-function assertOpenAIConfigured() {
+function assertOpenAIConfigured(scanType = "full") {
   if (process.env.ROLECHECK_USE_OPENAI !== "true") {
     const error = new Error("AI analysis is disabled on this backend. Set ROLECHECK_USE_OPENAI=true server-side before running scans.");
     error.statusCode = 503;
@@ -173,7 +221,7 @@ function assertOpenAIConfigured() {
     throw error;
   }
 
-  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
+  if (!process.env.OPENAI_API_KEY || !openAIModelForScan(scanType)) {
     const error = new Error("AI backend is not configured. Set OPENAI_API_KEY and OPENAI_MODEL server-side before running scans.");
     error.statusCode = 503;
     error.code = "AI_BACKEND_NOT_CONFIGURED";
@@ -211,7 +259,8 @@ async function sendOpenAIRequest(input, signal) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL,
+        model: openAIModelForScan(input.scanType),
+        max_output_tokens: maxOutputTokensForScan(input.scanType),
         input: [
           {
             role: "system",
@@ -268,12 +317,37 @@ function buildProviderPrompt(input) {
   return JSON.stringify({
     task: "Analyze this job posting for job quality and applicant fit.",
     scanType: input.scanType,
+    tierInstructions: scanTierInstructions(input.scanType),
     jobDescription: input.jobDescription,
     cvText: input.cvText || "",
     jobMetadata: input.jobMetadata,
     preferences: input.preferences,
     requiredJsonShape: analysisShape()
   });
+}
+
+function scanTierInstructions(scanType = "full") {
+  if (scanType === "quick") {
+    return [
+      "Quick scan purpose: fast triage only.",
+      "Keep output concise: verdict, /100 score, top 3 reasons, major red flags, basic score breakdown, and 2-3 recruiter questions.",
+      "Do not write long explanations, CV tailoring, cover-note strategy, or deep risk report sections.",
+      "Set Full/Deep-only arrays to empty arrays when not useful."
+    ];
+  }
+  if (scanType === "deep") {
+    return [
+      "Deep scan purpose: premium application and risk report in one model call.",
+      "Include everything in Full + CV, then add detailed red-flag/risk assessment, application strategy, negotiation questions, effort-worthiness, decision summary, and what would change the recommendation.",
+      "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
+      "Be detailed but compact. Prefer sharp bullets over paragraphs."
+    ];
+  }
+  return [
+    "Full + CV scan purpose: apply/not-apply decision using the user's CV/profile text.",
+    "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, CV positioning bullets, tailored application angle, 5 recruiter/interview questions, decision reasoning, and confidence.",
+    "Do not produce the full Deep risk report unless scanType is deep."
+  ];
 }
 
 function extractResponseText(data) {
@@ -363,6 +437,190 @@ function validateAnalysisPayload(payload) {
   };
 }
 
+function buildScanCacheKey(userId, input) {
+  const jobUrl = normalizeUrlForFingerprint(
+    input.jobMetadata?.sourceUrl ||
+    input.jobMetadata?.jobUrl ||
+    input.jobMetadata?.applicationUrl ||
+    ""
+  );
+  const jobTitle = normalizeFingerprintText(input.jobMetadata?.title || "");
+  const company = normalizeFingerprintText(input.jobMetadata?.company || "");
+  const jobTextHash = sha256(normalizeFingerprintText(input.jobDescription || ""));
+  const cvFingerprint = input.scanType === "quick"
+    ? "none"
+    : input.cvText
+      ? sha256(normalizeFingerprintText(input.cvText))
+      : "no_cv";
+
+  return {
+    scanType: normalizeScanType(input.scanType),
+    jobFingerprint: sha256([
+      userId,
+      jobUrl,
+      jobTitle,
+      company,
+      jobTextHash
+    ].join("|")),
+    cvFingerprint,
+    jobUrl: cleanCacheText(jobUrl),
+    jobTitle: cleanCacheText(input.jobMetadata?.title || ""),
+    company: cleanCacheText(input.jobMetadata?.company || "")
+  };
+}
+
+async function findCachedScanResult(accessToken, userId, cacheKey) {
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    scan_type: `eq.${cacheKey.scanType}`,
+    job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
+    cv_fingerprint: `eq.${cacheKey.cvFingerprint}`,
+    expires_at: `gt.${new Date().toISOString()}`,
+    select: "id,result_json,credits_charged,created_at,expires_at",
+    order: "created_at.desc",
+    limit: "1"
+  });
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
+    return rows[0] || null;
+  } catch (error) {
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+async function storeScanResult(accessToken, userId, result, cacheKey, creditsCharged) {
+  const payload = {
+    user_id: userId,
+    scan_type: cacheKey.scanType,
+    job_fingerprint: cacheKey.jobFingerprint,
+    job_url: cacheKey.jobUrl,
+    job_title: cacheKey.jobTitle,
+    company: cacheKey.company,
+    cv_fingerprint: cacheKey.cvFingerprint,
+    result_json: result,
+    credits_charged: Math.max(0, Number(creditsCharged || 0)),
+    expires_at: cacheExpiresAt()
+  };
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, "scan_results", {
+      method: "POST",
+      prefer: "return=representation",
+      serviceRole: true,
+      body: payload
+    });
+    return rows[0] || null;
+  } catch (error) {
+    if (error.statusCode === 409) {
+      return findCachedScanResult(accessToken, userId, cacheKey);
+    }
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+async function supabaseCacheRest(accessToken, path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured || !accessToken) {
+    const error = new Error("Scan result cache is not configured.");
+    error.statusCode = config.configured ? 401 : 503;
+    throw error;
+  }
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (options.serviceRole && !serviceRoleKey) {
+    const error = new Error("Scan result cache service role is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const bearerToken = options.serviceRole ? serviceRoleKey : accessToken;
+  const apiKey = options.serviceRole ? serviceRoleKey : config.anonKey;
+
+  const headers = {
+    "apikey": apiKey,
+    "Authorization": `Bearer ${bearerToken}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await response.text();
+  const data = text ? parseSupabaseJson(text) : null;
+  if (!response.ok) {
+    const error = new Error(safeSupabaseCacheError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+  if (Array.isArray(data)) return data;
+  return data ? [data] : [];
+}
+
+function parseSupabaseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Scan result cache response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeSupabaseCacheError(data) {
+  if (!data || typeof data !== "object") return "Scan result cache request failed.";
+  return data.message || data.hint || "Scan result cache request failed.";
+}
+
+function isCacheUnavailableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    error?.statusCode === 406 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache") ||
+    message.includes("scan result cache");
+}
+
+function cacheExpiresAt() {
+  return new Date(Date.now() + SCAN_CACHE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function normalizeUrlForFingerprint(value) {
+  const rawValue = cleanText(value);
+  if (!rawValue) return "";
+  try {
+    const url = new URL(rawValue);
+    url.hash = "";
+    const removableParams = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "trk"];
+    removableParams.forEach((param) => url.searchParams.delete(param));
+    url.searchParams.sort();
+    return url.toString().replace(/\/$/, "").toLowerCase();
+  } catch {
+    return normalizeFingerprintText(rawValue);
+  }
+}
+
+function normalizeFingerprintText(value) {
+  return cleanText(value)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s:/?&=.+#-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function sha256(value) {
+  return crypto.createHash("sha256").update(String(value || "")).digest("hex");
+}
+
+function cleanCacheText(value) {
+  return cleanText(value).slice(0, MAX_CACHE_TEXT_CHARS);
+}
+
 function buildPlaceholderAnalysis(input, source) {
   const text = `${input.jobDescription}\n${Object.values(input.jobMetadata || {}).join("\n")}`;
   const lower = text.toLowerCase();
@@ -448,11 +706,6 @@ function buildPlaceholderAnalysis(input, source) {
       applicationStrategy: [
         "Clarify salary, contract type, and first-90-day expectations before tailoring a full application."
       ],
-      pricing: {
-        estimatedBackendCost: "placeholder",
-        consumerCreditCharge: "10 credits",
-        profitabilityNote: "Placeholder mode does not call a paid model."
-      }
     } : null
   }, source);
 }
@@ -480,6 +733,7 @@ function normalizeAnalysisResult(result, source) {
       roleExpectationClarity: clampNumber(safeResult.scores?.roleExpectationClarity, 0, 100, 50)
     },
     flags: Array.isArray(safeResult.flags) ? safeResult.flags.slice(0, 12) : [],
+    topReasons: arrayOfText(safeResult.topReasons, 5),
     positiveSignals: arrayOfText(safeResult.positiveSignals, 12),
     missingInformation: arrayOfText(safeResult.missingInformation, 12),
     questionsToAsk: arrayOfText(safeResult.questionsToAsk, 10),
@@ -489,6 +743,13 @@ function normalizeAnalysisResult(result, source) {
       seniorityAssessment: cleanText(safeResult.cvFitNotes?.seniorityAssessment || ""),
       applicationAdvice: cleanText(safeResult.cvFitNotes?.applicationAdvice || "")
     },
+    cvEvidence: arrayOfText(safeResult.cvEvidence, 10),
+    missingRequirements: arrayOfText(safeResult.missingRequirements, 10),
+    transferableStrengths: arrayOfText(safeResult.transferableStrengths, 10),
+    weaknessesToAddress: arrayOfText(safeResult.weaknessesToAddress, 10),
+    cvPositioningBullets: arrayOfText(safeResult.cvPositioningBullets, 8),
+    applicationAngle: cleanText(safeResult.applicationAngle || ""),
+    shouldApply: normalizeShouldApply(safeResult.shouldApply, verdictToDecision(overallVerdict), safeResult.confidence),
     matchedStrengths: arrayOfText(safeResult.matchedStrengths, 12),
     cvGaps: arrayOfText(safeResult.cvGaps, 12),
     jobRedFlags: arrayOfText(safeResult.jobRedFlags, 12),
@@ -499,9 +760,47 @@ function normalizeAnalysisResult(result, source) {
     tailoredOutreachMessage: cleanText(safeResult.tailoredOutreachMessage || ""),
     interviewPrep: arrayOfText(safeResult.interviewPrep, 12),
     finalRecommendation: cleanText(safeResult.finalRecommendation || ""),
-    deepDive: safeResult.deepDive || null,
+    deepDive: normalizeDeepDive(safeResult.deepDive),
     analysisSource: source
   };
+}
+
+function normalizeShouldApply(value, fallbackDecision, fallbackConfidence) {
+  const source = value && typeof value === "object" ? value : {};
+  return {
+    decision: cleanText(source.decision || fallbackDecision || "Maybe"),
+    reasoning: cleanText(source.reasoning || ""),
+    confidence: oneOf(source.confidence, ["low", "medium", "high"], oneOf(fallbackConfidence, ["low", "medium", "high"], "low"))
+  };
+}
+
+function normalizeDeepDive(value) {
+  if (!value || typeof value !== "object") return null;
+  return {
+    expectationAudit: arrayOfText(value.expectationAudit, 10),
+    careerValueRead: arrayOfText(value.careerValueRead, 10),
+    riskReview: arrayOfText(value.riskReview, 12),
+    applicationStrategy: arrayOfText(value.applicationStrategy, 12),
+    compensationRisks: arrayOfText(value.compensationRisks, 8),
+    interviewRisks: arrayOfText(value.interviewRisks, 8),
+    negotiationQuestions: arrayOfText(value.negotiationQuestions, 10),
+    effortWorthiness: cleanText(value.effortWorthiness || ""),
+    decisionSummary: cleanText(value.decisionSummary || ""),
+    whatWouldChangeRecommendation: arrayOfText(value.whatWouldChangeRecommendation, 8),
+    positioningStrategy: arrayOfText(value.positioningStrategy, 8),
+    doNotEmphasise: arrayOfText(value.doNotEmphasise, 8),
+    granularScores: sanitizeScoreRecord(value.granularScores || {})
+  };
+}
+
+function sanitizeScoreRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return {};
+  return Object.fromEntries(
+    Object.entries(record)
+      .slice(0, 12)
+      .map(([key, value]) => [cleanText(key).slice(0, 40), clampNumber(value, 0, 100, 50)])
+      .filter(([key]) => Boolean(key))
+  );
 }
 
 function decisionToVerdict(decision) {
@@ -536,6 +835,7 @@ function analysisShape() {
       roleExpectationClarity: 0
     },
     flags: [],
+    topReasons: [],
     positiveSignals: [],
     missingInformation: [],
     questionsToAsk: [],
@@ -545,7 +845,32 @@ function analysisShape() {
       seniorityAssessment: "",
       applicationAdvice: ""
     },
-    deepDive: null
+    cvEvidence: [],
+    missingRequirements: [],
+    transferableStrengths: [],
+    weaknessesToAddress: [],
+    cvPositioningBullets: [],
+    applicationAngle: "",
+    shouldApply: {
+      decision: "Apply | Maybe | Skip",
+      reasoning: "",
+      confidence: "low | medium | high"
+    },
+    deepDive: {
+      expectationAudit: [],
+      careerValueRead: [],
+      riskReview: [],
+      applicationStrategy: [],
+      compensationRisks: [],
+      interviewRisks: [],
+      negotiationQuestions: [],
+      effortWorthiness: "low | medium | high",
+      decisionSummary: "Apply now | Apply only if X | Skip",
+      whatWouldChangeRecommendation: [],
+      positioningStrategy: [],
+      doNotEmphasise: [],
+      granularScores: {}
+    }
   };
 }
 
@@ -602,6 +927,24 @@ function openAITimeoutMs() {
   const configured = Number(process.env.OPENAI_TIMEOUT_MS || DEFAULT_OPENAI_TIMEOUT_MS);
   if (!Number.isFinite(configured)) return DEFAULT_OPENAI_TIMEOUT_MS;
   return Math.max(MIN_OPENAI_TIMEOUT_MS, Math.min(MAX_OPENAI_TIMEOUT_MS, Math.round(configured)));
+}
+
+function openAIModelForScan(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const specificModel = {
+    quick: process.env.OPENAI_MODEL_QUICK,
+    full: process.env.OPENAI_MODEL_FULL,
+    deep: process.env.OPENAI_MODEL_DEEP
+  }[normalizedScanType];
+  return String(specificModel || process.env.OPENAI_MODEL || "").trim();
+}
+
+function maxOutputTokensForScan(scanType = "full") {
+  return {
+    quick: 700,
+    full: 1300,
+    deep: 2100
+  }[normalizeScanType(scanType)] || 1300;
 }
 
 function extractJsonCandidate(text) {
