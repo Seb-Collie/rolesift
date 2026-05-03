@@ -77,6 +77,20 @@
     }
   ];
 
+  const PLAN_ORDER = {
+    free: 0,
+    starter: 1,
+    pro: 2,
+    sprint: 3
+  };
+
+  let pricingAccountState = {
+    status: "loading",
+    authenticated: false,
+    currentPlan: "free",
+    account: null
+  };
+
   const mockJobs = [
     { title: "Graduate Data Analyst", category: "Data", status: "apply", risk: "low", salary: 82, contract: "Permanent", cvFit: 86, scanType: "full", application: "planned" },
     { title: "Junior Software Engineer", category: "Tech", status: "apply", risk: "low", salary: 78, contract: "Permanent", cvFit: 91, scanType: "deep", application: "completed" },
@@ -97,6 +111,7 @@
     await initLogin();
     await initCreateAccount();
     initConfirmEmailPage();
+    await initPricingAccess();
     initProfileSetup();
     initAccountSettings();
     await renderUserDashboard();
@@ -120,14 +135,16 @@
         const estimatedMonthlyScans = Math.max(1, Math.round((plan.monthlyCredits || 0) / 5));
         const monthlyCost = estimatedMonthlyScans * AVG_SCAN_COST;
         const fourX = monthlyCost * 4;
+        const actionState = showInternalStats ? null : getPlanActionState(plan);
+        const cardClass = actionState?.cardClass ? ` ${actionState.cardClass}` : "";
         return `
-          <article class="${plan.featured ? "featured" : ""}">
+          <article class="${plan.featured ? "featured" : ""}${cardClass}" data-plan-card="${escapeHtml(plan.key)}">
             <small>${plan.allowance}</small>
             <h3>${escapeHtml(plan.name)}</h3>
             <strong>${escapeHtml(plan.price)}</strong>
             <span>${escapeHtml(plan.equivalent || "")}</span>
             <span>${escapeHtml(plan.note)}</span>
-            ${!showInternalStats ? renderPlanAction(plan) : ""}
+            ${!showInternalStats ? renderPlanAction(plan, actionState) : ""}
             ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo at roughly ${estimatedMonthlyScans} blended scans · 4x API floor ${formatUsd(fourX)}</em>` : ""}
           </article>
         `;
@@ -135,11 +152,127 @@
     });
   }
 
-  function renderPlanAction(plan) {
-    if (plan.key === "free") {
-      return `<a class="button secondary light plan-action" href="${getNavRoutes().login}">Start free</a>`;
+  function renderPlanAction(plan, actionState = getPlanActionState(plan)) {
+    if (actionState.type === "checkout") {
+      return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}">${escapeHtml(actionState.label)}</button>`;
     }
-    return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}">Choose ${escapeHtml(plan.name)}</button>`;
+    if (actionState.type === "link") {
+      return `<a class="button ${escapeHtml(actionState.buttonClass)} plan-action" href="${escapeHtml(actionState.href)}">${escapeHtml(actionState.label)}</a>`;
+    }
+    return `<button type="button" class="button ${escapeHtml(actionState.buttonClass)} plan-action" disabled aria-disabled="true">${escapeHtml(actionState.label)}</button>`;
+  }
+
+  function getPlanActionState(plan) {
+    const routes = getNavRoutes();
+    const key = normalizeSitePlan(plan.key);
+
+    if (pricingAccountState.status === "loading") {
+      return disabledPlanAction("Checking account...", "");
+    }
+
+    if (pricingAccountState.status === "logged_out") {
+      if (key === "free") {
+        return {
+          type: "link",
+          label: "Create account",
+          href: routes.createAccount,
+          buttonClass: "secondary light"
+        };
+      }
+      return {
+        type: "link",
+        label: "Log in to choose plan",
+        href: loginUrlForCurrentPage(),
+        buttonClass: "primary"
+      };
+    }
+
+    if (pricingAccountState.status === "unavailable") {
+      return disabledPlanAction("Account status unavailable", "");
+    }
+
+    const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const planRank = PLAN_ORDER[key] ?? 0;
+    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+
+    if (planRank === currentRank) {
+      return disabledPlanAction(key === "free" ? "Current free plan" : "Current plan", "current-plan-card");
+    }
+
+    if (planRank < currentRank) {
+      return disabledPlanAction("Included below current plan", "blocked-plan-card");
+    }
+
+    if (key === "free") {
+      return disabledPlanAction("Included in every account", "blocked-plan-card");
+    }
+
+    return {
+      type: "checkout",
+      label: currentPlan === "free" ? `Choose ${plan.name}` : `Upgrade to ${plan.name}`,
+      buttonClass: "primary",
+      cardClass: "upgrade-plan-card"
+    };
+  }
+
+  function disabledPlanAction(label, cardClass) {
+    return {
+      type: "disabled",
+      label,
+      buttonClass: "secondary light disabled",
+      cardClass
+    };
+  }
+
+  async function initPricingAccess() {
+    if (!document.querySelector("[data-plan-cards]:not([data-show-plan-stats])")) return;
+
+    if (!window.RoleCheckAuth) {
+      pricingAccountState = {
+        status: "unavailable",
+        authenticated: false,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    if (!token) {
+      pricingAccountState = {
+        status: "logged_out",
+        authenticated: false,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Log in or create an account to choose a paid plan.");
+      return;
+    }
+
+    const account = await fetchAccountStatus(token);
+    if (!account?.ok) {
+      pricingAccountState = {
+        status: "unavailable",
+        authenticated: true,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
+      return;
+    }
+
+    pricingAccountState = {
+      status: "ready",
+      authenticated: true,
+      currentPlan: normalizeSitePlan(account.plan),
+      account
+    };
+    renderPlanCards();
+    showCheckoutStatus(pricingStatusMessage(account));
   }
 
   function initCheckoutButtons() {
@@ -155,6 +288,16 @@
     const cleanPlan = String(plan || "").trim().toLowerCase();
     if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
       showCheckoutStatus("Choose Starter, Pro, or Sprint.", true);
+      return;
+    }
+
+    const gate = checkoutGateForPlan(cleanPlan);
+    if (!gate.allowed) {
+      if (gate.redirectTo) {
+        window.location.href = gate.redirectTo;
+        return;
+      }
+      showCheckoutStatus(gate.message, true);
       return;
     }
 
@@ -189,8 +332,36 @@
     } catch (error) {
       showCheckoutStatus(error.message || "Could not open Stripe Checkout.", true);
       button.disabled = false;
-      button.textContent = `Choose ${button.closest("article")?.querySelector("h3")?.textContent || "plan"}`;
+      renderPlanCards();
     }
+  }
+
+  function checkoutGateForPlan(plan) {
+    if (pricingAccountState.status === "logged_out") {
+      return {
+        allowed: false,
+        redirectTo: loginUrlForCurrentPage(),
+        message: "Log in to choose a plan."
+      };
+    }
+    if (pricingAccountState.status !== "ready") {
+      return {
+        allowed: false,
+        message: "Sign in or refresh account status to choose a plan."
+      };
+    }
+
+    const requestedPlan = normalizeSitePlan(plan);
+    const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const requestedRank = PLAN_ORDER[requestedPlan] ?? 0;
+    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+    if (requestedRank === currentRank) {
+      return { allowed: false, message: "You are already on this plan." };
+    }
+    if (requestedRank < currentRank) {
+      return { allowed: false, message: "You cannot checkout for a lower plan from here. Manage your subscription instead." };
+    }
+    return { allowed: true };
   }
 
   function authHelperMissingMessage() {
@@ -455,7 +626,31 @@
 
   function formatPlanName(plan) {
     const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
-    return names[String(plan || "free").toLowerCase()] || "Free";
+    return names[normalizeSitePlan(plan)] || "Free";
+  }
+
+  function normalizeSitePlan(plan) {
+    const cleanPlan = String(plan || "free").trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PLAN_ORDER, cleanPlan) ? cleanPlan : "free";
+  }
+
+  function loginUrlForCurrentPage() {
+    const routes = getNavRoutes();
+    const current = currentFileName();
+    const from = isPricingSection() ? "pricing.html" : current || "pricing.html";
+    return `${routes.login}?from=${encodeURIComponent(from)}`;
+  }
+
+  function pricingStatusMessage(account) {
+    const currentPlan = normalizeSitePlan(account?.plan);
+    if (currentPlan === "free") {
+      return "You are on Free. Starter, Pro, and Sprint are available when you are ready to upgrade.";
+    }
+    if (currentPlan === "sprint") {
+      return "Sprint is your current plan. Lower or duplicate checkout is disabled from this page.";
+    }
+    const nextPlan = currentPlan === "starter" ? "Pro or Sprint" : "Sprint";
+    return `${formatPlanName(currentPlan)} is your current plan. You can upgrade to ${nextPlan}; lower or duplicate checkout is disabled.`;
   }
 
   function formatAllowedScanTypes(types = []) {

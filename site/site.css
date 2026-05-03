@@ -753,8 +753,21 @@ code {
 }
 
 .pricing-grid .button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: .72;
+}
+
+.pricing-grid article.current-plan-card {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, .18);
+}
+
+.pricing-grid article.blocked-plan-card {
+  opacity: .78;
+}
+
+.pricing-grid article.upgrade-plan-card {
+  border-color: #a7b6ce;
 }
 
 .pricing-hero {

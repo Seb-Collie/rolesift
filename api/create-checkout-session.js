@@ -1,9 +1,8 @@
 const Stripe = require("stripe");
-const { getAuthenticatedUser } = require("./scan-access");
+const { getAuthenticatedUser, getUserPlan, normalizePlan } = require("./scan-access");
+const { buildSiteUrl, isLocalUrl } = require("./base-url");
 
 const MAX_BODY_BYTES = 10_000;
-const DEFAULT_SUCCESS_URL = "http://127.0.0.1:4173/preview/index.html?checkout=success";
-const DEFAULT_CANCEL_URL = "http://127.0.0.1:4173/preview/index.html?checkout=cancelled";
 
 const PLAN_PRICE_ENV = {
   starter: "STRIPE_STARTER_PRICE_ID",
@@ -15,6 +14,13 @@ const PLAN_NAMES = {
   starter: "Starter",
   pro: "Pro",
   sprint: "Sprint"
+};
+
+const PLAN_ORDER = {
+  free: 0,
+  starter: 1,
+  pro: 2,
+  sprint: 3
 };
 
 async function handleCreateCheckoutSession(req, res) {
@@ -35,6 +41,8 @@ async function handleCreateCheckoutSession(req, res) {
     const user = await getAuthenticatedUser(req);
     const payload = parseJsonBody(await readRequestBody(req));
     const plan = validatePlan(payload.plan);
+    const currentPlan = await getUserPlan(user.id, user.accessToken);
+    assertPlanCanCheckout(currentPlan, plan);
     const priceId = getPlanPriceId(plan);
     const stripe = getStripeClient();
 
@@ -43,8 +51,8 @@ async function handleCreateCheckoutSession(req, res) {
       line_items: [{ price: priceId, quantity: 1 }],
       client_reference_id: user.id,
       customer_email: user.email || undefined,
-      success_url: process.env.ROLECHECK_CHECKOUT_SUCCESS_URL || DEFAULT_SUCCESS_URL,
-      cancel_url: process.env.ROLECHECK_CHECKOUT_CANCEL_URL || DEFAULT_CANCEL_URL,
+      success_url: buildCheckoutReturnUrl(req, "success"),
+      cancel_url: buildCheckoutReturnUrl(req, "cancelled"),
       metadata: {
         supabase_user_id: user.id,
         rolecheck_plan: plan
@@ -62,14 +70,17 @@ async function handleCreateCheckoutSession(req, res) {
       url: session.url,
       sessionId: session.id,
       plan,
-      planName: PLAN_NAMES[plan]
+      planName: PLAN_NAMES[plan],
+      currentPlan: normalizeCheckoutPlan(currentPlan)
     });
   } catch (error) {
     const status = Number(error.statusCode || 500);
     sendJson(res, status, {
       ok: false,
-      error: status === 401 ? "AUTHENTICATION_REQUIRED" : "CHECKOUT_SESSION_FAILED",
-      message: status >= 500 ? "Could not create checkout session." : error.message
+      error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : "CHECKOUT_SESSION_FAILED"),
+      message: status === 401 ? "Log in to choose a plan." : status >= 500 ? "Could not create checkout session." : error.message,
+      currentPlan: error.currentPlan,
+      requestedPlan: error.requestedPlan
     });
   }
 }
@@ -83,6 +94,36 @@ function getStripeClient() {
   return new Stripe(process.env.STRIPE_SECRET_KEY);
 }
 
+function buildCheckoutReturnUrl(req, status) {
+  const cleanStatus = status === "success" ? "success" : "cancelled";
+  const fallbackUrl = buildSiteUrl(req, `/site/pricing.html?checkout=${cleanStatus}`);
+  const override = status === "success"
+    ? getConfiguredReturnUrl("ROLECHECK_CHECKOUT_SUCCESS_URL", "STRIPE_SUCCESS_URL")
+    : getConfiguredReturnUrl("ROLECHECK_CHECKOUT_CANCEL_URL", "STRIPE_CANCEL_URL");
+  if (override && !(isLocalUrl(override) && !isLocalUrl(fallbackUrl))) return override;
+  return fallbackUrl;
+}
+
+function getConfiguredReturnUrl(...envNames) {
+  for (const name of envNames) {
+    const normalized = normalizeAbsoluteReturnUrl(process.env[name]);
+    if (normalized) return normalized;
+  }
+  return "";
+}
+
+function normalizeAbsoluteReturnUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
 function getPlanPriceId(plan) {
   const envName = PLAN_PRICE_ENV[plan];
   const priceId = String(process.env[envName] || "").trim();
@@ -92,6 +133,34 @@ function getPlanPriceId(plan) {
     throw error;
   }
   return priceId;
+}
+
+function assertPlanCanCheckout(currentPlan, requestedPlan) {
+  const current = normalizeCheckoutPlan(currentPlan);
+  const requested = validatePlan(requestedPlan);
+  const currentRank = PLAN_ORDER[current];
+  const requestedRank = PLAN_ORDER[requested];
+
+  if (requestedRank === currentRank) {
+    throw checkoutPlanError("PLAN_ALREADY_ACTIVE", "You are already on this plan.", 409, current, requested);
+  }
+
+  if (requestedRank < currentRank) {
+    throw checkoutPlanError("LOWER_PLAN_CHECKOUT_BLOCKED", "You cannot checkout for a lower plan from here. Manage your subscription instead.", 400, current, requested);
+  }
+}
+
+function checkoutPlanError(code, message, statusCode, currentPlan, requestedPlan) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  error.currentPlan = currentPlan;
+  error.requestedPlan = requestedPlan;
+  return error;
+}
+
+function normalizeCheckoutPlan(plan) {
+  return normalizePlan(plan);
 }
 
 function validatePlan(value) {

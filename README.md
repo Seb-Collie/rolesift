@@ -253,7 +253,32 @@ Do not use the Supabase dashboard/project page URL for `NEXT_PUBLIC_SUPABASE_URL
 
 The local Node server will try to normalize an accidental dashboard/project URL at runtime and log a warning without printing the value, but `.env.local` should still be corrected to the API URL.
 
-`APP_BASE_URL` is used by the backend auth proxy when building Supabase email-confirmation redirects. Use `http://127.0.0.1:4173` for local dev and `https://rolecheck-five.vercel.app` for the current Vercel deployment.
+`APP_BASE_URL` is used by backend auth and checkout routes when building Supabase email-confirmation redirects and Stripe Checkout return URLs. Use `http://127.0.0.1:4173` for local dev and your deployed HTTPS domain for Vercel, for example `https://your-rolecheck-domain.example`. If `APP_BASE_URL` is missing, server routes fall back to the current request origin.
+
+Vercel environment variable checklist:
+
+```text
+APP_BASE_URL=https://your-rolecheck-domain.example
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+SUPABASE_SERVICE_ROLE_KEY=...
+STRIPE_SECRET_KEY=...
+STRIPE_WEBHOOK_SECRET=...
+STRIPE_STARTER_PRICE_ID=price_...
+STRIPE_PRO_PRICE_ID=price_...
+STRIPE_SPRINT_PRICE_ID=price_...
+```
+
+Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:
+
+```text
+ROLECHECK_CHECKOUT_SUCCESS_URL
+ROLECHECK_CHECKOUT_CANCEL_URL
+STRIPE_SUCCESS_URL
+STRIPE_CANCEL_URL
+```
+
+Do not set any production/Vercel checkout or auth redirect URL to `localhost` or `127.0.0.1`.
 
 `SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/admin work and is not used by frontend or Chrome extension code.
 
@@ -296,14 +321,13 @@ In your Supabase dashboard, manually check:
 
 1. Authentication -> Sign In / Providers -> Email is enabled.
 2. Email/password signup is enabled.
-3. Site URL is set to your production RoleCheck URL, for example `https://rolecheck-five.vercel.app`. For local-only testing, `http://127.0.0.1:4173` is acceptable.
+3. Site URL is set to your production RoleCheck URL, for example the same HTTPS origin used for `APP_BASE_URL`. For local-only testing, `http://127.0.0.1:4173` is acceptable.
 4. Redirect URLs include:
    - `http://127.0.0.1:4173/**`
    - `http://127.0.0.1:4173/site/confirm-email.html`
    - `http://localhost:4173/**`
    - `http://localhost:3000/**`
-   - `https://rolecheck-five.vercel.app/**`
-   - your future production domain, for example `https://yourdomain.com/**`.
+   - your Vercel/production domain, for example `https://your-rolecheck-domain.example/**`.
 5. Email confirmation can be on or off. If it is on, signup sends users to `/site/confirm-email.html`; after confirming, users return to RoleCheck and log in.
 
 ### Server-Side Database Helpers
@@ -509,6 +533,7 @@ Expected response shape:
   - `pro`: 50 credits per week.
   - `sprint`: 100 credits per week.
 - Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
+- Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
 - Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
 - Credit usage is inserted only after a successful placeholder/model analysis result.

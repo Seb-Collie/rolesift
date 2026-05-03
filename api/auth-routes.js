@@ -1,4 +1,5 @@
 const { getSupabasePublicConfig } = require("./supabase-auth");
+const { getAppBaseUrl } = require("./base-url");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 
@@ -109,15 +110,6 @@ function buildEmailRedirectUrl(req, requestedRedirect) {
   const baseUrl = getAppBaseUrl(req);
   const safeRedirect = safeSiteRedirect(requestedRedirect) || "/site/confirm-email.html?confirmed=true";
   return `${baseUrl}${safeRedirect}`;
-}
-
-function getAppBaseUrl(req) {
-  const configured = String(process.env.APP_BASE_URL || process.env.ROLECHECK_APP_BASE_URL || "").replace(/\/$/, "");
-  if (configured) return configured;
-
-  const host = req.headers["x-forwarded-host"] || req.headers.host || "127.0.0.1:4173";
-  const protocol = req.headers["x-forwarded-proto"] || (String(host).includes("localhost") || String(host).includes("127.0.0.1") ? "http" : "https");
-  return `${protocol}://${host}`.replace(/\/$/, "");
 }
 
 function safeSiteRedirect(value) {
