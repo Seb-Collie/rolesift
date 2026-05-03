@@ -178,19 +178,21 @@ async function exportUserData(req) {
     profiles,
     cvs,
     jobScans,
-    usageEvents,
-    subscriptions,
-    consentRecords,
-    scanResults
-  ] = await Promise.all([
-    safeReadOwnedRows(req, "profiles", user.id),
-    safeReadOwnedRows(req, "cvs", user.id),
-    safeReadOwnedRows(req, "job_scans", user.id),
-    safeReadOwnedRows(req, "usage_events", user.id),
-    safeReadOwnedRows(req, "subscriptions", user.id),
-    safeReadOwnedRows(req, "consent_records", user.id),
-    safeReadOwnedRows(req, "scan_results", user.id)
-  ]);
+	    usageEvents,
+	    subscriptions,
+	    consentRecords,
+	    scanResults,
+	    scanCreditEvents
+	  ] = await Promise.all([
+	    safeReadOwnedRows(req, "profiles", user.id),
+	    safeReadOwnedRows(req, "cvs", user.id),
+	    safeReadOwnedRows(req, "job_scans", user.id),
+	    safeReadOwnedRows(req, "usage_events", user.id),
+	    safeReadOwnedRows(req, "subscriptions", user.id),
+	    safeReadOwnedRows(req, "consent_records", user.id),
+	    safeReadOwnedRows(req, "scan_results", user.id),
+	    safeReadOwnedRows(req, "scan_credit_events", user.id)
+	  ]);
 
   return {
     exported_at: new Date().toISOString(),
@@ -204,16 +206,18 @@ async function exportUserData(req) {
       job_scans: jobScans,
       usage_events: usageEvents,
       subscriptions,
-      consent_records: consentRecords,
-      scan_results: scanResults
-    },
-    notes: [
-      "Export includes only rows visible to the authenticated user through Supabase RLS.",
-      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleCheck privacy controls.",
-      "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present."
-    ]
-  };
-}
+	      consent_records: consentRecords,
+	      scan_results: scanResults,
+	      scan_credit_events: scanCreditEvents
+	    },
+	    notes: [
+	      "Export includes only rows visible to the authenticated user through Supabase RLS.",
+	      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleCheck privacy controls.",
+	      "Scan credit events are exported for account transparency but are not deleted by scan-history privacy controls because they enforce billing and allowance integrity.",
+	      "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present."
+	    ]
+	  };
+	}
 
 async function deleteScanHistory(req) {
   const { user } = await getDatabaseContext(req);
@@ -221,13 +225,14 @@ async function deleteScanHistory(req) {
   const scanResults = await safeDeleteOwnedRows(req, "scan_results", user.id);
   const jobScans = await safeDeleteOwnedRows(req, "job_scans", user.id);
 
-  return {
-    usage_events_deleted: usageEvents.length,
-    scan_results_deleted: scanResults.length,
-    job_scans_deleted: jobScans.length,
-    subscriptions_deleted: 0
-  };
-}
+	  return {
+	    usage_events_deleted: usageEvents.length,
+	    scan_results_deleted: scanResults.length,
+	    job_scans_deleted: jobScans.length,
+	    scan_credit_events_deleted: 0,
+	    subscriptions_deleted: 0
+	  };
+	}
 
 async function deleteProfileData(req) {
   const { user } = await getDatabaseContext(req);

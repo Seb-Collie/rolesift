@@ -40,7 +40,7 @@ create table if not exists public.usage_events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid references auth.users(id) on delete cascade,
   event_type text not null,
-  scan_id uuid nullable references public.job_scans(id) on delete set null,
+  scan_id uuid references public.job_scans(id) on delete set null,
   created_at timestamptz default now()
 );
 

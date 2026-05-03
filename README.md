@@ -49,12 +49,20 @@ rolecheck-extension/
       20260501000000_create_rolecheck_user_data.sql
       20260502000000_profile_creation_notes.sql
       20260503000000_create_scan_results_cache.sql
+      20260503020000_create_scan_credit_events.sql
   site/
     index.html
     features.html
     trust-security.html
-    pricing.html
-    login.html
+	    pricing.html
+	    privacy.html
+	    security.html
+	    contact.html
+	    refund-cancellation.html
+	    privacy-policy.html
+	    cancellation-refund.html
+	    contact-support.html
+	    login.html
     create-account.html
     confirm-email.html
     dashboard.html
@@ -195,6 +203,67 @@ To smoke a different local port or deployment origin:
 ROLECHECK_SMOKE_BASE_URL=http://127.0.0.1:4174 npm run smoke
 ```
 
+## Two-User RLS/Security Harness
+
+Use the two-user RLS harness to verify that User A cannot read, export, update, or delete User B's RoleCheck data through the app endpoints or direct Supabase REST reads.
+
+Start the RoleCheck server:
+
+```bash
+npm run dev
+```
+
+In a second terminal, provide Supabase access tokens for two different disposable test users:
+
+```bash
+ROLECHECK_USER_A_TOKEN=... ROLECHECK_USER_B_TOKEN=... npm run rls:test
+```
+
+Optional variables:
+
+```bash
+ROLECHECK_RLS_BASE_URL=http://127.0.0.1:4173
+ROLECHECK_USER_A_ID=...
+ROLECHECK_USER_B_ID=...
+ROLECHECK_RLS_RUN_MUTATION=1
+ROLECHECK_RLS_RUN_DESTRUCTIVE=1
+```
+
+Safety notes:
+
+- Do not paste or commit tokens. The harness reads tokens from environment variables and never prints them.
+- Use disposable accounts for mutation and delete probes.
+- By default, the harness avoids destructive deletes and profile mutation.
+- `ROLECHECK_RLS_RUN_MUTATION=1` tests that `POST /api/profile-settings` ignores a malicious `user_id` for User B and only updates User A, then attempts to restore User A's original settings.
+- `ROLECHECK_RLS_RUN_DESTRUCTIVE=1` calls delete privacy endpoints with a malicious `user_id` query. These endpoints should still operate only under User A's token. Run this only with disposable data.
+
+The harness checks:
+
+- `GET /api/account-status`
+- `GET /api/export-data`
+- `GET /api/profile-settings`
+- `GET /api/dashboard-summary`
+- `GET /api/scan-history`
+- optional `POST /api/profile-settings`
+- optional `DELETE /api/delete-scan-history`
+- optional `DELETE /api/delete-profile-data`
+- direct Supabase REST reads for `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, `scan_results`, `scan_credit_events`, and optional `profile_preferences` / `credit_balances` tables if present.
+
+Manual two-user test plan:
+
+1. Apply all Supabase migrations listed in this README.
+2. Create User A and User B in Supabase Auth and confirm both emails.
+3. Sign in as each user and create distinct profile settings, scan results, usage events, and subscription state where possible.
+4. Run the harness with User A and User B access tokens.
+5. Confirm User A responses show only User A identity/data or return `401` / `403`.
+6. Re-run with User A and User B swapped.
+7. In Supabase SQL Editor, confirm every user-data table has RLS enabled and owner policies using `auth.uid() = user_id`.
+8. Attempt direct Supabase REST reads as User A for rows where `user_id = User B`; expected result is zero rows or a permission error.
+9. Attempt direct updates/deletes against User B rows as User A using disposable data; expected result is zero rows affected or a permission error.
+10. Confirm Stripe webhook/service-role writes remain server-only and are not callable from authenticated user endpoints.
+
+Credit integrity note: current scan allowance is enforced from immutable `scan_credit_events` when the migration is applied. `DELETE /api/delete-scan-history` may delete user-facing scan history and legacy `usage_events`, but it does not delete credit ledger rows.
+
 ## Login And Dashboards
 
 The student login now uses Supabase Auth when served through the Node dev server:
@@ -228,6 +297,7 @@ supabase/migrations/20260501000000_create_rolecheck_user_data.sql
 supabase/migrations/20260502000000_profile_creation_notes.sql
 supabase/migrations/20260503000000_create_scan_results_cache.sql
 supabase/migrations/20260503010000_add_profile_preferences_to_profiles.sql
+supabase/migrations/20260503020000_create_scan_credit_events.sql
 ```
 
 It creates these privacy-sensitive user-data tables:
@@ -240,6 +310,7 @@ usage_events
 subscriptions
 consent_records
 scan_results
+scan_credit_events
 ```
 
 RLS is enabled on every table. Authenticated users can only access rows where `auth.uid() = user_id`. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, or consent records.
@@ -257,6 +328,7 @@ The schema is ready for encrypted storage only:
 - Raw CV text is intentionally excluded from `profiles`.
 - `api/supabase-db.js` rejects raw `cvText`, `rawCvText`, `jobDescription`, and `rawJobDescription` inputs for storage helpers.
 - `scan_results` stores scan fingerprints, lightweight job labels, result JSON, and credits charged so duplicate scans can be returned without charging again. It must not store raw job text or raw CV text. Authenticated users can read/delete their own cached results; inserts are backend-only through trusted server-side code.
+- `scan_credit_events` is the immutable server-side credit ledger. Authenticated users can select their own rows for export/transparency, but they cannot insert, update, or delete ledger rows. Backend/service-role code writes ledger entries only after successful scans. Privacy scan-history deletion must not delete this table.
 
 ### Apply The Migration Manually
 
@@ -267,10 +339,11 @@ Option A, Supabase SQL Editor:
 3. Paste and run the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
 4. Paste and run the full contents of `supabase/migrations/20260503000000_create_scan_results_cache.sql`.
 5. Paste and run the full contents of `supabase/migrations/20260503010000_add_profile_preferences_to_profiles.sql`.
-6. Do not run any `auth.users` trigger SQL for this MVP.
-7. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results`.
-8. Confirm `public.profiles` has the profile preference columns from the new migration.
-9. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
+6. Paste and run the full contents of `supabase/migrations/20260503020000_create_scan_credit_events.sql`.
+7. Do not run any `auth.users` trigger SQL for this MVP.
+8. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results` and `scan_credit_events`.
+9. Confirm `public.profiles` has the profile preference columns from the new migration.
+10. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
 
 Option B, Supabase CLI if you have it configured:
 
@@ -501,7 +574,7 @@ CV text remains transient/local. It is not sent to `/api/profile-settings` and i
 `/site/settings.html` includes three signed-in privacy controls:
 
 - `Export my data` calls `GET /api/export-data` and downloads a JSON file containing only rows visible to the authenticated user through RLS.
-- `Delete scan history` calls `DELETE /api/delete-scan-history` and removes `scan_results`, `usage_events`, and `job_scans` rows where the user's RLS policies allow deletion.
+- `Delete scan history` calls `DELETE /api/delete-scan-history` and removes `scan_results`, `usage_events`, and `job_scans` rows where the user's RLS policies allow deletion. It preserves `scan_credit_events`.
 - `Delete profile/preferences` calls `DELETE /api/delete-profile-data`, clears preference fields in `public.profiles`, and deletes `cvs` and `consent_records` rows where allowed.
 
 These controls do not delete the Supabase Auth user and do not delete Stripe customer or subscription records. Stripe cancellation/portal handling should be implemented separately before public billing launch.
@@ -601,9 +674,9 @@ Expected response shape:
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
 - `/api/account-status` returns the signed-in user's safe plan, credit, allowed scan type, and subscription display state for the site and extension.
-- `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
-- `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, and `scan_results` using the signed-in user's bearer token.
-- `/api/delete-scan-history` deletes user-owned scan history rows where RLS permits it.
+- `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. Credit allowance is enforced from `scan_credit_events` when that migration is applied. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
+- `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, `scan_results`, and `scan_credit_events` using the signed-in user's bearer token.
+- `/api/delete-scan-history` deletes user-owned scan history rows where RLS permits it, but preserves `scan_credit_events` so privacy deletion cannot reset billing or allowance history.
 - `/api/delete-profile-data` clears profile preference fields and deletes user-owned CV/consent rows where RLS permits it. It preserves account, plan, and subscription records.
 - `/api/profile-settings` loads and saves non-sensitive profile preferences in the signed-in user's own `public.profiles` row. It rejects raw CV fields.
 - `/api/scan-history` returns recent sanitized scan summaries from `scan_results.result_json` only. It does not return raw CV text or raw job descriptions.
@@ -617,9 +690,9 @@ Expected response shape:
 - Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
 - Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
-- Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
+- Successful backend scans insert immutable `scan_credit_events` rows for `scan_completed` and `scan_credit_debit` when the credit-ledger migration and server service-role env var are present. A lightweight `usage_events` completion row is still written for dashboard history compatibility.
 - Credit usage is inserted only after a successful model analysis result.
-- Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
+- Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert credit ledger or usage events.
 - Recent successful scans can be reused from `public.scan_results` without charging again when the same user, scan tier, normalized job fingerprint, and CV fingerprint match inside the cache window.
 - Cached scan responses return `cached = true` and `credits_charged = 0`.
 - Scan result caching stores fingerprints, lightweight job labels, and result JSON only. It does not store raw job text or raw CV text.
@@ -628,7 +701,7 @@ Expected response shape:
 - Free users must confirm their email before using free scans.
 - Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
 - Starter users can run Quick and Full + CV scans. Deep scans are not included in Starter.
-- Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week.
+- Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week. A third weekly Pro Deep attempt returns `PRO_DEEP_LIMIT_REACHED`.
 - Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - Quick scans return concise triage. Full + CV scans add CV evidence, gaps, positioning bullets, and application angle. Deep scans add the premium risk report, negotiation questions, effort-worthiness, and recommendation-change criteria while staying to one model call.
@@ -690,7 +763,7 @@ These checks require real Supabase/Stripe test accounts or tokens. Keep tokens i
 2. Confirmed free user scan limits: with no active subscription, confirm the email, run 4 Quick scans, verify 8 lifetime credits are consumed, then confirm the 5th Quick scan returns `SCAN_LIMIT_REACHED`.
 3. Stripe checkout: from `/site/pricing.html`, choose Starter/Pro/Sprint as a logged-in Free user and verify Stripe Checkout opens with the expected GBP test price.
 4. Webhook subscription update: run Stripe CLI forwarding to the webhook endpoint, complete a test checkout, and confirm `public.subscriptions` and the user plan/credits update in `/api/account-status`.
-5. Cached duplicate scan: scan the same job and scan type twice, verify the second response has `cached: true`, `credits_charged: 0`, and no extra `scan_credit_used` rows.
+5. Cached duplicate scan: scan the same job and scan type twice, verify the second response has `cached: true`, `credits_charged: 0`, and no extra `scan_credit_debit` ledger row.
 
 ### Manual Scan-Limit Test Plan
 
@@ -699,22 +772,22 @@ Test A, logged-out user:
 1. Log out of the site and extension.
 2. Try to scan with a backend URL configured.
 3. Confirm the request returns `401`.
-4. Confirm no `usage_events` row is created.
+4. Confirm no `scan_credit_events` or `usage_events` row is created.
 
 Test B, free user allowance:
 
 1. Create or log in as a user with no active paid subscription.
 2. Confirm the user's email before scanning.
 2. Run 4 Quick scans and confirm each succeeds.
-3. Confirm `usage_events` has 8 `scan_credit_used` rows for that user.
+3. Confirm `scan_credit_events` has 8 credits of `scan_credit_debit` rows for that user.
 4. Run a 5th Quick scan and confirm the response has `error = "SCAN_LIMIT_REACHED"`.
-5. Confirm the `scan_credit_used` count remains 8.
+5. Confirm the `scan_credit_debit` total remains 8 credits.
 
 Test B2, free user restrictions:
 
 1. Create a new free user but do not confirm the email.
 2. Try a Quick scan and confirm the response has `error = "EMAIL_CONFIRMATION_REQUIRED"`.
-3. Confirm no `usage_events` row is created.
+3. Confirm no `scan_credit_events` or `usage_events` row is created.
 4. Confirm the email, then try a Full + CV scan and confirm the response has `error = "SCAN_TYPE_NOT_ALLOWED"`.
 
 Test C, failed scan does not consume usage:
@@ -733,19 +806,19 @@ Test E, rate limit:
 
 1. Trigger more than 5 authenticated scan attempts within one minute.
 2. Confirm the response has `error = "RATE_LIMITED"`.
-3. Confirm rate-limited attempts do not create `usage_events` rows.
+3. Confirm rate-limited attempts do not create `scan_credit_events` or `usage_events` rows.
 
 Test F, preview sandbox:
 
 1. Open `/preview/index.html` while logged out.
 2. Run Quick, Full, and Deep scans repeatedly.
-3. Confirm the overlay says preview/no credits and no `usage_events` rows are created.
+3. Confirm the overlay says preview/no credits and no `scan_credit_events` or `usage_events` rows are created.
 
 Test G, paid scan-type rules:
 
 1. Set a user to an active Starter subscription and confirm Deep returns `SCAN_TYPE_NOT_ALLOWED`.
 2. Set a user to an active Pro subscription and run two Deep scans successfully.
-3. Run a third Pro Deep scan in the same week and confirm `DEEP_SCAN_LIMIT_REACHED`.
+3. Run a third Pro Deep scan in the same week and confirm `PRO_DEEP_LIMIT_REACHED`.
 4. Set a user to an active Sprint subscription and confirm Deep is allowed while credits remain.
 
 ## Privacy Note
@@ -768,7 +841,7 @@ TODO before production: add explicit consent UI, encrypted storage, deletion/exp
 
 Authenticated backend scans read plan and credit state from the RoleCheck backend. The extension settings page displays that account status, but it does not let users change plan or credit balances from local storage.
 
-Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and `public.usage_events`.
+Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and immutable `public.scan_credit_events` when the migration is applied.
 
 Current backend scan plans are:
 
@@ -799,10 +872,33 @@ Before MVP testing, reload the unpacked extension and verify these states:
 
 Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. For local testing, open Extension Options and override the backend URL to `http://127.0.0.1:4173`.
 
+## Chrome Web Store Draft Checklist
+
+Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
+
+- Single purpose: "RoleCheck reviews job listings and helps signed-in users decide whether a role is worth applying to."
+- Privacy policy URL: `/site/privacy.html` on the production HTTPS domain.
+- Terms URL: `/site/terms.html`.
+- Contact/support URL: `/site/contact.html`.
+- Refund/cancellation URL: `/site/refund-cancellation.html`.
+- Security/trust URL: `/site/security.html` or `/site/trust-security.html`.
+- Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.
+- Icons: provide all Chrome Web Store required icon/promo sizes before submission.
+- Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
+- Permission justifications:
+  - `storage`: saves extension settings, backend URL, and local session metadata.
+  - `activeTab`: lets the user scan the current job page after clicking the extension.
+  - `scripting`: injects the overlay/content script into the active supported tab when requested.
+  - `contextMenus`: supports selected-text scan entry points.
+  - LinkedIn/Google job host permissions: read visible job listing text on supported job search pages.
+  - RoleCheck backend host permission: call authenticated account/scan APIs and receive the site auth bridge.
+
+Before submission, replace `https://rolecheck-five.vercel.app` with the final production domain if you move off the Vercel preview domain, then update `src/lib/shared.js`, `manifest.json`, `src/content/siteAuthBridge.js`, `ROLECHECK_ALLOWED_ORIGINS`, and Supabase redirect URLs together.
+
 ## Next Production Steps
 
 - When moving from `https://rolecheck-five.vercel.app` to a custom production domain, update `PRODUCTION_APP_URL` in `src/lib/shared.js`, add the exact domain to `manifest.json` `host_permissions`, and add the same exact origin to the `siteAuthBridge` content-script `matches`. Avoid broad host permissions unless Chrome Web Store review requires a different architecture.
 - Complete billing-portal subscription management and production account hardening.
-- Add a privacy policy and terms page.
+- Privacy, terms, refund/cancellation, contact, security, and extension download/help pages now exist as MVP draft pages; have them legally reviewed before public launch.
 - Replace mock salary heuristics with a real salary benchmark source.
 - Run Chrome Web Store permission review with narrow host permissions once the unpacked extension is stable.

@@ -412,8 +412,8 @@ function analysisFailureResponse(error, credits, cost) {
       cost
     };
   }
-  if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED"].includes(error.code) ||
-      ["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED"].includes(details.error)) {
+  if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(error.code) ||
+      ["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(details.error)) {
     return {
       ok: false,
       code: details.error || error.code,
@@ -519,23 +519,23 @@ function sanitizeProfileForSave(profile) {
 
 function scanAllowanceFromAccountStatus(accountStatus) {
   if (!accountStatus?.ok) return null;
-  const allowedCredits = accountStatus.weekly_credit_allowance ?? 0;
+  const allowedCredits = accountStatus.credit_allowance ?? accountStatus.weekly_credit_allowance ?? 0;
   const remainingCredits = accountStatus.credits_remaining ?? 0;
   const deepScansRemaining = accountStatus.deep_scans_remaining_if_applicable;
   return {
     ok: true,
     currentPlan: accountStatus.plan || "free",
-    emailConfirmed: true,
+    emailConfirmed: accountStatus.email_confirmed !== false,
     creditsUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     creditsAllowed: Number(allowedCredits),
     creditsRemaining: Number(remainingCredits),
-    creditWindow: accountStatus.plan === "free" ? "lifetime" : "week",
+    creditWindow: accountStatus.credit_window || (accountStatus.plan === "free" ? "lifetime" : "week"),
     subscriptionStatus: accountStatus.subscription_status || "none",
     allowedScanTypes: accountStatus.allowed_scan_types || [],
     deepScansUsed: deepScansRemaining === null || deepScansRemaining === undefined ? 0 : Math.max(0, 2 - Number(deepScansRemaining)),
     deepScansAllowed: deepScansRemaining === null || deepScansRemaining === undefined ? null : 2,
     deepScansRemaining: deepScansRemaining ?? null,
-    requiresConfirmedEmail: false,
+    requiresConfirmedEmail: Boolean(accountStatus.requires_confirmed_email),
     scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
     scansUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     scansAllowed: Number(allowedCredits),

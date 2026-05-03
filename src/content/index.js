@@ -272,7 +272,7 @@
     if (response.code === "SCAN_TYPE_NOT_ALLOWED") {
       return response.error || "This scan type is not included in your current plan.";
     }
-    if (response.code === "DEEP_SCAN_LIMIT_REACHED") {
+    if (response.code === "DEEP_SCAN_LIMIT_REACHED" || response.code === "PRO_DEEP_LIMIT_REACHED") {
       return response.error || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
     }
     if (response.loggedOut) return "Log in to scan this job.";
@@ -419,7 +419,7 @@
       const used = Number(usage.deepScansUsed || 0);
       if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
         return {
-          code: "DEEP_SCAN_LIMIT_REACHED",
+          code: "PRO_DEEP_LIMIT_REACHED",
           message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
           helpText: "Quick and Full + CV scans remain available if you have credits.",
           showPricing: true

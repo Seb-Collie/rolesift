@@ -168,7 +168,7 @@ function renderCreditStatus(accountStatus, auth, fallbackMessage = "") {
       : "Log in to view your real plan and credits.";
     return;
   }
-  const allowance = accountStatus.weekly_credit_allowance ?? "--";
+  const allowance = accountStatus.credit_allowance ?? accountStatus.weekly_credit_allowance ?? "--";
   const remaining = accountStatus.credits_remaining ?? "--";
   target.textContent = `${formatPlanName(accountStatus.plan)} plan · ${remaining} / ${allowance} credits · ${formatScanTypes(accountStatus.allowed_scan_types)}.`;
 }

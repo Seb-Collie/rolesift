@@ -79,6 +79,25 @@ async function getUserSubscription(userId, accessToken) {
 }
 
 async function getCreditUsage(userId, plan, accessToken) {
+  const usage = await getCreditUsageDetails(userId, plan, accessToken);
+  return usage.creditsUsed;
+}
+
+async function getCreditUsageDetails(userId, plan, accessToken) {
+  const normalizedPlan = normalizePlan(plan);
+  const ledgerUsage = await getCreditLedgerUsage(userId, normalizedPlan).catch((error) => {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return null;
+    throw error;
+  });
+  if (ledgerUsage) return ledgerUsage;
+
+  return {
+    creditsUsed: await getLegacyCreditUsage(userId, normalizedPlan, accessToken),
+    source: "usage_events_legacy"
+  };
+}
+
+async function getLegacyCreditUsage(userId, plan, accessToken) {
   const normalizedPlan = normalizePlan(plan);
   const query = new URLSearchParams({
     user_id: `eq.${userId}`,
@@ -97,9 +116,28 @@ async function getCreditUsage(userId, plan, accessToken) {
 }
 
 async function getDeepScanUsage(userId, plan, accessToken) {
-  const normalizedPlan = normalizePlan(plan);
-  if (!PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes("deep")) return 0;
+  const usage = await getDeepScanUsageDetails(userId, plan, accessToken);
+  return usage.deepScansUsed;
+}
 
+async function getDeepScanUsageDetails(userId, plan, accessToken) {
+  const normalizedPlan = normalizePlan(plan);
+  if (!PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes("deep")) {
+    return { deepScansUsed: 0, source: "not_applicable" };
+  }
+  const ledgerUsage = await getCreditLedgerDeepScanUsage(userId).catch((error) => {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return null;
+    throw error;
+  });
+  if (ledgerUsage) return ledgerUsage;
+
+  return {
+    deepScansUsed: await getLegacyDeepScanUsage(userId, accessToken),
+    source: "usage_events_legacy"
+  };
+}
+
+async function getLegacyDeepScanUsage(userId, accessToken) {
   const { start, end } = getCurrentWeekWindow();
   const query = new URLSearchParams({
     user_id: `eq.${userId}`,
@@ -120,10 +158,12 @@ async function getCreditAllowance(userOrId, accessToken) {
   const currentPlan = isActiveSubscription(subscription)
     ? normalizePlan(subscription.plan)
     : "free";
-  const [creditsUsed, deepScansUsed] = await Promise.all([
-    getCreditUsage(userId, currentPlan, accessToken),
-    getDeepScanUsage(userId, currentPlan, accessToken)
+  const [creditUsage, deepUsage] = await Promise.all([
+    getCreditUsageDetails(userId, currentPlan, accessToken),
+    getDeepScanUsageDetails(userId, currentPlan, accessToken)
   ]);
+  const creditsUsed = creditUsage.creditsUsed;
+  const deepScansUsed = deepUsage.deepScansUsed;
   const creditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
   const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
   const scanRules = PLAN_SCAN_RULES[currentPlan];
@@ -138,6 +178,7 @@ async function getCreditAllowance(userOrId, accessToken) {
     creditsAllowed,
     creditsRemaining,
     creditWindow: PLAN_LIMITS[currentPlan].window,
+    creditLedgerStatus: creditUsage.source,
     subscriptionStatus: subscription?.status || "none",
     scanCreditCosts: publicScanCreditCosts(),
     allowedScanTypes: publicAllowedScanTypes(scanRules.allowedScanTypes),
@@ -185,12 +226,12 @@ async function canRunScan(userOrId, accessToken, scanType = "full") {
       ...allowance,
       allowed: false,
       scanType: normalizedScanType,
-      scanCreditCost,
-      reason: "DEEP_SCAN_LIMIT_REACHED",
-      error: "DEEP_SCAN_LIMIT_REACHED",
-      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans."
-    });
-  }
+	      scanCreditCost,
+	      reason: "PRO_DEEP_LIMIT_REACHED",
+	      error: "PRO_DEEP_LIMIT_REACHED",
+	      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans."
+	    });
+	  }
 
   if (allowance.creditsAllowed === null) {
     return addLegacyAllowanceAliases({
@@ -224,6 +265,29 @@ async function canRunScan(userOrId, accessToken, scanType = "full") {
 async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = getScanCreditCost(normalizedScanType);
+  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId)
+    .catch((error) => {
+      if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
+      throw error;
+    });
+
+  if (!ledgerRecorded) {
+    return recordLegacySuccessfulScan(userId, accessToken, scanId, normalizedScanType, creditCost);
+  }
+
+  const rows = await supabaseRest(accessToken, "usage_events", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      user_id: userId,
+      event_type: `scan_completed_${normalizedScanType}`,
+      scan_id: null
+    }
+  });
+  return rows[0] || { credit_ledger_recorded: true };
+}
+
+async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalizedScanType, creditCost) {
   const payload = [{
     user_id: userId,
     event_type: `scan_completed_${normalizedScanType}`,
@@ -244,6 +308,73 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
     body: payload
   });
   return rows[0] || null;
+}
+
+async function getCreditLedgerUsage(userId, plan) {
+  const normalizedPlan = normalizePlan(plan);
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    event_type: "eq.scan_credit_debit",
+    select: "credits_delta",
+    limit: "10000"
+  });
+
+  if (PLAN_LIMITS[normalizedPlan].window === "week") {
+    const { start, end } = getCurrentWeekWindow();
+    query.set("created_at", `gte.${start}`);
+    query.append("created_at", `lt.${end}`);
+  }
+
+  const rows = await supabaseServiceRest(`scan_credit_events?${query.toString()}`);
+  return {
+    creditsUsed: rows.reduce((sum, row) => sum + Math.max(0, -Number(row.credits_delta || 0)), 0),
+    source: "scan_credit_events"
+  };
+}
+
+async function getCreditLedgerDeepScanUsage(userId) {
+  const { start, end } = getCurrentWeekWindow();
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    event_type: "eq.scan_completed",
+    scan_type: "eq.deep",
+    created_at: `gte.${start}`,
+    select: "id",
+    limit: "10000"
+  });
+  query.append("created_at", `lt.${end}`);
+
+  const rows = await supabaseServiceRest(`scan_credit_events?${query.toString()}`);
+  return {
+    deepScansUsed: rows.length,
+    source: "scan_credit_events"
+  };
+}
+
+async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null) {
+  await supabaseServiceRest("scan_credit_events", {
+    method: "POST",
+    prefer: "return=minimal",
+    body: [
+      {
+        user_id: userId,
+        event_type: "scan_completed",
+        scan_type: normalizedScanType,
+        credits_delta: 0,
+        scan_result_id: scanId || null,
+        source: "analyze-job"
+      },
+      {
+        user_id: userId,
+        event_type: "scan_credit_debit",
+        scan_type: normalizedScanType,
+        credits_delta: -Math.max(0, Number(creditCost || 0)),
+        scan_result_id: scanId || null,
+        source: "analyze-job"
+      }
+    ]
+  });
+  return true;
 }
 
 function checkScanRateLimit(userId) {
@@ -287,6 +418,49 @@ function getCurrentWeekWindow(now = new Date()) {
 async function supabaseRest(accessToken, path, options = {}) {
   const { rows } = await supabaseRestWithCount(accessToken, path, options);
   return rows;
+}
+
+async function supabaseServiceRest(path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!serviceRoleKey) {
+    const error = new Error("SUPABASE_SERVICE_ROLE_KEY is not configured for trusted ledger access.");
+    error.statusCode = 503;
+    error.code = "SERVICE_ROLE_UNAVAILABLE";
+    throw error;
+  }
+
+  const headers = {
+    "apikey": serviceRoleKey,
+    "Authorization": `Bearer ${serviceRoleKey}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await response.text();
+  const data = text ? parseJsonResponse(text) : null;
+
+  if (!response.ok) {
+    const error = new Error(safeDatabaseError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+
+  if (Array.isArray(data)) return data;
+  if (data === null) return [];
+  return [data];
 }
 
 async function supabaseRestWithCount(accessToken, path, options = {}) {
@@ -388,6 +562,10 @@ function isMissingTableError(error) {
     message.includes("does not exist") ||
     message.includes("not found") ||
     message.includes("schema cache");
+}
+
+function isServiceRoleUnavailable(error) {
+  return error?.code === "SERVICE_ROLE_UNAVAILABLE";
 }
 
 function normalizeScanType(scanType) {

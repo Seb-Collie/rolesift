@@ -292,7 +292,7 @@ function scanBlockInfo(scanType, accountStatus) {
 
   if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
     return {
-      code: "DEEP_SCAN_LIMIT_REACHED",
+      code: "PRO_DEEP_LIMIT_REACHED",
       message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
       helpText: "Quick and Full + CV scans remain available if you have credits.",
       showPricing: true
@@ -379,7 +379,7 @@ function isAllowedScanType(scanType, accountStatus) {
 }
 
 function requiresConfirmedEmail(accountStatus) {
-  return false;
+  return Boolean(accountStatus?.requires_confirmed_email) && accountStatus?.email_confirmed === false;
 }
 
 function isProDeepLimitReached(scanType, accountStatus) {
@@ -404,7 +404,7 @@ function creditsLeft(accountStatus) {
 }
 
 function creditAllowance(accountStatus) {
-  const value = accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
+  const value = accountStatus?.credit_allowance ?? accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
   if (value === null) return null;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? Math.max(0, numeric) : 0;
@@ -423,9 +423,9 @@ function allowanceFromAccountStatus(accountStatus) {
     creditWindow: creditWindowFromAccountStatus(accountStatus),
     subscriptionStatus: accountStatus.subscription_status || "none",
     scanCreditCosts: accountStatus.scan_costs || RoleCheckShared.SCAN_COSTS,
-    allowedScanTypes: accountStatus.allowed_scan_types || [],
-    emailConfirmed: true,
-    requiresConfirmedEmail: false,
+      allowedScanTypes: accountStatus.allowed_scan_types || [],
+    emailConfirmed: accountStatus.email_confirmed !== false,
+    requiresConfirmedEmail: Boolean(accountStatus.requires_confirmed_email),
     deepScansUsed: deepScanRemainingValue(accountStatus) === null ? 0 : Math.max(0, 2 - deepScanRemainingValue(accountStatus)),
     deepScansAllowed: deepScanRemainingValue(accountStatus) === null ? null : 2,
     deepScansRemaining: deepScanRemainingValue(accountStatus)
@@ -433,6 +433,7 @@ function allowanceFromAccountStatus(accountStatus) {
 }
 
 function creditWindowFromAccountStatus(accountStatus) {
+  if (accountStatus?.credit_window) return String(accountStatus.credit_window).toLowerCase();
   return normalizePlan(accountStatus?.plan) === "free" ? "lifetime" : "week";
 }
 

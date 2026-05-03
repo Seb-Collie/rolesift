@@ -126,7 +126,7 @@ function scanBlockStatus(allowance) {
   if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
   if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
   if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
-  if (allowance.reason === "DEEP_SCAN_LIMIT_REACHED") return 403;
+  if (allowance.reason === "PRO_DEEP_LIMIT_REACHED" || allowance.reason === "DEEP_SCAN_LIMIT_REACHED") return 403;
   return 402;
 }
 

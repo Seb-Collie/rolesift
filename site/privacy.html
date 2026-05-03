@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleCheck privacy policy covering CV data, job scans, AI processing, subscriptions, export, and deletion controls.">
+    <title>RoleCheck Privacy Policy</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body>
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span><strong>Privacy Policy</strong><small>MVP data handling</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main>
+      <section class="section">
+        <div class="section-head">
+          <span class="eyebrow">Privacy</span>
+          <h1>RoleCheck treats CV, profile, and job application data as sensitive.</h1>
+          <p>This policy is MVP draft copy and needs legal review before public launch. Do not paste passwords, bank details, national IDs, API keys, or other secrets into RoleCheck.</p>
+        </div>
+        <div class="dashboard-grid">
+          <article class="dashboard-card"><h2>Data you provide</h2><p>You choose what profile preferences, job listing text, and optional CV text to submit. Profile preferences may be saved to your account. Raw CV text is kept transient unless a separate consent, encryption, retention, and deletion flow is implemented.</p></article>
+          <article class="dashboard-card"><h2>Job scans and AI</h2><p>Authenticated backend scans may send job text, profile preferences, and optional CV text to the configured RoleCheck backend and AI provider for analysis. Scan result caching stores fingerprints and structured results, not raw CV or raw job text.</p></article>
+          <article class="dashboard-card"><h2>Accounts and payments</h2><p>Supabase handles account authentication and stores account/profile rows. Stripe handles subscription checkout and payment details. RoleCheck stores subscription status and plan identifiers, not card numbers.</p></article>
+          <article class="dashboard-card"><h2>Export and deletion</h2><p>Signed-in users can export RoleCheck data, delete scan history, and clear profile/preferences from Settings. Billing/credit ledger rows are preserved for allowance integrity unless a separate reviewed account-deletion process is implemented.</p></article>
+          <article class="dashboard-card"><h2>Sharing and sale</h2><p>RoleCheck does not sell user data. Production launch must clearly list all processors and subprocessors, including Supabase, Stripe, hosting, analytics if added, and the selected AI provider.</p></article>
+          <article class="dashboard-card"><h2>Chrome extension</h2><p>The extension uses local storage for settings and sends authenticated scan requests only to the configured RoleCheck backend. It must not contain server secrets or display the user's email in the popup.</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>MVP privacy policy</span>
+      <a href="/site/trust-security.html">Trust and Security</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/contact.html">Contact</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/site.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

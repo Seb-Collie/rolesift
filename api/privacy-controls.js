@@ -46,10 +46,10 @@ async function handleDeleteScanHistory(req, res) {
   try {
     const deleted = await deleteScanHistory(req);
     sendJson(res, 200, {
-      ok: true,
-      deleted,
-      message: "Scan history deleted where permitted by your Supabase RLS policies."
-    });
+	      ok: true,
+	      deleted,
+	      message: "Scan history deleted where permitted. Credit ledger records were preserved for allowance and billing integrity."
+	    });
   } catch (error) {
     sendPrivacyError(res, error, "DELETE_SCAN_HISTORY_ERROR", "Could not delete scan history.");
   }
