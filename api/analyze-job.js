@@ -70,8 +70,8 @@ async function handleAnalyzeJob(req, res) {
     const status = Number(error.statusCode || 500);
     sendJson(res, status, {
       ok: false,
-      error: status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED",
-      message: status >= 500 ? "Analysis service error." : error.message
+      error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED"),
+      message: safeErrorMessage(error, status)
     });
   }
 }
@@ -135,9 +135,7 @@ function scansRemaining(allowance) {
 }
 
 async function analyzeJobServerSide(input) {
-  if (!shouldUseOpenAI()) {
-    return buildPlaceholderAnalysis(input, "placeholder");
-  }
+  assertOpenAIConfigured();
 
   try {
     return await callOpenAIForAnalysis(input);
@@ -148,10 +146,20 @@ async function analyzeJobServerSide(input) {
   }
 }
 
-function shouldUseOpenAI() {
-  return process.env.ROLECHECK_USE_OPENAI === "true" &&
-    Boolean(process.env.OPENAI_API_KEY) &&
-    Boolean(process.env.OPENAI_MODEL);
+function assertOpenAIConfigured() {
+  if (process.env.ROLECHECK_USE_OPENAI !== "true") {
+    const error = new Error("AI analysis is disabled on this backend. Set ROLECHECK_USE_OPENAI=true server-side before running scans.");
+    error.statusCode = 503;
+    error.code = "AI_BACKEND_NOT_CONFIGURED";
+    throw error;
+  }
+
+  if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_MODEL) {
+    const error = new Error("AI backend is not configured. Set OPENAI_API_KEY and OPENAI_MODEL server-side before running scans.");
+    error.statusCode = 503;
+    error.code = "AI_BACKEND_NOT_CONFIGURED";
+    throw error;
+  }
 }
 
 async function callOpenAIForAnalysis(input) {
@@ -252,31 +260,32 @@ function parseJsonBody(rawBody) {
 }
 
 function validateAnalysisPayload(payload) {
-  const rawScanType = cleanText(payload.scanType || "full").toLowerCase();
+  const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const rawScanType = cleanText(body.scan_type || body.scanType || "full").toLowerCase();
   const scanType = normalizeScanType(rawScanType);
-  const jobDescription = cleanText(payload.jobDescription || payload.job?.description || payload.job?.rawText || "");
-  const cvText = cleanText(payload.cvText ?? payload.profile?.cvText ?? "");
+  const jobDescription = cleanText(body.job_text || body.jobDescription || body.job?.description || body.job?.rawText || "");
+  const cvText = cleanText(body.cv_text ?? body.cvText ?? body.profile?.cvText ?? "");
 
   if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
-    const error = new Error("scanType must be one of: quick, full, full_cv, or deep.");
+    const error = new Error("scan_type must be one of: quick, full_cv, full, or deep.");
     error.statusCode = 400;
     throw error;
   }
 
   if (jobDescription.length < 40) {
-    const error = new Error("jobDescription must be at least 40 characters.");
+    const error = new Error("job_text must be at least 40 characters.");
     error.statusCode = 400;
     throw error;
   }
 
   if (jobDescription.length > MAX_JOB_DESCRIPTION_CHARS) {
-    const error = new Error(`jobDescription must be ${MAX_JOB_DESCRIPTION_CHARS} characters or fewer.`);
+    const error = new Error(`job_text must be ${MAX_JOB_DESCRIPTION_CHARS} characters or fewer.`);
     error.statusCode = 413;
     throw error;
   }
 
   if (cvText && cvText.length > MAX_CV_TEXT_CHARS) {
-    const error = new Error(`cvText must be ${MAX_CV_TEXT_CHARS} characters or fewer.`);
+    const error = new Error(`cv_text must be ${MAX_CV_TEXT_CHARS} characters or fewer.`);
     error.statusCode = 413;
     throw error;
   }
@@ -286,8 +295,8 @@ function validateAnalysisPayload(payload) {
     scanCreditCost: getScanCreditCost(scanType),
     jobDescription,
     cvText,
-    jobMetadata: sanitizeRecord(payload.jobMetadata || {}),
-    preferences: sanitizeRecord(payload.preferences || {})
+    jobMetadata: sanitizeRecord(body.jobMetadata || {}),
+    preferences: sanitizeRecord(body.preferences || {})
   };
 }
 
@@ -480,6 +489,12 @@ function analysisShape() {
 function sendJson(res, statusCode, payload) {
   res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
   res.end(JSON.stringify(payload));
+}
+
+function safeErrorMessage(error, status) {
+  if (error.code === "AI_BACKEND_NOT_CONFIGURED") return error.message;
+  if (status >= 500) return "Analysis service error.";
+  return error.message;
 }
 
 function allowedCorsOrigin(origin) {

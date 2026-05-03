@@ -85,12 +85,12 @@
       Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
       Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
     ].filter(Boolean).join("\n"));
-    const shouldSendCv = ["full", "deep"].includes(scanType);
+    const shouldSendCv = ["full", "full_cv", "deep"].includes(scanType);
 
     return {
-      jobDescription,
-      cvText: shouldSendCv ? root.RoleCheckShared.cleanText(profile.cvText || "") : "",
-      scanType,
+      job_text: jobDescription,
+      cv_text: shouldSendCv ? root.RoleCheckShared.cleanText(profile.cvText || "") : "",
+      scan_type: scanType,
       jobMetadata: {
         title: root.RoleCheckShared.cleanText(job.title || ""),
         company: root.RoleCheckShared.cleanText(job.company || ""),
@@ -127,6 +127,7 @@
     if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
     if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
     if (data?.error === "DEEP_SCAN_LIMIT_REACHED") return data.message || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
+    if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
     if (status === 401) return "Log in to RoleCheck before running backend scans.";
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }

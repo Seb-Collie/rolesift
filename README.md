@@ -456,9 +456,9 @@ Payload sent by the extension:
 
 ```json
 {
-  "jobDescription": "Clean job listing text...",
-  "cvText": "Optional CV/profile text for full and deep scans...",
-  "scanType": "quick",
+  "job_text": "Clean job listing text...",
+  "cv_text": "Optional CV/profile text for full and deep scans...",
+  "scan_type": "quick",
   "jobMetadata": {
     "title": "Frontend Engineer",
     "company": "Example Ltd",
@@ -521,10 +521,10 @@ Expected response shape:
 - The local API-capable dev server lives at `server.js`.
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
-- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
+- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. If any of these are missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
-- Before parsing scan input or calling OpenAI, `/api/analyze-job` checks scan allowance through `api/scan-access.js`.
+- Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
 - `/api/scan-allowance` returns the authenticated user's current server-side allowance for extension UI display.
 - Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
 - Server scan limits are:
@@ -536,7 +536,7 @@ Expected response shape:
 - Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
 - Successful backend scans insert one `scan_completed_<type>` event plus one `scan_credit_used` event per credit consumed.
-- Credit usage is inserted only after a successful placeholder/model analysis result.
+- Credit usage is inserted only after a successful model analysis result.
 - Blocked requests, invalid input, unauthenticated requests, rate-limited requests, and failed model calls do not insert usage events.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
 - Free users must confirm their email before using free scans.
@@ -545,8 +545,8 @@ Expected response shape:
 - Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week.
 - Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
-- If the model path is not fully configured, `/api/analyze-job` returns structured placeholder JSON with `analysisSource: "placeholder"`.
-- The route validates `jobDescription`, `cvText`, and `scanType`.
+- If the model path is not fully configured, `/api/analyze-job` returns `503` with `error = "AI_BACKEND_NOT_CONFIGURED"` and does not consume credits.
+- The route validates `job_text`, `cv_text`, and `scan_type`. Older camelCase client fields are still accepted for backwards compatibility.
 - The route does not log job descriptions or CV text.
 - Production should set `ROLECHECK_ALLOWED_ORIGINS` to trusted origins only.
 - Extension signup/login/logout goes through backend auth proxy routes under `/api/auth/*`, using the Supabase anon key server-side only.
@@ -571,27 +571,27 @@ Log in through:
 http://127.0.0.1:4173/site/login.html
 ```
 
-For direct API testing, first obtain a Supabase access token through your normal local login flow or your own Supabase test tooling. Then send a placeholder analysis request with the token:
+For direct API testing, first obtain a Supabase access token through your normal local login flow or your own Supabase test tooling. Then send an analysis request with the token:
 
 ```bash
 curl -s http://127.0.0.1:4173/api/analyze-job \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_SUPABASE_ACCESS_TOKEN" \
   -d '{
-    "jobDescription": "Frontend Engineer role in London. Responsibilities include building accessible React interfaces, working with product teams, testing features, and maintaining design system components. Salary GBP 45000 - 55000. Full-time hybrid role.",
-    "cvText": "Graduate developer with React, JavaScript, testing, and accessibility experience.",
-    "scanType": "full"
+    "job_text": "Frontend Engineer role in London. Responsibilities include building accessible React interfaces, working with product teams, testing features, and maintaining design system components. Salary GBP 45000 - 55000. Full-time hybrid role.",
+    "cv_text": "Graduate developer with React, JavaScript, testing, and accessibility experience.",
+    "scan_type": "full_cv"
   }'
 ```
 
-You should receive RoleCheck-shaped JSON with `analysisSource` set to `placeholder` unless model-backed analysis is enabled server-side.
+You should receive RoleCheck-shaped JSON when model-backed analysis is enabled server-side. If `ROLECHECK_USE_OPENAI`, `OPENAI_API_KEY`, or `OPENAI_MODEL` is missing, the route returns `AI_BACKEND_NOT_CONFIGURED` and does not consume credits.
 
 An unauthenticated request should return `401`:
 
 ```bash
 curl -i http://127.0.0.1:4173/api/analyze-job \
   -H "Content-Type: application/json" \
-  -d '{"jobDescription":"This should be blocked before body parsing because no Authorization header is present.","scanType":"quick"}'
+  -d '{"job_text":"This should be blocked before body parsing because no Authorization header is present.","scan_type":"quick"}'
 ```
 
 ### Manual Scan-Limit Test Plan
@@ -621,7 +621,7 @@ Test B2, free user restrictions:
 
 Test C, failed scan does not consume usage:
 
-1. Send an authenticated request with an empty or very short `jobDescription`.
+1. Send an authenticated request with an empty or very short `job_text`.
 2. Confirm the request is rejected.
 3. Confirm no new `scan_completed` event is inserted.
 
