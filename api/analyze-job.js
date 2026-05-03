@@ -1,7 +1,24 @@
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MAX_CV_TEXT_CHARS = 45_000;
+const DEFAULT_OPENAI_TIMEOUT_MS = 8_000;
+const MIN_OPENAI_TIMEOUT_MS = 3_000;
+const MAX_OPENAI_TIMEOUT_MS = 25_000;
 const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
+const SAFE_SERVER_ERROR_CODES = new Set([
+  "AI_BACKEND_NOT_CONFIGURED",
+  "OPENAI_AUTH_FAILED",
+  "OPENAI_MODEL_NOT_FOUND",
+  "OPENAI_RATE_LIMITED",
+  "OPENAI_REQUEST_REJECTED",
+  "OPENAI_PROVIDER_UNAVAILABLE",
+  "OPENAI_PROVIDER_ERROR",
+  "OPENAI_TIMEOUT",
+  "OPENAI_NETWORK_ERROR",
+  "OPENAI_BAD_RESPONSE",
+  "OPENAI_EMPTY_RESPONSE",
+  "OPENAI_INVALID_JSON"
+]);
 const {
   canRunScan,
   checkScanRateLimit,
@@ -68,11 +85,14 @@ async function handleAnalyzeJob(req, res) {
     });
   } catch (error) {
     const status = Number(error.statusCode || 500);
-    sendJson(res, status, {
+    const payload = {
       ok: false,
       error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED"),
       message: safeErrorMessage(error, status)
-    });
+    };
+    if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
+    if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
+    sendJson(res, status, payload);
   }
 }
 
@@ -139,10 +159,9 @@ async function analyzeJobServerSide(input) {
 
   try {
     return await callOpenAIForAnalysis(input);
-  } catch {
-    const error = new Error("AI provider failed.");
-    error.statusCode = 502;
-    throw error;
+  } catch (error) {
+    if (error.code || error.statusCode) throw error;
+    throw createOpenAIError("OPENAI_PROVIDER_ERROR", "OpenAI analysis failed before returning a usable response.");
   }
 }
 
@@ -164,12 +183,29 @@ function assertOpenAIConfigured() {
 
 async function callOpenAIForAnalysis(input) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), openAITimeoutMs());
 
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
+    const response = await sendOpenAIRequest(input, controller.signal);
+
+    if (!response.ok) {
+      throw await openAIHttpError(response);
+    }
+
+    const data = await readOpenAIJson(response);
+    const text = extractResponseText(data);
+    const parsed = parseModelJson(text);
+    return normalizeAnalysisResult(parsed, "openai");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function sendOpenAIRequest(input, signal) {
+  try {
+    return await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
-      signal: controller.signal,
+      signal,
       headers: {
         "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
         "Content-Type": "application/json"
@@ -188,19 +224,43 @@ async function callOpenAIForAnalysis(input) {
         ]
       })
     });
-
-    if (!response.ok) {
-      const error = new Error("OpenAI request failed.");
-      error.statusCode = 502;
-      throw error;
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw createOpenAIError("OPENAI_TIMEOUT", "OpenAI analysis timed out before a usable response was returned.");
     }
+    throw createOpenAIError("OPENAI_NETWORK_ERROR", "OpenAI analysis could not be reached from the backend.");
+  }
+}
 
-    const data = await response.json();
-    const text = extractResponseText(data);
-    const parsed = JSON.parse(text);
-    return normalizeAnalysisResult(parsed, "openai");
-  } finally {
-    clearTimeout(timeout);
+async function openAIHttpError(response) {
+  const data = await response.json().catch(() => null);
+  const providerErrorType = sanitizeProviderErrorType(
+    data?.error?.code ||
+    data?.error?.type ||
+    data?.type ||
+    ""
+  );
+  const code = classifyOpenAIStatus(response.status, providerErrorType);
+  return createOpenAIError(code, openAIStatusMessage(code, response.status), response.status, providerErrorType);
+}
+
+async function readOpenAIJson(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw createOpenAIError("OPENAI_TIMEOUT", "OpenAI analysis timed out before a usable response was returned.");
+    }
+    throw createOpenAIError("OPENAI_BAD_RESPONSE", "OpenAI returned a response the backend could not parse.");
+  }
+}
+
+function parseModelJson(text) {
+  const candidate = extractJsonCandidate(text);
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    throw createOpenAIError("OPENAI_INVALID_JSON", "OpenAI returned analysis text that was not valid RoleCheck JSON.");
   }
 }
 
@@ -225,7 +285,9 @@ function extractResponseText(data) {
     }
   }
   const text = parts.join("\n").trim();
-  if (!text) throw new Error("Empty model response.");
+  if (!text) {
+    throw createOpenAIError("OPENAI_EMPTY_RESPONSE", "OpenAI returned an empty analysis response.");
+  }
   return text;
 }
 
@@ -275,6 +337,7 @@ function validateAnalysisPayload(payload) {
   if (jobDescription.length < 40) {
     const error = new Error("job_text must be at least 40 characters.");
     error.statusCode = 400;
+    error.code = "NO_JOB_TEXT";
     throw error;
   }
 
@@ -492,9 +555,65 @@ function sendJson(res, statusCode, payload) {
 }
 
 function safeErrorMessage(error, status) {
-  if (error.code === "AI_BACKEND_NOT_CONFIGURED") return error.message;
+  if (SAFE_SERVER_ERROR_CODES.has(error.code)) return error.message;
   if (status >= 500) return "Analysis service error.";
   return error.message;
+}
+
+function createOpenAIError(code, message, providerStatus, providerErrorType) {
+  const error = new Error(message);
+  error.statusCode = 502;
+  error.code = code;
+  if (Number.isInteger(providerStatus)) error.providerStatus = providerStatus;
+  if (providerErrorType) error.providerErrorType = providerErrorType;
+  return error;
+}
+
+function classifyOpenAIStatus(status, providerErrorType = "") {
+  if (status === 401 || status === 403) return "OPENAI_AUTH_FAILED";
+  if (status === 404 || providerErrorType === "model_not_found") return "OPENAI_MODEL_NOT_FOUND";
+  if (status === 429) return "OPENAI_RATE_LIMITED";
+  if (status >= 500) return "OPENAI_PROVIDER_UNAVAILABLE";
+  if (status >= 400) return "OPENAI_REQUEST_REJECTED";
+  return "OPENAI_PROVIDER_ERROR";
+}
+
+function openAIStatusMessage(code, status) {
+  return {
+    OPENAI_AUTH_FAILED: "OpenAI rejected the server credentials or model access. Check OPENAI_API_KEY server-side.",
+    OPENAI_MODEL_NOT_FOUND: "OpenAI could not find or access the configured OPENAI_MODEL.",
+    OPENAI_RATE_LIMITED: "OpenAI rate-limited the backend request. Try again shortly.",
+    OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request.",
+    OPENAI_PROVIDER_UNAVAILABLE: "OpenAI returned a temporary provider error.",
+    OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response."
+  }[code] || `OpenAI request failed with provider status ${status}.`;
+}
+
+function sanitizeProviderErrorType(value) {
+  const cleanValue = String(value || "").trim();
+  return /^[a-zA-Z0-9_.-]{1,80}$/.test(cleanValue) ? cleanValue : "";
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("aborted");
+}
+
+function openAITimeoutMs() {
+  const configured = Number(process.env.OPENAI_TIMEOUT_MS || DEFAULT_OPENAI_TIMEOUT_MS);
+  if (!Number.isFinite(configured)) return DEFAULT_OPENAI_TIMEOUT_MS;
+  return Math.max(MIN_OPENAI_TIMEOUT_MS, Math.min(MAX_OPENAI_TIMEOUT_MS, Math.round(configured)));
+}
+
+function extractJsonCandidate(text) {
+  const cleanTextValue = cleanText(text);
+  const fenced = cleanTextValue.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) return fenced[1].trim();
+  const firstBrace = cleanTextValue.indexOf("{");
+  const lastBrace = cleanTextValue.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return cleanTextValue.slice(firstBrace, lastBrace + 1).trim();
+  }
+  return cleanTextValue;
 }
 
 function allowedCorsOrigin(origin) {

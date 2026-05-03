@@ -217,7 +217,10 @@ function logStartupEnvStatus() {
     supabasePublicConfigIssue: supabaseConfig.configured ? "" : supabaseConfig.configError,
     supabasePublicConfigWarning: supabaseConfig.configWarning || "",
     optionalServerOnly: {
-      SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY)
+      SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      ROLECHECK_USE_OPENAI: process.env.ROLECHECK_USE_OPENAI === "true",
+      OPENAI_API_KEY: Boolean(process.env.OPENAI_API_KEY),
+      OPENAI_MODEL: Boolean(process.env.OPENAI_MODEL)
     }
   };
   console.log(`RoleCheck env status ${JSON.stringify(status)}`);

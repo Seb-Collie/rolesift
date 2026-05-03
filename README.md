@@ -267,6 +267,9 @@ STRIPE_WEBHOOK_SECRET=...
 STRIPE_STARTER_PRICE_ID=price_...
 STRIPE_PRO_PRICE_ID=price_...
 STRIPE_SPRINT_PRICE_ID=price_...
+ROLECHECK_USE_OPENAI=true
+OPENAI_API_KEY=...
+OPENAI_MODEL=...
 ```
 
 Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:
@@ -276,6 +279,12 @@ ROLECHECK_CHECKOUT_SUCCESS_URL
 ROLECHECK_CHECKOUT_CANCEL_URL
 STRIPE_SUCCESS_URL
 STRIPE_CANCEL_URL
+```
+
+Optional AI timeout override:
+
+```text
+OPENAI_TIMEOUT_MS=8000
 ```
 
 Do not set any production/Vercel checkout or auth redirect URL to `localhost` or `127.0.0.1`.
@@ -522,6 +531,7 @@ Expected response shape:
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
 - Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. If any of these are missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
+- OpenAI provider failures return safe non-secret error codes such as `OPENAI_AUTH_FAILED`, `OPENAI_MODEL_NOT_FOUND`, `OPENAI_RATE_LIMITED`, `OPENAI_TIMEOUT`, or `OPENAI_INVALID_JSON`.
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
@@ -546,6 +556,7 @@ Expected response shape:
 - Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - If the model path is not fully configured, `/api/analyze-job` returns `503` with `error = "AI_BACKEND_NOT_CONFIGURED"` and does not consume credits.
+- If `job_text` is missing or too short, `/api/analyze-job` returns `400` with `error = "NO_JOB_TEXT"` and does not consume credits.
 - The route validates `job_text`, `cv_text`, and `scan_type`. Older camelCase client fields are still accepted for backwards compatibility.
 - The route does not log job descriptions or CV text.
 - Production should set `ROLECHECK_ALLOWED_ORIGINS` to trusted origins only.
