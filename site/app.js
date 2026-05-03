@@ -943,7 +943,7 @@
   async function initLogin() {
     initLoginModeToggle();
 
-    const loginForm = document.getElementById("mockLoginForm");
+    const loginForm = document.getElementById("rolecheckLoginForm");
     if (loginForm) {
       loginForm.addEventListener("submit", async (event) => {
         event.preventDefault();

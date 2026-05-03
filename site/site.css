@@ -1250,6 +1250,22 @@ footer {
   line-height: 1.55;
 }
 
+.auth-safety-note {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  padding: 12px;
+  color: #166534;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.auth-safety-note strong {
+  color: #14532d;
+}
+
 .auth-form,
 .inline-login,
 .plan-editor {

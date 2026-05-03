@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Create a RoleCheck account with an email and a new RoleCheck-only password.">
     <title>Create RoleCheck Account</title>
-    <link rel="stylesheet" href="site.css">
+    <link rel="stylesheet" href="/site/site.css">
   </head>
   <body class="setup-page">
     <header class="top-nav">
@@ -23,14 +24,18 @@
         <div>
           <span class="eyebrow">New account</span>
           <h1>Create your RoleCheck account.</h1>
-          <p>Use an email you can access. If email confirmation is enabled in Supabase, you must confirm before continuing to setup or backend scans.</p>
+          <p>Use an email you can access and create a password for RoleCheck only. If email confirmation is enabled in Supabase, you must confirm before continuing to setup or backend scans.</p>
         </div>
-        <form id="createAccountForm" class="auth-form">
+        <div class="auth-safety-note" id="rolecheckSignupSafety">
+          <strong>Create a unique RoleCheck password.</strong>
+          <span>Do not reuse passwords from Google, LinkedIn, your university, your bank, or job boards.</span>
+        </div>
+        <form id="createAccountForm" class="auth-form" aria-describedby="rolecheckSignupSafety">
           <label>Email
-            <input id="signupEmail" type="email" autocomplete="email" required placeholder="student@example.com">
+            <input id="signupEmail" name="email" type="email" autocomplete="username" required placeholder="student@example.com">
           </label>
-          <label>Password
-            <input id="signupPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
+          <label>New RoleCheck password
+            <input id="signupPassword" name="new-password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
           </label>
           <button type="submit" id="createAccountButton">Create account</button>
         </form>
@@ -40,7 +45,18 @@
       </section>
     </main>
 
-    <script src="supabase-client.js"></script>
-    <script src="app.js"></script>
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/app.js"></script>
   </body>
 </html>
