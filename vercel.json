@@ -11,6 +11,7 @@
     { "src": "site/**", "use": "@vercel/static" },
     { "src": "preview/**", "use": "@vercel/static" },
     { "src": "src/**", "use": "@vercel/static" },
+    { "src": "favicon.svg", "use": "@vercel/static" },
     { "src": "index.html", "use": "@vercel/static" },
     { "src": "manifest.json", "use": "@vercel/static" }
   ],
@@ -20,6 +21,7 @@
     { "src": "/site/(.*)", "dest": "/site/$1" },
     { "src": "/preview/(.*)", "dest": "/preview/$1" },
     { "src": "/src/(.*)", "dest": "/src/$1" },
+    { "src": "/favicon.svg", "dest": "/favicon.svg" },
     { "src": "/manifest.json", "dest": "/manifest.json" },
     { "src": "/index.html", "dest": "/index.html" }
   ]

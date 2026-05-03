@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleCheck contact and support page for the local product prototype.">
+    <meta name="description" content="RoleCheck contact and support information for account, billing, security, and extension issues.">
     <title>RoleCheck Contact and Support</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
@@ -11,7 +11,7 @@
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
-        <span><strong>Contact and Support</strong><small>Prototype support route</small></span>
+        <span><strong>Contact and Support</strong><small>Support route</small></span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
     </header>
@@ -21,23 +21,26 @@
         <div class="section-head">
           <span class="eyebrow">Support</span>
           <h1>Need help with RoleCheck?</h1>
-          <p>This prototype does not yet have a production support inbox. Before launch, add a monitored email address, help desk, or contact form.</p>
+          <p>Use this route for account, payment, security, and extension support during private MVP testing. Do not include passwords, card numbers, API keys, or national ID numbers in support messages.</p>
         </div>
         <div class="value-grid">
           <article><strong>Account access</strong><p>Check Supabase email confirmation and login settings first if account creation or login fails.</p></article>
           <article><strong>Extension connection</strong><p>Open Extension Options, confirm the backend URL, then log in on the RoleCheck site and reload the extension.</p></article>
-          <article><strong>Payments</strong><p>Stripe is in sandbox mode for this prototype. Do not use live cards until live billing is intentionally enabled.</p></article>
-          <article><strong>Security concern</strong><p>Do not paste secrets into support messages. Production support should define a secure reporting channel.</p></article>
+          <article><strong>Payments</strong><p>Stripe handles checkout and card details. For billing questions, include your RoleCheck account email but never card numbers.</p></article>
+          <article><strong>Security concern</strong><p>Report suspicious behavior, unexpected redirects, or extension permission concerns without including secrets.</p></article>
         </div>
       </section>
     </main>
 
     <footer>
       <strong>RoleCheck</strong>
-      <span>Prototype support</span>
-      <a href="/site/privacy.html">Privacy Policy</a>
-      <a href="/site/trust-security.html">Trust and Security</a>
-      <a href="/site/extension-options.html">Extension Options</a>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
     </footer>
 
     <script src="/site/supabase-client.js"></script>

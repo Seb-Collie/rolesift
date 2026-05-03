@@ -42,7 +42,7 @@
           <div class="hero-actions">
             <a class="button primary" href="/site/login.html">Start a protected demo</a>
             <a class="button secondary" href="/site/pricing.html">View pricing</a>
-            <a class="button secondary" href="/site/download-extension.html">Download Extension</a>
+            <a class="button secondary" href="/site/download-extension.html">Extension setup</a>
           </div>
           <div class="badges">
             <span>Graduate schemes</span>
@@ -152,28 +152,26 @@
       <section class="section checklist">
         <div class="section-head">
           <h2>Privacy note</h2>
-          <p>RoleCheck handles sensitive CV and application data. This public prototype uses mock/local data; a production launch needs proper auth, secure backend storage, and a clear privacy policy.</p>
+          <p>RoleCheck handles sensitive CV and application data. RoleCheck is in private MVP testing and uses secure account, payment, and backend controls for authenticated scans. Do not paste passwords, banking details, national ID numbers, API keys, or other secrets.</p>
         </div>
         <div class="check-grid">
-          <label><input type="checkbox"> Local mock scans do not send CV data anywhere.</label>
-          <label><input type="checkbox"> Real backend scans may send profile and CV fields to the configured backend.</label>
-          <label><input type="checkbox"> Users should be able to delete CV and job-history data in production.</label>
-          <label><input type="checkbox"> Account, billing, and dashboard data must be protected server-side before launch.</label>
+          <label><input type="checkbox"> Preview scans use fixed demo analysis and do not spend credits.</label>
+          <label><input type="checkbox"> Authenticated backend scans may process job text and optional CV fields through the RoleCheck backend.</label>
+          <label><input type="checkbox"> Users can export account data and delete scan/profile history from Settings.</label>
+          <label><input type="checkbox"> Stripe handles payments and Supabase handles account authentication.</label>
         </div>
       </section>
     </main>
 
     <footer>
       <strong>RoleCheck</strong>
-      <span>Graduate job-fit scanner · local product prototype</span>
-      <a href="/site/login.html">Log in</a>
-      <a href="/preview/index.html">Live preview</a>
-      <a href="/site/pricing.html">Pricing</a>
-      <a href="/site/download-extension.html">Download Extension</a>
-      <a href="/site/setup.html">Setup</a>
-      <a href="/site/privacy.html">Privacy Policy</a>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
       <a href="/site/terms.html">Terms</a>
-      <a href="/site/contact.html">Contact</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
     </footer>
 
     <script src="/site/supabase-client.js"></script>

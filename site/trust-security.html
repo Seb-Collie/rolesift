@@ -24,24 +24,25 @@
           <p>You control what job text, profile preferences, and CV text you submit. Do not paste passwords, API keys, banking details, national ID numbers, or other secrets into RoleCheck.</p>
         </div>
         <div class="dashboard-grid">
-          <article class="dashboard-card"><h2>CV and job data</h2><p>Local prototype setup saves drafts in browser storage. Authenticated backend scans may send job and optional CV text to the configured RoleCheck backend for analysis.</p></article>
+          <article class="dashboard-card"><h2>CV and job data</h2><p>Profile setup saves preferences to your account where supported. Authenticated backend scans may send job text and optional CV text to the configured RoleCheck backend for analysis.</p></article>
           <article class="dashboard-card"><h2>Account authentication</h2><p>Supabase handles account signup, login, email confirmation, and authenticated API tokens. Service role keys never run in browser or extension code.</p></article>
           <article class="dashboard-card"><h2>Payments</h2><p>Stripe handles subscription checkout and payment details. RoleCheck stores plan/subscription state, not card numbers.</p></article>
-          <article class="dashboard-card"><h2>User control</h2><p>Production needs deletion/export controls and encrypted storage before storing sensitive CV or scan-history data at scale.</p></article>
+          <article class="dashboard-card"><h2>User control</h2><p>Signed-in users can export account data, delete scan history, and clear profile/preferences from Settings. Raw CV storage should remain gated behind explicit consent, encryption, retention, and deletion controls.</p></article>
           <article class="dashboard-card"><h2>Extension permissions</h2><p>The extension requests storage, active tab, context menu, scripting, and supported host access so it can open overlays and scan selected job pages.</p></article>
-          <article class="dashboard-card"><h2>Support route</h2><p>Use the Contact/Support page for prototype support notes. A monitored production email or help desk should be added before launch.</p></article>
+          <article class="dashboard-card"><h2>Support route</h2><p>Use the Contact/Support page for account, payment, extension, and security reports during private MVP testing.</p></article>
         </div>
       </section>
     </main>
 
     <footer>
       <strong>RoleCheck</strong>
-      <span>Trust notes for the prototype</span>
-      <a href="settings.html">Settings</a>
-      <a href="download-extension.html">Download Extension</a>
-      <a href="/site/privacy.html">Privacy Policy</a>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
       <a href="/site/terms.html">Terms</a>
-      <a href="/site/contact.html">Contact</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
     </footer>
 
     <script src="supabase-client.js"></script>

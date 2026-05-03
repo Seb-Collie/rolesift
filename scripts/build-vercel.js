@@ -6,6 +6,7 @@ const outputDir = path.join(rootDir, "public");
 
 const entries = [
   "index.html",
+  "favicon.svg",
   "manifest.json",
   "site",
   "preview",

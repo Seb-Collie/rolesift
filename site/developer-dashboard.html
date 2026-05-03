@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>RoleCheck Developer Dashboard</title>
+    <meta name="robots" content="noindex, nofollow">
+    <title>RoleCheck Internal Area</title>
     <link rel="stylesheet" href="site.css">
   </head>
   <body class="dashboard-page">
@@ -11,14 +12,24 @@
       <a class="brand" href="index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
         <span>
-          <strong>Developer Dashboard</strong>
-          <small>Preview build controls</small>
+          <strong>RoleCheck Internal Area</strong>
+          <small>Restricted</small>
         </span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
     </header>
-    <main id="developerDashboard" class="dashboard-shell"></main>
-    <script src="supabase-client.js"></script>
-    <script src="app.js"></script>
+    <main class="dashboard-shell">
+      <section class="dashboard-hero">
+        <div>
+          <span class="eyebrow">Restricted</span>
+          <h1>Internal developer dashboards are not available on the public site.</h1>
+          <p>RoleCheck private MVP testing uses the student dashboard and extension setup pages. Internal metrics, pricing assumptions, and test controls must be protected by server-side authorization before being exposed.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="button primary" href="index.html">Return home</a>
+          <a class="button secondary light" href="contact-support.html">Contact support</a>
+        </div>
+      </section>
+    </main>
   </body>
 </html>

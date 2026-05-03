@@ -23,9 +23,9 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 - Static graduate-focused marketing website at `site/index.html`.
 - Supabase email/password login and signup page at `site/login.html`.
 - Student insights dashboard at `site/dashboard.html`.
-- Developer/admin preview dashboard at `site/developer-dashboard.html`.
+- Internal/admin dashboards are not exposed on the public site until server-side authorization is added.
 - Preview sandbox at `preview/index.html`.
-- Preview scans use fixed local/mock analyses and do not spend credits, scan allowance, or API calls.
+- Preview scans use fixed demo analyses and do not spend credits, scan allowance, or API calls.
 
 ## File Structure
 
@@ -282,9 +282,8 @@ The student login now uses Supabase Auth when served through the Node dev server
 - The student dashboard reads real authenticated account and scan data through `/api/dashboard-summary`. It uses RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` data where those migrations are present.
 - Authenticated dashboard responses return safe display summaries only. They do not return raw CV text or raw job descriptions.
 - Application planned/completed counts are not faked. They remain labelled as not tracked until a real application-tracking table and privacy flow exist.
-- Developer dashboard uses a separate prototype-only developer login panel from `site/login.html`, backed by easily changed local constants in `site/app.js`.
-- Once developer access is unlocked, protected prototype pages such as the live preview, setup page, and dashboard bypass the Supabase login prompt through a local `rolecheck_dev_session`.
-- Developer dashboard metrics and plan editing are mock/local only.
+- Public login pages do not expose developer credentials or internal dashboard controls.
+- Internal developer metrics and plan editing must stay behind server-side authorization before public exposure.
 
 Do not treat this as full production authorization yet. The RLS migration below must be applied before storing user data, and production still needs server-side encryption, audit logs, user-facing export/deletion controls, and a privacy policy before storing CV/profile/job application data.
 
@@ -512,10 +511,9 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 - Login page loads at `/site/login.html`.
 - A student can create an account from `/site/create-account.html` with Supabase email/password auth.
 - Confirmation waiting page loads at `/site/confirm-email.html`.
-- Download Extension page loads at `/site/download-extension.html`.
+- Extension setup page loads at `/site/download-extension.html`.
 - Student dashboard loads after Supabase login.
-- Developer dashboard unlocks from the developer access button on the login page.
-- After developer unlock, live preview and protected site pages open without another login prompt until logout/local storage reset.
+- Internal developer dashboards are intentionally unavailable on the public site.
 - Setup/profile page loads at `/site/setup.html`.
 - Extension sandbox loads at `/preview/index.html`.
 - RoleCheck pill opens in the sandbox.
@@ -579,7 +577,7 @@ CV text remains transient/local. It is not sent to `/api/profile-settings` and i
 
 These controls do not delete the Supabase Auth user and do not delete Stripe customer or subscription records. Stripe cancellation/portal handling should be implemented separately before public billing launch.
 
-## Download Extension Page
+## Extension Setup Page
 
 `/site/download-extension.html` explains the current unpacked Chrome extension install flow. RoleCheck is not presented as publicly available in the Chrome Web Store until that submission actually exists.
 
@@ -877,11 +875,11 @@ Packaged builds default to the deployed RoleCheck backend configured in `src/lib
 Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
 
 - Single purpose: "RoleCheck reviews job listings and helps signed-in users decide whether a role is worth applying to."
-- Privacy policy URL: `/site/privacy.html` on the production HTTPS domain.
+- Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
 - Terms URL: `/site/terms.html`.
-- Contact/support URL: `/site/contact.html`.
-- Refund/cancellation URL: `/site/refund-cancellation.html`.
-- Security/trust URL: `/site/security.html` or `/site/trust-security.html`.
+- Contact/support URL: `/site/contact-support.html`.
+- Refund/cancellation URL: `/site/cancellation-refund.html`.
+- Security/trust URL: `/site/trust-security.html`.
 - Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.
 - Icons: provide all Chrome Web Store required icon/promo sizes before submission.
 - Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
@@ -898,6 +896,26 @@ Before submission, replace `https://rolecheck-five.vercel.app` with the final pr
 ## Next Production Steps
 
 - When moving from `https://rolecheck-five.vercel.app` to a custom production domain, update `PRODUCTION_APP_URL` in `src/lib/shared.js`, add the exact domain to `manifest.json` `host_permissions`, and add the same exact origin to the `siteAuthBridge` content-script `matches`. Avoid broad host permissions unless Chrome Web Store review requires a different architecture.
+
+## Google Safe Browsing Review Checklist
+
+Before requesting a Safe Browsing or Search Console review:
+
+1. Verify the property in Google Search Console for the exact production origin.
+2. Open Search Console -> Security Issues and Manual Actions, then record the exact warning category.
+3. Confirm these routes return 200 on the deployed HTTPS domain:
+   - `/site/privacy-policy.html`
+   - `/site/terms.html`
+   - `/site/contact-support.html`
+   - `/site/cancellation-refund.html`
+   - `/site/trust-security.html`
+   - `/site/download-extension.html`
+4. Confirm login, signup, pricing, and extension setup pages include RoleCheck branding and legal/support links.
+5. Confirm public pages do not expose developer credentials, internal pricing assumptions, or public admin dashboards.
+6. Confirm extension wording says private tester/developer-mode setup until the Chrome Web Store listing is approved.
+7. Confirm no deployed public page links to `localhost`, `127.0.0.1`, or a broken legal route.
+8. Confirm no secrets, API keys, service-role keys, Stripe secrets, or reviewer/test tokens are present in screenshots, docs, client JavaScript, or HTML.
+9. Only request review after the fixes are deployed. Requesting review before the warning cause is fixed can delay resolution.
 - Complete billing-portal subscription management and production account hardening.
 - Privacy, terms, refund/cancellation, contact, security, and extension download/help pages now exist as MVP draft pages; have them legally reviewed before public launch.
 - Replace mock salary heuristics with a real salary benchmark source.

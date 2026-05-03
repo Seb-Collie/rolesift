@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
     <title>RoleCheck Internal Guide</title>
     <link rel="stylesheet" href="site.css">
   </head>
@@ -12,7 +13,7 @@
         <span class="brand-mark">R</span>
         <span>
           <strong>RoleCheck Guide</strong>
-          <small>Local test · Chrome Extension</small>
+          <small>Restricted internal notes</small>
         </span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
@@ -20,12 +21,12 @@
 
     <main class="guide-shell">
       <section class="guide-hero">
-        <h1>Internal guide moved</h1>
-        <p>Build notes, pricing assumptions, domain strategy, and prototype metrics now live behind the local preview sub-login.</p>
+        <h1>Internal guide unavailable on the public site</h1>
+        <p>Build notes, pricing assumptions, domain strategy, and internal metrics should stay behind server-side authorization. This public route is intentionally limited for trust and Safe Browsing review.</p>
         <div class="setup-actions">
           <a class="button primary" href="login.html">Go to login</a>
           <a class="button secondary" href="../preview/index.html">Open preview</a>
-          <a class="button secondary" href="../src/options/options.html">Open options</a>
+          <a class="button secondary" href="contact-support.html">Contact support</a>
         </div>
       </section>
 
@@ -33,7 +34,7 @@
         <article>
           <span>1</span>
           <h2>Public preview</h2>
-          <p>Use the preview page to see how the extension overlay behaves with mocked job listings.</p>
+          <p>Use the preview page to see how the extension overlay behaves with demo job listings.</p>
           <code>preview/index.html</code>
         </article>
         <article>
@@ -51,14 +52,14 @@
         <article>
           <span>4</span>
           <h2>Internal notes</h2>
-          <p>Use the developer access button on the login page to inspect prototype metrics and commercial assumptions.</p>
-          <code>site/login.html</code>
+          <p>Internal commercial assumptions and admin controls are not exposed from the public site.</p>
+          <code>server-side authorization required</code>
         </article>
       </section>
 
       <section class="setup-card">
         <h2>Privacy wording</h2>
-        <p>Local mock scans use browser storage and do not send CV text anywhere. Real backend scans may send job data and the profile/CV fields needed for analysis to the configured backend.</p>
+        <p>Preview scans use fixed demo analysis and do not spend credits. Authenticated backend scans may process job data and optional CV fields through the configured RoleCheck backend.</p>
       </section>
     </main>
     <script src="supabase-client.js"></script>

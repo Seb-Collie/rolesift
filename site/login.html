@@ -12,7 +12,7 @@
         <span class="brand-mark">R</span>
         <span>
           <strong>RoleCheck Login</strong>
-          <small>Local prototype auth</small>
+          <small>Secure account access</small>
         </span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
@@ -36,32 +36,9 @@
         </form>
         <p class="auth-switch">New to RoleCheck? <a href="create-account.html" id="signupButton">Create an account.</a></p>
         <p id="loginStatus" class="status-line"></p>
-        <p class="privacy-line">Production still needs deletion/export controls and reviewed legal pages before storing CV or job data at scale. See <a href="/site/privacy.html">Privacy Policy</a>, <a href="/site/terms.html">Terms</a>, and <a href="/site/contact.html">Contact</a>.</p>
-      </section>
-
-      <section class="login-panel developer-login-panel" id="developerLoginPanel" hidden>
-        <div>
-          <span class="eyebrow">Developer access</span>
-          <h1>Preview build controls.</h1>
-          <p>Prototype-only developer login for local dashboards and mock pricing controls. These details are intentionally easy to change before production.</p>
-        </div>
-        <form id="devLoginForm" class="auth-form">
-          <label>Developer name
-            <input id="devName" autocomplete="username" placeholder="Developer name">
-          </label>
-          <label>Developer password
-            <input id="devPassword" type="password" autocomplete="current-password" placeholder="Developer password">
-          </label>
-          <button type="submit">Unlock preview dashboard</button>
-          <button type="button" id="backToStudentLogin" class="secondary-control">Back to student login</button>
-        </form>
-        <p id="devLoginStatus" class="status-line"></p>
-        <div class="guide-links">
-          <a href="../src/options/options.html">Open extension options</a>
-        </div>
+        <p class="privacy-line">RoleCheck never asks for banking details, passwords for job sites, API keys, or national ID numbers. See <a href="/site/privacy-policy.html">Privacy Policy</a>, <a href="/site/terms.html">Terms</a>, and <a href="/site/contact-support.html">Contact</a>.</p>
       </section>
     </main>
-    <button class="developer-access-button" id="developerAccessButton" type="button">Developer access</button>
     <script src="supabase-client.js"></script>
     <script src="app.js"></script>
   </body>

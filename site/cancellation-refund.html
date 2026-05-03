@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Draft RoleCheck cancellation and refund policy.">
+    <meta name="description" content="RoleCheck cancellation and refund policy for private MVP subscription testing.">
     <title>RoleCheck Cancellation and Refund Policy</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
@@ -11,7 +11,7 @@
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
         <span class="brand-mark">R</span>
-        <span><strong>Cancellation and Refunds</strong><small>Draft prototype policy</small></span>
+        <span><strong>Cancellation and Refunds</strong><small>Private MVP policy</small></span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
     </header>
@@ -19,25 +19,28 @@
     <main>
       <section class="section">
         <div class="section-head">
-          <span class="eyebrow">Draft policy</span>
-          <h1>Subscriptions are still in test mode for this prototype.</h1>
-          <p>Stripe checkout is currently configured for sandbox testing. This policy copy must be reviewed before live payments are enabled.</p>
+          <span class="eyebrow">Billing policy</span>
+          <h1>Subscription access is handled through Stripe.</h1>
+          <p>RoleCheck uses Stripe for subscription checkout and billing records. This private MVP policy should be reviewed before broader public billing is enabled.</p>
         </div>
         <div class="dashboard-grid">
           <article class="dashboard-card"><h2>Cancellation</h2><p>Production users should be able to cancel a paid subscription from account billing or support. Stripe should remain the source of billing records.</p></article>
-          <article class="dashboard-card"><h2>Refunds</h2><p>Refund handling is not automated in this prototype. Before launch, define eligibility, timelines, and support escalation.</p></article>
+          <article class="dashboard-card"><h2>Refunds</h2><p>Refund requests should go through the contact/support route until a self-serve billing portal and reviewed refund rules are available.</p></article>
           <article class="dashboard-card"><h2>Plan access</h2><p>Access should be based on trusted server-side subscription state, not frontend plan labels.</p></article>
-          <article class="dashboard-card"><h2>Support</h2><p>Use the contact/support page for prototype support notes until a production help address is configured.</p></article>
+          <article class="dashboard-card"><h2>Support</h2><p>Use the contact/support page for account, billing, and extension support during private MVP testing.</p></article>
         </div>
       </section>
     </main>
 
     <footer>
       <strong>RoleCheck</strong>
-      <span>Draft cancellation/refund policy</span>
-      <a href="/site/pricing.html">Pricing</a>
-      <a href="/site/contact.html">Contact</a>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
       <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
     </footer>
 
     <script src="/site/supabase-client.js"></script>

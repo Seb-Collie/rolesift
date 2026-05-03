@@ -5,11 +5,8 @@
     planOverrides: "rolecheck_plan_overrides"
   };
 
-  // Prototype-only developer gate. Replace with server-side authorization before production.
-  const DEVELOPER_ACCOUNT = {
-    name: "SebCollie",
-    password: "Seb30rol"
-  };
+  const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
+  ensureFavicon();
 
   const API_PRICING = {
     model: "GPT-5.4 mini",
@@ -475,18 +472,6 @@
     const menu = document.querySelector("[data-profile-menu]");
     if (!menu) return;
 
-    const developerSession = readJson(STORAGE_KEYS.devSession, null);
-    if (developerSession?.role === "developer") {
-      setProfileMenuState({
-        label: "Profile",
-        email: developerSession.name || "Developer preview",
-        plan: "Developer preview",
-        allowance: "All local preview pages unlocked",
-        authenticated: true
-      });
-      return;
-    }
-
     if (!window.RoleCheckAuth) {
       setProfileMenuState({
         label: "Log in",
@@ -827,6 +812,7 @@
         setup: "../site/setup.html",
         options: "../src/options/options.html",
         extensionOptions: "../site/extension-options.html",
+        contact: "../site/contact-support.html",
         login: "../site/login.html",
         createAccount: "../site/create-account.html"
       };
@@ -845,6 +831,7 @@
         setup: "../../site/setup.html",
         options: "options.html",
         extensionOptions: "../../site/extension-options.html",
+        contact: "../../site/contact-support.html",
         login: "../../site/login.html",
         createAccount: "../../site/create-account.html"
       };
@@ -862,6 +849,7 @@
       setup: "setup.html",
       options: "../src/options/options.html",
       extensionOptions: "extension-options.html",
+      contact: "contact-support.html",
       login: "login.html",
       createAccount: "create-account.html"
     };
@@ -881,6 +869,7 @@
       setup: "/site/setup.html",
       options: "/src/options/options.html",
       extensionOptions: "/site/extension-options.html",
+      contact: "/site/contact-support.html",
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
     };
@@ -979,11 +968,11 @@
         event.preventDefault();
         const status = document.getElementById("devLoginStatus");
         if (isValidDeveloperLogin(document.getElementById("devName").value, document.getElementById("devPassword").value)) {
-          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: DEVELOPER_ACCOUNT.name, createdAt: Date.now() }));
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: "Internal reviewer", createdAt: Date.now() }));
           window.location.href = developerRedirectTarget();
           return;
         }
-        status.textContent = "Invalid developer details for this local prototype.";
+        status.textContent = "Internal access is unavailable on the public site.";
       });
     }
 
@@ -1369,15 +1358,6 @@
   }
 
   async function getSiteUser() {
-    const developerSession = readJson(STORAGE_KEYS.devSession, null);
-    if (developerSession?.role === "developer") {
-      return {
-        email: `${developerSession.name || "developer"}@rolecheck.dev`,
-        role: "developer",
-        id: "developer-preview"
-      };
-    }
-
     if (!window.RoleCheckAuth) return readJson(STORAGE_KEYS.session, null);
     const user = await window.RoleCheckAuth.getUser();
     return user ? { email: user.email || "student", role: "student", id: user.id } : null;
@@ -1407,12 +1387,12 @@
     if (!token) {
       dashboard.innerHTML = `
         <section class="auth-wall">
-          <span class="eyebrow">Real dashboard unavailable</span>
-          <h1>Developer preview access is active, but no Supabase user session is loaded.</h1>
+          <span class="eyebrow">Dashboard unavailable</span>
+          <h1>No active Supabase user session is loaded.</h1>
           <p>The student dashboard now reads real authenticated data from RoleCheck APIs. Use a normal Supabase login to view usage, plan, credits, and scan history.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.login}">Log in as a user</a>
-            <a class="button secondary light" href="${routes.developer}">Developer dashboard</a>
+            <a class="button secondary light" href="${routes.contact}">Contact support</a>
           </div>
         </section>
       `;
@@ -1450,7 +1430,7 @@
           <p>Live data from your RoleCheck account, scan cache, usage events, subscription, and profile records.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
-        <a class="button secondary light" href="${routes.download}">Download Extension</a>
+        <a class="button secondary light" href="${routes.download}">Extension setup</a>
       </section>
 
       <section class="metric-grid">
@@ -1690,162 +1670,20 @@
     const dashboard = document.getElementById("developerDashboard");
     if (!dashboard) return;
     const routes = getNavRoutes();
-
-    const session = readJson(STORAGE_KEYS.devSession, null);
-    if (!session) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Developer preview access</span>
-          <h1>Sub-login required for prototype data dashboards.</h1>
-          <p>This does not protect real data. It is a local preview gate for editing mock plan settings and inspecting fake aggregate metrics. Production would require server-side authorization before showing internal data.</p>
-          <form id="inlineDevLoginForm" class="inline-login">
-            <label>Developer name
-              <input id="inlineDevName" placeholder="Developer name">
-            </label>
-            <label>Developer password
-              <input id="inlineDevPassword" type="password" placeholder="Developer password">
-            </label>
-            <button type="submit">Unlock dashboard</button>
-          </form>
-          <p id="inlineDevStatus" class="status-line"></p>
-          <div class="hero-actions">
-            <a class="button secondary light" href="${routes.login}">Use login page</a>
-            <a class="button secondary light" href="${routes.options}">Open extension options</a>
-          </div>
-        </section>
-      `;
-      document.getElementById("inlineDevLoginForm").addEventListener("submit", (event) => {
-        event.preventDefault();
-        if (isValidDeveloperLogin(document.getElementById("inlineDevName").value, document.getElementById("inlineDevPassword").value)) {
-          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: DEVELOPER_ACCOUNT.name, createdAt: Date.now() }));
-          const target = developerRedirectTarget();
-          if (target !== "developer-dashboard.html") {
-            window.location.href = target;
-            return;
-          }
-          renderDeveloperDashboard();
-        } else {
-          document.getElementById("inlineDevStatus").textContent = "Invalid developer details for this local build.";
-        }
-      });
-      return;
-    }
-
-    const plans = getPlans();
-    const devMetrics = buildDeveloperMetrics(plans);
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Developer dashboard</span>
-          <h1>Preview-build insights and controls</h1>
-          <p>All numbers are mocked for local development. Production needs server-side auth, audit logs, encrypted storage, and backend-validated entitlements.</p>
+          <span class="eyebrow">Restricted</span>
+          <h1>Internal dashboards are not available on the public site.</h1>
+          <p>RoleCheck internal analytics, pricing assumptions, and test controls must be protected by server-side authorization before exposure. Use the student dashboard for private MVP testing.</p>
         </div>
-        <button class="button secondary light" data-logout>Log out</button>
-      </section>
-
-      <section class="metric-grid">
-        <article><span>${devMetrics.visits}</span><small>Visits</small></article>
-        <article><span>${devMetrics.signups}</span><small>Signups</small></article>
-        <article><span>${devMetrics.scansStarted}</span><small>Scans started</small></article>
-        <article><span>${devMetrics.deepScans}</span><small>Deep scans</small></article>
-        <article><span>${devMetrics.applications}</span><small>Applications tracked</small></article>
-        <article><span>${formatUsd(devMetrics.avgCost)}</span><small>Avg API cost / scan</small></article>
-        <article><span>${formatGbp(devMetrics.revenue)}</span><small>Estimated MRR</small></article>
-        <article><span>${devMetrics.margin}%</span><small>Gross margin est.</small></article>
-      </section>
-
-      <section class="dashboard-grid">
-        <article class="dashboard-card wide">
-          <h2>Conversion funnel</h2>
-          <div class="funnel">
-            ${[
-              ["Visits", devMetrics.visits],
-              ["Signups", devMetrics.signups],
-              ["Scans started", devMetrics.scansStarted],
-              ["Deep scans", devMetrics.deepScans],
-              ["Applications tracked", devMetrics.applications]
-            ].map(([label, value]) => `<div><span style="width:${Math.max(12, value / devMetrics.visits * 100)}%"></span><strong>${escapeHtml(label)}</strong><b>${value}</b></div>`).join("")}
-          </div>
-        </article>
-        <article class="dashboard-card">
-          <h2>Scan type mix</h2>
-          <div class="stack-list">
-            <div><span>Quick</span><b>50%</b></div>
-            <div><span>Full + CV</span><b>35%</b></div>
-            <div><span>Deep</span><b>15%</b></div>
-          </div>
-        </article>
-        <article class="dashboard-card">
-          <h2>Plans selected</h2>
-          <div class="stack-list">
-            <div><span>Free</span><b>41%</b></div>
-            <div><span>Starter</span><b>28%</b></div>
-            <div><span>Pro</span><b>21%</b></div>
-            <div><span>Sprint</span><b>10%</b></div>
-          </div>
-        </article>
-        <article class="dashboard-card">
-          <h2>Common categories</h2>
-          <ul class="insight-list">
-            <li>Data analyst graduate roles</li>
-            <li>Software engineering internships</li>
-            <li>Marketing and sales trainee roles</li>
-            <li>Finance graduate schemes</li>
-          </ul>
-        </article>
-        <article class="dashboard-card">
-          <h2>Risk signals</h2>
-          <ul class="insight-list">
-            <li>No salary range</li>
-            <li>Commission-only ambiguity</li>
-            <li>WhatsApp or unofficial contact route</li>
-            <li>Unpaid task before salary confirmed</li>
-          </ul>
-        </article>
-        <article class="dashboard-card wide">
-          <h2>Internal pricing statistics</h2>
-          <p>Consumer-facing prices are GBP. API estimates stay USD-denominated because current model pricing is quoted in USD. These assumptions should stay inside developer/admin views until a production billing model is approved.</p>
-          <div class="pricing-grid plan-grid internal-plan-grid" data-plan-cards data-show-plan-stats="true"></div>
-          <div class="unit-economics" data-cost-math></div>
-        </article>
-        <article class="dashboard-card">
-          <h2>Domain strategy</h2>
-          <ul class="insight-list">
-            <li>Preferred direction: applyproof.co for a short student-friendly brand.</li>
-            <li>Keep rolecheckpro.com as a continuity option if the current name is retained.</li>
-            <li>Re-check domain availability before purchase; public availability can change.</li>
-          </ul>
-        </article>
-        <article class="dashboard-card">
-          <h2>Internal QA checklist</h2>
-          <div class="action-list">
-            <label><input type="checkbox"> Validate public nav has no developer dashboard link.</label>
-            <label><input type="checkbox"> Confirm pricing stats only render after developer sub-login.</label>
-            <label><input type="checkbox"> Check extension preview and options links after every nav edit.</label>
-          </div>
-        </article>
-        <article class="dashboard-card wide">
-          <h2>Edit mock plan settings</h2>
-          <form id="planEditor" class="plan-editor">
-            ${plans.map((plan) => `
-              <fieldset>
-                <legend>${escapeHtml(plan.name)}</legend>
-                <label>Price <input name="${plan.key}:price" value="${escapeHtml(plan.price)}"></label>
-                <label>Allowance <input name="${plan.key}:allowance" value="${escapeHtml(plan.allowance)}"></label>
-                <label>Note <input name="${plan.key}:note" value="${escapeHtml(plan.note)}"></label>
-              </fieldset>
-            `).join("")}
-            <button type="submit">Save mock plan edits</button>
-            <button type="button" class="secondary-control" id="resetPlanEditor">Reset plans</button>
-          </form>
-          <p id="planEditorStatus" class="status-line"></p>
-        </article>
+        <div class="hero-actions">
+          <a class="button primary" href="${routes.home}">Return home</a>
+          <a class="button secondary light" href="${routes.dashboard}">Student dashboard</a>
+          <a class="button secondary light" href="${routes.login}">Log in</a>
+        </div>
       </section>
     `;
-    renderPlanCards();
-    renderCostMath();
-    initLogin();
-    initPlanEditor();
   }
 
   function initPlanEditor() {
@@ -1878,6 +1716,12 @@
     const developerButton = document.getElementById("developerAccessButton");
     const backButton = document.getElementById("backToStudentLogin");
     if (!studentPanel || !developerPanel || !developerButton) return;
+
+    if (!PUBLIC_DEVELOPER_ACCESS_ENABLED) {
+      developerPanel.remove();
+      developerButton.remove();
+      return;
+    }
 
     developerButton.addEventListener("click", () => {
       studentPanel.hidden = true;
@@ -1917,8 +1761,12 @@
   }
 
   function isValidDeveloperLogin(name, password) {
-    return String(name || "").trim().toLowerCase() === DEVELOPER_ACCOUNT.name.toLowerCase() &&
-      String(password || "") === DEVELOPER_ACCOUNT.password;
+    if (!PUBLIC_DEVELOPER_ACCESS_ENABLED) return false;
+    const expectedName = window.localStorage.getItem("rolecheck_internal_dev_name") || "";
+    const expectedPassword = window.localStorage.getItem("rolecheck_internal_dev_password") || "";
+    return Boolean(expectedName && expectedPassword) &&
+      String(name || "").trim().toLowerCase() === expectedName.trim().toLowerCase() &&
+      String(password || "") === expectedPassword;
   }
 
   function developerRedirectTarget() {
@@ -1948,6 +1796,16 @@
     const apiCost = scansStarted * AVG_SCAN_COST;
     const margin = Math.round(((revenue - apiCost) / revenue) * 100);
     return { visits, signups, scansStarted, deepScans, applications, revenue, avgCost: AVG_SCAN_COST, margin };
+  }
+
+  function ensureFavicon() {
+    if (typeof document === "undefined") return;
+    if (document.querySelector("link[rel~='icon']")) return;
+    const favicon = document.createElement("link");
+    favicon.rel = "icon";
+    favicon.type = "image/svg+xml";
+    favicon.href = "/favicon.svg";
+    document.head.appendChild(favicon);
   }
 
   function readJson(key, fallback) {
