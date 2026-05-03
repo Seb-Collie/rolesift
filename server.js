@@ -9,6 +9,9 @@ const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
+const { handleDashboardSummary, handleScanHistory } = require("./api/dashboard-data");
+const { handleDeleteProfileData, handleDeleteScanHistory, handleExportData } = require("./api/privacy-controls");
+const { handleProfileSettings } = require("./api/profile-settings");
 const { handleScanAllowance } = require("./api/scan-allowance");
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
@@ -35,6 +38,36 @@ async function handleRequest(req, res) {
 
   if (url.pathname === "/api/account-status") {
     await handleAccountStatus(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/dashboard-summary") {
+    await handleDashboardSummary(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/scan-history") {
+    await handleScanHistory(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/profile-settings") {
+    await handleProfileSettings(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/export-data") {
+    await handleExportData(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/delete-scan-history") {
+    await handleDeleteScanHistory(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/delete-profile-data") {
+    await handleDeleteProfileData(req, res);
     return;
   }
 

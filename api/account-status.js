@@ -3,6 +3,7 @@ const {
   getCreditAllowance,
   getScanCreditCost
 } = require("./scan-access");
+const { getProfileSettings } = require("./supabase-db");
 
 async function handleAccountStatus(req, res) {
   setCorsHeaders(req, res);
@@ -20,12 +21,15 @@ async function handleAccountStatus(req, res) {
 
   try {
     const user = await getAuthenticatedUser(req);
-    const allowance = await getCreditAllowance(user, user.accessToken);
+    const [allowance, profileSettings] = await Promise.all([
+      getCreditAllowance(user, user.accessToken),
+      getProfileSettings(req).catch(() => null)
+    ]);
     sendJson(res, 200, {
       ok: true,
       user: {
         id: user.id,
-        display_name: displayNameFromUser(user)
+        display_name: profileSettings?.display_name || displayNameFromUser(user)
       },
       plan: allowance.currentPlan,
       subscription_status: allowance.subscriptionStatus || "none",

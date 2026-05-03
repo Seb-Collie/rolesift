@@ -91,17 +91,6 @@
     account: null
   };
 
-  const mockJobs = [
-    { title: "Graduate Data Analyst", category: "Data", status: "apply", risk: "low", salary: 82, contract: "Permanent", cvFit: 86, scanType: "full", application: "planned" },
-    { title: "Junior Software Engineer", category: "Tech", status: "apply", risk: "low", salary: 78, contract: "Permanent", cvFit: 91, scanType: "deep", application: "completed" },
-    { title: "Entry-Level Marketing Executive", category: "Marketing", status: "risky", risk: "high", salary: 12, contract: "Unclear", cvFit: 64, scanType: "quick", application: "skipped" },
-    { title: "Graduate Operations Associate", category: "Operations", status: "skip", risk: "medium", salary: 44, contract: "Fixed-term", cvFit: 49, scanType: "full", application: "skipped" },
-    { title: "Junior Product Designer", category: "Design", status: "skip", risk: "low", salary: 55, contract: "Permanent", cvFit: 46, scanType: "deep", application: "planned" },
-    { title: "Finance Graduate Scheme", category: "Finance", status: "apply", risk: "low", salary: 74, contract: "Permanent", cvFit: 79, scanType: "full", application: "completed" },
-    { title: "Remote Sales Trainee", category: "Sales", status: "risky", risk: "high", salary: 18, contract: "Commission", cvFit: 58, scanType: "quick", application: "skipped" },
-    { title: "Research Assistant Internship", category: "Research", status: "apply", risk: "low", salary: 61, contract: "Internship", cvFit: 82, scanType: "full", application: "planned" }
-  ];
-
   document.addEventListener("DOMContentLoaded", async () => {
     renderTopNavigation();
     initDropdowns();
@@ -112,8 +101,9 @@
     await initCreateAccount();
     initConfirmEmailPage();
     await initPricingAccess();
-    initProfileSetup();
-    initAccountSettings();
+    await initProfileSetup();
+    await initAccountSettings();
+    initPrivacyControls();
     await renderUserDashboard();
     renderDeveloperDashboard();
     await renderProfileMenu();
@@ -562,6 +552,142 @@
     }
   }
 
+  async function fetchDashboardSummary(token) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to view dashboard data."
+      };
+    }
+    try {
+      const response = await fetch("/api/dashboard-summary", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "DASHBOARD_SUMMARY_ERROR",
+          message: "Could not load dashboard data."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend. Start the dev server or check the deployed API."
+      };
+    }
+  }
+
+  async function fetchProfileSettings(token) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to load profile settings."
+      };
+    }
+    try {
+      const response = await fetch("/api/profile-settings", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PROFILE_SETTINGS_ERROR",
+          message: "Could not load profile settings."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
+  async function saveProfileSettings(token, settings) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to save profile settings."
+      };
+    }
+    try {
+      const response = await fetch("/api/profile-settings", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(settings)
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PROFILE_SETTINGS_ERROR",
+          message: "Could not save profile settings."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
+  async function requestPrivacyControl(token, path, method = "GET") {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to use privacy controls."
+      };
+    }
+    try {
+      const response = await fetch(path, {
+        method,
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PRIVACY_CONTROL_ERROR",
+          message: "Privacy control failed."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
   function setProfileMenuState(state) {
     const menu = document.querySelector("[data-profile-menu]");
     if (!menu) return;
@@ -696,6 +822,7 @@
         pricing: "../site/pricing.html",
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
+        developer: "../site/developer-dashboard.html",
         settings: "../site/settings.html",
         setup: "../site/setup.html",
         options: "../src/options/options.html",
@@ -713,6 +840,7 @@
         pricing: "../../site/pricing.html",
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
+        developer: "../../site/developer-dashboard.html",
         settings: "../../site/settings.html",
         setup: "../../site/setup.html",
         options: "options.html",
@@ -729,6 +857,7 @@
       pricing: "pricing.html",
       download: "download-extension.html",
       dashboard: "dashboard.html",
+      developer: "developer-dashboard.html",
       settings: "settings.html",
       setup: "setup.html",
       options: "../src/options/options.html",
@@ -747,6 +876,7 @@
       pricing: "/site/pricing.html",
       download: "/site/download-extension.html",
       dashboard: "/site/dashboard.html",
+      developer: "/site/developer-dashboard.html",
       settings: "/site/settings.html",
       setup: "/site/setup.html",
       options: "/src/options/options.html",
@@ -957,7 +1087,7 @@
     });
   }
 
-  function initProfileSetup() {
+  async function initProfileSetup() {
     const setup = document.querySelector("[data-profile-setup]");
     if (!setup) return;
 
@@ -965,15 +1095,30 @@
       step: 1,
       total: 4,
       saved: false,
-      data: readJson("rolecheck_profile_setup", {})
+      token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
+      data: {}
     };
+
+    if (!state.token) {
+      renderSetupStatus("Log in to load and save profile preferences.", true);
+    } else {
+      const loaded = await fetchProfileSettings(state.token);
+      if (loaded?.ok) {
+        state.data = loaded.settings || {};
+        renderSetupStatus(loaded.settings?.updated_at
+          ? `Loaded saved profile preferences. CV text is not stored here. Last updated ${formatDateTime(loaded.settings.updated_at)}.`
+          : "Loaded profile preferences. CV text is not stored here.");
+      } else {
+        renderSetupStatus(loaded?.message || "Could not load profile preferences.", true);
+      }
+    }
 
     fillSetupForm(state.data);
     renderSetupStep(state);
 
     setup.querySelectorAll("[data-setup-next]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (!saveSetupDraft(state)) return;
+      button.addEventListener("click", async () => {
+        if (!await saveSetupDraft(state)) return;
         if (state.step < state.total) {
           state.step += 1;
           renderSetupStep(state);
@@ -982,8 +1127,8 @@
     });
 
     setup.querySelectorAll("[data-setup-back]").forEach((button) => {
-      button.addEventListener("click", () => {
-        saveSetupDraft(state);
+      button.addEventListener("click", async () => {
+        await saveSetupDraft(state);
         if (state.step > 1) {
           state.step -= 1;
           renderSetupStep(state);
@@ -991,8 +1136,8 @@
       });
     });
 
-    setup.querySelector("[data-setup-save]")?.addEventListener("click", () => {
-      saveSetupDraft(state, true);
+    setup.querySelector("[data-setup-save]")?.addEventListener("click", async () => {
+      await saveSetupDraft(state, true);
     });
   }
 
@@ -1003,29 +1148,26 @@
     });
   }
 
-  function saveSetupDraft(state, explicit = false) {
-    try {
-      const data = {};
-      document.querySelectorAll("[data-profile-field]").forEach((field) => {
-        data[field.dataset.profileField] = field.value.trim();
-      });
-      const payload = {
-        ...data,
-        savedAt: Date.now(),
-        storage: "local-prototype"
-      };
-      localStorage.setItem("rolecheck_profile_setup", JSON.stringify(payload));
-      state.data = payload;
-      state.saved = true;
-      renderSetupStatus(explicit
-        ? "Profile saved locally for this prototype. CV and preferences are not written to Supabase until encrypted backend persistence is added."
-        : "Saved just now.");
-      return true;
-    } catch {
-      state.saved = false;
-      renderSetupStatus("Could not save profile setup in this browser. Check storage permissions and try again.", true);
+  async function saveSetupDraft(state, explicit = false) {
+    if (!state.token) {
+      renderSetupStatus("Log in to save profile preferences.", true);
       return false;
     }
+    const payload = collectFields("[data-profile-field]");
+    delete payload.cvText;
+    renderSetupStatus("Saving profile preferences...");
+    const saved = await saveProfileSettings(state.token, payload);
+    if (saved?.ok) {
+      state.data = saved.settings || payload;
+      state.saved = true;
+      renderSetupStatus(explicit
+        ? "Profile preferences saved. CV text was not stored."
+        : "Saved just now. CV text remains transient and local to this page.");
+      return true;
+    }
+    state.saved = false;
+    renderSetupStatus(saved?.message || "Could not save profile preferences.", true);
+    return false;
   }
 
   function renderSetupStep(state) {
@@ -1053,33 +1195,127 @@
     const form = document.getElementById("accountSettingsForm");
     if (!form) return;
 
-    const saved = readJson("rolecheck_account_settings", {});
-    form.querySelectorAll("[data-settings-field]").forEach((field) => {
-      if (Object.prototype.hasOwnProperty.call(saved, field.dataset.settingsField)) {
-        field.value = saved[field.dataset.settingsField];
-      }
-    });
-
     const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
     const user = window.RoleCheckAuth ? await window.RoleCheckAuth.getUser() : null;
     const account = token ? await fetchAccountStatus(token) : null;
+    const profileSettings = token ? await fetchProfileSettings(token) : null;
+    if (profileSettings?.ok) {
+      fillSettingsForm(profileSettings.settings || {});
+      renderSettingsStatus(profileSettings.settings?.updated_at
+        ? `Loaded saved settings. Last updated ${formatDateTime(profileSettings.settings.updated_at)}.`
+        : "Loaded saved settings.");
+    } else {
+      renderSettingsStatus(profileSettings?.message || "Log in to load saved settings.", true);
+    }
     renderSettingsAccountState(user, account);
 
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const payload = {};
-      form.querySelectorAll("[data-settings-field]").forEach((field) => {
-        payload[field.dataset.settingsField] = field.value.trim();
-      });
-      payload.savedAt = Date.now();
-      payload.storage = "local-prototype";
-      try {
-        localStorage.setItem("rolecheck_account_settings", JSON.stringify(payload));
-        renderSettingsStatus("Settings saved locally. Backend persistence needs a profile/preferences migration before production.");
-      } catch {
-        renderSettingsStatus("Save failed. Check browser storage permissions and try again.", true);
+      renderSettingsStatus("Saving settings...");
+      const saved = await saveProfileSettings(token, collectFields("[data-settings-field]"));
+      if (saved?.ok) {
+        fillSettingsForm(saved.settings || {});
+        renderSettingsStatus("Settings saved.");
+        return;
       }
+      renderSettingsStatus(saved?.message || "Save failed. Check your session and backend configuration.", true);
     });
+  }
+
+  function fillSettingsForm(data) {
+    document.querySelectorAll("[data-settings-field]").forEach((field) => {
+      field.value = Object.prototype.hasOwnProperty.call(data, field.dataset.settingsField)
+        ? data[field.dataset.settingsField] ?? ""
+        : "";
+    });
+  }
+
+  function collectFields(selector) {
+    const payload = {};
+    document.querySelectorAll(selector).forEach((field) => {
+      payload[field.dataset.profileField || field.dataset.settingsField] = field.value.trim();
+    });
+    return payload;
+  }
+
+  function initPrivacyControls() {
+    const exportButton = document.getElementById("exportDataButton");
+    const deleteScanButton = document.getElementById("deleteScanHistoryButton");
+    const deleteProfileButton = document.getElementById("deleteProfileDataButton");
+    if (!exportButton && !deleteScanButton && !deleteProfileButton) return;
+
+    exportButton?.addEventListener("click", async () => {
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Preparing your export...");
+      const result = await requestPrivacyControl(token, "/api/export-data", "GET");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not export data.", true);
+        return;
+      }
+      downloadJson(result.export, exportFileName(result.export?.exported_at));
+      renderPrivacyStatus("Export downloaded. Keep it somewhere private.");
+    });
+
+    deleteScanButton?.addEventListener("click", async () => {
+      const confirmed = window.confirm("Delete your RoleCheck scan history? This removes saved scan results, historical scan rows, and usage events where deletion is allowed. This cannot be undone.");
+      if (!confirmed) return;
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Deleting scan history...");
+      const result = await requestPrivacyControl(token, "/api/delete-scan-history", "DELETE");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete scan history.", true);
+        return;
+      }
+      renderPrivacyStatus(`Scan history deleted. Removed ${privacyDeletedCount(result.deleted)} rows where permitted.`);
+    });
+
+    deleteProfileButton?.addEventListener("click", async () => {
+      const confirmed = window.confirm("Delete your RoleCheck profile preferences, CV records, and consent records? Your account, current plan, and Stripe subscription record are preserved. This cannot be undone.");
+      if (!confirmed) return;
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Deleting profile data...");
+      const result = await requestPrivacyControl(token, "/api/delete-profile-data", "DELETE");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete profile data.", true);
+        return;
+      }
+      fillSettingsForm({});
+      renderPrivacyStatus(`Profile data deleted. Removed or cleared ${privacyDeletedCount(result.deleted)} rows/records where permitted.`);
+      renderSettingsStatus("Profile preferences cleared.");
+    });
+  }
+
+  function renderPrivacyStatus(message, isError = false) {
+    const status = document.getElementById("privacyControlStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  function downloadJson(data, fileName) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportFileName(exportedAt) {
+    const date = exportedAt ? new Date(exportedAt) : new Date();
+    const stamp = Number.isNaN(date.getTime()) ? "today" : date.toISOString().slice(0, 10);
+    return `rolecheck-data-export-${stamp}.json`;
+  }
+
+  function privacyDeletedCount(deleted = {}) {
+    return Object.values(deleted).reduce((sum, value) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? sum + number : sum;
+    }, 0);
   }
 
   function renderSettingsAccountState(user, account) {
@@ -1168,59 +1404,81 @@
     }
 
     const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
-    const account = token ? await fetchAccountStatus(token) : null;
-    const planName = account?.ok ? formatPlanName(account.plan) : "Unavailable";
-    const allowance = account?.ok ? account.weekly_credit_allowance : null;
-    const creditsRemaining = account?.ok ? account.credits_remaining : null;
-    const creditWindow = accountCreditWindowLabel(account).toLowerCase();
-    const allowedScans = account?.ok ? formatAllowedScanTypes(account.allowed_scan_types) : "--";
-    const emailStatus = account?.ok ? emailConfirmationLabel(account) : "--";
-    const deepStatus = account?.ok ? deepScanStatusLabel(account) : "--";
-    const metrics = buildUserMetrics();
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Real dashboard unavailable</span>
+          <h1>Developer preview access is active, but no Supabase user session is loaded.</h1>
+          <p>The student dashboard now reads real authenticated data from RoleCheck APIs. Use a normal Supabase login to view usage, plan, credits, and scan history.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in as a user</a>
+            <a class="button secondary light" href="${routes.developer}">Developer dashboard</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const summary = await fetchDashboardSummary(token);
+    if (!summary?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Dashboard data unavailable</span>
+          <h1>RoleCheck could not load your real dashboard data.</h1>
+          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleCheck API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in again</a>
+            <a class="button secondary light" href="${routes.preview}">Open preview</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const account = summary.account || {};
+    const metrics = summary.metrics || {};
+    const planName = formatPlanName(account.plan);
+    const displayName = summary.user?.display_name || String(session.email || "student").split("@")[0] || "student";
+    const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
+    const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
+    const deepStatus = dashboardDeepScanStatus(account);
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Student dashboard</span>
-          <h1>Welcome back, ${escapeHtml(String(session.email || "student").split("@")[0])}</h1>
-          <p>${account?.ok ? `Account connected · ${escapeHtml(planName)} plan · ${escapeHtml(String(account.subscription_status || "none"))} subscription state.` : "Account state unavailable. Log in again or restart the RoleCheck dev server."}</p>
+          <h1>Welcome back, ${escapeHtml(displayName)}</h1>
+          <p>Live data from your RoleCheck account, scan cache, usage events, subscription, and profile records.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button secondary light" href="${routes.download}">Download Extension</a>
       </section>
 
       <section class="metric-grid">
-        <article><span>${escapeHtml(planName)}</span><small>Current plan</small></article>
-        <article><span>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</span><small>${escapeHtml(creditWindow)} credits</small></article>
-        <article><span>${escapeHtml(allowedScans)}</span><small>Included scan types</small></article>
-        <article><span>${escapeHtml(deepStatus)}</span><small>Deep scan allowance</small></article>
-        <article><span>${escapeHtml(emailStatus)}</span><small>Email confirmation</small></article>
-        <article><span>${metrics.total}</span><small>Total jobs scanned</small></article>
-        <article><span>${metrics.apply}</span><small>Worth applying</small></article>
-        <article><span>${metrics.skipped}</span><small>Skipped early</small></article>
-        <article><span>${metrics.risky}</span><small>Risky listings</small></article>
-        <article><span>${metrics.planned}</span><small>Applications planned</small></article>
-        <article><span>${metrics.completed}</span><small>Applications completed</small></article>
+        ${dashboardMetric(planName, "Current plan")}
+        ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
+        ${dashboardMetric(allowedScans, "Included scan types")}
+        ${dashboardMetric(deepStatus, "Deep scan allowance")}
+        ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
+        ${dashboardMetric(metrics.total_scans ?? 0, "Total jobs scanned")}
+        ${dashboardMetric(metrics.worth_applying ?? 0, "Worth applying")}
+        ${dashboardMetric(metrics.skipped ?? 0, "Skipped early")}
+        ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
+        ${dashboardMetric("Not tracked", "Applications planned")}
+        ${dashboardMetric("Not tracked", "Applications completed")}
       </section>
 
       <section class="dashboard-grid">
         <article class="dashboard-card wide">
-          <h2>Job decisions</h2>
-          <div class="decision-list">
-            ${mockJobs.map((job) => `
-              <div>
-                <strong>${escapeHtml(job.title)}</strong>
-                <span>${escapeHtml(job.category)} · ${escapeHtml(job.contract)} · ${escapeHtml(statusLabel(job.status))}</span>
-                <b class="${job.status}">${escapeHtml(job.status)}</b>
-              </div>
-            `).join("")}
-          </div>
+          <h2>Recent scans</h2>
+          ${renderRecentScans(summary.recent_scans || [], summary.history_available)}
         </article>
         <article class="dashboard-card">
           <h2>Account status</h2>
           <div class="stack-list">
             <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
-            <div><span>Credits</span><b>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</b></div>
+            <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
+            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
           </div>
           <div class="hero-actions">
             <a class="button secondary light" href="${routes.settings}">Settings</a>
@@ -1228,52 +1486,204 @@
           </div>
         </article>
         <article class="dashboard-card">
-          <h2>Recent scan status</h2>
-          <ul class="insight-list">
-            <li>Recent scan history is not persisted yet.</li>
-            <li>Production history should read from encrypted job_scans rows owned by the signed-in user.</li>
-            <li>Usage events already drive server-side credit allowance.</li>
-          </ul>
+          <h2>Scan type breakdown</h2>
+          ${renderScanBreakdown(summary.scan_type_breakdown)}
         </article>
         <article class="dashboard-card">
           <h2>Common red flags</h2>
-          <ul class="insight-list">
-            <li>No salary or only “competitive” salary.</li>
-            <li>Entry-level title with mid-level requirements.</li>
-            <li>Commission-only or unclear contract setup.</li>
-            <li>Large unpaid task before interview.</li>
-          </ul>
+          ${renderRiskFlags(summary.common_risk_flags || [])}
         </article>
         <article class="dashboard-card">
           <h2>Salary realism trend</h2>
-          <div class="mini-chart" aria-label="Salary realism trend">
-            ${[58, 64, 49, 72, 78, 69, 82].map((value) => `<span style="height:${value}%"></span>`).join("")}
-          </div>
-          <p>Average salary realism: <strong>${metrics.avgSalary}%</strong></p>
+          ${renderTrend(summary.salary_realism_trend || [])}
         </article>
         <article class="dashboard-card">
-          <h2>Contract breakdown</h2>
-          <div class="stack-list">
-            ${contractBreakdown().map((item) => `<div><span>${escapeHtml(item.label)}</span><b>${item.count}</b></div>`).join("")}
-          </div>
+          <h2>Saved preferences</h2>
+          ${renderProfilePreferences(summary.profile || {})}
         </article>
         <article class="dashboard-card">
           <h2>CV fit average</h2>
-          <div class="score-ring">${metrics.avgCvFit}<small>/100</small></div>
-          <p>Your strongest current matches are data, software, and research roles.</p>
+          ${renderCvFitAverage(summary.cv_fit_average)}
         </article>
         <article class="dashboard-card wide">
           <h2>Suggested next actions</h2>
-          <div class="action-list">
-            <label><input type="checkbox"> Apply to Graduate Data Analyst and Finance Graduate Scheme first.</label>
-            <label><input type="checkbox"> Ask salary and contract questions before any marketing/sales applications.</label>
-            <label><input type="checkbox"> Add quantified project examples to improve CV fit for analyst roles.</label>
-            <label><input type="checkbox"> Avoid unpaid tasks longer than two hours unless salary and employer identity are clear.</label>
-          </div>
+          ${renderSuggestedActions(summary.suggested_next_actions || [])}
         </article>
       </section>
     `;
     await initLogin();
+  }
+
+  function dashboardMetric(value, label) {
+    return `<article><span>${escapeHtml(value ?? "--")}</span><small>${escapeHtml(label)}</small></article>`;
+  }
+
+  function dashboardCreditWindowLabel(account) {
+    const windowName = String(account?.credit_window || "").toLowerCase();
+    if (windowName === "lifetime") return "Lifetime";
+    if (windowName === "weekly") return "Weekly";
+    return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
+  }
+
+  function dashboardCreditsLabel(account) {
+    const remaining = Number.isFinite(Number(account?.credits_remaining)) ? Number(account.credits_remaining) : null;
+    const allowance = Number.isFinite(Number(account?.credit_allowance)) ? Number(account.credit_allowance) : null;
+    if (remaining === null || allowance === null) return "-- / --";
+    return `${remaining} / ${allowance}`;
+  }
+
+  function dashboardDeepScanStatus(account) {
+    const allowedTypes = Array.isArray(account?.allowed_scan_types) ? account.allowed_scan_types : [];
+    if (!allowedTypes.includes("deep")) return "Not included";
+    if (normalizeSitePlan(account?.plan) === "sprint") return "Within credits";
+    if (Number.isFinite(Number(account?.deep_scans_remaining))) {
+      return `${Number(account.deep_scans_remaining)} remaining this week`;
+    }
+    return "Within credits";
+  }
+
+  function renderRecentScans(scans, historyAvailable) {
+    if (!historyAvailable) {
+      return `
+        <div class="empty-state">
+          <strong>Scan history table not available yet.</strong>
+          <p>Apply the scan_results Supabase migration to show cached scan results here.</p>
+        </div>
+      `;
+    }
+    if (!Array.isArray(scans) || !scans.length) {
+      return `
+        <div class="empty-state">
+          <strong>No scans yet.</strong>
+          <p>Run a Quick scan from the extension to start building real dashboard insights.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="decision-list">
+        ${scans.map((scan) => {
+          const statusClass = scan.verdict === "high_risk" ? "risky" : scan.verdict;
+          const cacheLabel = scan.cached_reusable ? "Reusable cache" : "Fresh scan";
+          return `
+            <div>
+              <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
+              <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))} · ${escapeHtml(cacheLabel)} · ${escapeHtml(formatDate(scan.created_at))}</span>
+              <b class="${escapeHtml(statusClass)}">${escapeHtml(verdictLabel(scan.verdict))}</b>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderScanBreakdown(breakdown = {}) {
+    return `
+      <div class="stack-list">
+        <div><span>Quick</span><b>${Number(breakdown.quick || 0)}</b></div>
+        <div><span>Full + CV</span><b>${Number(breakdown.full_cv || 0)}</b></div>
+        <div><span>Deep</span><b>${Number(breakdown.deep || 0)}</b></div>
+      </div>
+    `;
+  }
+
+  function renderRiskFlags(flags) {
+    if (!flags.length) {
+      return `<p class="dashboard-note">No repeated risk flags found yet.</p>`;
+    }
+    return `
+      <ul class="insight-list">
+        ${flags.map((flag) => `<li><strong>${escapeHtml(flag.label)}</strong> · ${Number(flag.count || 0)} ${Number(flag.count || 0) === 1 ? "time" : "times"} · ${escapeHtml(flag.severity || "medium")}</li>`).join("")}
+      </ul>
+    `;
+  }
+
+  function renderProfilePreferences(profile) {
+    const rows = [
+      ["Target roles", profile.target_roles],
+      ["Location", profile.location],
+      ["Remote", profile.remote_preference],
+      ["Contract", profile.contract_preference],
+      ["Target salary", profile.target_salary ? `£${Number(profile.target_salary).toLocaleString()}` : ""]
+    ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
+
+    if (!rows.length) {
+      return `<p class="dashboard-note">No saved profile preferences yet. Add them from Settings or Profile Setup.</p>`;
+    }
+    return `
+      <div class="stack-list">
+        ${rows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`).join("")}
+      </div>
+    `;
+  }
+
+  function renderTrend(values) {
+    if (!Array.isArray(values) || !values.length) {
+      return `<p class="dashboard-note">Salary realism trend will appear after scans with salary data.</p>`;
+    }
+    const average = Math.round(values.reduce((sum, value) => sum + Number(value || 0), 0) / values.length);
+    return `
+      <div class="mini-chart" aria-label="Salary realism trend">
+        ${values.map((value) => `<span style="height:${Math.max(6, Math.min(100, Number(value) || 0))}%"></span>`).join("")}
+      </div>
+      <p>Average salary realism: <strong>${average}%</strong></p>
+    `;
+  }
+
+  function renderCvFitAverage(value) {
+    if (!Number.isFinite(Number(value))) {
+      return `<p class="dashboard-note">CV fit average will appear after Full + CV or Deep scans.</p>`;
+    }
+    const score = Math.max(0, Math.min(100, Number(value)));
+    return `
+      <div class="score-ring" style="--score:${score}%">${Math.round(score)}<small>/100</small></div>
+      <p>Average CV fit from recent saved scan summaries.</p>
+    `;
+  }
+
+  function renderSuggestedActions(actions) {
+    const safeActions = Array.isArray(actions) && actions.length ? actions : ["Run a scan to generate personalised next actions."];
+    return `
+      <ul class="insight-list">
+        ${safeActions.map((action) => `<li>${escapeHtml(action)}</li>`).join("")}
+      </ul>
+    `;
+  }
+
+  function scanTypeLabel(scanType) {
+    return {
+      quick: "Quick",
+      full: "Full + CV",
+      full_cv: "Full + CV",
+      deep: "Deep"
+    }[String(scanType || "").toLowerCase()] || "Scan";
+  }
+
+  function verdictLabel(verdict) {
+    return {
+      apply: "apply",
+      maybe: "maybe",
+      skip: "skip",
+      high_risk: "risky"
+    }[String(verdict || "").toLowerCase()] || "maybe";
+  }
+
+  function formatDate(value) {
+    if (!value) return "recent";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "recent";
+    return date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+  }
+
+  function formatDateTime(value) {
+    if (!value) return "just now";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "just now";
+    return date.toLocaleString(undefined, {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
   }
 
   function renderDeveloperDashboard() {
@@ -1524,18 +1934,6 @@
     return path;
   }
 
-  function buildUserMetrics() {
-    const total = mockJobs.length;
-    const apply = mockJobs.filter((job) => job.status === "apply").length;
-    const skipped = mockJobs.filter((job) => job.status === "skip" || job.application === "skipped").length;
-    const risky = mockJobs.filter((job) => job.status === "risky").length;
-    const planned = mockJobs.filter((job) => job.application === "planned").length;
-    const completed = mockJobs.filter((job) => job.application === "completed").length;
-    const avgSalary = Math.round(mockJobs.reduce((sum, job) => sum + job.salary, 0) / total);
-    const avgCvFit = Math.round(mockJobs.reduce((sum, job) => sum + job.cvFit, 0) / total);
-    return { total, apply, skipped, risky, planned, completed, avgSalary, avgCvFit };
-  }
-
   function buildDeveloperMetrics(plans) {
     const visits = 1840;
     const signups = 286;
@@ -1550,20 +1948,6 @@
     const apiCost = scansStarted * AVG_SCAN_COST;
     const margin = Math.round(((revenue - apiCost) / revenue) * 100);
     return { visits, signups, scansStarted, deepScans, applications, revenue, avgCost: AVG_SCAN_COST, margin };
-  }
-
-  function contractBreakdown() {
-    const map = new Map();
-    mockJobs.forEach((job) => map.set(job.contract, (map.get(job.contract) || 0) + 1));
-    return Array.from(map.entries()).map(([label, count]) => ({ label, count }));
-  }
-
-  function statusLabel(status) {
-    return {
-      apply: "worth applying",
-      skip: "skip",
-      risky: "check first"
-    }[status] || status;
   }
 
   function readJson(key, fallback) {

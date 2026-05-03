@@ -15,8 +15,7 @@
     "https://www.google.co.uk/search*",
     "http://localhost/*",
     "http://127.0.0.1/*",
-    "https://rolecheck-five.vercel.app/*",
-    "https://api.rolecheck.example/*"
+    "https://rolecheck-five.vercel.app/*"
   ],
   "background": {
     "service_worker": "src/background/index.js"

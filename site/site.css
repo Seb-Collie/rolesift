@@ -1312,6 +1312,42 @@ footer {
   color: #fff;
 }
 
+.button.danger {
+  border: 1px solid rgba(207, 63, 63, .25);
+  background: #fff5f5;
+  color: var(--red);
+}
+
+.privacy-controls p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.privacy-action-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.privacy-action-grid article {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 14px;
+}
+
+.privacy-action-grid h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.privacy-action-grid p {
+  min-height: 58px;
+  margin: 0 0 12px;
+  font-size: 13px;
+}
+
 .guide-links {
   display: flex;
   gap: 9px;
@@ -1489,6 +1525,10 @@ footer {
   background: var(--green);
 }
 
+.decision-list b.maybe {
+  background: #3465e8;
+}
+
 .decision-list b.skip {
   background: #64748b;
 }
@@ -1504,10 +1544,32 @@ footer {
   line-height: 1.55;
 }
 
+.empty-state,
+.dashboard-note {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 14px;
+  color: #526176;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.empty-state strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.empty-state p {
+  margin: 0;
+}
+
 .mini-chart {
   height: 160px;
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  display: flex;
   align-items: end;
   gap: 8px;
   border: 1px solid var(--line);
@@ -1518,6 +1580,7 @@ footer {
 
 .mini-chart span {
   display: block;
+  flex: 1;
   min-height: 12px;
   border-radius: 999px 999px 4px 4px;
   background: linear-gradient(#54b883, #3465e8);
@@ -1538,7 +1601,7 @@ footer {
   border-radius: 999px;
   background:
     radial-gradient(circle at center, #fff 0 54%, transparent 55%),
-    conic-gradient(var(--green) 0 74%, #edf1f6 74% 100%);
+    conic-gradient(var(--green) 0 var(--score, 74%), #edf1f6 var(--score, 74%) 100%);
   color: var(--ink);
   font-size: 32px;
   font-weight: 900;
@@ -1776,6 +1839,10 @@ footer {
   .setup-progress,
   .metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .privacy-action-grid {
+    grid-template-columns: 1fr;
   }
 
   .internal-plan-grid {

@@ -2,6 +2,7 @@ const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = req
 
 const MAX_ENCRYPTED_TEXT_CHARS = 120_000;
 const MAX_TEXT_CHARS = 2_000;
+const MAX_LONG_TEXT_CHARS = 5_000;
 const DEFAULT_SCAN_LIMIT = 50;
 
 async function getUserProfile(req) {
@@ -30,6 +31,24 @@ async function createUserProfileIfMissing(req) {
     if (error.statusCode === 409) return getUserProfile(req);
     throw error;
   }
+}
+
+async function getProfileSettings(req) {
+  const profile = await createUserProfileIfMissing(req);
+  return sanitizeProfileSettings(profile);
+}
+
+async function saveProfileSettings(req, input = {}) {
+  const { user } = await getDatabaseContext(req);
+  await createUserProfileIfMissing(req);
+
+  const payload = sanitizeProfileSettingsInput(input);
+  const rows = await supabaseRest(req, `profiles?user_id=eq.${encodeValue(user.id)}`, {
+    method: "PATCH",
+    prefer: "return=representation",
+    body: payload
+  });
+  return sanitizeProfileSettings(rows[0] || null);
 }
 
 async function saveCv(req, input = {}) {
@@ -153,6 +172,81 @@ async function recordConsent(req, input = {}) {
   return rows[0] || null;
 }
 
+async function exportUserData(req) {
+  const { user } = await getDatabaseContext(req);
+  const [
+    profiles,
+    cvs,
+    jobScans,
+    usageEvents,
+    subscriptions,
+    consentRecords,
+    scanResults
+  ] = await Promise.all([
+    safeReadOwnedRows(req, "profiles", user.id),
+    safeReadOwnedRows(req, "cvs", user.id),
+    safeReadOwnedRows(req, "job_scans", user.id),
+    safeReadOwnedRows(req, "usage_events", user.id),
+    safeReadOwnedRows(req, "subscriptions", user.id),
+    safeReadOwnedRows(req, "consent_records", user.id),
+    safeReadOwnedRows(req, "scan_results", user.id)
+  ]);
+
+  return {
+    exported_at: new Date().toISOString(),
+    user: {
+      id: user.id,
+      email: user.email || ""
+    },
+    tables: {
+      profiles,
+      cvs,
+      job_scans: jobScans,
+      usage_events: usageEvents,
+      subscriptions,
+      consent_records: consentRecords,
+      scan_results: scanResults
+    },
+    notes: [
+      "Export includes only rows visible to the authenticated user through Supabase RLS.",
+      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleCheck privacy controls.",
+      "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present."
+    ]
+  };
+}
+
+async function deleteScanHistory(req) {
+  const { user } = await getDatabaseContext(req);
+  const usageEvents = await safeDeleteOwnedRows(req, "usage_events", user.id);
+  const scanResults = await safeDeleteOwnedRows(req, "scan_results", user.id);
+  const jobScans = await safeDeleteOwnedRows(req, "job_scans", user.id);
+
+  return {
+    usage_events_deleted: usageEvents.length,
+    scan_results_deleted: scanResults.length,
+    job_scans_deleted: jobScans.length,
+    subscriptions_deleted: 0
+  };
+}
+
+async function deleteProfileData(req) {
+  const { user } = await getDatabaseContext(req);
+  const cvs = await safeDeleteOwnedRows(req, "cvs", user.id);
+  const consentRecords = await safeDeleteOwnedRows(req, "consent_records", user.id);
+  const profiles = await supabaseRest(req, `profiles?user_id=eq.${encodeValue(user.id)}`, {
+    method: "PATCH",
+    prefer: "return=representation",
+    body: emptyProfileSettingsPayload()
+  });
+
+  return {
+    profile_preferences_cleared: profiles.length,
+    cvs_deleted: cvs.length,
+    consent_records_deleted: consentRecords.length,
+    subscriptions_deleted: 0
+  };
+}
+
 async function getDatabaseContext(req) {
   const token = extractBearerToken(req);
   if (!token) {
@@ -162,6 +256,35 @@ async function getDatabaseContext(req) {
   }
   const user = await requireSupabaseUser(req);
   return { token, user };
+}
+
+async function safeReadOwnedRows(req, tableName, userId) {
+  try {
+    return supabaseRest(req, `${tableName}?user_id=eq.${encodeValue(userId)}&select=*&order=created_at.desc`);
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+async function safeDeleteOwnedRows(req, tableName, userId) {
+  try {
+    return supabaseRest(req, `${tableName}?user_id=eq.${encodeValue(userId)}`, {
+      method: "DELETE",
+      prefer: "return=representation"
+    });
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+function isMissingTableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache");
 }
 
 async function supabaseRest(req, path, options = {}) {
@@ -273,6 +396,64 @@ function sanitizeJson(value) {
   return value;
 }
 
+function sanitizeProfileSettings(profile) {
+  const safe = profile && typeof profile === "object" ? profile : {};
+  return {
+    display_name: cleanOptionalText(safe.display_name, 80),
+    target_roles: cleanOptionalText(safe.target_roles, MAX_LONG_TEXT_CHARS),
+    target_salary: cleanOptionalInteger(safe.target_salary),
+    location: cleanOptionalText(safe.location, MAX_TEXT_CHARS),
+    remote_preference: cleanOptionalText(safe.remote_preference, MAX_TEXT_CHARS),
+    contract_preference: cleanOptionalText(safe.contract_preference, MAX_TEXT_CHARS),
+    skills: cleanOptionalText(safe.skills, MAX_LONG_TEXT_CHARS),
+    dealbreakers: cleanOptionalText(safe.dealbreakers, MAX_LONG_TEXT_CHARS),
+    career_goals: cleanOptionalText(safe.career_goals, MAX_LONG_TEXT_CHARS),
+    updated_at: safe.updated_at || null
+  };
+}
+
+function sanitizeProfileSettingsInput(input) {
+  const payload = {
+    display_name: cleanOptionalText(input.display_name ?? input.displayName, 80),
+    target_roles: cleanOptionalText(input.target_roles ?? input.targetRoles, MAX_LONG_TEXT_CHARS),
+    target_salary: cleanOptionalInteger(input.target_salary ?? input.targetSalary),
+    location: cleanOptionalText(input.location, MAX_TEXT_CHARS),
+    remote_preference: cleanOptionalText(input.remote_preference ?? input.remotePreference, MAX_TEXT_CHARS),
+    contract_preference: cleanOptionalText(input.contract_preference ?? input.contractPreference, MAX_TEXT_CHARS),
+    skills: cleanOptionalText(input.skills, MAX_LONG_TEXT_CHARS),
+    dealbreakers: cleanOptionalText(input.dealbreakers, MAX_LONG_TEXT_CHARS),
+    career_goals: cleanOptionalText(input.career_goals ?? input.careerGoals, MAX_LONG_TEXT_CHARS)
+  };
+
+  rejectRawSensitiveFields(input, ["cvText", "rawCvText", "plainCvText", "cv_text", "raw_cv_text"]);
+  return payload;
+}
+
+function emptyProfileSettingsPayload() {
+  return {
+    display_name: "",
+    target_roles: "",
+    target_salary: null,
+    location: "",
+    remote_preference: "",
+    contract_preference: "",
+    skills: "",
+    dealbreakers: "",
+    career_goals: ""
+  };
+}
+
+function cleanOptionalInteger(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number) || number < 0 || number > 1_000_000) {
+    const error = new Error("target_salary must be a positive whole number.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return number;
+}
+
 function requiredId(value, fieldName) {
   const text = cleanRequiredText(value, fieldName, MAX_TEXT_CHARS);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(text)) {
@@ -296,6 +477,8 @@ function encodeValue(value) {
 module.exports = {
   getUserProfile,
   createUserProfileIfMissing,
+  getProfileSettings,
+  saveProfileSettings,
   saveCv,
   getUserCv,
   deleteCv,
@@ -304,5 +487,8 @@ module.exports = {
   deleteJobScan,
   recordUsageEvent,
   getSubscription,
-  recordConsent
+  recordConsent,
+  exportUserData,
+  deleteScanHistory,
+  deleteProfileData
 };

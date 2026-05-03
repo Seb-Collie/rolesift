@@ -42,7 +42,7 @@
         <article>
           <span>3</span>
           <strong>Backend</strong>
-          <p>Use the local dev backend, or change this when production is ready.</p>
+          <p>Packaged builds use the deployed RoleCheck backend. Local dev can override it here.</p>
         </article>
         <article>
           <span>4</span>
@@ -100,7 +100,7 @@
               </select>
             </label>
             <label>Backend URL
-              <input id="backendUrl" placeholder="http://127.0.0.1:4173">
+              <input id="backendUrl" placeholder="https://rolecheck-five.vercel.app">
             </label>
           </div>
           <button type="button" id="testBackendButton" class="secondary">Test backend connection</button>
@@ -116,7 +116,7 @@
         </section>
 
         <section>
-          <h2>Credits</h2>
+          <h2>Account and credits</h2>
           <div class="auth-box">
             <h3>Account login</h3>
             <p class="hint">Required for backend scans. The extension uses Supabase anon auth only; service role keys never run in extension code.</p>
@@ -136,19 +136,7 @@
             <p id="authStatus" class="hint"></p>
           </div>
 
-          <div class="plans">
-            <button type="button" data-plan="free">Free<br><small>8 lifetime</small></button>
-            <button type="button" data-plan="starter">Starter<br><small>20/week</small></button>
-            <button type="button" data-plan="pro">Pro<br><small>50/week</small></button>
-            <button type="button" data-plan="sprint">Sprint<br><small>100/week</small></button>
-            <button type="button" data-plan="dev_testing" class="dev-plan" hidden>Dev Testing<br><small>10,000 once</small></button>
-          </div>
-          <div class="tester-access">
-            <label>Tester access code
-              <input id="testerAccessCode" type="password" autocomplete="off" placeholder="Enter tester code">
-            </label>
-            <button type="button" id="testerAccessButton" class="secondary">Unlock dev credits</button>
-          </div>
+          <p class="hint">Plan and credit balances are read from the RoleCheck backend. They cannot be changed from extension storage.</p>
           <p id="creditStatus" class="hint"></p>
         </section>
 

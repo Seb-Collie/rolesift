@@ -11,14 +11,13 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 - Google Search / Google Jobs fallback extractor.
 - Selected-text fallback parser.
 - Floating pill and slim side-panel overlay.
-- Popup with credit balance and quick actions.
-- Options page for CV, job preferences, backend URL, and credit plan.
-- Local credit system:
+- Popup with account status, real plan/credit display, and quick actions.
+- Options page for CV, job preferences, backend URL, and account connection.
+- Backend-enforced credit model:
   - Quick scan: 2 credits
   - Full + CV scan: 5 credits
   - Deep scan: 10 credits
-  - Same-job re-scan: 1 credit
-  - Dev testing plan: 10,000 credits, unlocked locally with a tester access code.
+  - Same-job cached re-scan: 0 additional credits when the backend returns a cached result.
 - Mock analysis engine so the extension works without a backend.
 - Backend API abstraction for later AI integration.
 - Static graduate-focused marketing website at `site/index.html`.
@@ -139,6 +138,14 @@ POST http://127.0.0.1:4173/api/auth/login
 POST http://127.0.0.1:4173/api/auth/logout
 POST http://127.0.0.1:4173/api/auth/refresh
 POST http://127.0.0.1:4173/api/analyze-job
+GET  http://127.0.0.1:4173/api/account-status
+GET  http://127.0.0.1:4173/api/dashboard-summary
+GET  http://127.0.0.1:4173/api/export-data
+DELETE http://127.0.0.1:4173/api/delete-scan-history
+DELETE http://127.0.0.1:4173/api/delete-profile-data
+GET  http://127.0.0.1:4173/api/profile-settings
+POST http://127.0.0.1:4173/api/profile-settings
+GET  http://127.0.0.1:4173/api/scan-history
 GET  http://127.0.0.1:4173/api/scan-allowance
 GET  http://127.0.0.1:4173/api/supabase-config
 ```
@@ -157,6 +164,37 @@ Or:
 PORT=4174 node server.js
 ```
 
+## MVP Smoke Harness
+
+Run the lightweight API smoke harness against the local Node dev server:
+
+```bash
+npm run dev
+```
+
+In another terminal:
+
+```bash
+npm run smoke
+```
+
+The smoke harness intentionally does not print or require Supabase, Stripe, or OpenAI secrets. It performs true HTTP checks against the running dev server for unauthenticated API guards and checkout method handling, then uses an in-process authenticated route harness for validation and missing-OpenAI checks that must not touch real credits.
+
+Covered smoke checks:
+
+- `GET /api/account-status` without auth returns `401 AUTHENTICATION_REQUIRED`.
+- `POST /api/analyze-job` without auth returns `401 AUTHENTICATION_REQUIRED`.
+- Invalid `job_text` returns `400 NO_JOB_TEXT`.
+- Missing OpenAI config returns `503 AI_BACKEND_NOT_CONFIGURED`.
+- The missing-OpenAI path does not call `recordSuccessfulScan`.
+- `GET /api/create-checkout-session` returns `405 Method not allowed`.
+
+To smoke a different local port or deployment origin:
+
+```bash
+ROLECHECK_SMOKE_BASE_URL=http://127.0.0.1:4174 npm run smoke
+```
+
 ## Login And Dashboards
 
 The student login now uses Supabase Auth when served through the Node dev server:
@@ -172,7 +210,9 @@ The student login now uses Supabase Auth when served through the Node dev server
 - On authenticated signup/login, the app attempts to create a `profiles` row through RLS. If the migration has not been applied yet, signup/login still works and the app reports the migration TODO.
 - If profile creation is blocked by RLS, the auth endpoint returns `profileStatus.reason = "profile_rls_rejected"` with a safe cause and minimal fix. Usually the fix is to apply the profiles grants and the `profiles_select_own` / `profiles_insert_own` policies from `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
 - Dashboard, setup/profile, and scan preview pages redirect to login when no Supabase session exists.
-- The student dashboard shows mock job-search metrics: jobs scanned, apply/skip/risky decisions, applications planned/completed, weekly usage, remaining scans, salary realism, contract breakdown, CV fit, and next actions.
+- The student dashboard reads real authenticated account and scan data through `/api/dashboard-summary`. It uses RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` data where those migrations are present.
+- Authenticated dashboard responses return safe display summaries only. They do not return raw CV text or raw job descriptions.
+- Application planned/completed counts are not faked. They remain labelled as not tracked until a real application-tracking table and privacy flow exist.
 - Developer dashboard uses a separate prototype-only developer login panel from `site/login.html`, backed by easily changed local constants in `site/app.js`.
 - Once developer access is unlocked, protected prototype pages such as the live preview, setup page, and dashboard bypass the Supabase login prompt through a local `rolecheck_dev_session`.
 - Developer dashboard metrics and plan editing are mock/local only.
@@ -187,6 +227,7 @@ The project includes manual Supabase migrations at:
 supabase/migrations/20260501000000_create_rolecheck_user_data.sql
 supabase/migrations/20260502000000_profile_creation_notes.sql
 supabase/migrations/20260503000000_create_scan_results_cache.sql
+supabase/migrations/20260503010000_add_profile_preferences_to_profiles.sql
 ```
 
 It creates these privacy-sensitive user-data tables:
@@ -212,6 +253,8 @@ The schema is ready for encrypted storage only:
 - `cvs.encrypted_cv_text` is for encrypted CV payloads.
 - `job_scans.encrypted_job_description` is for encrypted job listing payloads.
 - Raw CV text and raw job descriptions should not be written to Supabase until server-side encryption is implemented.
+- `profiles` also stores non-sensitive preferences such as display name, target roles, target salary, location, remote preference, contract preference, skills, dealbreakers, and career goals after applying `20260503010000_add_profile_preferences_to_profiles.sql`.
+- Raw CV text is intentionally excluded from `profiles`.
 - `api/supabase-db.js` rejects raw `cvText`, `rawCvText`, `jobDescription`, and `rawJobDescription` inputs for storage helpers.
 - `scan_results` stores scan fingerprints, lightweight job labels, result JSON, and credits charged so duplicate scans can be returned without charging again. It must not store raw job text or raw CV text. Authenticated users can read/delete their own cached results; inserts are backend-only through trusted server-side code.
 
@@ -223,9 +266,11 @@ Option A, Supabase SQL Editor:
 2. Go to SQL Editor.
 3. Paste and run the full contents of `supabase/migrations/20260501000000_create_rolecheck_user_data.sql`.
 4. Paste and run the full contents of `supabase/migrations/20260503000000_create_scan_results_cache.sql`.
-5. Do not run any `auth.users` trigger SQL for this MVP.
-6. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results`.
-7. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
+5. Paste and run the full contents of `supabase/migrations/20260503010000_add_profile_preferences_to_profiles.sql`.
+6. Do not run any `auth.users` trigger SQL for this MVP.
+7. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results`.
+8. Confirm `public.profiles` has the profile preference columns from the new migration.
+9. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
 
 Option B, Supabase CLI if you have it configured:
 
@@ -445,9 +490,21 @@ If you edited `.env.local`, stop and restart `node server.js`. The server reads 
 
 ## Profile Setup Persistence
 
-`/site/setup.html` is a four-step local prototype flow: profile details, Insert CV, job preferences, and extension setup. It saves the draft in browser `localStorage` under `rolecheck_profile_setup` and shows a visible saved/error state.
+`/site/setup.html` is a four-step authenticated flow: profile details, Insert CV, job preferences, and extension setup. Profile preferences save through `POST /api/profile-settings` into the signed-in user's own RLS-protected `public.profiles` row.
 
-Raw CV and preference fields are not written to Supabase yet. To persist them server-side, add a dedicated encrypted profile/preferences table or encrypted columns, then write only encrypted payloads from trusted backend routes. Do not store raw CV text in `public.profiles`.
+`/site/settings.html` also loads and saves the same backend preferences. The visible save state now reflects the authenticated backend result instead of browser-only storage.
+
+CV text remains transient/local. It is not sent to `/api/profile-settings` and is not stored in `public.profiles`. Production CV storage still requires explicit consent, encryption, export, and deletion controls before any raw CV payload can be persisted.
+
+## MVP Privacy Controls
+
+`/site/settings.html` includes three signed-in privacy controls:
+
+- `Export my data` calls `GET /api/export-data` and downloads a JSON file containing only rows visible to the authenticated user through RLS.
+- `Delete scan history` calls `DELETE /api/delete-scan-history` and removes `scan_results`, `usage_events`, and `job_scans` rows where the user's RLS policies allow deletion.
+- `Delete profile/preferences` calls `DELETE /api/delete-profile-data`, clears preference fields in `public.profiles`, and deletes `cvs` and `consent_records` rows where allowed.
+
+These controls do not delete the Supabase Auth user and do not delete Stripe customer or subscription records. Stripe cancellation/portal handling should be implemented separately before public billing launch.
 
 ## Download Extension Page
 
@@ -543,6 +600,13 @@ Expected response shape:
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
+- `/api/account-status` returns the signed-in user's safe plan, credit, allowed scan type, and subscription display state for the site and extension.
+- `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
+- `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, and `scan_results` using the signed-in user's bearer token.
+- `/api/delete-scan-history` deletes user-owned scan history rows where RLS permits it.
+- `/api/delete-profile-data` clears profile preference fields and deletes user-owned CV/consent rows where RLS permits it. It preserves account, plan, and subscription records.
+- `/api/profile-settings` loads and saves non-sensitive profile preferences in the signed-in user's own `public.profiles` row. It rejects raw CV fields.
+- `/api/scan-history` returns recent sanitized scan summaries from `scan_results.result_json` only. It does not return raw CV text or raw job descriptions.
 - `/api/scan-allowance` returns the authenticated user's current server-side allowance for extension UI display.
 - Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
 - Server scan limits are:
@@ -618,6 +682,16 @@ curl -i http://127.0.0.1:4173/api/analyze-job \
   -d '{"job_text":"This should be blocked before body parsing because no Authorization header is present.","scan_type":"quick"}'
 ```
 
+### Authenticated MVP Manual Checklist
+
+These checks require real Supabase/Stripe test accounts or tokens. Keep tokens in your terminal or browser session only; do not paste them into logs, screenshots, README output, or commits.
+
+1. Signup/login: create a test account, confirm the email if Supabase confirmation is enabled, log in, and verify `/api/account-status` returns the safe account display shape without secrets.
+2. Confirmed free user scan limits: with no active subscription, confirm the email, run 4 Quick scans, verify 8 lifetime credits are consumed, then confirm the 5th Quick scan returns `SCAN_LIMIT_REACHED`.
+3. Stripe checkout: from `/site/pricing.html`, choose Starter/Pro/Sprint as a logged-in Free user and verify Stripe Checkout opens with the expected GBP test price.
+4. Webhook subscription update: run Stripe CLI forwarding to the webhook endpoint, complete a test checkout, and confirm `public.subscriptions` and the user plan/credits update in `/api/account-status`.
+5. Cached duplicate scan: scan the same job and scan type twice, verify the second response has `cached: true`, `credits_charged: 0`, and no extra `scan_credit_used` rows.
+
 ### Manual Scan-Limit Test Plan
 
 Test A, logged-out user:
@@ -690,9 +764,9 @@ Future production CV storage should be a separate consent-backed migration, for 
 
 TODO before production: add explicit consent UI, encrypted storage, deletion/export controls, and audit logging before storing CV text beyond transient scan processing.
 
-## Credits And Tester Access
+## Credits And Extension Entitlements
 
-Credits in this MVP are not purchased or issued by a payment provider. Offline/mock scans still use local counters stored in `chrome.storage.local` under `rolecheck_credits`, with the available amount coming from `PLAN_LIMITS` in `src/lib/shared.js`.
+Authenticated backend scans read plan and credit state from the RoleCheck backend. The extension settings page displays that account status, but it does not let users change plan or credit balances from local storage.
 
 Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and `public.usage_events`.
 
@@ -712,14 +786,23 @@ Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.7
 
 Doubling raw API cost produces prices that are too low for support, payment fees, storage, product maintenance, and margin, so the prototype uses a 4x+ SaaS floor and rounds to student-friendly subscription prices.
 
-The dev testing plan is guarded by a local tester permission stored under `rolecheck_permissions`. In Settings, enter the tester access code and then choose `Dev Testing` to reset the local balance to 10,000 credits.
+## Extension QA Checklist
 
-This is a development convenience, not production-grade entitlement security. Once accounts and payments are added, credit balances and tester/admin permissions should be validated server-side so users cannot grant themselves credits by editing local extension storage.
+Before MVP testing, reload the unpacked extension and verify these states:
+
+1. Logged out: popup says `Not signed in`, hides email, disables scans, and opens the login page.
+2. Logged in: open the RoleCheck site while signed in, then open the popup and confirm it shows display name or `Signed in`, real plan, credits, and scan costs.
+3. Backend unavailable: set an invalid backend URL in Extension Options and confirm the popup says account status is unavailable without showing a fake Free plan.
+4. Free no credits: use or simulate a Free account with no remaining lifetime credits and confirm scans are blocked with a pricing CTA.
+5. Paid plan: confirm Starter/Pro/Sprint account status enables only the scan types allowed by the backend.
+6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
+
+Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. For local testing, open Extension Options and override the backend URL to `http://127.0.0.1:4173`.
 
 ## Next Production Steps
 
-- Replace `https://api.rolecheck.example/*` in `manifest.json` with your real backend host.
-- Add account authentication and server-side credit balances.
+- When moving from `https://rolecheck-five.vercel.app` to a custom production domain, update `PRODUCTION_APP_URL` in `src/lib/shared.js`, add the exact domain to `manifest.json` `host_permissions`, and add the same exact origin to the `siteAuthBridge` content-script `matches`. Avoid broad host permissions unless Chrome Web Store review requires a different architecture.
+- Complete billing-portal subscription management and production account hardening.
 - Add a privacy policy and terms page.
 - Replace mock salary heuristics with a real salary benchmark source.
 - Run Chrome Web Store permission review with narrow host permissions once the unpacked extension is stable.

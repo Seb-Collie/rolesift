@@ -13,33 +13,22 @@ const fields = [
   "careerGoals"
 ];
 
-let selectedPlan = "free";
-let testerPermissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS };
-
 init();
 
 async function init() {
   const bootstrap = await sendRuntimeMessage({ type: "GET_BOOTSTRAP" });
   if (bootstrap?.ok) {
     fillForm(bootstrap.profile);
-    selectedPlan = bootstrap.credits.plan;
-    testerPermissions = bootstrap.permissions || testerPermissions;
-    renderPlanButtons();
-    renderTesterAccess();
-    renderCreditStatus(bootstrap.credits);
+    renderCreditStatus(bootstrap.accountStatus, bootstrap.auth, bootstrap.backendMessage || bootstrap.backendError);
     renderAuthStatus(bootstrap.auth);
   }
 
   document.getElementById("settingsForm").addEventListener("submit", saveSettings);
   document.getElementById("resetButton").addEventListener("click", resetData);
-  document.getElementById("testerAccessButton").addEventListener("click", unlockTesterAccess);
   document.getElementById("authLoginButton").addEventListener("click", () => runAuthAction("AUTH_LOGIN"));
   document.getElementById("authSignupButton").addEventListener("click", () => runAuthAction("AUTH_SIGNUP"));
   document.getElementById("authLogoutButton").addEventListener("click", () => runAuthAction("AUTH_LOGOUT"));
   document.getElementById("testBackendButton").addEventListener("click", testBackendConnection);
-  document.querySelectorAll("[data-plan]").forEach((button) => {
-    button.addEventListener("click", () => setPlan(button.dataset.plan));
-  });
 }
 
 function fillForm(profile) {
@@ -78,27 +67,6 @@ async function saveSettings(event) {
   showStatus(response?.ok ? "Settings saved." : "Could not save settings.");
 }
 
-async function setPlan(plan) {
-  selectedPlan = plan;
-  const response = await sendRuntimeMessage({ type: "SET_PLAN", plan });
-  if (!response?.ok) {
-    selectedPlan = response?.credits?.plan || selectedPlan;
-    renderPlanButtons();
-    showStatus(response?.error || "Could not set credit plan.");
-    return;
-  }
-  renderPlanButtons();
-  renderCreditStatus(response.credits);
-}
-
-async function unlockTesterAccess() {
-  const accessCode = value("testerAccessCode");
-  const response = await sendRuntimeMessage({ type: "SET_TESTING_ACCESS", accessCode });
-  testerPermissions = response?.permissions || testerPermissions;
-  renderTesterAccess();
-  showStatus(response?.ok ? "Dev testing credits unlocked." : response?.error || "Could not unlock dev credits.");
-}
-
 async function testBackendConnection() {
   const backendUrl = normalizeBackendUrl(value("backendUrl") || RoleCheckShared.DEFAULT_PROFILE.backendUrl);
   const button = document.getElementById("testBackendButton");
@@ -115,8 +83,9 @@ async function testBackendConnection() {
     const message = backendTestMessage(response, backendUrl);
     showStatus(message);
     renderAuthStatus(response?.authenticated ? { authenticated: true } : null, message);
+    renderCreditStatus(response?.accountStatus || null, response?.authenticated ? { authenticated: true } : null, response?.message);
   } catch (error) {
-    const message = `Backend unavailable at ${backendUrl}. Start the dev server or check the URL.`;
+    const message = `Backend unavailable at ${backendUrl}. Check the URL. For local development, start the dev server.`;
     showStatus(message);
     renderAuthStatus(null, message);
   } finally {
@@ -137,7 +106,7 @@ function backendTestMessage(response, backendUrl) {
     return `Account status error${response.statusCode ? ` (${response.statusCode})` : ""}. URL: ${url}`;
   }
   if (response?.reachable === false) {
-    return `Backend unavailable at ${url}. Start the dev server or check the URL.`;
+    return `Backend unavailable at ${url}. Check the URL. For local development, start the dev server.`;
   }
   return `${response?.message || "Backend test failed."} URL: ${url}`;
 }
@@ -191,22 +160,17 @@ function normalizeBackendUrl(url) {
   return String(url || "").trim().replace(/\/$/, "");
 }
 
-function renderPlanButtons() {
-  document.querySelectorAll("[data-plan]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.plan === selectedPlan);
-  });
-}
-
-function renderTesterAccess() {
-  const devPlanButton = document.querySelector("[data-plan='dev_testing']");
-  devPlanButton.hidden = !testerPermissions.devCredits;
-  document.getElementById("testerAccessButton").textContent = testerPermissions.devCredits
-    ? "Dev credits unlocked"
-    : "Unlock dev credits";
-}
-
-function renderCreditStatus(credits) {
-  document.getElementById("creditStatus").textContent = `${credits.remaining} credits remaining on ${credits.plan.replace("_", " ")}.`;
+function renderCreditStatus(accountStatus, auth, fallbackMessage = "") {
+  const target = document.getElementById("creditStatus");
+  if (!accountStatus?.ok) {
+    target.textContent = auth?.authenticated
+      ? fallbackMessage || "Account status unavailable. Test the backend connection."
+      : "Log in to view your real plan and credits.";
+    return;
+  }
+  const allowance = accountStatus.weekly_credit_allowance ?? "--";
+  const remaining = accountStatus.credits_remaining ?? "--";
+  target.textContent = `${formatPlanName(accountStatus.plan)} plan · ${remaining} / ${allowance} credits · ${formatScanTypes(accountStatus.allowed_scan_types)}.`;
 }
 
 function renderAuthStatus(auth, message = "") {
@@ -259,30 +223,6 @@ async function sendRuntimeMessage(message) {
     localStorage.setItem(key, JSON.stringify({ profile: message.profile, credits, permissions, auth }));
     return { ok: true, profile: message.profile };
   }
-  if (message.type === "SET_TESTING_ACCESS") {
-    const nextPermissions = {
-      ...permissions,
-      devCredits: message.accessCode === RoleCheckShared.DEV_CREDITS_ACCESS_CODE
-    };
-    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions: nextPermissions, auth }));
-    return nextPermissions.devCredits
-      ? { ok: true, permissions: nextPermissions }
-      : { ok: false, error: "Invalid tester access code.", permissions: nextPermissions };
-  }
-  if (message.type === "SET_PLAN") {
-    if (message.plan === "dev_testing" && !permissions.devCredits) {
-      return { ok: false, error: "Dev testing credits require tester access.", credits };
-    }
-    const nextCredits = {
-      ...credits,
-      plan: message.plan,
-      remaining: RoleCheckShared.PLAN_LIMITS[message.plan] || RoleCheckShared.PLAN_LIMITS.free,
-      totalUsed: 0,
-      lastReset: Date.now()
-    };
-    localStorage.setItem(key, JSON.stringify({ profile, credits: nextCredits, permissions, auth }));
-    return { ok: true, credits: nextCredits };
-  }
   if (message.type === "RESET_LOCAL_DATA") {
     localStorage.removeItem(key);
     return { ok: true };
@@ -299,4 +239,25 @@ async function sendRuntimeMessage(message) {
   }
 
   return { ok: false };
+}
+
+function formatPlanName(plan) {
+  return {
+    free: "Free",
+    starter: "Starter",
+    pro: "Pro",
+    sprint: "Sprint"
+  }[String(plan || "free").toLowerCase()] || "Free";
+}
+
+function formatScanTypes(types) {
+  const labels = {
+    quick: "Quick",
+    full: "Full + CV",
+    full_cv: "Full + CV",
+    deep: "Deep"
+  };
+  return Array.isArray(types) && types.length
+    ? types.map((type) => labels[String(type).toLowerCase()] || type).join(", ")
+    : "No scan types";
 }

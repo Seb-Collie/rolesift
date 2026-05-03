@@ -147,20 +147,6 @@ textarea {
   gap: 12px;
 }
 
-.plans {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 10px;
-  margin: 12px 0;
-}
-
-.tester-access {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 10px;
-}
-
 .auth-box {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
@@ -174,10 +160,6 @@ textarea {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
-}
-
-.tester-access label {
-  margin-top: 0;
 }
 
 button {
@@ -221,10 +203,6 @@ button[type="submit"] small {
   color: #526176;
 }
 
-.dev-plan {
-  border-color: #1f7a55;
-}
-
 .status {
   min-height: 20px;
   text-align: right;
@@ -232,8 +210,6 @@ button[type="submit"] small {
 
 @media (max-width: 720px) {
   .grid,
-  .plans,
-  .tester-access,
   .auth-actions,
   .setup-steps {
     grid-template-columns: 1fr;

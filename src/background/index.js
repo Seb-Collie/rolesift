@@ -68,14 +68,14 @@ async function handleMessage(message) {
   if (!message || !message.type) return { ok: false, error: "Missing message type" };
 
   if (message.type === "GET_BOOTSTRAP") {
-    const [profile, credits, permissions] = await Promise.all([getProfile(), getCredits(), getPermissions()]);
+    const [profile, credits] = await Promise.all([getProfile(), getCredits()]);
     const backendState = await loadBackendAccountState(profile.backendUrl);
     const auth = await Auth.getAuthState();
     return {
       ok: true,
       profile,
       credits,
-      permissions,
+      permissions: {},
       auth,
       scanAllowance: backendState.scanAllowance,
       accountStatus: backendState.accountStatus,
@@ -103,42 +103,13 @@ async function handleMessage(message) {
   }
 
   if (message.type === "SAVE_PROFILE") {
-    const nextProfile = { ...Shared.DEFAULT_PROFILE, ...(message.profile || {}) };
+    const nextProfile = sanitizeProfileForSave(message.profile || {});
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
     return { ok: true, profile: nextProfile };
   }
 
   if (message.type === "GET_CREDITS") {
     return { ok: true, credits: await getCredits() };
-  }
-
-  if (message.type === "SET_TESTING_ACCESS") {
-    const permissions = {
-      ...Shared.DEFAULT_PERMISSIONS,
-      devCredits: message.accessCode === Shared.DEV_CREDITS_ACCESS_CODE
-    };
-    await chrome.storage.local.set({ [STORAGE_KEYS.permissions]: permissions });
-    return permissions.devCredits
-      ? { ok: true, permissions }
-      : { ok: false, error: "Invalid tester access code.", permissions };
-  }
-
-  if (message.type === "SET_PLAN") {
-    const plan = message.plan || "free";
-    const permissions = await getPermissions();
-    if (plan === "dev_testing" && !permissions.devCredits) {
-      return { ok: false, error: "Dev testing credits require tester access.", credits: await getCredits() };
-    }
-    const current = await getCredits();
-    const next = {
-      ...current,
-      plan,
-      remaining: Shared.PLAN_LIMITS[plan] || Shared.PLAN_LIMITS.free,
-      totalUsed: 0,
-      lastReset: Date.now()
-    };
-    await chrome.storage.local.set({ [STORAGE_KEYS.credits]: next });
-    return { ok: true, credits: next };
   }
 
   if (message.type === "RESET_LOCAL_DATA") {
@@ -488,7 +459,13 @@ async function adoptBackendUrlFromSite(backendUrl) {
 function shouldAdoptBackendUrl(currentUrl, nextUrl) {
   const current = String(currentUrl || "").replace(/\/$/, "");
   if (!current) return true;
-  if (current === "https://api.rolecheck.example") return true;
+  try {
+    if (new URL(current).hostname.endsWith(".example")) return true;
+  } catch {
+    return true;
+  }
+  if (current === Shared.PRODUCTION_APP_URL) return true;
+  if (isLocalOrigin(current) && !isLocalOrigin(nextUrl)) return true;
   if (isLocalOrigin(current) && isLocalOrigin(nextUrl)) return true;
   return false;
 }
@@ -499,13 +476,14 @@ function isLocalOrigin(url) {
 
 async function getCredits() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.credits);
-  const credits = { ...Shared.DEFAULT_CREDITS, ...(data[STORAGE_KEYS.credits] || {}) };
+  const rawCredits = { ...Shared.DEFAULT_CREDITS, ...(data[STORAGE_KEYS.credits] || {}) };
+  const plan = Object.prototype.hasOwnProperty.call(Shared.PLAN_LIMITS, rawCredits.plan) ? rawCredits.plan : "free";
+  const credits = {
+    ...rawCredits,
+    plan,
+    remaining: Math.min(Number(rawCredits.remaining || 0), Shared.PLAN_LIMITS[plan])
+  };
   return maybeResetWeeklyCredits(credits);
-}
-
-async function getPermissions() {
-  const data = await chrome.storage.local.get(STORAGE_KEYS.permissions);
-  return { ...Shared.DEFAULT_PERMISSIONS, ...(data[STORAGE_KEYS.permissions] || {}) };
 }
 
 async function getCache() {
@@ -521,7 +499,7 @@ function isRecentCachedScan(cached, scanType) {
 
 async function maybeResetWeeklyCredits(credits) {
   const weekMs = 7 * 24 * 60 * 60 * 1000;
-  if (["free", "dev_testing"].includes(credits.plan)) return credits;
+  if (credits.plan === "free") return credits;
   if (Date.now() - credits.lastReset < weekMs) return credits;
 
   const resetCredits = {
@@ -531,6 +509,12 @@ async function maybeResetWeeklyCredits(credits) {
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.credits]: resetCredits });
   return resetCredits;
+}
+
+function sanitizeProfileForSave(profile) {
+  const nextProfile = { ...Shared.DEFAULT_PROFILE, ...profile };
+  nextProfile.backendUrl = String(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "").replace(/\/$/, "");
+  return nextProfile;
 }
 
 function scanAllowanceFromAccountStatus(accountStatus) {

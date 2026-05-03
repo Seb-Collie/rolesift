@@ -20,7 +20,7 @@
         <div>
           <span class="eyebrow">Account settings</span>
           <h1>Manage your RoleCheck preferences.</h1>
-          <p>These prototype settings save locally. Production backend persistence needs a profile/preferences migration before launch.</p>
+          <p>These settings save to your authenticated RoleCheck profile. CV text is not stored here.</p>
         </div>
         <a class="button secondary light" href="setup.html">CV/profile setup</a>
       </section>
@@ -33,29 +33,73 @@
         <h2>Preferences</h2>
         <form id="accountSettingsForm" class="plan-editor">
           <label>Display name
-            <input data-settings-field="displayName" placeholder="Your preferred name">
+            <input data-settings-field="display_name" placeholder="Your preferred name">
           </label>
-          <label>Target job types
-            <input data-settings-field="targetJobTypes" placeholder="Graduate schemes, internships, data roles">
+          <label>Target roles
+            <input data-settings-field="target_roles" placeholder="Graduate schemes, internships, data roles">
           </label>
-          <label>Contact preference
-            <select data-settings-field="contactPreference">
-              <option value="">No preference set</option>
-              <option value="product-updates">Product updates only</option>
-              <option value="account-only">Account and billing only</option>
-              <option value="none">No non-essential contact</option>
+          <label>Target salary
+            <input data-settings-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label>Location
+            <input data-settings-field="location" placeholder="London, UK">
+          </label>
+          <label>Remote preference
+            <select data-settings-field="remote_preference">
+              <option value="">Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="on-site">On-site</option>
             </select>
           </label>
-          <label>Notes
-            <input data-settings-field="notes" placeholder="Anything you want RoleCheck to remember locally">
+          <label>Contract preference
+            <select data-settings-field="contract_preference">
+              <option value="">Any</option>
+              <option value="full-time">Full-time</option>
+              <option value="internship">Internship</option>
+              <option value="fixed-term">Fixed-term</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </label>
+          <label>Skills
+            <input data-settings-field="skills" placeholder="JavaScript, SQL, research, Excel">
+          </label>
+          <label>Dealbreakers
+            <input data-settings-field="dealbreakers" placeholder="Commission-only, unpaid tasks, no salary range">
+          </label>
+          <label>Career goals
+            <input data-settings-field="career_goals" placeholder="Graduate training, analyst pathway, product experience">
           </label>
           <button type="submit">Save settings</button>
         </form>
-        <p id="settingsSaveStatus" class="status-line">Settings have not been saved in this browser yet.</p>
+        <p id="settingsSaveStatus" class="status-line">Loading saved settings...</p>
         <div class="hero-actions">
           <a class="button secondary light" href="pricing.html">Manage plan</a>
           <a class="button secondary light" href="extension-options.html">Extension Options</a>
         </div>
+      </section>
+
+      <section class="dashboard-card wide privacy-controls">
+        <h2>Privacy controls</h2>
+        <p>Export or delete RoleCheck data associated with your signed-in account. These actions do not delete your Supabase Auth user or Stripe subscription records.</p>
+        <div class="privacy-action-grid">
+          <article>
+            <h3>Export my data</h3>
+            <p>Download a JSON export of your own RoleCheck rows visible through Supabase RLS.</p>
+            <button class="button secondary light" type="button" id="exportDataButton">Export my data</button>
+          </article>
+          <article>
+            <h3>Delete scan history</h3>
+            <p>Deletes saved scan results, historical scan rows, and usage events where your RLS policies allow deletion.</p>
+            <button class="button danger" type="button" id="deleteScanHistoryButton">Delete scan history</button>
+          </article>
+          <article>
+            <h3>Delete profile/preferences</h3>
+            <p>Clears saved preferences and deletes CV/consent rows. Your account, plan, and subscription are preserved.</p>
+            <button class="button danger" type="button" id="deleteProfileDataButton">Delete profile/preferences</button>
+          </article>
+        </div>
+        <p id="privacyControlStatus" class="status-line">Privacy controls are ready after login.</p>
       </section>
     </main>
 

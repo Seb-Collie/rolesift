@@ -4,11 +4,10 @@
     free: 8,
     starter: 20,
     pro: 50,
-    sprint: 100,
-    dev_testing: 10000
+    sprint: 100
   };
 
-  const DEV_CREDITS_ACCESS_CODE = "ROLECHECK_DEV_TESTER";
+  const PRODUCTION_APP_URL = "https://rolecheck-five.vercel.app";
 
   const SCAN_COSTS = {
     quick: 2,
@@ -30,7 +29,7 @@
     currentSeniority: "senior",
     dealbreakers: ["commission-only", "unpaid trial", "unclear salary"],
     cvText: "",
-    backendUrl: "http://127.0.0.1:4173",
+    backendUrl: PRODUCTION_APP_URL,
     skills: ["React", "TypeScript", "JavaScript", "Node.js", "CSS", "Testing"]
   };
 
@@ -41,9 +40,7 @@
     plan: "free"
   };
 
-  const DEFAULT_PERMISSIONS = {
-    devCredits: false
-  };
+  const DEFAULT_PERMISSIONS = {};
 
   const SKILL_KEYWORDS = [
     "React",
@@ -531,7 +528,7 @@
     PLAN_LIMITS,
     SCAN_COSTS,
     RESCAN_COST,
-    DEV_CREDITS_ACCESS_CODE,
+    PRODUCTION_APP_URL,
     DEFAULT_PROFILE,
     DEFAULT_CREDITS,
     DEFAULT_PERMISSIONS,

@@ -26,28 +26,23 @@
         <span data-step-indicator="4">4 <small>Review</small></span>
       </div>
 
-      <p id="setupSaveStatus" class="status-line setup-save-status">Profile setup saves locally in this prototype.</p>
+      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile preferences...</p>
 
       <section class="setup-card" data-setup-step="1">
         <h1>Basic profile details</h1>
         <p>Add the basics RoleCheck uses to frame job-fit checks. These fields are optional for the prototype, but they improve scan guidance.</p>
         <div class="setup-grid">
           <label class="input-label">Display name
-            <input data-profile-field="displayName" placeholder="Seb">
-          </label>
-          <label class="input-label">Current stage
-            <select data-profile-field="currentStage">
-              <option value="">Choose one</option>
-              <option value="student">Student</option>
-              <option value="graduate">Graduate</option>
-              <option value="early-career">Early career</option>
-            </select>
+            <input data-profile-field="display_name" placeholder="Seb">
           </label>
           <label class="input-label">Location
             <input data-profile-field="location" placeholder="London, UK">
           </label>
           <label class="input-label">Target salary
-            <input data-profile-field="targetSalary" type="number" min="0" placeholder="28000">
+            <input data-profile-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label class="input-label">Skills
+            <input data-profile-field="skills" placeholder="JavaScript, SQL, customer research, Excel">
           </label>
         </div>
         <div class="setup-actions">
@@ -58,7 +53,7 @@
 
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
-        <p>Paste your CV text so Full + CV and Deep scans can estimate skill and seniority fit. This prototype saves CV text locally only; production needs encrypted backend storage before storing CVs server-side.</p>
+        <p>Paste your CV text so Full + CV and Deep scans can estimate skill and seniority fit. CV text is not saved to RoleCheck settings; production storage needs consent, encryption, export, and deletion controls first.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
           <strong>Paste your CV text below</strong>
@@ -76,7 +71,7 @@
         <p>Tell RoleCheck what a worthwhile application looks like. Optional fields can be left blank.</p>
         <div class="setup-grid">
           <label class="input-label">Preferred contract
-            <select data-profile-field="preferredContractType">
+            <select data-profile-field="contract_preference">
               <option value="">Any</option>
               <option value="full-time">Full-time</option>
               <option value="internship">Internship</option>
@@ -85,18 +80,18 @@
             </select>
           </label>
           <label class="input-label">Remote preference
-            <select data-profile-field="remotePreference">
+            <select data-profile-field="remote_preference">
               <option value="">Any</option>
               <option value="remote">Remote</option>
               <option value="hybrid">Hybrid</option>
               <option value="on-site">On-site</option>
             </select>
           </label>
-          <label class="input-label">Max commute minutes
-            <input data-profile-field="maxCommuteMinutes" type="number" min="0" placeholder="45">
-          </label>
           <label class="input-label">Target roles
-            <input data-profile-field="targetRoles" placeholder="Data analyst, software engineer, product intern">
+            <input data-profile-field="target_roles" placeholder="Data analyst, software engineer, product intern">
+          </label>
+          <label class="input-label">Career goals
+            <input data-profile-field="career_goals" placeholder="Graduate scheme with training, analyst pathway, product experience">
           </label>
         </div>
         <label class="input-label">Dealbreakers
@@ -110,7 +105,7 @@
 
       <section class="setup-card" data-setup-step="4" hidden>
         <h1>Review and extension setup</h1>
-        <p>Save your local prototype profile, then install or open the extension. Backend persistence for CV/preferences is intentionally not enabled until encrypted storage is added.</p>
+        <p>Save your profile preferences, then install or open the extension. CV text is intentionally excluded from backend settings until encrypted storage and deletion controls are implemented.</p>
         <div class="check-grid">
           <label><input type="checkbox" checked> Basic profile details reviewed.</label>
           <label><input type="checkbox" checked> Insert CV section completed or intentionally skipped.</label>

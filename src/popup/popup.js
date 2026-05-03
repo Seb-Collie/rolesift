@@ -8,7 +8,7 @@ const authStatusEl = document.getElementById("authStatus");
 const loginButton = document.getElementById("loginButton");
 const pricingButton = document.getElementById("pricingButton");
 
-const DEFAULT_LOCAL_APP_URL = "http://127.0.0.1:4173";
+const DEFAULT_APP_URL = RoleCheckShared.PRODUCTION_APP_URL || "https://rolecheck-five.vercel.app";
 
 let currentProfile = null;
 let currentAuth = null;
@@ -43,7 +43,7 @@ async function init() {
       renderUnavailableState(bootstrap?.error || "Could not load RoleCheck status.");
     }
   } catch (error) {
-    renderUnavailableState("Backend unavailable. Start the RoleCheck dev server.");
+    renderUnavailableState("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleCheck dev server.");
   }
 
   document.getElementById("optionsButton").addEventListener("click", () => {
@@ -265,7 +265,7 @@ function scanBlockInfo(scanType, accountStatus) {
     return {
       code: "ACCOUNT_STATUS_UNAVAILABLE",
       message: "Account status unavailable.",
-      helpText: "Start the RoleCheck dev server or check the backend URL.",
+      helpText: "Check the backend URL in Extension Settings.",
       showPricing: false
     };
   }
@@ -342,7 +342,7 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
 
 function backendUnavailableMessage() {
   const backendUrl = appBaseUrl();
-  return `Backend unavailable at ${backendUrl}. Start the RoleCheck dev server or check the backend URL.`;
+  return `Backend unavailable at ${backendUrl}. Check the backend URL in Settings. For local development, start the RoleCheck dev server.`;
 }
 
 function accountStatusErrorMessage() {
@@ -511,5 +511,5 @@ function openPricingPage() {
 }
 
 function appBaseUrl() {
-  return String(currentProfile?.backendUrl || DEFAULT_LOCAL_APP_URL).replace(/\/$/, "");
+  return String(currentProfile?.backendUrl || DEFAULT_APP_URL).replace(/\/$/, "");
 }

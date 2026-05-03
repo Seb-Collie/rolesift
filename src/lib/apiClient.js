@@ -63,7 +63,7 @@
         }
       });
     } catch (error) {
-      throw apiClientError("Backend unavailable. Start the RoleCheck dev server or check the backend URL.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+      throw apiClientError("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleCheck dev server.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {

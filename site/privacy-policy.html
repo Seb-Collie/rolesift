@@ -24,10 +24,11 @@
           <p>This page is a prototype policy placeholder and must be reviewed before public launch. Do not paste passwords, banking details, national IDs, API keys, or other secrets into RoleCheck.</p>
         </div>
         <div class="dashboard-grid">
-          <article class="dashboard-card"><h2>What you submit</h2><p>You choose what job descriptions, profile preferences, and CV text to provide. Local prototype setup data may be stored in browser storage.</p></article>
+          <article class="dashboard-card"><h2>What you submit</h2><p>You choose what job descriptions, profile preferences, and CV text to provide. Profile preferences may be saved to your authenticated account. CV text is not stored in profile settings.</p></article>
           <article class="dashboard-card"><h2>Authenticated scans</h2><p>Backend scans may send job text and optional CV/profile text to the configured RoleCheck backend for analysis. Production should use encrypted storage for sensitive records.</p></article>
           <article class="dashboard-card"><h2>Accounts and payments</h2><p>Supabase handles authentication. Stripe handles subscription checkout and payment details. RoleCheck should not store card numbers.</p></article>
-          <article class="dashboard-card"><h2>Controls still needed</h2><p>Production still needs deletion/export controls, a reviewed privacy policy, and clear retention rules before storing CV or job-history data at scale.</p></article>
+          <article class="dashboard-card"><h2>Export and deletion</h2><p>Signed-in users can export their RoleCheck rows, delete scan history, and clear profile/preferences from Settings. These controls do not cancel or delete Stripe subscription records.</p></article>
+          <article class="dashboard-card"><h2>Controls still needed</h2><p>Production still needs a reviewed privacy policy, clear retention rules, and encrypted CV storage with consent before storing CV or job-history data at scale.</p></article>
         </div>
       </section>
     </main>
