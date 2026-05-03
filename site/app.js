@@ -137,7 +137,7 @@
 
   function renderPlanAction(plan) {
     if (plan.key === "free") {
-      return `<a class="button secondary light plan-action" href="login.html">Start free</a>`;
+      return `<a class="button secondary light plan-action" href="${getNavRoutes().login}">Start free</a>`;
     }
     return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}">Choose ${escapeHtml(plan.name)}</button>`;
   }
@@ -468,6 +468,9 @@
   }
 
   function getNavRoutes() {
+    const siteRoutes = rootSiteRoutes();
+    if (window.location.protocol !== "file:") return siteRoutes;
+
     if (window.location.pathname.includes("/preview/")) {
       return {
         home: "../site/index.html",
@@ -516,6 +519,24 @@
       extensionOptions: "extension-options.html",
       login: "login.html",
       createAccount: "create-account.html"
+    };
+  }
+
+  function rootSiteRoutes() {
+    return {
+      home: "/site/index.html",
+      features: "/site/features.html",
+      trust: "/site/trust-security.html",
+      preview: "/preview/index.html",
+      pricing: "/site/pricing.html",
+      download: "/site/download-extension.html",
+      dashboard: "/site/dashboard.html",
+      settings: "/site/settings.html",
+      setup: "/site/setup.html",
+      options: "/src/options/options.html",
+      extensionOptions: "/site/extension-options.html",
+      login: "/site/login.html",
+      createAccount: "/site/create-account.html"
     };
   }
 
@@ -911,6 +932,7 @@
   async function renderUserDashboard() {
     const dashboard = document.getElementById("userDashboard");
     if (!dashboard) return;
+    const routes = getNavRoutes();
 
     const session = await getSiteUser();
     if (!session) {
@@ -920,7 +942,7 @@
           <h1>Log in to view your job-search dashboard.</h1>
           <p>Dashboard, account, and scan pages require a Supabase session before sensitive job or CV data can be used.</p>
           <div class="hero-actions">
-            <a class="button primary dark" href="login.html">Go to login</a>
+            <a class="button primary dark" href="${routes.login}">Go to login</a>
           </div>
         </section>
       `;
@@ -942,7 +964,7 @@
           <p>${account?.ok ? `Account connected · ${escapeHtml(planName)} plan · ${escapeHtml(String(account.subscription_status || "none"))} subscription state.` : "Account state unavailable. Log in again or restart the RoleCheck dev server."}</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
-        <a class="button secondary light" href="download-extension.html">Download Extension</a>
+        <a class="button secondary light" href="${routes.download}">Download Extension</a>
       </section>
 
       <section class="metric-grid">
@@ -977,8 +999,8 @@
             <div><span>Credits</span><b>${creditsRemaining ?? "--"} / ${allowance ?? "--"}</b></div>
           </div>
           <div class="hero-actions">
-            <a class="button secondary light" href="settings.html">Settings</a>
-            <a class="button primary dark" href="pricing.html">Upgrade plan</a>
+            <a class="button secondary light" href="${routes.settings}">Settings</a>
+            <a class="button primary dark" href="${routes.pricing}">Upgrade plan</a>
           </div>
         </article>
         <article class="dashboard-card">
@@ -1033,6 +1055,7 @@
   function renderDeveloperDashboard() {
     const dashboard = document.getElementById("developerDashboard");
     if (!dashboard) return;
+    const routes = getNavRoutes();
 
     const session = readJson(STORAGE_KEYS.devSession, null);
     if (!session) {
@@ -1052,8 +1075,8 @@
           </form>
           <p id="inlineDevStatus" class="status-line"></p>
           <div class="hero-actions">
-            <a class="button secondary light" href="login.html">Use login page</a>
-            <a class="button secondary light" href="../src/options/options.html">Open extension options</a>
+            <a class="button secondary light" href="${routes.login}">Use login page</a>
+            <a class="button secondary light" href="${routes.options}">Open extension options</a>
           </div>
         </section>
       `;
