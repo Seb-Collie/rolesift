@@ -15,7 +15,7 @@
     panelOpen: Boolean(window.RoleCheckPreview),
     panelExpanded: false,
     panelPosition: null,
-    activeTab: "scores",
+    activeTab: "decision",
     scanType: "full",
     error: "",
     errorCode: "",
@@ -212,17 +212,31 @@
       return;
     }
 
-    state.result = response.result;
+    state.result = Shared.enrichDecisionAnalysis(response.result, state.currentJob, state.profile);
     state.resultJobHash = Shared.computeJobHash(state.currentJob);
     state.resultScanType = normalizedScanType;
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
-    state.resultCached = Boolean(response.cached || response.result?.roleCheckMeta?.cached);
+    state.resultCached = Boolean(response.cached || response.isRescan || response.result?.roleCheckMeta?.cached);
     state.cacheStored = response.cacheStored ?? response.result?.roleCheckMeta?.cacheStored ?? null;
     state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
+    state.activeTab = "decision";
+    trackRoleCheckEvent("scan_completed", {
+      scanType: normalizedScanType,
+      verdict: decisionVerdict(state.result),
+      cached: state.resultCached
+    });
+    trackRoleCheckEvent(`verdict_${decisionVerdict(state.result)}`, {
+      scanType: normalizedScanType,
+      cached: state.resultCached
+    });
+    trackRoleCheckEvent("result_viewed", {
+      scanType: normalizedScanType,
+      verdict: decisionVerdict(state.result)
+    });
     render();
   }
 
@@ -288,7 +302,7 @@
 
   function renderPill() {
     const label = pillLabel();
-    const score = state.result ? `<span class="rc-pill-score">${state.result.overallScore}</span>` : "";
+    const score = state.result ? `<span class="rc-pill-score">${escapeHtml(decisionLabel(state.result))}</span>` : "";
     return `
       <button class="rc-pill" data-action="toggle-panel" aria-label="RoleCheck">
         <span class="rc-dot rc-dot-${state.overlayState}"></span>
@@ -303,7 +317,7 @@
     if (state.overlayState === "job_detected") return "Job detected";
     if (state.overlayState === "scanning") return "Scanning...";
     if (state.overlayState === "error") return "Check needed";
-    return verdictLabel(state.result?.overallVerdict || "maybe");
+    return state.result ? decisionLabel(state.result) : "Maybe";
   }
 
   function renderPanel() {
@@ -496,7 +510,7 @@
         <div class="rc-empty">
           <div class="rc-outline-shield">R</div>
           <h2>Get an instant fit analysis</h2>
-          <p>Salary realism, scam risk, CV match, contract clarity, career value, commute, and flexibility.</p>
+          <p>Scan the role and get a fast Apply, Maybe, or Skip decision before spending 45 minutes on an application.</p>
         </div>
         ${renderScanControls()}
       `;
@@ -549,22 +563,34 @@
 
   function renderVerdict() {
     const result = state.result;
+    const verdict = decisionVerdict(result);
+    const timeSaved = estimatedTimeSaved(result);
+    const score = Number(result.overallScore ?? result.fitScore);
+    const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
     return `
-      <section class="rc-verdict rc-verdict-${result.overallVerdict}">
+      <section class="rc-verdict rc-verdict-${verdict}">
         <div>
-          <span class="rc-verdict-kicker">${escapeHtml(verdictLabel(result.overallVerdict))}</span>
-          <p>${escapeHtml(result.summary)}</p>
+          <span class="rc-verdict-kicker">Verdict</span>
+          <h2>${escapeHtml(decisionLabel(result))}</h2>
+          <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
+          <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
         </div>
-        <strong>${result.overallScore}<small>/100</small></strong>
+        <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small></strong>
       </section>
     `;
   }
 
   function renderTabs() {
+    const tabs = [
+      ["decision", "Decision"],
+      ["scores", "Fit"],
+      ["flags", "Risks"],
+      ["questions", "Questions"]
+    ];
     return `
       <div class="rc-tabs" role="tablist">
-        ${["scores", "flags", "questions"].map((tab) => `
-          <button class="${state.activeTab === tab ? "active" : ""}" data-tab="${tab}" role="tab">${capitalize(tab)}</button>
+        ${tabs.map(([tab, label]) => `
+          <button class="${state.activeTab === tab ? "active" : ""}" data-tab="${tab}" role="tab">${escapeHtml(label)}</button>
         `).join("")}
       </div>
     `;
@@ -573,7 +599,46 @@
   function renderTabContent() {
     if (state.activeTab === "flags") return renderFlags();
     if (state.activeTab === "questions") return renderQuestions();
+    if (state.activeTab === "decision") return renderDecision();
     return renderScores();
+  }
+
+  function renderDecision() {
+    const result = state.result;
+    const timeSaved = estimatedTimeSaved(result);
+    const improvements = result.howToImproveFit || Shared.buildHowToImproveFit(result, decisionVerdict(result), result.biggestBlocker);
+    return `
+      <section class="rc-section rc-decision-section">
+        <div class="rc-value-grid">
+          <article>
+            <span>Time-worthiness</span>
+            <strong>${escapeHtml(result.timeWorthiness || timeWorthiness(decisionVerdict(result)))}</strong>
+          </article>
+          <article>
+            <span>Estimated time saved</span>
+            <strong>${escapeHtml(timeSaved.range)}</strong>
+            <small>${escapeHtml(timeSaved.copy)}</small>
+          </article>
+          <article>
+            <span>Confidence</span>
+            <strong>${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</strong>
+          </article>
+        </div>
+        <div class="rc-next-step">
+          <strong>Recommended next step</strong>
+          <p>${escapeHtml(recommendedNextStep(result))}</p>
+        </div>
+        ${renderTopReasons()}
+        <div class="rc-mini-card rc-blocker-card">
+          <strong>${decisionVerdict(result) === "apply" ? "Main caution" : "Biggest blocker"}</strong>
+          <p>${escapeHtml(result.biggestBlocker || Shared.getBiggestBlocker(result))}</p>
+        </div>
+        <div class="rc-mini-card">
+          <strong>How to improve fit</strong>
+          <ul>${improvements.slice(0, 4).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        </div>
+      </section>
+    `;
   }
 
   function renderScores() {
@@ -590,6 +655,8 @@
 
     return `
       <section class="rc-section">
+        <h3>Graduate Fit Breakdown</h3>
+        ${renderGraduateFitBreakdown()}
         <h3>Score Breakdown</h3>
         ${rows.map(([label, value]) => `
           <div class="rc-score-row">
@@ -598,9 +665,23 @@
             <strong>${value}</strong>
           </div>
         `).join("")}
-        ${renderTopReasons()}
         ${renderPositiveSignals()}
       </section>
+    `;
+  }
+
+  function renderGraduateFitBreakdown() {
+    const items = state.result.graduateFitBreakdown || Shared.buildGraduateFitBreakdown(state.result, state.currentJob, state.profile, decisionVerdict(state.result));
+    return `
+      <div class="rc-fit-grid">
+        ${items.slice(0, 9).map((item) => `
+          <article>
+            <span>${escapeHtml(item.label)}</span>
+            <strong>${escapeHtml(item.value)}</strong>
+            ${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}
+          </article>
+        `).join("")}
+      </div>
     `;
   }
 
@@ -987,10 +1068,47 @@
 
   function verdictLabel(verdict) {
     return {
-      apply: "Strong Fit",
+      apply: "Apply",
       maybe: "Maybe",
-      skip: "Not a Match",
-      high_risk: "High Risk"
+      skip: "Skip",
+      high_risk: "Skip"
+    }[verdict] || "Maybe";
+  }
+
+  function decisionVerdict(result) {
+    return Shared.getDecisionVerdict(result);
+  }
+
+  function decisionLabel(result) {
+    return Shared.getDecisionLabel(decisionVerdict(result));
+  }
+
+  function estimatedTimeSaved(result) {
+    return result?.estimatedTimeSaved || Shared.getEstimatedTimeSaved(decisionVerdict(result));
+  }
+
+  function timeWorthiness(verdict) {
+    return Shared.getTimeWorthiness(verdict);
+  }
+
+  function confidenceLevel(result) {
+    return Shared.getConfidenceLevel(result, state.currentJob);
+  }
+
+  function recommendedNextStep(result) {
+    if (Shared.getRecommendedNextStep) return Shared.getRecommendedNextStep(result, decisionVerdict(result));
+    const verdict = decisionVerdict(result);
+    if (verdict === "apply") return "Apply now, but tailor your first evidence to this role.";
+    if (verdict === "skip") return "Skip this role unless new information fixes the blocker.";
+    return "Clarify the blocker before starting the full application.";
+  }
+
+  function legacyVerdictLabel(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
     }[verdict] || "Review";
   }
 
@@ -1025,6 +1143,13 @@
       clearTimeout(timeout);
       timeout = setTimeout(() => fn(...args), delay);
     };
+  }
+
+  function trackRoleCheckEvent(name, detail = {}) {
+    if (!name) return;
+    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+      detail: { name, detail, created_at: new Date().toISOString() }
+    }));
   }
 
   function getOverlayCss() {
@@ -1072,21 +1197,37 @@
       .rc-loading-steps span:nth-child(3) { animation-delay: .16s; }
       .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 14px; padding: 16px; margin-bottom: 14px; border: 1px solid #e6edf5; box-shadow: 0 10px 24px rgba(15,23,42,.05); }
       .rc-verdict > div { min-width: 0; }
-      .rc-verdict p { margin: 5px 0 0; font-size: 12px; line-height: 1.48; color: #526176; overflow-wrap: anywhere; }
+      .rc-verdict h2 { margin: 3px 0 0; color: #111827; font-size: 30px; line-height: 1; letter-spacing: 0; }
+      .rc-verdict p { margin: 7px 0 0; font-size: 12px; line-height: 1.48; color: #526176; overflow-wrap: anywhere; }
       .rc-verdict strong { flex: 0 0 auto; font-size: 30px; line-height: 1; color: #111827; }
-      .rc-verdict small { font-size: 12px; color: #8b98aa; }
+      .rc-verdict small { display: block; margin-top: 8px; font-size: 11px; font-weight: 800; color: #66758a; }
+      .rc-verdict strong small { display: inline; margin-top: 0; font-size: 12px; color: #8b98aa; }
+      .rc-verdict-score { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 68px; border: 1px solid rgba(15,23,42,.08); border-radius: 12px; background: rgba(255,255,255,.62); padding: 9px 10px; font-size: 22px !important; }
+      .rc-verdict-score span { color: #64748b; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-verdict-score small { font-size: 10px !important; color: #8b98aa; }
       .rc-verdict-kicker { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0; color: #172033; }
       .rc-verdict-apply { background: #effdf5; border-color: #b9efd1; }
       .rc-verdict-maybe { background: #fff9e8; border-color: #f7dc82; }
       .rc-verdict-skip, .rc-verdict-high_risk { background: #fff1f1; border-color: #f5b4b4; }
       .rc-cache-note { margin: -2px 0 12px; padding: 10px 11px; border: 1px solid #c7e7d2; border-radius: 12px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; animation: rc-fade-up .22s ease both; }
       .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
-      .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 999px; background: #eef3f8; }
+      .rc-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 999px; background: #eef3f8; }
       .rc-tabs button { border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
       .rc-tabs button:active { transform: scale(.99); }
       .rc-tabs button.active { color: #111827; background: #fff; box-shadow: 0 6px 14px rgba(15,23,42,.08); }
       .rc-section { animation: rc-fade-up .24s ease both; }
       .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
+      .rc-value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+      .rc-value-grid article, .rc-fit-grid article { min-width: 0; border: 1px solid #e5ebf3; border-radius: 12px; background: #fff; padding: 10px; box-shadow: 0 5px 14px rgba(15,23,42,.03); }
+      .rc-value-grid span, .rc-fit-grid span { display: block; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
+      .rc-value-grid strong, .rc-fit-grid strong { display: block; margin-top: 4px; color: #172033; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+      .rc-value-grid small, .rc-fit-grid small { display: block; margin-top: 5px; color: #64748b; font-size: 11px; line-height: 1.35; }
+      .rc-next-step { margin: 0 0 12px; border: 1px solid #d8e7ff; border-radius: 12px; background: #f4f8ff; padding: 11px; }
+      .rc-next-step strong { display: block; color: #172033; font-size: 12px; margin-bottom: 5px; }
+      .rc-next-step p { margin: 0; color: #405066; font-size: 12px; line-height: 1.45; }
+      .rc-blocker-card { border-color: #fde68a; background: #fffaf0; }
+      .rc-blocker-card p { margin: 0; color: #614700; font-size: 12px; line-height: 1.45; }
+      .rc-fit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 14px; }
       .rc-score-row { display: grid; grid-template-columns: minmax(94px, 112px) minmax(0, 1fr) 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
       .rc-score-row span { min-width: 0; overflow-wrap: anywhere; }
       .rc-bar { height: 6px; background: #edf1f6; border-radius: 999px; overflow: hidden; }
@@ -1147,7 +1288,7 @@
       @keyframes rc-spin { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
     `;
   }

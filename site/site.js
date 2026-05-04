@@ -2,10 +2,11 @@ const examples = [
   {
     title: "Graduate Data Analyst",
     company: "Retail Group · Manchester, Hybrid",
-    verdict: "Strong Fit",
+    verdict: "Apply",
     score: 84,
     tone: "fit",
-    summary: "Good graduate-level match. Salary is visible, tools are realistic, and the role gives clear evidence to tailor your CV.",
+    summary: "Worth prioritising. Salary is visible, tools are realistic, and the role gives clear evidence to tailor your CV.",
+    timeSaved: "0-15 min saved by confirming priority",
     scores: { "CV Match": 86, Salary: 81, Safety: 95, "Career Value": 83, Clarity: 75 },
     flags: ["Ask how much training is structured versus self-led"],
     positives: ["Salary listed", "Hybrid days specified", "SQL and Excel match the profile"],
@@ -14,10 +15,11 @@ const examples = [
   {
     title: "Entry-Level Marketing Executive",
     company: "Confidential Agency · Remote",
-    verdict: "Proceed with Caution",
+    verdict: "Maybe",
     score: 32,
     tone: "caution",
-    summary: "The listing looks like a mass-hiring funnel. Missing salary, unclear employer identity, and commission language need checking.",
+    summary: "Only worth applying if you verify pay and employer identity first. The listing looks like a mass-hiring funnel.",
+    timeSaved: "20-40 min saved by clarifying blockers",
     scores: { "CV Match": 64, Salary: 10, Safety: 26, "Career Value": 39, Clarity: 25 },
     flags: ["No salary listed", "Employer identity is unclear", "Possible commission-only wording"],
     positives: [],
@@ -26,10 +28,11 @@ const examples = [
   {
     title: "Junior Product Designer",
     company: "Fintech Studio · London, On-site",
-    verdict: "Not a Match",
+    verdict: "Skip",
     score: 45,
     tone: "miss",
-    summary: "Junior title, but the requirements read closer to mid-level. The commute and portfolio expectations may waste application effort.",
+    summary: "Probably not worth the application time. Junior title, but the requirements read closer to mid-level.",
+    timeSaved: "45-75 min saved if skipped",
     scores: { "CV Match": 46, Salary: 55, Safety: 88, "Career Value": 58, Clarity: 64 },
     flags: ["Asks for 3+ shipped products", "No remote flexibility", "Portfolio task likely before interview"],
     positives: ["Salary band shown", "Responsibilities are mostly clear"],
@@ -66,6 +69,7 @@ function renderExample(example) {
           <div>
             <strong>${escapeHtml(example.verdict)}</strong>
             <p>${escapeHtml(example.summary)}</p>
+            <small>${escapeHtml(example.timeSaved)}</small>
           </div>
           <b>${example.score}<small>/100</small></b>
         </div>

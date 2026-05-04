@@ -5,7 +5,8 @@
       "src": "api/index.js",
       "use": "@vercel/node",
       "config": {
-        "includeFiles": "{server.js,api/**}"
+        "includeFiles": "{server.js,api/**}",
+        "maxDuration": 60
       }
     },
     { "src": "site/**", "use": "@vercel/static" },

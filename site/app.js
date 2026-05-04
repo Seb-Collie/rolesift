@@ -89,6 +89,7 @@
   };
 
   document.addEventListener("DOMContentLoaded", async () => {
+    initLightweightAnalyticsHooks();
     renderTopNavigation();
     initDropdowns();
     renderPlanCards();
@@ -105,6 +106,23 @@
     renderDeveloperDashboard();
     await renderProfileMenu();
   });
+
+  function initLightweightAnalyticsHooks() {
+    document.addEventListener("click", (event) => {
+      const target = event.target.closest("[data-analytics-event]");
+      if (!target) return;
+      trackRoleCheckEvent(target.dataset.analyticsEvent, {
+        target: target.getAttribute("href") || target.dataset.checkoutPlan || target.textContent?.trim() || ""
+      });
+    });
+  }
+
+  function trackRoleCheckEvent(name, detail = {}) {
+    if (!name) return;
+    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+      detail: { name, detail, created_at: new Date().toISOString() }
+    }));
+  }
 
   function calculateCost(inputTokens, outputTokens) {
     return (inputTokens / 1000000) * API_PRICING.inputPerMillion + (outputTokens / 1000000) * API_PRICING.outputPerMillion;
@@ -141,7 +159,7 @@
 
   function renderPlanAction(plan, actionState = getPlanActionState(plan)) {
     if (actionState.type === "checkout") {
-      return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}">${escapeHtml(actionState.label)}</button>`;
+      return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}" data-analytics-event="pricing_cta_clicked">${escapeHtml(actionState.label)}</button>`;
     }
     if (actionState.type === "link") {
       return `<a class="button ${escapeHtml(actionState.buttonClass)} plan-action" href="${escapeHtml(actionState.href)}">${escapeHtml(actionState.label)}</a>`;
@@ -1427,7 +1445,7 @@
         <div>
           <span class="eyebrow">Student dashboard</span>
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
-          <p>Live data from your RoleCheck account, scan cache, usage events, subscription, and profile records.</p>
+          <p>Live data showing which roles you prioritised, skipped, and how much application time RoleCheck has helped you save.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button secondary light" href="${routes.download}">Extension setup</a>
@@ -1439,12 +1457,12 @@
         ${dashboardMetric(allowedScans, "Included scan types")}
         ${dashboardMetric(deepStatus, "Deep scan allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
-        ${dashboardMetric(metrics.total_scans ?? 0, "Total jobs scanned")}
-        ${dashboardMetric(metrics.worth_applying ?? 0, "Worth applying")}
-        ${dashboardMetric(metrics.skipped ?? 0, "Skipped early")}
+        ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
+        ${dashboardMetric(metrics.skipped ?? 0, "Jobs skipped")}
+        ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours saved")}
+        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "Strong-fit jobs found")}
+        ${dashboardMetric(metrics.applications_prioritised ?? 0, "Applications prioritised")}
         ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
-        ${dashboardMetric("Not tracked", "Applications planned")}
-        ${dashboardMetric("Not tracked", "Applications completed")}
       </section>
 
       <section class="dashboard-grid">
@@ -1498,6 +1516,13 @@
     return `<article><span>${escapeHtml(value ?? "--")}</span><small>${escapeHtml(label)}</small></article>`;
   }
 
+  function formatHoursSaved(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return "0 hrs";
+    if (number < 1) return `${Math.round(number * 60)} min`;
+    return `${number.toFixed(number % 1 ? 1 : 0)} hrs`;
+  }
+
   function dashboardCreditWindowLabel(account) {
     const windowName = String(account?.credit_window || "").toLowerCase();
     if (windowName === "lifetime") return "Lifetime";
@@ -1542,13 +1567,15 @@
     return `
       <div class="decision-list">
         ${scans.map((scan) => {
-          const statusClass = scan.verdict === "high_risk" ? "risky" : scan.verdict;
+          const decision = scan.decision_verdict || scan.verdict;
+          const statusClass = scan.verdict === "high_risk" ? "risky" : decision;
           const cacheLabel = scan.cached_reusable ? "Reusable cache" : "Fresh scan";
+          const savedLabel = scan.estimated_time_saved?.range ? ` · ${scan.estimated_time_saved.range} saved` : "";
           return `
             <div>
               <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
-              <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))} · ${escapeHtml(cacheLabel)} · ${escapeHtml(formatDate(scan.created_at))}</span>
-              <b class="${escapeHtml(statusClass)}">${escapeHtml(verdictLabel(scan.verdict))}</b>
+              <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))} · ${escapeHtml(cacheLabel)}${escapeHtml(savedLabel)} · ${escapeHtml(formatDate(scan.created_at))}</span>
+              <b class="${escapeHtml(statusClass)}">${escapeHtml(verdictLabel(decision))}</b>
             </div>
           `;
         }).join("")}
@@ -1640,11 +1667,11 @@
 
   function verdictLabel(verdict) {
     return {
-      apply: "apply",
-      maybe: "maybe",
-      skip: "skip",
-      high_risk: "risky"
-    }[String(verdict || "").toLowerCase()] || "maybe";
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
+    }[String(verdict || "").toLowerCase()] || "Maybe";
   }
 
   function formatDate(value) {

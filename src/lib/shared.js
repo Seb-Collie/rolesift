@@ -354,7 +354,7 @@
       "Use one short application angle that connects your profile to the job's first-90-day needs."
     ]);
 
-    return {
+    const result = {
       overallVerdict: verdict,
       overallScore: clamp(average),
       confidence: job.description.length > 500 ? "medium" : "low",
@@ -384,6 +384,7 @@
       },
       deepDive
     };
+    return enrichDecisionAnalysis(result, job, profile);
   }
 
   function verdictLabelForMock(verdict) {
@@ -524,6 +525,320 @@
     };
   }
 
+  function enrichDecisionAnalysis(result, job = {}, profile = {}) {
+    const safeResult = result && typeof result === "object" ? result : {};
+    const verdict = getDecisionVerdict(safeResult);
+    const topReasons = buildTopReasons(safeResult, verdict);
+    const biggestBlocker = getBiggestBlocker(safeResult, verdict);
+    const confidenceLevel = getConfidenceLevel(safeResult, job);
+    return {
+      ...safeResult,
+      decisionVerdict: verdict,
+      decisionLabel: getDecisionLabel(verdict),
+      verdictExplanation: getVerdictExplanation(safeResult, verdict),
+      recommendedNextStep: getRecommendedNextStep(safeResult, verdict),
+      topReasons,
+      biggestBlocker,
+      howToImproveFit: buildHowToImproveFit(safeResult, verdict, biggestBlocker),
+      timeWorthiness: getTimeWorthiness(verdict),
+      estimatedTimeSaved: getEstimatedTimeSaved(verdict),
+      confidenceLevel,
+      graduateFitBreakdown: buildGraduateFitBreakdown(safeResult, job, profile, verdict)
+    };
+  }
+
+  function getDecisionVerdict(result) {
+    const verdict = String(result?.decisionVerdict || result?.overallVerdict || "").toLowerCase();
+    if (verdict === "apply") return "apply";
+    if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid") return "skip";
+    if (verdict === "maybe") return "maybe";
+
+    const decision = String(result?.decision || result?.shouldApply?.decision || "").toLowerCase();
+    if (isConditionalApplyDecision(decision)) return "maybe";
+    if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
+    if (decision.includes("apply")) return "apply";
+    if (decision.includes("maybe")) return "maybe";
+
+    const score = Number(result?.overallScore ?? result?.fitScore);
+    if (Number.isFinite(score)) {
+      if (score >= 75) return "apply";
+      if (score >= 50) return "maybe";
+      return "skip";
+    }
+    return "maybe";
+  }
+
+  function getDecisionLabel(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip"
+    }[getDecisionVerdict({ decisionVerdict: verdict })] || "Maybe";
+  }
+
+  function getVerdictExplanation(result, verdict = getDecisionVerdict(result)) {
+    if (result?.verdictExplanation) return cleanText(result.verdictExplanation);
+    const summary = cleanText(result?.summary || result?.shouldApply?.reasoning || "");
+    if (summary) return sentenceLimit(summary, 145);
+    return {
+      apply: "This role looks worth prioritising because the fit and role-quality signals are strong enough to justify the application time.",
+      maybe: "This role may be worth applying to, but only after fixing the clearest blocker or confirming missing information.",
+      skip: "This role is unlikely to repay the application time unless new information changes the fit, safety, or seniority picture."
+    }[verdict] || "This role needs a quick decision review before you spend time applying.";
+  }
+
+  function getRecommendedNextStep(result, verdict = getDecisionVerdict(result)) {
+    const direct = cleanText(result?.recommendedNextStep || result?.nextStep || "");
+    if (direct) return sentenceLimit(direct, 160);
+    const blocker = getBiggestBlocker(result, verdict);
+    if (verdict === "apply") return "Apply now, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
+    if (verdict === "skip") return "Skip this role for now unless new information directly fixes the blocker.";
+    return `Do not start the full application yet. First resolve this blocker: ${sentenceLimit(blocker, 95)}`;
+  }
+
+  function buildTopReasons(result, verdict = getDecisionVerdict(result)) {
+    const reasons = arrayOfText(result?.topReasons, 3).map((reason) => sentenceLimit(reason, 130));
+    if (reasons.length >= 3) return reasons.slice(0, 3);
+
+    const scores = result?.scores || {};
+    const flags = Array.isArray(result?.flags) ? result.flags : [];
+    const positives = arrayOfText(result?.positiveSignals, 4);
+    const missing = arrayOfText(result?.missingInformation, 4);
+    const fallback = [];
+
+    if (verdict === "apply") {
+      if (Number(scores.cvFit) >= 70) fallback.push("Your profile appears to match the visible role requirements.");
+      if (Number(scores.scamRisk) >= 75) fallback.push("The listing does not show obvious scam or unsafe contact signals.");
+      if (Number(scores.roleExpectationClarity) >= 70) fallback.push("The role expectations are clear enough to tailor a focused application.");
+    } else if (verdict === "skip") {
+      if (flags[0]?.title) fallback.push(flags[0].title);
+      if (Number(scores.cvFit) < 50) fallback.push("The CV-to-role fit looks weak for the time a tailored application would take.");
+      if (Number(scores.salaryRealism) < 55) fallback.push("Salary or compensation detail is too unclear for confident prioritisation.");
+    } else {
+      if (flags[0]?.title) fallback.push(flags[0].title);
+      if (missing[0]) fallback.push(`Missing information: ${missing[0]}.`);
+      fallback.push("A short clarification step should come before a full application.");
+    }
+
+    return unique([...reasons, ...fallback, ...positives, ...fallbackReasonsForVerdict(verdict)]).slice(0, 3);
+  }
+
+  function getBiggestBlocker(result, verdict = getDecisionVerdict(result)) {
+    if (result?.biggestBlocker) return cleanText(result.biggestBlocker);
+    const flags = Array.isArray(result?.flags) ? result.flags : [];
+    const highFlag = flags.find((flagItem) => flagItem?.severity === "high") || flags[0];
+    if (highFlag?.title || highFlag?.detail) return cleanText(`${highFlag.title || "Risk flag"}: ${highFlag.detail || "Check this before applying."}`);
+    const missingRequirements = arrayOfText(result?.missingRequirements, 1);
+    if (missingRequirements[0]) return `Missing requirement to address: ${missingRequirements[0]}.`;
+    const scores = result?.scores || {};
+    const lowest = lowestScore(scores);
+    if (lowest) return `${lowest.label} is the weakest signal in this scan.`;
+    if (verdict === "apply") return "No single blocker stands out, but the application still needs tailored evidence.";
+    if (verdict === "skip") return "The expected application effort looks higher than the likely value of applying.";
+    return "The role needs more evidence before it deserves a full application.";
+  }
+
+  function buildHowToImproveFit(result, verdict = getDecisionVerdict(result), blocker = "") {
+    const direct = arrayOfText(result?.howToImproveFit, 4);
+    if (direct.length) return direct;
+    const suggestions = [];
+    const positioning = arrayOfText(result?.cvPositioningBullets, 3);
+    const gaps = arrayOfText(result?.missingRequirements || result?.cvGaps || result?.weaknessesToAddress, 3);
+    const questions = arrayOfText(result?.questionsToAsk, 2);
+    if (positioning.length) suggestions.push(...positioning);
+    if (gaps.length) suggestions.push(`Add or highlight evidence for: ${gaps.slice(0, 2).join(", ")}.`);
+    if (questions.length) suggestions.push(`Ask before applying: ${questions[0]}`);
+    if (/salary|compensation/i.test(blocker)) suggestions.push("Confirm the salary range before spending time on a tailored application.");
+    if (!suggestions.length && verdict === "apply") suggestions.push("Tailor the CV opening summary to the role's first 90 days.");
+    if (!suggestions.length && verdict === "skip") suggestions.push("Save the role only if a referral or recruiter reply changes the expected value.");
+    if (!suggestions.length) suggestions.push("Clarify the biggest unknown first, then decide whether the role deserves a tailored application.");
+    return unique(suggestions).slice(0, 4);
+  }
+
+  function getTimeWorthiness(verdict) {
+    return {
+      apply: "Worth the time",
+      maybe: "Only worth it if you tailor properly",
+      skip: "Probably not worth the time"
+    }[verdict] || "Only worth it if you tailor properly";
+  }
+
+  function getEstimatedTimeSaved(verdict) {
+    const values = {
+      apply: {
+        range: "0-15 minutes",
+        minutesLow: 0,
+        minutesHigh: 15,
+        copy: "Time saved by confirming this is worth prioritising."
+      },
+      maybe: {
+        range: "20-40 minutes",
+        minutesLow: 20,
+        minutesHigh: 40,
+        copy: "Time saved by clarifying what to fix before you tailor."
+      },
+      skip: {
+        range: "45-75 minutes",
+        minutesLow: 45,
+        minutesHigh: 75,
+        copy: "Time saved if you skip this application."
+      }
+    };
+    return values[verdict] || values.maybe;
+  }
+
+  function isConditionalApplyDecision(decision) {
+    return /(?:apply only if|only apply if|apply if|worth applying if|maybe apply)/i.test(decision);
+  }
+
+  function isNegativeApplyDecision(decision) {
+    if (/(?:not suitable|not a fit|not recommended|poor fit|low value)/i.test(decision)) return true;
+    return /(?:do not|don't|not worth|should not|shouldn't|not recommended|avoid|skip|no)\s+(?:\w+\s+){0,4}apply/i.test(decision) ||
+      /(?:do not|don't|should not|shouldn't)\s+(?:spend|waste|start)/i.test(decision);
+  }
+
+  function fallbackReasonsForVerdict(verdict) {
+    return {
+      apply: [
+        "The fit signal is strong enough to justify prioritising this role.",
+        "The visible listing quality looks clear enough to tailor against.",
+        "No single blocker outweighs the likely value of applying."
+      ],
+      maybe: [
+        "There is enough signal to investigate, but not enough for a blind long application.",
+        "One blocker should be clarified before tailoring.",
+        "A short recruiter question may save a full application."
+      ],
+      skip: [
+        "The likely application effort is higher than the visible fit.",
+        "The scan found fit, clarity, or risk signals that reduce application value.",
+        "Only revisit this role if new information improves the case."
+      ]
+    }[verdict] || [
+      "The role needs more evidence before it deserves a full application.",
+      "Clarify the biggest unknown before spending time applying.",
+      "Use this scan as a decision gate, not a generic match score."
+    ];
+  }
+
+  function getConfidenceLevel(result, job = {}) {
+    const direct = String(result?.confidenceLevel || result?.confidence || result?.shouldApply?.confidence || "").toLowerCase();
+    if (["high", "medium", "low"].includes(direct)) return capitalizeWord(direct);
+    const textLength = cleanText(job.description || job.rawText || "").length;
+    if (textLength > 1200 && result?.scores) return "High";
+    if (textLength < 300) return "Low";
+    return "Medium";
+  }
+
+  function buildGraduateFitBreakdown(result, job = {}, profile = {}, verdict = getDecisionVerdict(result)) {
+    const scores = result?.scores || {};
+    const text = `${job.title || ""} ${job.description || job.rawText || ""}`.toLowerCase();
+    const hasDeadline = /deadline|closing date|closes|apply by/i.test(text);
+    const hasRightToWork = /right to work|visa|sponsorship|uk work/i.test(text);
+    const breakdown = [
+      fitCriterion("Experience fit", scoreLabel(scores.cvFit), "Does your profile show enough evidence for the stated requirements?"),
+      fitCriterion("Degree / subject relevance", result?.degreeRelevance || inferredDegreeRelevance(text, profile), "Checks whether the listing names a subject, degree, or evidence route."),
+      fitCriterion("Skills match", scoreLabel(scores.cvFit), "Visible skills and CV/profile evidence matched against the role."),
+      fitCriterion("Seniority fit", seniorityFitLabel(job, profile, scores), "Flags junior roles that read mid-level, or entry profiles facing senior expectations."),
+      fitCriterion("Application effort", applicationEffortLabel(verdict), "Whether this deserves a tailored application or a quick recruiter question first."),
+      fitCriterion("Competitiveness", competitivenessLabel(scores, verdict), "A practical read on how hard this may be for a student or graduate applicant."),
+      fitCriterion("Location / right-to-work", hasRightToWork ? "Check details" : scoreLabel(scores.commuteFlexibility), "Uses visible location, flexibility, visa, and right-to-work signals where present."),
+      fitCriterion("Deadline urgency", hasDeadline ? "Check deadline" : "Not visible", "RoleCheck only marks this when the listing exposes a deadline signal."),
+      fitCriterion("Transferable fit", transferableFitLabel(result), "Whether coursework, projects, placements, societies, or part-time experience can bridge gaps.")
+    ];
+    return breakdown;
+  }
+
+  function fitCriterion(label, value, detail) {
+    return { label, value: cleanText(value || "Unknown"), detail };
+  }
+
+  function inferredDegreeRelevance(text, profile = {}) {
+    const roles = String(profile.targetRoles || profile.target_roles || "").toLowerCase();
+    if (/degree|bachelor|masters|msc|bsc|ba\b|stem|computer science|engineering|economics|marketing|business/.test(text)) return "Relevant if evidenced";
+    if (roles && text.includes(roles.split(",")[0]?.trim())) return "Likely relevant";
+    return "Not specified";
+  }
+
+  function seniorityFitLabel(job = {}, profile = {}, scores = {}) {
+    const title = String(job.title || "").toLowerCase();
+    const profileLevel = String(profile.currentSeniority || profile.current_seniority || "").toLowerCase();
+    if (/senior|lead|principal|manager/.test(title) && /student|graduate|junior|entry|intern/.test(profileLevel)) return "Weak";
+    if (Number(scores.cvFit) >= 75) return "Strong";
+    if (Number(scores.cvFit) >= 50) return "Okay";
+    return "Weak";
+  }
+
+  function applicationEffortLabel(verdict) {
+    return {
+      apply: "Worth tailoring",
+      maybe: "Clarify first",
+      skip: "Avoid long form"
+    }[verdict] || "Clarify first";
+  }
+
+  function competitivenessLabel(scores = {}, verdict) {
+    const blended = averageNumbers([scores.cvFit, scores.careerValue, scores.roleExpectationClarity]);
+    if (verdict === "apply" && blended >= 70) return "Manageable";
+    if (verdict === "skip" || blended < 50) return "High";
+    return "Medium";
+  }
+
+  function transferableFitLabel(result = {}) {
+    const strengths = arrayOfText(result.transferableStrengths, 2);
+    if (strengths.length) return "Usable";
+    const matched = arrayOfText(result.cvFitNotes?.matchedSkills || result.matchedStrengths, 2);
+    if (matched.length) return "Some evidence";
+    return "Needs proof";
+  }
+
+  function scoreLabel(value) {
+    const score = Number(value);
+    if (!Number.isFinite(score)) return "Unknown";
+    if (score >= 75) return "Strong";
+    if (score >= 50) return "Okay";
+    return "Weak";
+  }
+
+  function lowestScore(scores = {}) {
+    const labels = {
+      cvFit: "CV fit",
+      salaryRealism: "Salary realism",
+      contractClarity: "Contract clarity",
+      scamRisk: "Safety",
+      careerValue: "Career value",
+      commuteFlexibility: "Location/flexibility",
+      roleExpectationClarity: "Role clarity"
+    };
+    return Object.entries(labels)
+      .map(([key, label]) => ({ key, label, value: Number(scores[key]) }))
+      .filter((item) => Number.isFinite(item.value))
+      .sort((a, b) => a.value - b.value)[0] || null;
+  }
+
+  function arrayOfText(value, limit = 6) {
+    return Array.isArray(value)
+      ? value.map(cleanText).filter(Boolean).slice(0, limit)
+      : [];
+  }
+
+  function averageNumbers(values) {
+    const cleanValues = values.map(Number).filter(Number.isFinite);
+    if (!cleanValues.length) return 0;
+    return cleanValues.reduce((sum, value) => sum + value, 0) / cleanValues.length;
+  }
+
+  function sentenceLimit(value, maxLength) {
+    const text = cleanText(value);
+    if (text.length <= maxLength) return text;
+    return `${text.slice(0, maxLength - 1).trim()}...`;
+  }
+
+  function capitalizeWord(value) {
+    const text = cleanText(value).toLowerCase();
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
+  }
+
   root.RoleCheckShared = {
     PLAN_LIMITS,
     SCAN_COSTS,
@@ -544,6 +859,18 @@
     getScanCost,
     makeExtractedJob,
     createMockAnalysis,
+    enrichDecisionAnalysis,
+    getDecisionVerdict,
+    getDecisionLabel,
+    getVerdictExplanation,
+    getRecommendedNextStep,
+    buildTopReasons,
+    getBiggestBlocker,
+    buildHowToImproveFit,
+    getTimeWorthiness,
+    getEstimatedTimeSaved,
+    getConfidenceLevel,
+    buildGraduateFitBreakdown,
     clamp
   };
 })();

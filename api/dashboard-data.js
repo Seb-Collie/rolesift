@@ -216,10 +216,13 @@ function sanitizeScanResult(row) {
     cache_status: creditsCharged === 0 ? "cached" : "fresh",
     cached_reusable: expiresAt ? new Date(expiresAt).getTime() > Date.now() : false,
     credits_charged: Math.max(0, creditsCharged),
-    verdict: cleanVerdict(result.overallVerdict),
+    verdict: cleanVerdict(result.decisionVerdict || result.overallVerdict),
+    decision_verdict: cleanDecisionVerdict(result.decisionVerdict || result.overallVerdict),
     decision: cleanText(result.decision || ""),
     overall_score: clampScore(result.overallScore ?? result.fitScore),
     summary: cleanText(result.summary || ""),
+    time_worthiness: cleanText(result.timeWorthiness || ""),
+    estimated_time_saved: sanitizeTimeSaved(result.estimatedTimeSaved, result.decisionVerdict || result.overallVerdict),
     scores: {
       cvFit: clampScore(scores.cvFit),
       salaryRealism: clampScore(scores.salaryRealism),
@@ -237,14 +240,21 @@ function sanitizeScanResult(row) {
 function buildMetrics(usageEvents, scans) {
   const usageCompleted = usageEvents.filter((event) => SCAN_COMPLETED_EVENTS.has(event.event_type)).length;
   const totalScans = Math.max(usageCompleted, scans.length);
-  const worthApplying = scans.filter((scan) => scan.verdict === "apply").length;
-  const skipped = scans.filter((scan) => scan.verdict === "skip").length;
+  const worthApplying = scans.filter((scan) => scan.decision_verdict === "apply").length;
+  const skipped = scans.filter((scan) => scan.decision_verdict === "skip").length;
   const risky = scans.filter((scan) => scan.verdict === "high_risk" || scan.risk_flags.some((flag) => flag.severity === "high")).length;
+  const estimatedMinutesSaved = scans.reduce((sum, scan) => sum + estimatedMinutesFromScan(scan), 0);
+  const estimatedHoursSaved = Math.round((estimatedMinutesSaved / 60) * 10) / 10;
+  const applicationsPrioritised = scans.filter((scan) => ["apply", "maybe"].includes(scan.decision_verdict)).length;
   return {
     total_scans: totalScans,
     worth_applying: worthApplying,
     skipped,
     risky,
+    estimated_minutes_saved: estimatedMinutesSaved,
+    estimated_hours_saved: estimatedHoursSaved,
+    strong_fit_jobs_found: worthApplying,
+    applications_prioritised: applicationsPrioritised,
     applications_planned: null,
     applications_completed: null,
     history_scans: scans.length,
@@ -441,6 +451,49 @@ function cleanSeverity(value) {
 function cleanVerdict(value) {
   const verdict = String(value || "maybe").trim().toLowerCase();
   return ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
+}
+
+function cleanDecisionVerdict(value) {
+  const verdict = cleanVerdict(value);
+  if (verdict === "high_risk") return "skip";
+  return verdict;
+}
+
+function sanitizeTimeSaved(value, verdict) {
+  if (value && typeof value === "object") {
+    return {
+      range: cleanText(value.range || defaultTimeSavedRange(verdict)),
+      copy: cleanText(value.copy || defaultTimeSavedCopy(verdict))
+    };
+  }
+  return {
+    range: defaultTimeSavedRange(verdict),
+    copy: defaultTimeSavedCopy(verdict)
+  };
+}
+
+function estimatedMinutesFromScan(scan) {
+  const range = scan?.estimated_time_saved?.range || "";
+  const numbers = String(range).match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
+  if (numbers.length) return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
+  const verdict = cleanDecisionVerdict(scan?.decision_verdict || scan?.verdict);
+  if (verdict === "apply") return 8;
+  if (verdict === "skip") return 60;
+  return 30;
+}
+
+function defaultTimeSavedRange(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "0-15 minutes";
+  if (clean === "skip") return "45-75 minutes";
+  return "20-40 minutes";
+}
+
+function defaultTimeSavedCopy(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "Time saved by confirming this role is worth prioritising.";
+  if (clean === "skip") return "Time saved if you avoid this low-value application.";
+  return "Time saved by knowing what to fix before applying.";
 }
 
 function normalizePublicScanType(value) {

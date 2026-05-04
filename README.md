@@ -392,6 +392,10 @@ STRIPE_SPRINT_PRICE_ID=price_...
 ROLECHECK_USE_OPENAI=true
 OPENAI_API_KEY=...
 OPENAI_MODEL=...
+OPENAI_TIMEOUT_MS=45000
+OPENAI_TIMEOUT_QUICK_MS=20000
+OPENAI_TIMEOUT_FULL_MS=35000
+OPENAI_TIMEOUT_DEEP_MS=50000
 ```
 
 Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:
@@ -403,14 +407,19 @@ STRIPE_SUCCESS_URL
 STRIPE_CANCEL_URL
 ```
 
-Optional AI timeout override:
+Optional AI model, timeout, and output-length overrides:
 
 ```text
-OPENAI_TIMEOUT_MS=8000
 OPENAI_MODEL_QUICK=...
 OPENAI_MODEL_FULL=...
 OPENAI_MODEL_DEEP=...
+OPENAI_MAX_OUTPUT_TOKENS=1200
+OPENAI_MAX_OUTPUT_QUICK_TOKENS=450
+OPENAI_MAX_OUTPUT_FULL_TOKENS=1000
+OPENAI_MAX_OUTPUT_DEEP_TOKENS=1600
 ```
+
+`OPENAI_TIMEOUT_MS` is the fallback request timeout. The scan-specific timeout variables override it by tier. Keep Vercel Hobby function duration at or below 60 seconds; the default Deep timeout is 50 seconds to leave time for response handling.
 
 Do not set any production/Vercel checkout or auth redirect URL to `localhost` or `127.0.0.1`.
 
@@ -667,7 +676,10 @@ Expected response shape:
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
 - Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. Optional tier-specific model variables `OPENAI_MODEL_QUICK`, `OPENAI_MODEL_FULL`, and `OPENAI_MODEL_DEEP` override `OPENAI_MODEL` for that scan tier. If the key/model config is missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
+- OpenAI request timeouts are scan-tier specific. Defaults are Quick `20000ms`, Full + CV `35000ms`, Deep `50000ms`, and fallback `45000ms`. Optional env vars are `OPENAI_TIMEOUT_MS`, `OPENAI_TIMEOUT_QUICK_MS`, `OPENAI_TIMEOUT_FULL_MS`, and `OPENAI_TIMEOUT_DEEP_MS`.
+- OpenAI output is capped by scan tier to reduce timeout risk. Defaults are Quick `450`, Full + CV `1000`, Deep `1600`, and fallback `1200` output tokens. Optional env vars are `OPENAI_MAX_OUTPUT_TOKENS`, `OPENAI_MAX_OUTPUT_QUICK_TOKENS`, `OPENAI_MAX_OUTPUT_FULL_TOKENS`, and `OPENAI_MAX_OUTPUT_DEEP_TOKENS`.
 - OpenAI provider failures return safe non-secret error codes such as `OPENAI_AUTH_FAILED`, `OPENAI_MODEL_NOT_FOUND`, `OPENAI_RATE_LIMITED`, `OPENAI_TIMEOUT`, or `OPENAI_INVALID_JSON`.
+- If an OpenAI request times out, `/api/analyze-job` returns `OPENAI_TIMEOUT` with the safe message `The scan took too long. Please try again with a shorter job description or CV.` It does not deduct credits or store a successful scan result.
 - `/api/analyze-job` requires `Authorization: Bearer <Supabase access token>` before request body parsing or any model call.
 - If unauthenticated, the route returns `401` and does not read CV/job payload data.
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
@@ -870,6 +882,52 @@ Before MVP testing, reload the unpacked extension and verify these states:
 
 Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. For local testing, open Extension Options and override the backend URL to `http://127.0.0.1:4173`.
 
+## Private Tester Extension Package
+
+Use the development `manifest.json` for local work because it includes localhost host permissions. Do not upload that manifest to Chrome Web Store review.
+
+For private tester packaging, build the production-safe extension folder:
+
+```bash
+npm run build:extension:private
+```
+
+This creates:
+
+```text
+dist/rolecheck-private-test/
+```
+
+The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps only:
+
+- `https://rolecheck-five.vercel.app/*`
+- `https://www.linkedin.com/jobs/*`
+- `https://www.google.com/search*`
+- `https://www.google.co.uk/search*`
+
+The packaged extension still defaults to the deployed RoleCheck backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options, but the store/private-test manifest does not request localhost access.
+
+Private tester install guide:
+
+1. Run `npm run build:extension:private`.
+2. Open Chrome and go to `chrome://extensions`.
+3. Turn on `Developer mode`.
+4. Click `Load unpacked`.
+5. Select `dist/rolecheck-private-test`.
+6. Open [RoleCheck](https://rolecheck-five.vercel.app/site/login.html), log in, then open the extension popup.
+7. Confirm the popup says `Signed in` or shows the display name, never the email address.
+8. Confirm account status loads real plan and credits from `/api/account-status`.
+9. Test on a supported LinkedIn Jobs or Google Jobs page.
+10. If the popup says backend unavailable, open Extension Options, confirm the backend URL is `https://rolecheck-five.vercel.app`, and click `Test backend connection`.
+
+Private tester QA states:
+
+- Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleCheck login page.
+- Backend unavailable: popup shows `Account status unavailable`, plan `Unavailable`, credits `-- / --`, and a Settings CTA. It must not show a fake Free plan.
+- No credits: popup shows `No credits remaining` or `Not enough credits for this scan` and links to pricing.
+- Paid plan: Starter/Pro/Sprint plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
+- Cached scan: scanning the same job with the same scan type should show the cached/no-charge notice in the overlay when the backend returns `cached: true`.
+
 ## Chrome Web Store Draft Checklist
 
 Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
@@ -884,12 +942,13 @@ Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Pre
 - Icons: provide all Chrome Web Store required icon/promo sizes before submission.
 - Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
 - Permission justifications:
-  - `storage`: saves extension settings, backend URL, and local session metadata.
-  - `activeTab`: lets the user scan the current job page after clicking the extension.
-  - `scripting`: injects the overlay/content script into the active supported tab when requested.
-  - `contextMenus`: supports selected-text scan entry points.
-  - LinkedIn/Google job host permissions: read visible job listing text on supported job search pages.
-  - RoleCheck backend host permission: call authenticated account/scan APIs and receive the site auth bridge.
+  - `storage`: stores extension settings, backend URL, local CV/preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleCheck APIs. It does not store service-role keys or Stripe/OpenAI secrets.
+  - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
+  - `scripting`: injects the RoleCheck overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
+  - `contextMenus`: adds a selected-text scan shortcut so users can scan visible job text they choose.
+  - `https://www.linkedin.com/jobs/*`: reads visible job listing text on LinkedIn Jobs pages after user action.
+  - `https://www.google.com/search*` and `https://www.google.co.uk/search*`: reads visible Google/Google Jobs listing text after user action.
+  - `https://rolecheck-five.vercel.app/*`: syncs the signed-in RoleCheck web session to the extension and calls authenticated account/scan APIs.
 
 Before submission, replace `https://rolecheck-five.vercel.app` with the final production domain if you move off the Vercel preview domain, then update `src/lib/shared.js`, `manifest.json`, `src/content/siteAuthBridge.js`, `ROLECHECK_ALLOWED_ORIGINS`, and Supabase redirect URLs together.
 

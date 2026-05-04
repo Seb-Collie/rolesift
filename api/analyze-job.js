@@ -6,9 +6,32 @@ const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MAX_CV_TEXT_CHARS = 45_000;
 const MAX_CACHE_TEXT_CHARS = 500;
 const SCAN_CACHE_DAYS = 30;
-const DEFAULT_OPENAI_TIMEOUT_MS = 8_000;
+const DEFAULT_OPENAI_TIMEOUT_MS = 45_000;
+const DEFAULT_OPENAI_TIMEOUTS_BY_SCAN = {
+  quick: 20_000,
+  full: 35_000,
+  deep: 50_000
+};
 const MIN_OPENAI_TIMEOUT_MS = 3_000;
-const MAX_OPENAI_TIMEOUT_MS = 25_000;
+const MAX_OPENAI_TIMEOUT_MS = 55_000;
+const DEFAULT_MAX_OUTPUT_TOKENS = 1_200;
+const DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN = {
+  quick: 450,
+  full: 1_000,
+  deep: 1_600
+};
+const MIN_OPENAI_OUTPUT_TOKENS = 250;
+const MAX_OPENAI_OUTPUT_TOKENS = 2_200;
+const MAX_PROMPT_JOB_DESCRIPTION_CHARS = {
+  quick: 8_000,
+  full: 16_000,
+  deep: 22_000
+};
+const MAX_PROMPT_CV_TEXT_CHARS = {
+  quick: 0,
+  full: 18_000,
+  deep: 24_000
+};
 const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
 const SAFE_SERVER_ERROR_CODES = new Set([
   "AI_BACKEND_NOT_CONFIGURED",
@@ -231,7 +254,7 @@ function assertOpenAIConfigured(scanType = "full") {
 
 async function callOpenAIForAnalysis(input) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), openAITimeoutMs());
+  const timeout = setTimeout(() => controller.abort(), openAITimeoutMs(input.scanType));
 
   try {
     const response = await sendOpenAIRequest(input, controller.signal);
@@ -275,7 +298,7 @@ async function sendOpenAIRequest(input, signal) {
     });
   } catch (error) {
     if (isAbortError(error)) {
-      throw createOpenAIError("OPENAI_TIMEOUT", "OpenAI analysis timed out before a usable response was returned.");
+      throw createOpenAIError("OPENAI_TIMEOUT", timeoutUserMessage());
     }
     throw createOpenAIError("OPENAI_NETWORK_ERROR", "OpenAI analysis could not be reached from the backend.");
   }
@@ -298,7 +321,7 @@ async function readOpenAIJson(response) {
     return await response.json();
   } catch (error) {
     if (isAbortError(error)) {
-      throw createOpenAIError("OPENAI_TIMEOUT", "OpenAI analysis timed out before a usable response was returned.");
+      throw createOpenAIError("OPENAI_TIMEOUT", timeoutUserMessage());
     }
     throw createOpenAIError("OPENAI_BAD_RESPONSE", "OpenAI returned a response the backend could not parse.");
   }
@@ -314,16 +337,37 @@ function parseModelJson(text) {
 }
 
 function buildProviderPrompt(input) {
+  const promptInput = promptSizedInput(input);
   return JSON.stringify({
     task: "Analyze this job posting for job quality and applicant fit.",
-    scanType: input.scanType,
-    tierInstructions: scanTierInstructions(input.scanType),
-    jobDescription: input.jobDescription,
-    cvText: input.cvText || "",
-    jobMetadata: input.jobMetadata,
-    preferences: input.preferences,
-    requiredJsonShape: analysisShape()
+    scanType: promptInput.scanType,
+    tierInstructions: scanTierInstructions(promptInput.scanType),
+    jobDescription: promptInput.jobDescription,
+    cvText: promptInput.cvText || "",
+    jobMetadata: promptInput.jobMetadata,
+    preferences: promptInput.preferences,
+    requiredJsonShape: analysisShape(promptInput.scanType)
   });
+}
+
+function promptSizedInput(input) {
+  const scanType = normalizeScanType(input.scanType);
+  return {
+    ...input,
+    scanType,
+    jobDescription: trimForPrompt(input.jobDescription, MAX_PROMPT_JOB_DESCRIPTION_CHARS[scanType] || MAX_PROMPT_JOB_DESCRIPTION_CHARS.full),
+    cvText: scanType === "quick"
+      ? ""
+      : trimForPrompt(input.cvText || "", MAX_PROMPT_CV_TEXT_CHARS[scanType] || MAX_PROMPT_CV_TEXT_CHARS.full),
+    jobMetadata: input.jobMetadata,
+    preferences: input.preferences
+  };
+}
+
+function trimForPrompt(value, maxChars) {
+  const text = cleanText(value || "");
+  if (!maxChars || text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}\n\n[RoleCheck note: input was trimmed to stay within the scan tier token budget.]`;
 }
 
 function scanTierInstructions(scanType = "full") {
@@ -721,7 +765,12 @@ function normalizeAnalysisResult(result, source) {
     decision: verdictToDecision(overallVerdict),
     overallVerdict,
     overallScore,
+    decisionVerdict: decisionVerdictFromResult(safeResult, overallVerdict, overallScore),
+    decisionLabel: verdictToDecision(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    verdictExplanation: decisionExplanation(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    recommendedNextStep: recommendedNextStepFromResult(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     confidence: oneOf(safeResult.confidence, ["low", "medium", "high"], "low"),
+    confidenceLevel: normalizeConfidenceLevel(safeResult.confidenceLevel || safeResult.confidence || safeResult.shouldApply?.confidence),
     summary: cleanText(safeResult.summary || "Analysis completed."),
     scores: {
       cvFit: clampNumber(safeResult.scores?.cvFit, 0, 100, 50),
@@ -733,7 +782,16 @@ function normalizeAnalysisResult(result, source) {
       roleExpectationClarity: clampNumber(safeResult.scores?.roleExpectationClarity, 0, 100, 50)
     },
     flags: Array.isArray(safeResult.flags) ? safeResult.flags.slice(0, 12) : [],
-    topReasons: arrayOfText(safeResult.topReasons, 5),
+    topReasons: topReasonsFromResult(safeResult, {
+      overallVerdict,
+      overallScore,
+      scamSafety
+    }),
+    biggestBlocker: biggestBlockerFromResult(safeResult),
+    howToImproveFit: improvementSuggestionsFromResult(safeResult),
+    timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    graduateFitBreakdown: graduateFitBreakdownFromResult(safeResult),
     positiveSignals: arrayOfText(safeResult.positiveSignals, 12),
     missingInformation: arrayOfText(safeResult.missingInformation, 12),
     questionsToAsk: arrayOfText(safeResult.questionsToAsk, 10),
@@ -793,6 +851,249 @@ function normalizeDeepDive(value) {
   };
 }
 
+function decisionVerdictFromResult(result, fallbackVerdict, fallbackScore) {
+  const direct = cleanText(result.decisionVerdict || result.overallVerdict || "").toLowerCase();
+  if (direct === "apply") return "apply";
+  if (direct === "maybe") return "maybe";
+  if (["skip", "avoid", "high_risk", "high risk"].includes(direct)) return "skip";
+
+  const decision = cleanText(result.decision || result.shouldApply?.decision || "").toLowerCase();
+  if (isConditionalApplyDecision(decision)) return "maybe";
+  if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
+  if (decision.includes("apply")) return "apply";
+  if (decision.includes("maybe")) return "maybe";
+
+  if (fallbackVerdict === "high_risk") return "skip";
+  if (["apply", "maybe", "skip"].includes(fallbackVerdict)) return fallbackVerdict;
+  const score = Number(fallbackScore ?? result.overallScore ?? result.fitScore);
+  if (Number.isFinite(score)) {
+    if (score >= 75) return "apply";
+    if (score >= 50) return "maybe";
+    return "skip";
+  }
+  return "maybe";
+}
+
+function decisionExplanation(result, verdict) {
+  const direct = cleanText(result.verdictExplanation || "");
+  if (direct) return direct.slice(0, 220);
+  const summary = cleanText(result.summary || result.shouldApply?.reasoning || "");
+  if (summary) return summary.slice(0, 220);
+  return {
+    apply: "This role looks worth prioritising because the fit and role-quality signals are strong enough to justify the application time.",
+    maybe: "This role may be worth applying to, but only after fixing the clearest blocker or confirming missing information.",
+    skip: "This role is unlikely to repay the application time unless new information changes the fit, safety, or seniority picture."
+  }[verdict] || "Use this scan to decide whether the role deserves a full application.";
+}
+
+function recommendedNextStepFromResult(result, verdict) {
+  const direct = cleanText(result.recommendedNextStep || result.nextStep || "");
+  if (direct) return sentenceLimit(direct, 160);
+  const blocker = biggestBlockerFromResult(result);
+  if (verdict === "apply") return "Apply now, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
+  if (verdict === "skip") return "Skip this role for now unless new information directly fixes the blocker.";
+  return `Do not start the full application yet. First resolve this blocker: ${sentenceLimit(blocker, 95)}`;
+}
+
+function normalizeConfidenceLevel(value) {
+  const cleanValue = cleanText(value).toLowerCase();
+  if (cleanValue === "high") return "High";
+  if (cleanValue === "low") return "Low";
+  return "Medium";
+}
+
+function topReasonsFromResult(result, context = {}) {
+  const verdict = decisionVerdictFromResult(result, context.overallVerdict, context.overallScore);
+  const existing = arrayOfText(result.topReasons, 3).map((reason) => sentenceLimit(reason, 130));
+  if (existing.length >= 3) return existing;
+  const scores = result.scores || {};
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  const positives = arrayOfText(result.positiveSignals, 4);
+  const reasons = [...existing];
+  if (Number(scores.cvFit) >= 70 || context.overallScore >= 75) reasons.push("Your profile appears to match the visible role requirements.");
+  if (Number(scores.cvFit) < 50) reasons.push("The CV-to-role fit looks weak for the time a tailored application would take.");
+  if (Number(scores.salaryRealism) < 55) reasons.push("Salary or compensation detail is too unclear for confident prioritisation.");
+  if (Number(scores.roleExpectationClarity) >= 70) reasons.push("The role expectations are clear enough to tailor a focused application.");
+  if (flags[0]?.title) reasons.push(cleanText(flags[0].title));
+  reasons.push(...positives);
+  return unique([...reasons, ...fallbackReasonsForVerdict(verdict)]).slice(0, 3);
+}
+
+function biggestBlockerFromResult(result) {
+  const direct = cleanText(result.biggestBlocker || "");
+  if (direct) return direct;
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  const highFlag = flags.find((flagItem) => flagItem?.severity === "high") || flags[0];
+  if (highFlag?.title || highFlag?.detail) return cleanText(`${highFlag.title || "Risk flag"}: ${highFlag.detail || "Check this before applying."}`);
+  const missing = arrayOfText(result.missingRequirements || result.cvGaps || result.missingInformation, 1);
+  if (missing[0]) return `Missing evidence or information: ${missing[0]}.`;
+  const lowest = lowestScore(result.scores || {});
+  if (lowest) return `${lowest.label} is the weakest signal in this scan.`;
+  return "No single blocker stands out, but the application still needs tailored evidence.";
+}
+
+function improvementSuggestionsFromResult(result) {
+  const direct = arrayOfText(result.howToImproveFit, 4);
+  if (direct.length) return direct;
+  const suggestions = [];
+  const positioning = arrayOfText(result.cvPositioningBullets, 3);
+  const gaps = arrayOfText(result.missingRequirements || result.cvGaps || result.weaknessesToAddress, 3);
+  const questions = arrayOfText(result.questionsToAsk, 2);
+  suggestions.push(...positioning);
+  if (gaps.length) suggestions.push(`Add or highlight evidence for: ${gaps.slice(0, 2).join(", ")}.`);
+  if (questions.length) suggestions.push(`Ask before applying: ${questions[0]}`);
+  if (!suggestions.length) suggestions.push("Clarify the biggest unknown first, then decide whether the role deserves a tailored application.");
+  return unique(suggestions).slice(0, 4);
+}
+
+function timeWorthinessFromVerdict(verdict) {
+  return {
+    apply: "Worth the time",
+    maybe: "Only worth it if you tailor properly",
+    skip: "Probably not worth the time"
+  }[verdict] || "Only worth it if you tailor properly";
+}
+
+function estimatedTimeSavedFromVerdict(verdict) {
+  return {
+    apply: {
+      range: "0-15 minutes",
+      minutesLow: 0,
+      minutesHigh: 15,
+      copy: "Time saved by confirming this is worth prioritising."
+    },
+    maybe: {
+      range: "20-40 minutes",
+      minutesLow: 20,
+      minutesHigh: 40,
+      copy: "Time saved by clarifying what to fix before you tailor."
+    },
+    skip: {
+      range: "45-75 minutes",
+      minutesLow: 45,
+      minutesHigh: 75,
+      copy: "Time saved if you skip this application."
+    }
+  }[verdict] || {
+    range: "20-40 minutes",
+    minutesLow: 20,
+    minutesHigh: 40,
+    copy: "Time saved by clarifying what to fix before you tailor."
+  };
+}
+
+function isConditionalApplyDecision(decision) {
+  return /(?:apply only if|only apply if|apply if|worth applying if|maybe apply)/i.test(decision);
+}
+
+function isNegativeApplyDecision(decision) {
+  if (/(?:not suitable|not a fit|not recommended|poor fit|low value)/i.test(decision)) return true;
+  return /(?:do not|don't|not worth|should not|shouldn't|not recommended|avoid|skip|no)\s+(?:\w+\s+){0,4}apply/i.test(decision) ||
+    /(?:do not|don't|should not|shouldn't)\s+(?:spend|waste|start)/i.test(decision);
+}
+
+function fallbackReasonsForVerdict(verdict) {
+  return {
+    apply: [
+      "The fit signal is strong enough to justify prioritising this role.",
+      "The visible listing quality looks clear enough to tailor against.",
+      "No single blocker outweighs the likely value of applying."
+    ],
+    maybe: [
+      "There is enough signal to investigate, but not enough for a blind long application.",
+      "One blocker should be clarified before tailoring.",
+      "A short recruiter question may save a full application."
+    ],
+    skip: [
+      "The likely application effort is higher than the visible fit.",
+      "The scan found fit, clarity, or risk signals that reduce application value.",
+      "Only revisit this role if new information improves the case."
+    ]
+  }[verdict] || [
+    "The role needs more evidence before it deserves a full application.",
+    "Clarify the biggest unknown before spending time applying.",
+    "Use this scan as a decision gate, not a generic match score."
+  ];
+}
+
+function graduateFitBreakdownFromResult(result) {
+  const scores = result.scores || {};
+  const existing = Array.isArray(result.graduateFitBreakdown) ? result.graduateFitBreakdown : [];
+  if (existing.length) {
+    return existing.slice(0, 9).map((item) => ({
+      label: cleanText(item.label),
+      value: cleanText(item.value),
+      detail: cleanText(item.detail || "")
+    })).filter((item) => item.label && item.value);
+  }
+  return [
+    fitCriterion("Experience fit", scoreLabel(scores.cvFit), "Does your profile show enough evidence for the stated requirements?"),
+    fitCriterion("Degree / subject relevance", "Not specified", "Checks whether the listing names a subject, degree, or evidence route."),
+    fitCriterion("Skills match", scoreLabel(scores.cvFit), "Visible skills and CV/profile evidence matched against the role."),
+    fitCriterion("Seniority fit", scoreLabel(scores.cvFit), "Flags junior roles that read mid-level, or entry profiles facing senior expectations."),
+    fitCriterion("Application effort", applicationEffortLabel(decisionVerdictFromResult(result)), "Whether this deserves a tailored application or a quick recruiter question first."),
+    fitCriterion("Competitiveness", competitivenessLabel(scores, decisionVerdictFromResult(result)), "A practical read on how hard this may be for a student or graduate applicant."),
+    fitCriterion("Location / right-to-work", scoreLabel(scores.commuteFlexibility), "Uses visible location, flexibility, visa, and right-to-work signals where present."),
+    fitCriterion("Deadline urgency", "Not visible", "RoleCheck only marks this when the listing exposes a deadline signal."),
+    fitCriterion("Transferable fit", transferableFitLabel(result), "Whether coursework, projects, placements, societies, or part-time experience can bridge gaps.")
+  ];
+}
+
+function fitCriterion(label, value, detail) {
+  return { label, value, detail };
+}
+
+function scoreLabel(value) {
+  const score = Number(value);
+  if (!Number.isFinite(score)) return "Unknown";
+  if (score >= 75) return "Strong";
+  if (score >= 50) return "Okay";
+  return "Weak";
+}
+
+function applicationEffortLabel(verdict) {
+  return {
+    apply: "Worth tailoring",
+    maybe: "Clarify first",
+    skip: "Avoid long form"
+  }[verdict] || "Clarify first";
+}
+
+function competitivenessLabel(scores, verdict) {
+  const blended = averageNumbers([scores.cvFit, scores.careerValue, scores.roleExpectationClarity]);
+  if (verdict === "apply" && blended >= 70) return "Manageable";
+  if (verdict === "skip" || blended < 50) return "High";
+  return "Medium";
+}
+
+function transferableFitLabel(result) {
+  if (arrayOfText(result.transferableStrengths, 1).length) return "Usable";
+  if (arrayOfText(result.cvFitNotes?.matchedSkills || result.matchedStrengths, 1).length) return "Some evidence";
+  return "Needs proof";
+}
+
+function lowestScore(scores) {
+  const labels = {
+    cvFit: "CV fit",
+    salaryRealism: "Salary realism",
+    contractClarity: "Contract clarity",
+    scamRisk: "Safety",
+    careerValue: "Career value",
+    commuteFlexibility: "Location/flexibility",
+    roleExpectationClarity: "Role clarity"
+  };
+  return Object.entries(labels)
+    .map(([key, label]) => ({ key, label, value: Number(scores[key]) }))
+    .filter((item) => Number.isFinite(item.value))
+    .sort((a, b) => a.value - b.value)[0] || null;
+}
+
+function averageNumbers(values) {
+  const cleanValues = values.map(Number).filter(Number.isFinite);
+  if (!cleanValues.length) return 0;
+  return cleanValues.reduce((sum, value) => sum + value, 0) / cleanValues.length;
+}
+
 function sanitizeScoreRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) return {};
   return Object.fromEntries(
@@ -819,11 +1120,16 @@ function verdictToDecision(verdict) {
   }[verdict] || "Maybe";
 }
 
-function analysisShape() {
-  return {
+function analysisShape(scanType = "full") {
+  const shape = {
+    decisionVerdict: "apply | maybe | skip",
+    decisionLabel: "Apply | Maybe | Skip",
+    verdictExplanation: "One short sentence explaining the decision.",
+    recommendedNextStep: "One practical next action for the applicant.",
     overallVerdict: "apply | maybe | skip | high_risk",
     overallScore: 0,
     confidence: "low | medium | high",
+    confidenceLevel: "High | Medium | Low",
     summary: "",
     scores: {
       cvFit: 0,
@@ -836,6 +1142,26 @@ function analysisShape() {
     },
     flags: [],
     topReasons: [],
+    biggestBlocker: "",
+    howToImproveFit: [],
+    timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
+    estimatedTimeSaved: {
+      range: "45-75 minutes",
+      minutesLow: 45,
+      minutesHigh: 75,
+      copy: ""
+    },
+    graduateFitBreakdown: [
+      { label: "Experience fit", value: "Strong | Okay | Weak", detail: "" },
+      { label: "Degree / subject relevance", value: "Strong | Okay | Weak | Not specified", detail: "" },
+      { label: "Skills match", value: "Strong | Okay | Weak", detail: "" },
+      { label: "Seniority fit", value: "Strong | Okay | Weak", detail: "" },
+      { label: "Application effort", value: "Worth tailoring | Clarify first | Avoid long form", detail: "" },
+      { label: "Competitiveness", value: "Manageable | Medium | High", detail: "" },
+      { label: "Location / right-to-work", value: "Strong | Okay | Weak | Check details", detail: "" },
+      { label: "Deadline urgency", value: "Urgent | Soon | Not visible", detail: "" },
+      { label: "Transferable fit", value: "Usable | Some evidence | Needs proof", detail: "" }
+    ],
     positiveSignals: [],
     missingInformation: [],
     questionsToAsk: [],
@@ -872,6 +1198,20 @@ function analysisShape() {
       granularScores: {}
     }
   };
+  const normalizedScanType = normalizeScanType(scanType);
+  if (normalizedScanType === "quick") {
+    delete shape.cvEvidence;
+    delete shape.missingRequirements;
+    delete shape.transferableStrengths;
+    delete shape.weaknessesToAddress;
+    delete shape.cvPositioningBullets;
+    delete shape.applicationAngle;
+    delete shape.shouldApply;
+    delete shape.deepDive;
+  } else if (normalizedScanType === "full") {
+    delete shape.deepDive;
+  }
+  return shape;
 }
 
 function sendJson(res, statusCode, payload) {
@@ -914,6 +1254,10 @@ function openAIStatusMessage(code, status) {
   }[code] || `OpenAI request failed with provider status ${status}.`;
 }
 
+function timeoutUserMessage() {
+  return "The scan took too long. Please try again with a shorter job description or CV.";
+}
+
 function sanitizeProviderErrorType(value) {
   const cleanValue = String(value || "").trim();
   return /^[a-zA-Z0-9_.-]{1,80}$/.test(cleanValue) ? cleanValue : "";
@@ -923,10 +1267,16 @@ function isAbortError(error) {
   return error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("aborted");
 }
 
-function openAITimeoutMs() {
-  const configured = Number(process.env.OPENAI_TIMEOUT_MS || DEFAULT_OPENAI_TIMEOUT_MS);
-  if (!Number.isFinite(configured)) return DEFAULT_OPENAI_TIMEOUT_MS;
-  return Math.max(MIN_OPENAI_TIMEOUT_MS, Math.min(MAX_OPENAI_TIMEOUT_MS, Math.round(configured)));
+function openAITimeoutMs(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const envKey = {
+    quick: "OPENAI_TIMEOUT_QUICK_MS",
+    full: "OPENAI_TIMEOUT_FULL_MS",
+    deep: "OPENAI_TIMEOUT_DEEP_MS"
+  }[normalizedScanType];
+  const tierDefault = DEFAULT_OPENAI_TIMEOUTS_BY_SCAN[normalizedScanType] || DEFAULT_OPENAI_TIMEOUT_MS;
+  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_TIMEOUT_MS, tierDefault));
+  return clampInteger(configured, MIN_OPENAI_TIMEOUT_MS, MAX_OPENAI_TIMEOUT_MS, tierDefault);
 }
 
 function openAIModelForScan(scanType = "full") {
@@ -940,11 +1290,26 @@ function openAIModelForScan(scanType = "full") {
 }
 
 function maxOutputTokensForScan(scanType = "full") {
-  return {
-    quick: 700,
-    full: 1300,
-    deep: 2100
-  }[normalizeScanType(scanType)] || 1300;
+  const normalizedScanType = normalizeScanType(scanType);
+  const envKey = {
+    quick: "OPENAI_MAX_OUTPUT_QUICK_TOKENS",
+    full: "OPENAI_MAX_OUTPUT_FULL_TOKENS",
+    deep: "OPENAI_MAX_OUTPUT_DEEP_TOKENS"
+  }[normalizedScanType];
+  const tierDefault = DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN[normalizedScanType] || DEFAULT_MAX_OUTPUT_TOKENS;
+  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, tierDefault));
+  return clampInteger(configured, MIN_OPENAI_OUTPUT_TOKENS, MAX_OPENAI_OUTPUT_TOKENS, tierDefault);
+}
+
+function envNumber(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+function clampInteger(value, min, max, fallback) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(numeric)));
 }
 
 function extractJsonCandidate(text) {
@@ -1000,6 +1365,12 @@ function oneOf(value, allowed, fallback) {
 
 function arrayOfText(value, limit) {
   return Array.isArray(value) ? value.map(cleanText).filter(Boolean).slice(0, limit) : [];
+}
+
+function sentenceLimit(value, maxLength) {
+  const text = cleanText(value);
+  if (!maxLength || text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength - 1).trim()}...`;
 }
 
 function unique(values) {
