@@ -16,12 +16,12 @@ const MIN_OPENAI_TIMEOUT_MS = 3_000;
 const MAX_OPENAI_TIMEOUT_MS = 55_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 1_200;
 const DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN = {
-  quick: 450,
-  full: 1_000,
-  deep: 1_600
+  quick: 650,
+  full: 1_400,
+  deep: 2_200
 };
 const MIN_OPENAI_OUTPUT_TOKENS = 250;
-const MAX_OPENAI_OUTPUT_TOKENS = 2_200;
+const MAX_OPENAI_OUTPUT_TOKENS = 3_000;
 const MAX_PROMPT_JOB_DESCRIPTION_CHARS = {
   quick: 8_000,
   full: 16_000,
@@ -45,7 +45,8 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_NETWORK_ERROR",
   "OPENAI_BAD_RESPONSE",
   "OPENAI_EMPTY_RESPONSE",
-  "OPENAI_INVALID_JSON"
+  "OPENAI_INVALID_JSON",
+  "OPENAI_OUTPUT_TRUNCATED"
 ]);
 const {
   canRunScan,
@@ -264,6 +265,7 @@ async function callOpenAIForAnalysis(input) {
     }
 
     const data = await readOpenAIJson(response);
+    ensureOpenAIResponseComplete(data);
     const text = extractResponseText(data);
     const parsed = parseModelJson(text);
     return normalizeAnalysisResult(parsed, "openai");
@@ -284,10 +286,14 @@ async function sendOpenAIRequest(input, signal) {
       body: JSON.stringify({
         model: openAIModelForScan(input.scanType),
         max_output_tokens: maxOutputTokensForScan(input.scanType),
+        text: {
+          format: { type: "json_object" },
+          verbosity: verbosityForScan(input.scanType)
+        },
         input: [
           {
             role: "system",
-            content: "You are RoleCheck. Return strict JSON only. Do not include markdown. Do not log or repeat sensitive personal data unnecessarily."
+            content: "You are RoleCheck. Return one valid JSON object only. Do not include markdown, code fences, comments, or prose outside JSON. Do not log or repeat sensitive personal data unnecessarily."
           },
           {
             role: "user",
@@ -331,7 +337,7 @@ function parseModelJson(text) {
   const candidate = extractJsonCandidate(text);
   try {
     return JSON.parse(candidate);
-  } catch {
+  } catch (error) {
     throw createOpenAIError("OPENAI_INVALID_JSON", "OpenAI returned analysis text that was not valid RoleCheck JSON.");
   }
 }
@@ -407,6 +413,32 @@ function extractResponseText(data) {
     throw createOpenAIError("OPENAI_EMPTY_RESPONSE", "OpenAI returned an empty analysis response.");
   }
   return text;
+}
+
+function ensureOpenAIResponseComplete(data) {
+  const status = String(data?.status || "").toLowerCase();
+  const incompleteReason = String(data?.incomplete_details?.reason || "").toLowerCase();
+  const outputStatuses = Array.isArray(data?.output)
+    ? data.output.map((item) => String(item?.status || "").toLowerCase()).filter(Boolean)
+    : [];
+  if (
+    status === "incomplete" ||
+    outputStatuses.includes("incomplete") ||
+    incompleteReason.includes("max_output") ||
+    incompleteReason.includes("length")
+  ) {
+    throw createOpenAIError(
+      "OPENAI_OUTPUT_TRUNCATED",
+      "OpenAI reached the scan output limit before returning complete RoleCheck JSON. Please try again with a shorter job description or CV."
+    );
+  }
+}
+
+function verbosityForScan(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  if (normalizedScanType === "quick") return "low";
+  if (normalizedScanType === "deep") return "medium";
+  return "medium";
 }
 
 function readRequestBody(req) {
@@ -1250,7 +1282,8 @@ function openAIStatusMessage(code, status) {
     OPENAI_RATE_LIMITED: "OpenAI rate-limited the backend request. Try again shortly.",
     OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request.",
     OPENAI_PROVIDER_UNAVAILABLE: "OpenAI returned a temporary provider error.",
-    OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response."
+    OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response.",
+    OPENAI_OUTPUT_TRUNCATED: "OpenAI reached the scan output limit before returning complete RoleCheck JSON."
   }[code] || `OpenAI request failed with provider status ${status}.`;
 }
 
@@ -1314,14 +1347,58 @@ function clampInteger(value, min, max, fallback) {
 
 function extractJsonCandidate(text) {
   const cleanTextValue = cleanText(text);
-  const fenced = cleanTextValue.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const fenced = cleanTextValue.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (fenced) return fenced[1].trim();
+  const balancedJson = extractBalancedJsonObject(cleanTextValue);
+  if (balancedJson) return balancedJson;
   const firstBrace = cleanTextValue.indexOf("{");
   const lastBrace = cleanTextValue.lastIndexOf("}");
   if (firstBrace >= 0 && lastBrace > firstBrace) {
     return cleanTextValue.slice(firstBrace, lastBrace + 1).trim();
   }
   return cleanTextValue;
+}
+
+function extractBalancedJsonObject(text) {
+  const source = String(text || "");
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (start === -1) {
+      if (char === "{") {
+        start = index;
+        depth = 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === "\"") {
+      inString = true;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1).trim();
+    }
+  }
+
+  return "";
 }
 
 function allowedCorsOrigin(origin) {

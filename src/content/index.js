@@ -581,6 +581,9 @@
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
+    if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleCheck result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
+    if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/CV or use Full + CV instead of Deep.";
+    if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
     return "Try selected-text scan or open the options page to check your backend login and profile settings.";
   }
@@ -841,6 +844,10 @@
       ["Positioning Strategy", deepDive.positioningStrategy],
       ["Do Not Emphasise", deepDive.doNotEmphasise]
     ];
+    const groupArticles = groups
+      .map(([title, items]) => renderDeepDiveListArticle(title, items))
+      .join("");
+    const granularScoreItems = renderGranularScoreItems(deepDive.granularScores);
     return `
       <div class="rc-deep-dive">
         <h3>Deep Scan</h3>
@@ -851,20 +858,43 @@
             ${deepDive.effortWorthiness ? `<p>Application effort: ${escapeHtml(deepDive.effortWorthiness)}</p>` : ""}
           </article>
         ` : ""}
-        ${groups.map(([title, items]) => Array.isArray(items) && items.length ? `
-          <article>
-            <strong>${escapeHtml(title)}</strong>
-            <ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-          </article>
-        ` : "").join("")}
-        ${deepDive.granularScores && Object.keys(deepDive.granularScores).length ? `
+        ${groupArticles}
+        ${granularScoreItems ? `
           <article>
             <strong>Granular scores</strong>
-            <ul>${Object.entries(deepDive.granularScores).slice(0, 8).map(([label, value]) => `<li>${escapeHtml(label)}: ${escapeHtml(value)}</li>`).join("")}</ul>
+            <ul>${granularScoreItems}</ul>
           </article>
         ` : ""}
       </div>
     `;
+  }
+
+  function renderDeepDiveListArticle(title, items) {
+    if (!Array.isArray(items) || !items.length) return "";
+    const listItems = items
+      .slice(0, 8)
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join("");
+    return `
+      <article>
+        <strong>${escapeHtml(title)}</strong>
+        <ul>${listItems}</ul>
+      </article>
+    `;
+  }
+
+  function renderGranularScoreItems(granularScores) {
+    if (!granularScores || typeof granularScores !== "object") return "";
+    return Object.entries(granularScores)
+      .slice(0, 8)
+      .map(([label, value]) => `<li>${escapeHtml(label)}: ${escapeHtml(formatScoreValue(value))}</li>`)
+      .join("");
+  }
+
+  function formatScoreValue(value) {
+    if (Array.isArray(value)) return value.join(", ");
+    if (value && typeof value === "object") return Object.values(value).join(", ");
+    return String(value ?? "");
   }
 
   function renderPositiveSignals() {
