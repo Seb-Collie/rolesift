@@ -344,6 +344,9 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
 
 function backendUnavailableMessage() {
   const backendUrl = appBaseUrl();
+  if (isLocalBackendUrl(backendUrl)) {
+    return `Using local backend URL at ${backendUrl}. Open Settings to switch to production, or start the local RoleCheck dev server.`;
+  }
   return `Backend unavailable at ${backendUrl}. Check the backend URL in Settings. For local development, start the RoleCheck dev server.`;
 }
 
@@ -515,4 +518,8 @@ function openPricingPage() {
 
 function appBaseUrl() {
   return String(currentProfile?.backendUrl || DEFAULT_APP_URL).replace(/\/$/, "");
+}
+
+function isLocalBackendUrl(url) {
+  return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(url || ""));
 }

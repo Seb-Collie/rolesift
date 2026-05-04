@@ -104,7 +104,12 @@
               <input id="backendUrl" placeholder="https://rolecheck-five.vercel.app">
             </label>
           </div>
-          <button type="button" id="testBackendButton" class="secondary">Test backend connection</button>
+          <div class="backend-actions" aria-label="Backend URL shortcuts">
+            <button type="button" id="useProductionBackendButton" class="secondary">Use production backend</button>
+            <button type="button" id="useLocalBackendButton" class="secondary">Use local dev backend</button>
+            <button type="button" id="testBackendButton" class="secondary">Test backend connection</button>
+          </div>
+          <p id="backendModeStatus" class="hint"></p>
           <label>Skills
             <input id="skills" placeholder="React, TypeScript, Node.js">
           </label>

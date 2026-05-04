@@ -29,6 +29,12 @@ async function init() {
   document.getElementById("authSignupButton").addEventListener("click", () => runAuthAction("AUTH_SIGNUP"));
   document.getElementById("authLogoutButton").addEventListener("click", () => runAuthAction("AUTH_LOGOUT"));
   document.getElementById("testBackendButton").addEventListener("click", testBackendConnection);
+  document.getElementById("useProductionBackendButton").addEventListener("click", () => setBackendUrlPreset("production"));
+  document.getElementById("useLocalBackendButton").addEventListener("click", () => setBackendUrlPreset("local"));
+  document.getElementById("backendUrl").addEventListener("input", () => {
+    renderBackendModeStatus(value("backendUrl"), backendUrlModeFor(value("backendUrl")));
+  });
+  configureBackendPresetButtons();
 }
 
 function fillForm(profile) {
@@ -41,6 +47,7 @@ function fillForm(profile) {
   document.getElementById("preferredContractType").value = profile.preferredContractType || "full-time";
   document.getElementById("currentSeniority").value = profile.currentSeniority || "senior";
   document.getElementById("backendUrl").value = profile.backendUrl || "";
+  renderBackendModeStatus(profile.backendUrl, profile.backendUrlMode);
   document.getElementById("skills").value = (profile.skills || []).join(", ");
   document.getElementById("dealbreakers").value = (profile.dealbreakers || []).join(", ");
   document.getElementById("careerGoals").value = profile.careerGoals || "";
@@ -58,6 +65,7 @@ async function saveSettings(event) {
     preferredContractType: value("preferredContractType"),
     currentSeniority: value("currentSeniority"),
     backendUrl: value("backendUrl"),
+    backendUrlMode: backendUrlModeFor(value("backendUrl")),
     skills: splitList(value("skills")),
     dealbreakers: splitList(value("dealbreakers")),
     careerGoals: value("careerGoals")
@@ -65,6 +73,26 @@ async function saveSettings(event) {
 
   const response = await sendRuntimeMessage({ type: "SAVE_PROFILE", profile });
   showStatus(response?.ok ? "Settings saved." : "Could not save settings.");
+  if (response?.profile) renderBackendModeStatus(response.profile.backendUrl, response.profile.backendUrlMode);
+}
+
+async function setBackendUrlPreset(mode) {
+  const isLocal = mode === "local";
+  const backendUrl = isLocal ? RoleCheckShared.LOCAL_DEV_APP_URL : RoleCheckShared.PRODUCTION_APP_URL;
+  const button = document.getElementById(isLocal ? "useLocalBackendButton" : "useProductionBackendButton");
+  document.getElementById("backendUrl").value = backendUrl;
+  if (button) button.disabled = true;
+  try {
+    const response = await sendRuntimeMessage({
+      type: "SET_BACKEND_URL",
+      backendUrl,
+      backendUrlMode: isLocal ? "local" : "production"
+    });
+    showStatus(response?.ok ? `${isLocal ? "Local dev" : "Production"} backend selected.` : "Could not update backend URL.");
+    if (response?.profile) renderBackendModeStatus(response.profile.backendUrl, response.profile.backendUrlMode);
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function testBackendConnection() {
@@ -160,6 +188,47 @@ function normalizeBackendUrl(url) {
   return String(url || "").trim().replace(/\/$/, "");
 }
 
+function backendUrlModeFor(url) {
+  const backendUrl = normalizeBackendUrl(url);
+  if (backendUrl === RoleCheckShared.PRODUCTION_APP_URL) return "production";
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(backendUrl)) return "local";
+  return "custom";
+}
+
+function renderBackendModeStatus(url, mode = "") {
+  const target = document.getElementById("backendModeStatus");
+  if (!target) return;
+  const backendUrl = normalizeBackendUrl(url || RoleCheckShared.DEFAULT_PROFILE.backendUrl);
+  const cleanMode = String(mode || backendUrlModeFor(backendUrl)).toLowerCase();
+  const label = {
+    production: "Production backend",
+    local: "Local dev backend",
+    custom: "Custom backend"
+  }[cleanMode] || "Backend";
+  target.textContent = `${label}: ${backendUrl}`;
+}
+
+function configureBackendPresetButtons() {
+  const localButton = document.getElementById("useLocalBackendButton");
+  if (!localButton || !hasChromeRuntime()) return;
+  if (hasLocalBackendPermission()) return;
+  localButton.disabled = true;
+  localButton.title = "This packaged build does not request localhost permissions. Use the development manifest for local backend testing.";
+}
+
+function hasLocalBackendPermission() {
+  try {
+    const manifest = chrome.runtime.getManifest?.() || {};
+    const permissions = [
+      ...(manifest.host_permissions || []),
+      ...((manifest.content_scripts || []).flatMap((script) => script.matches || []))
+    ];
+    return permissions.some((pattern) => /^http:\/\/(localhost|127\.0\.0\.1)\//i.test(String(pattern || "")));
+  } catch {
+    return true;
+  }
+}
+
 function renderCreditStatus(accountStatus, auth, fallbackMessage = "") {
   const target = document.getElementById("creditStatus");
   if (!accountStatus?.ok) {
@@ -222,6 +291,15 @@ async function sendRuntimeMessage(message) {
   if (message.type === "SAVE_PROFILE") {
     localStorage.setItem(key, JSON.stringify({ profile: message.profile, credits, permissions, auth }));
     return { ok: true, profile: message.profile };
+  }
+  if (message.type === "SET_BACKEND_URL") {
+    const nextProfile = {
+      ...profile,
+      backendUrl: message.backendUrl,
+      backendUrlMode: message.backendUrlMode || backendUrlModeFor(message.backendUrl)
+    };
+    localStorage.setItem(key, JSON.stringify({ profile: nextProfile, credits, permissions, auth }));
+    return { ok: true, profile: nextProfile };
   }
   if (message.type === "RESET_LOCAL_DATA") {
     localStorage.removeItem(key);

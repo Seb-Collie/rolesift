@@ -8,6 +8,7 @@
   };
 
   const PRODUCTION_APP_URL = "https://rolecheck-five.vercel.app";
+  const LOCAL_DEV_APP_URL = "http://127.0.0.1:4173";
 
   const SCAN_COSTS = {
     quick: 2,
@@ -30,6 +31,7 @@
     dealbreakers: ["commission-only", "unpaid trial", "unclear salary"],
     cvText: "",
     backendUrl: PRODUCTION_APP_URL,
+    backendUrlMode: "production",
     skills: ["React", "TypeScript", "JavaScript", "Node.js", "CSS", "Testing"]
   };
 
@@ -844,6 +846,7 @@
     SCAN_COSTS,
     RESCAN_COST,
     PRODUCTION_APP_URL,
+    LOCAL_DEV_APP_URL,
     DEFAULT_PROFILE,
     DEFAULT_CREDITS,
     DEFAULT_PERMISSIONS,

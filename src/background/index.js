@@ -14,6 +14,7 @@ const STORAGE_KEYS = {
 };
 
 chrome.runtime.onInstalled.addListener(() => {
+  migrateStoredBackendUrl().catch(() => {});
   chrome.contextMenus.create({
     id: "rolecheck-scan-selection",
     title: "RoleCheck: Scan selected job text",
@@ -104,6 +105,18 @@ async function handleMessage(message) {
 
   if (message.type === "SAVE_PROFILE") {
     const nextProfile = sanitizeProfileForSave(message.profile || {});
+    await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
+    return { ok: true, profile: nextProfile };
+  }
+
+  if (message.type === "SET_BACKEND_URL") {
+    const profile = await getProfile();
+    const nextBackendUrl = cleanBackendUrl(message.backendUrl || Shared.PRODUCTION_APP_URL);
+    const nextProfile = {
+      ...profile,
+      backendUrl: nextBackendUrl,
+      backendUrlMode: backendUrlModeFor(nextBackendUrl, message.backendUrlMode)
+    };
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
     return { ok: true, profile: nextProfile };
   }
@@ -477,17 +490,32 @@ function analysisFailureResponse(error, credits, cost) {
 
 async function getProfile() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.profile);
-  return { ...Shared.DEFAULT_PROFILE, ...(data[STORAGE_KEYS.profile] || {}) };
+  const rawProfile = data[STORAGE_KEYS.profile] || {};
+  const profile = sanitizeProfileForSave(rawProfile);
+  if (shouldMigrateLocalBackendToProduction(rawProfile, profile)) {
+    const migratedProfile = {
+      ...profile,
+      backendUrl: Shared.PRODUCTION_APP_URL,
+      backendUrlMode: "production"
+    };
+    await chrome.storage.local.set({ [STORAGE_KEYS.profile]: migratedProfile });
+    return migratedProfile;
+  }
+  return profile;
 }
 
 async function adoptBackendUrlFromSite(backendUrl) {
-  const nextBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  const nextBackendUrl = cleanBackendUrl(backendUrl);
   if (!nextBackendUrl) return getProfile();
 
   const profile = await getProfile();
   if (!shouldAdoptBackendUrl(profile.backendUrl, nextBackendUrl)) return profile;
 
-  const nextProfile = { ...profile, backendUrl: nextBackendUrl };
+  const nextProfile = {
+    ...profile,
+    backendUrl: nextBackendUrl,
+    backendUrlMode: backendUrlModeFor(nextBackendUrl)
+  };
   await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
   return nextProfile;
 }
@@ -508,6 +536,38 @@ function shouldAdoptBackendUrl(currentUrl, nextUrl) {
 
 function isLocalOrigin(url) {
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(url || ""));
+}
+
+async function migrateStoredBackendUrl() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.profile);
+  const rawProfile = data[STORAGE_KEYS.profile] || {};
+  const profile = sanitizeProfileForSave(rawProfile);
+  if (!shouldMigrateLocalBackendToProduction(rawProfile, profile)) return;
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.profile]: {
+      ...profile,
+      backendUrl: Shared.PRODUCTION_APP_URL,
+      backendUrlMode: "production"
+    }
+  });
+}
+
+function shouldMigrateLocalBackendToProduction(rawProfile, profile) {
+  const mode = String(rawProfile?.backendUrlMode || "").toLowerCase();
+  if (["local", "custom"].includes(mode)) return false;
+  return isLocalOrigin(profile.backendUrl);
+}
+
+function backendUrlModeFor(backendUrl, requestedMode = "") {
+  const cleanRequestedMode = String(requestedMode || "").toLowerCase();
+  if (["production", "local", "custom"].includes(cleanRequestedMode)) return cleanRequestedMode;
+  if (cleanBackendUrl(backendUrl) === Shared.PRODUCTION_APP_URL) return "production";
+  if (isLocalOrigin(backendUrl)) return "local";
+  return "custom";
+}
+
+function cleanBackendUrl(url) {
+  return String(url || "").trim().replace(/\/$/, "");
 }
 
 async function getCredits() {
@@ -549,7 +609,11 @@ async function maybeResetWeeklyCredits(credits) {
 
 function sanitizeProfileForSave(profile) {
   const nextProfile = { ...Shared.DEFAULT_PROFILE, ...profile };
-  nextProfile.backendUrl = String(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "").replace(/\/$/, "");
+  const suppliedMode = Object.prototype.hasOwnProperty.call(profile || {}, "backendUrlMode")
+    ? profile.backendUrlMode
+    : "";
+  nextProfile.backendUrl = cleanBackendUrl(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "");
+  nextProfile.backendUrlMode = backendUrlModeFor(nextProfile.backendUrl, suppliedMode);
   return nextProfile;
 }
 

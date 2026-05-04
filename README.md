@@ -958,7 +958,7 @@ Before MVP testing, reload the unpacked extension and verify these states:
 5. Paid plan: confirm Starter/Pro/Sprint account status enables only the scan types allowed by the backend.
 6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
 
-Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. For local testing, open Extension Options and override the backend URL to `http://127.0.0.1:4173`.
+Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
 
 ## Private Tester Extension Package
 
@@ -983,7 +983,7 @@ The private-test package uses `manifest.private-test.json` as its `manifest.json
 - `https://www.google.com/search*`
 - `https://www.google.co.uk/search*`
 
-The packaged extension still defaults to the deployed RoleCheck backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options, but the store/private-test manifest does not request localhost access.
+The packaged extension still defaults to the deployed RoleCheck backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173`, open Extension Options and click `Use production backend`; current builds also migrate stale localhost defaults back to production unless local dev was explicitly selected.
 
 Private tester install guide:
 
@@ -996,7 +996,7 @@ Private tester install guide:
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
 9. Test on a supported LinkedIn Jobs or Google Jobs page.
-10. If the popup says backend unavailable, open Extension Options, confirm the backend URL is `https://rolecheck-five.vercel.app`, and click `Test backend connection`.
+10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolecheck-five.vercel.app`, and click `Test backend connection`.
 
 Private tester QA states:
 
