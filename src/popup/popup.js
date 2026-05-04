@@ -179,6 +179,7 @@ function renderScanButtons(accountStatus, signedIn, backendReady) {
 }
 
 function handleScanClick(scanType) {
+  const scanButton = document.querySelector(`[data-scan="${scanType}"]`);
   if (requiresLogin) {
     statusEl.textContent = "Log in to scan this job.";
     sendToActiveTab({
@@ -230,6 +231,7 @@ function handleScanClick(scanType) {
     return;
   }
 
+  scanButton?.classList.add("is-loading");
   sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType });
 }
 

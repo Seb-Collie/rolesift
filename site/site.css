@@ -58,6 +58,59 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+@keyframes rolecheck-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rolecheck-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rolecheck-soft-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: rolecheck-fade-in .24s ease both;
+}
+
+.animate-slide-up,
+.soft-enter {
+  animation: rolecheck-fade-up .34s ease both;
+}
+
+.interactive-card {
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background-color .18s ease;
+}
+
+.interactive-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft);
+}
+
+body {
+  animation: rolecheck-fade-in .24s ease both;
+}
+
 .top-nav {
   position: sticky;
   top: 0;
@@ -189,20 +242,21 @@ textarea:focus-visible {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-2px);
+  transform: translateY(4px) scale(.98);
+  transform-origin: top right;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: #fff;
   padding: 9px;
   box-shadow: 0 20px 48px rgba(15, 23, 42, .16);
-  transition: opacity .16s ease, transform .16s ease, visibility .16s ease;
+  transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
 }
 
 .nav-group.is-open .nav-dropdown {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
-  transform: translateY(0);
+  transform: translateY(0) scale(1);
 }
 
 .nav-dropdown a {
@@ -296,6 +350,54 @@ main {
   max-width: 1160px;
   margin: 0 auto;
   padding: 28px 18px 56px;
+}
+
+main > .section,
+.hero,
+.pricing-hero,
+.auth-wall,
+.login-panel,
+.dashboard-head,
+.setup-progress,
+.setup-card,
+.guide-hero {
+  animation: rolecheck-fade-up .38s ease both;
+}
+
+main > .section:nth-of-type(2) {
+  animation-delay: .04s;
+}
+
+main > .section:nth-of-type(3) {
+  animation-delay: .08s;
+}
+
+main > .section:nth-of-type(4) {
+  animation-delay: .12s;
+}
+
+.hero-copy > * {
+  animation: rolecheck-fade-up .42s ease both;
+}
+
+.hero-copy > *:nth-child(2) {
+  animation-delay: .04s;
+}
+
+.hero-copy > *:nth-child(3) {
+  animation-delay: .08s;
+}
+
+.hero-copy > *:nth-child(4) {
+  animation-delay: .12s;
+}
+
+.hero-copy > *:nth-child(5) {
+  animation-delay: .16s;
+}
+
+.hero-copy > *:nth-child(6) {
+  animation-delay: .2s;
 }
 
 .hero {
@@ -423,6 +525,11 @@ main {
   box-shadow: 0 10px 22px rgba(15, 23, 42, .13);
 }
 
+.button:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translateY(1px) scale(.99);
+  box-shadow: 0 5px 14px rgba(15, 23, 42, .1);
+}
+
 .button:disabled,
 .button[aria-disabled="true"] {
   transform: none;
@@ -467,6 +574,7 @@ main {
   background: #fff;
   padding: 18px;
   box-shadow: var(--shadow-card);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background-color .18s ease;
 }
 
 .value-grid article:hover,
@@ -530,6 +638,12 @@ main {
   border-radius: var(--radius-md);
   background: #fff;
   padding: 18px;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+
+.scan-type-grid article:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-soft);
 }
 
 .scan-type-grid article::before {
@@ -601,6 +715,7 @@ main {
   border-radius: var(--radius-md);
   background: var(--panel);
   box-shadow: 0 16px 34px rgba(15, 23, 42, .07);
+  transition: transform .18s ease, box-shadow .18s ease;
 }
 
 .example-bar {
@@ -731,6 +846,7 @@ main {
   border-radius: var(--radius-md);
   background: #fff;
   padding: 16px;
+  transition: transform .18s ease, box-shadow .18s ease;
 }
 
 .steps span {
@@ -828,6 +944,7 @@ code {
 
 .tab-panel.active {
   display: block;
+  animation: rolecheck-fade-up .2s ease both;
 }
 
 .public-pricing-panel h3 {
@@ -998,6 +1115,12 @@ code {
   text-align: left;
   background: #fff;
   box-shadow: var(--shadow-card);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, opacity .18s ease;
+}
+
+.pricing-grid article:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-soft);
 }
 
 .pricing-grid .featured {
@@ -1523,14 +1646,17 @@ footer a:hover {
   color: #b45309;
   font-size: 12px;
   font-weight: 800;
+  transition: color .18s ease, opacity .18s ease;
 }
 
 .status-line.success {
   color: #15803d;
+  animation: rolecheck-soft-pop .24s ease both;
 }
 
 .status-line.error {
   color: #b91c1c;
+  animation: rolecheck-soft-pop .24s ease both;
 }
 
 .auth-switch {
@@ -1595,6 +1721,15 @@ footer a:hover {
   background: #fff;
   padding: 16px;
   box-shadow: var(--shadow-card);
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+
+.metric-grid article:hover,
+.dashboard-card:hover,
+.privacy-action-grid article:hover,
+.guide-grid article:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft);
 }
 
 .metric-grid span {
@@ -1620,6 +1755,7 @@ footer a:hover {
 
 .dashboard-card {
   padding: 18px;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
 }
 
 .dashboard-card.wide {
@@ -1648,6 +1784,15 @@ footer a:hover {
   border-radius: var(--radius-md);
   background: #f8fafc;
   padding: 10px;
+}
+
+.decision-list div,
+.stack-list div,
+.action-list label,
+.funnel div,
+.privacy-action-grid article,
+.guide-grid article {
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background-color .18s ease;
 }
 
 .decision-list div {
@@ -1710,6 +1855,7 @@ footer a:hover {
   color: #526176;
   font-size: 13px;
   line-height: 1.5;
+  animation: rolecheck-fade-up .24s ease both;
 }
 
 .empty-state strong {
@@ -2044,5 +2190,30 @@ footer a:hover {
     grid-column: auto;
     grid-row: auto;
     justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+
+  body,
+  main > .section,
+  .hero,
+  .hero-copy > *,
+  .pricing-hero,
+  .auth-wall,
+  .login-panel,
+  .dashboard-head,
+  .setup-progress,
+  .setup-card,
+  .guide-hero {
+    animation: none !important;
   }
 }
