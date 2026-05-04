@@ -1,0 +1,2824 @@
+(function () {
+  const STORAGE_KEYS = {
+    session: "rolecheck_site_session",
+    devSession: "rolecheck_dev_session",
+    planOverrides: "rolecheck_plan_overrides",
+    localCvDraft: "rolecheck_local_cv_draft",
+    jobFitProfile: "rolecheck_job_fit_profile"
+  };
+
+  const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
+  ensureFavicon();
+
+  const API_PRICING = {
+    model: "GPT-5.4 mini",
+    inputPerMillion: 0.75,
+    outputPerMillion: 4.5,
+    source: "https://openai.com/api/pricing/"
+  };
+
+  const SCAN_COSTS = {
+    quick: calculateCost(2000, 500),
+    full: calculateCost(6000, 1200),
+    deep: calculateCost(12000, 2500)
+  };
+
+  const AVG_SCAN_COST = (
+    SCAN_COSTS.quick * 0.5 +
+    SCAN_COSTS.full * 0.35 +
+    SCAN_COSTS.deep * 0.15
+  );
+
+  const DEFAULT_PLANS = [
+    {
+      key: "free",
+      name: "Free",
+      price: "£0",
+      allowance: "4 free Quick scans",
+      equivalent: "8 lifetime credits",
+      weeklyCredits: 0,
+      monthlyCredits: 8,
+      note: "Confirm email first. Upgrade when your free scans are used.",
+      featured: false
+    },
+    {
+      key: "starter",
+      name: "Starter",
+      price: "£4.99/mo",
+      allowance: "20 credits weekly",
+      equivalent: "Up to 10 Quick scans / 4 Full + CV / no Deep",
+      weeklyCredits: 20,
+      monthlyCredits: 87,
+      note: "For light weekly application screening without Deep scans.",
+      featured: false
+    },
+    {
+      key: "pro",
+      name: "Pro",
+      price: "£8.99/mo",
+      allowance: "50 credits weekly",
+      equivalent: "Up to 25 Quick scans / 10 Full + CV / 2 Deep weekly",
+      weeklyCredits: 50,
+      monthlyCredits: 217,
+      note: "For active graduate scheme shortlists with capped Deep scans.",
+      featured: true
+    },
+    {
+      key: "sprint",
+      name: "Sprint",
+      price: "£14.99/mo",
+      allowance: "100 credits weekly",
+      equivalent: "Up to 50 Quick scans / 20 Full + CV / 10 Deep",
+      weeklyCredits: 100,
+      monthlyCredits: 435,
+      note: "For heavy application weeks.",
+      featured: false
+    }
+  ];
+
+  const PLAN_ORDER = {
+    free: 0,
+    starter: 1,
+    pro: 2,
+    sprint: 3
+  };
+
+  let pricingAccountState = {
+    status: "loading",
+    authenticated: false,
+    currentPlan: "free",
+    account: null
+  };
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    initLightweightAnalyticsHooks();
+    renderTopNavigation();
+    initDropdowns();
+    renderPlanCards();
+    renderCostMath();
+    initCheckoutButtons();
+    await initLogin();
+    await initCreateAccount();
+    initConfirmEmailPage();
+    await initPricingAccess();
+    await initProfileSetup();
+    await initAccountSettings();
+    initPrivacyControls();
+    await renderUserDashboard();
+    await renderAdminValidationDashboard();
+    renderDeveloperDashboard();
+    await renderProfileMenu();
+  });
+
+  function initLightweightAnalyticsHooks() {
+    document.addEventListener("click", (event) => {
+      const target = event.target.closest("[data-analytics-event]");
+      if (!target) return;
+      trackRoleCheckEvent(target.dataset.analyticsEvent, {
+        target: target.getAttribute("href") || target.dataset.checkoutPlan || target.textContent?.trim() || ""
+      });
+    });
+  }
+
+  function trackRoleCheckEvent(name, detail = {}) {
+    if (!name) return;
+    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+      detail: { name, detail, created_at: new Date().toISOString() }
+    }));
+  }
+
+  function calculateCost(inputTokens, outputTokens) {
+    return (inputTokens / 1000000) * API_PRICING.inputPerMillion + (outputTokens / 1000000) * API_PRICING.outputPerMillion;
+  }
+
+  function getPlans() {
+    const overrides = readJson(STORAGE_KEYS.planOverrides, {});
+    return DEFAULT_PLANS.map((plan) => ({ ...plan, ...(overrides[plan.key] || {}) }));
+  }
+
+  function renderPlanCards() {
+    document.querySelectorAll("[data-plan-cards]").forEach((target) => {
+      const showInternalStats = target.hasAttribute("data-show-plan-stats");
+      target.innerHTML = getPlans().map((plan) => {
+        const estimatedMonthlyScans = Math.max(1, Math.round((plan.monthlyCredits || 0) / 5));
+        const monthlyCost = estimatedMonthlyScans * AVG_SCAN_COST;
+        const fourX = monthlyCost * 4;
+        const actionState = showInternalStats ? null : getPlanActionState(plan);
+        const cardClass = actionState?.cardClass ? ` ${actionState.cardClass}` : "";
+        return `
+          <article class="${plan.featured ? "featured" : ""}${cardClass}" data-plan-card="${escapeHtml(plan.key)}">
+            <small>${plan.allowance}</small>
+            <h3>${escapeHtml(plan.name)}</h3>
+            <strong>${escapeHtml(plan.price)}</strong>
+            <span>${escapeHtml(plan.equivalent || "")}</span>
+            <span>${escapeHtml(plan.note)}</span>
+            ${!showInternalStats ? renderPlanAction(plan, actionState) : ""}
+            ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo at roughly ${estimatedMonthlyScans} blended scans · 4x API floor ${formatUsd(fourX)}</em>` : ""}
+          </article>
+        `;
+      }).join("");
+    });
+  }
+
+  function renderPlanAction(plan, actionState = getPlanActionState(plan)) {
+    if (actionState.type === "checkout") {
+      return `<button type="button" class="button primary plan-action" data-checkout-plan="${escapeHtml(plan.key)}" data-analytics-event="pricing_cta_clicked">${escapeHtml(actionState.label)}</button>`;
+    }
+    if (actionState.type === "link") {
+      return `<a class="button ${escapeHtml(actionState.buttonClass)} plan-action" href="${escapeHtml(actionState.href)}">${escapeHtml(actionState.label)}</a>`;
+    }
+    return `<button type="button" class="button ${escapeHtml(actionState.buttonClass)} plan-action" disabled aria-disabled="true">${escapeHtml(actionState.label)}</button>`;
+  }
+
+  function getPlanActionState(plan) {
+    const routes = getNavRoutes();
+    const key = normalizeSitePlan(plan.key);
+
+    if (pricingAccountState.status === "loading") {
+      return disabledPlanAction("Checking account...", "");
+    }
+
+    if (pricingAccountState.status === "logged_out") {
+      if (key === "free") {
+        return {
+          type: "link",
+          label: "Create account",
+          href: routes.createAccount,
+          buttonClass: "secondary light"
+        };
+      }
+      return {
+        type: "link",
+        label: "Log in to choose plan",
+        href: loginUrlForCurrentPage(),
+        buttonClass: "primary"
+      };
+    }
+
+    if (pricingAccountState.status === "unavailable") {
+      return disabledPlanAction("Account status unavailable", "");
+    }
+
+    const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const planRank = PLAN_ORDER[key] ?? 0;
+    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+
+    if (planRank === currentRank) {
+      return disabledPlanAction(key === "free" ? "Current free plan" : "Current plan", "current-plan-card");
+    }
+
+    if (planRank < currentRank) {
+      return disabledPlanAction("Included below current plan", "blocked-plan-card");
+    }
+
+    if (key === "free") {
+      return disabledPlanAction("Included in every account", "blocked-plan-card");
+    }
+
+    return {
+      type: "checkout",
+      label: currentPlan === "free" ? `Choose ${plan.name}` : `Upgrade to ${plan.name}`,
+      buttonClass: "primary",
+      cardClass: "upgrade-plan-card"
+    };
+  }
+
+  function disabledPlanAction(label, cardClass) {
+    return {
+      type: "disabled",
+      label,
+      buttonClass: "secondary light disabled",
+      cardClass
+    };
+  }
+
+  async function initPricingAccess() {
+    if (!document.querySelector("[data-plan-cards]:not([data-show-plan-stats])")) return;
+
+    if (!window.RoleCheckAuth) {
+      pricingAccountState = {
+        status: "unavailable",
+        authenticated: false,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    if (!token) {
+      pricingAccountState = {
+        status: "logged_out",
+        authenticated: false,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Log in or create an account to choose a paid plan.");
+      return;
+    }
+
+    const account = await fetchAccountStatus(token);
+    if (!account?.ok) {
+      pricingAccountState = {
+        status: "unavailable",
+        authenticated: true,
+        currentPlan: "free",
+        account: null
+      };
+      renderPlanCards();
+      showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
+      return;
+    }
+
+    pricingAccountState = {
+      status: "ready",
+      authenticated: true,
+      currentPlan: normalizeSitePlan(account.plan),
+      account
+    };
+    renderPlanCards();
+    showCheckoutStatus(pricingStatusMessage(account));
+  }
+
+  function initCheckoutButtons() {
+    document.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-checkout-plan]");
+      if (!button) return;
+      event.preventDefault();
+      await startCheckout(button.dataset.checkoutPlan, button);
+    });
+  }
+
+  async function startCheckout(plan, button) {
+    const cleanPlan = String(plan || "").trim().toLowerCase();
+    if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
+      showCheckoutStatus("Choose Starter, Pro, or Sprint.", true);
+      return;
+    }
+
+    const gate = checkoutGateForPlan(cleanPlan);
+    if (!gate.allowed) {
+      if (gate.redirectTo) {
+        window.location.href = gate.redirectTo;
+        return;
+      }
+      showCheckoutStatus(gate.message, true);
+      return;
+    }
+
+    if (!window.RoleCheckAuth) {
+      showCheckoutStatus(authHelperMissingMessage(), true);
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    if (!token) {
+      window.location.href = `login.html?from=${encodeURIComponent("pricing.html")}`;
+      return;
+    }
+
+    try {
+      button.disabled = true;
+      button.textContent = "Opening Checkout...";
+      showCheckoutStatus("Creating a secure Stripe Checkout session...");
+      const response = await fetch("/api/create-checkout-session", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ plan: cleanPlan })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.url) {
+        throw new Error(data.message || "Could not create checkout session.");
+      }
+      window.location.href = data.url;
+    } catch (error) {
+      showCheckoutStatus(error.message || "Could not open Stripe Checkout.", true);
+      button.disabled = false;
+      renderPlanCards();
+    }
+  }
+
+  function checkoutGateForPlan(plan) {
+    if (pricingAccountState.status === "logged_out") {
+      return {
+        allowed: false,
+        redirectTo: loginUrlForCurrentPage(),
+        message: "Log in to choose a plan."
+      };
+    }
+    if (pricingAccountState.status !== "ready") {
+      return {
+        allowed: false,
+        message: "Sign in or refresh account status to choose a plan."
+      };
+    }
+
+    const requestedPlan = normalizeSitePlan(plan);
+    const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const requestedRank = PLAN_ORDER[requestedPlan] ?? 0;
+    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+    if (requestedRank === currentRank) {
+      return { allowed: false, message: "You are already on this plan." };
+    }
+    if (requestedRank < currentRank) {
+      return { allowed: false, message: "You cannot checkout for a lower plan from here. Manage your subscription instead." };
+    }
+    return { allowed: true };
+  }
+
+  function authHelperMissingMessage() {
+    if (window.location.protocol === "file:") {
+      return "Open RoleCheck through http://127.0.0.1:4173/site/index.html before checkout.";
+    }
+    return "Auth helper did not load. Refresh the page and check that supabase-client.js is available.";
+  }
+
+  function renderTopNavigation() {
+    const nav = document.querySelector(".main-menu");
+    if (!nav) return;
+    const routes = getNavRoutes();
+    nav.innerHTML = `
+      <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
+      <div class="nav-group" data-dropdown>
+        <button class="nav-link nav-trigger ${isRolecheckerSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Rolechecker</button>
+        <div class="nav-dropdown" role="menu">
+          <a class="${isCurrentPage("features.html") ? "active-sub" : ""}" href="${routes.features}" role="menuitem">Features</a>
+          <a class="${isCurrentPage("trust-security.html") ? "active-sub" : ""}" href="${routes.trust}" role="menuitem">Trust and Security</a>
+          <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+        </div>
+      </div>
+      <div class="nav-group profile-menu" data-dropdown data-profile-menu>
+        <button class="nav-login nav-trigger profile-trigger ${isProfileSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">
+          <span data-profile-label>Log in</span>
+        </button>
+        <div class="nav-dropdown profile-dropdown" role="menu">
+          ${profileMenuMarkup({ authenticated: false })}
+        </div>
+      </div>
+    `;
+  }
+
+  function initDropdowns() {
+    const nav = document.querySelector(".main-menu");
+    if (!nav) return;
+    const groups = Array.from(nav.querySelectorAll("[data-dropdown]"));
+    groups.forEach((group) => {
+      const trigger = group.querySelector(".nav-trigger");
+      const open = () => openDropdown(group);
+      const close = () => closeDropdown(group);
+      group.addEventListener("mouseenter", () => {
+        if (supportsHover()) open();
+      });
+      group.addEventListener("mouseleave", () => {
+        if (supportsHover()) close();
+      });
+      group.addEventListener("pointerenter", (event) => {
+        if (isHoverPointer(event)) open();
+      });
+      group.addEventListener("pointerleave", (event) => {
+        if (isHoverPointer(event)) close();
+      });
+      group.addEventListener("focusin", open);
+      group.addEventListener("focusout", () => {
+        window.setTimeout(() => {
+          if (!group.contains(document.activeElement)) closeDropdown(group);
+        }, 0);
+      });
+      trigger?.addEventListener("focus", open);
+      trigger?.addEventListener("click", (event) => {
+        event.preventDefault();
+        if (group.classList.contains("is-open")) {
+          closeDropdown(group);
+        } else {
+          openDropdown(group);
+        }
+      });
+      trigger?.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          closeDropdown(group);
+          trigger.focus();
+        }
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          openDropdown(group);
+          group.querySelector(".nav-dropdown a, .nav-dropdown button")?.focus();
+        }
+      });
+      group.querySelectorAll(".nav-dropdown a, .nav-dropdown button").forEach((item) => {
+        item.addEventListener("click", () => closeAllDropdowns());
+      });
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!nav.contains(event.target)) closeAllDropdowns();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeAllDropdowns();
+    });
+  }
+
+  function openDropdown(targetGroup) {
+    document.querySelectorAll(".nav-group.is-open").forEach((group) => {
+      if (group !== targetGroup) closeDropdown(group);
+    });
+    targetGroup.classList.add("is-open");
+    targetGroup.querySelector(".nav-trigger")?.setAttribute("aria-expanded", "true");
+  }
+
+  function closeDropdown(group) {
+    group.classList.remove("is-open");
+    group.querySelector(".nav-trigger")?.setAttribute("aria-expanded", "false");
+  }
+
+  function closeAllDropdowns() {
+    document.querySelectorAll(".nav-group.is-open").forEach(closeDropdown);
+  }
+
+  function isHoverPointer(event) {
+    if (event.pointerType && event.pointerType !== "mouse") return false;
+    return supportsHover();
+  }
+
+  function supportsHover() {
+    const hoverQuery = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
+    return hoverQuery ? hoverQuery.matches : true;
+  }
+
+  async function renderProfileMenu() {
+    const menu = document.querySelector("[data-profile-menu]");
+    if (!menu) return;
+
+    if (!window.RoleCheckAuth) {
+      setProfileMenuState({
+        label: "Log in",
+        email: "Not signed in",
+        plan: "No active account",
+        allowance: "Log in to view plan and scans",
+        authenticated: false
+      });
+      return;
+    }
+
+    const user = await window.RoleCheckAuth.getUser();
+    if (!user) {
+      setProfileMenuState({
+        label: "Log in",
+        email: "Not signed in",
+        plan: "Free account available",
+        allowance: "Create an account to start scanning",
+        authenticated: false
+      });
+      return;
+    }
+
+    const token = await window.RoleCheckAuth.getAccessToken();
+    const allowance = token ? await fetchScanAllowance(token) : null;
+    setProfileMenuState({
+      label: "Profile",
+      email: user.email || "Signed in",
+      plan: allowance ? `${formatPlanName(allowance.currentPlan)} plan` : "Plan unavailable",
+      allowance: allowance ? accountAllowanceLabel(allowance) : "Could not load scan allowance",
+      authenticated: true
+    });
+  }
+
+  async function fetchScanAllowance(token) {
+    try {
+      const response = await fetch("/api/scan-allowance", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (!response.ok) return null;
+      return response.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchAccountStatus(token) {
+    if (!token) return null;
+    try {
+      const response = await fetch("/api/account-status", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      if (!response.ok) return null;
+      return response.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchDashboardSummary(token) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to view dashboard data."
+      };
+    }
+    try {
+      const response = await fetch("/api/dashboard-summary", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "DASHBOARD_SUMMARY_ERROR",
+          message: "Could not load dashboard data."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend. Start the dev server or check the deployed API."
+      };
+    }
+  }
+
+  async function fetchAdminValidationSummary(token) {
+    if (!token) {
+      return {
+        ok: false,
+        status: 401,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before opening the internal validation dashboard."
+      };
+    }
+    try {
+      const response = await fetch("/api/admin/validation-summary", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          ...(payload || {}),
+          message: payload?.message || "Could not load admin validation data."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend. Start the dev server or check the deployed API."
+      };
+    }
+  }
+
+  async function fetchProfileSettings(token) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to load profile settings."
+      };
+    }
+    try {
+      const response = await fetch("/api/profile-settings", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PROFILE_SETTINGS_ERROR",
+          message: "Could not load profile settings."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
+  async function saveProfileSettings(token, settings) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to save profile settings."
+      };
+    }
+    try {
+      const response = await fetch("/api/profile-settings", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(settings)
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PROFILE_SETTINGS_ERROR",
+          message: "Could not save profile settings."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
+  async function extractJobFitProfile(token, cvText) {
+    if (!token) return { ok: false, message: "Log in before extracting a job-fit profile." };
+    try {
+      const response = await fetch("/api/extract-profile", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          cv_text: cvText,
+          processing_consent: true,
+          consent_version: "2026-05-05",
+          consent_text: "I understand that my CV/profile information will be processed to generate job-fit insights."
+        })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) return payload || { ok: false, message: "Could not extract a job-fit profile." };
+      return payload;
+    } catch {
+      return { ok: false, error: "BACKEND_UNAVAILABLE", message: "Could not reach the profile extraction backend." };
+    }
+  }
+
+  async function fetchJobFitProfile(token) {
+    if (!token) return { ok: false, message: "Log in to load a saved job-fit profile." };
+    try {
+      const response = await fetch("/api/job-fit-profile", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) return payload || { ok: false, message: "Could not load saved job-fit profile." };
+      return payload;
+    } catch {
+      return { ok: false, error: "BACKEND_UNAVAILABLE", message: "Could not reach the job-fit profile backend." };
+    }
+  }
+
+  async function saveJobFitProfile(token, profileJson) {
+    if (!token) return { ok: false, message: "Log in before saving a job-fit profile." };
+    try {
+      const response = await fetch("/api/job-fit-profile", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          consent_confirmed: true,
+          consent_version: "2026-05-05",
+          consent_text: "I agree that RoleCheck can save the extracted job-fit profile for future scans. I can delete it later.",
+          source_context: "profile_setup",
+          source: "cv_extraction",
+          profile_json: profileJson
+        })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) return payload || { ok: false, message: "Could not save job-fit profile." };
+      return payload;
+    } catch {
+      return { ok: false, error: "BACKEND_UNAVAILABLE", message: "Could not reach the job-fit profile backend." };
+    }
+  }
+
+  async function requestPrivacyControl(token, path, method = "GET") {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to use privacy controls."
+      };
+    }
+    try {
+      const response = await fetch(path, {
+        method,
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "PRIVACY_CONTROL_ERROR",
+          message: "Privacy control failed."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleCheck backend."
+      };
+    }
+  }
+
+  function setProfileMenuState(state) {
+    const menu = document.querySelector("[data-profile-menu]");
+    if (!menu) return;
+    const dropdown = menu.querySelector(".profile-dropdown");
+    menu.querySelector("[data-profile-label]").textContent = state.label;
+    dropdown.innerHTML = profileMenuMarkup(state);
+    dropdown.querySelector("[data-profile-logout]")?.addEventListener("click", async () => {
+      if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
+      localStorage.removeItem(STORAGE_KEYS.session);
+      localStorage.removeItem(STORAGE_KEYS.devSession);
+      closeAllDropdowns();
+      window.location.href = getNavRoutes().login;
+    });
+  }
+
+  function profileMenuMarkup(state) {
+    const routes = getNavRoutes();
+    const summary = `
+      <div class="account-summary">
+        <strong>${escapeHtml(state.email || "Not signed in")}</strong>
+        <span>${escapeHtml(state.plan || "No active account")}</span>
+        <small>${escapeHtml(state.allowance || "Log in to view plan and scans")}</small>
+      </div>
+    `;
+    if (!state.authenticated) {
+      return `
+        <a class="${isCurrentPage("login.html") ? "active-sub" : ""}" href="${routes.login}" role="menuitem">Log in</a>
+        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="${routes.createAccount}" role="menuitem">Create account</a>
+        <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+      `;
+    }
+    return `
+      ${summary}
+      <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
+      <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
+      <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
+      <button type="button" role="menuitem" data-profile-logout>Log out</button>
+    `;
+  }
+
+  function accountAllowanceLabel(allowance) {
+    if (allowance.currentPlan === "free") {
+      const remaining = remainingCredits(allowance);
+      if (remaining === 0) return "No free scans remaining";
+      const quickScans = Math.floor(remaining / 2);
+      return `${quickScans} free Quick ${quickScans === 1 ? "scan" : "scans"} remaining`;
+    }
+    return `${remainingCredits(allowance)} of ${allowance.creditsAllowed ?? allowance.scansAllowed} weekly credits remaining`;
+  }
+
+  function remainingCredits(allowance) {
+    if (Number.isFinite(allowance.creditsRemaining)) return Math.max(0, allowance.creditsRemaining);
+    if (Number.isFinite(allowance.creditsAllowed) && Number.isFinite(allowance.creditsUsed)) {
+      return Math.max(0, allowance.creditsAllowed - allowance.creditsUsed);
+    }
+    if (Number.isFinite(allowance.scansRemaining)) return Math.max(0, allowance.scansRemaining);
+    if (Number.isFinite(allowance.scansAllowed) && Number.isFinite(allowance.scansUsed)) {
+      return Math.max(0, allowance.scansAllowed - allowance.scansUsed);
+    }
+    return 0;
+  }
+
+  function formatPlanName(plan) {
+    const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
+    return names[normalizeSitePlan(plan)] || "Free";
+  }
+
+  function normalizeSitePlan(plan) {
+    const cleanPlan = String(plan || "free").trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(PLAN_ORDER, cleanPlan) ? cleanPlan : "free";
+  }
+
+  function loginUrlForCurrentPage() {
+    const routes = getNavRoutes();
+    const current = currentFileName();
+    const from = isPricingSection() ? "pricing.html" : current || "pricing.html";
+    return `${routes.login}?from=${encodeURIComponent(from)}`;
+  }
+
+  function pricingStatusMessage(account) {
+    const currentPlan = normalizeSitePlan(account?.plan);
+    if (currentPlan === "free") {
+      return "You are on Free. Starter, Pro, and Sprint are available when you are ready to upgrade.";
+    }
+    if (currentPlan === "sprint") {
+      return "Sprint is your current plan. Lower or duplicate checkout is disabled from this page.";
+    }
+    const nextPlan = currentPlan === "starter" ? "Pro or Sprint" : "Sprint";
+    return `${formatPlanName(currentPlan)} is your current plan. You can upgrade to ${nextPlan}; lower or duplicate checkout is disabled.`;
+  }
+
+  function formatAllowedScanTypes(types = []) {
+    if (!Array.isArray(types) || !types.length) return "--";
+    const names = {
+      quick: "Quick",
+      full: "Full + CV",
+      full_cv: "Full + CV",
+      deep: "Deep"
+    };
+    return types.map((type) => names[String(type).toLowerCase()] || type).join(", ");
+  }
+
+  function deepScanStatusLabel(account) {
+    if (!account?.ok) return "--";
+    if (!Array.isArray(account.allowed_scan_types) || !account.allowed_scan_types.includes("deep")) return "Not included";
+    if (normalizeSitePlan(account.plan) === "sprint") return "Within credits";
+    if (Number.isFinite(Number(account.deep_scans_remaining_if_applicable))) {
+      return `${Number(account.deep_scans_remaining_if_applicable)} remaining this week`;
+    }
+    return "Within credits";
+  }
+
+  function emailConfirmationLabel(account) {
+    if (!account?.ok) return "--";
+    return "Checked during scan";
+  }
+
+  function accountCreditWindowLabel(account) {
+    return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
+  }
+
+  function getNavRoutes() {
+    const siteRoutes = rootSiteRoutes();
+    if (window.location.protocol !== "file:") return siteRoutes;
+
+    if (window.location.pathname.includes("/preview/")) {
+      return {
+        home: "../site/index.html",
+        features: "../site/features.html",
+        trust: "../site/trust-security.html",
+        preview: "index.html",
+        pricing: "../site/pricing.html",
+        download: "../site/download-extension.html",
+        dashboard: "../site/dashboard.html",
+        developer: "../site/developer-dashboard.html",
+        settings: "../site/settings.html",
+        setup: "../site/setup.html",
+        options: "../src/options/options.html",
+        extensionOptions: "../site/extension-options.html",
+        contact: "../site/contact-support.html",
+        privacy: "../site/privacy-policy.html",
+        login: "../site/login.html",
+        createAccount: "../site/create-account.html"
+      };
+    }
+    if (window.location.pathname.includes("/src/options/")) {
+      return {
+        home: "../../site/index.html",
+        features: "../../site/features.html",
+        trust: "../../site/trust-security.html",
+        preview: "../../preview/index.html",
+        pricing: "../../site/pricing.html",
+        download: "../../site/download-extension.html",
+        dashboard: "../../site/dashboard.html",
+        developer: "../../site/developer-dashboard.html",
+        settings: "../../site/settings.html",
+        setup: "../../site/setup.html",
+        options: "options.html",
+        extensionOptions: "../../site/extension-options.html",
+        contact: "../../site/contact-support.html",
+        privacy: "../../site/privacy-policy.html",
+        login: "../../site/login.html",
+        createAccount: "../../site/create-account.html"
+      };
+    }
+    return {
+      home: "index.html",
+      features: "features.html",
+      trust: "trust-security.html",
+      preview: "../preview/index.html",
+      pricing: "pricing.html",
+      download: "download-extension.html",
+      dashboard: "dashboard.html",
+      developer: "developer-dashboard.html",
+      settings: "settings.html",
+      setup: "setup.html",
+      options: "../src/options/options.html",
+      extensionOptions: "extension-options.html",
+      contact: "contact-support.html",
+      privacy: "privacy-policy.html",
+      login: "login.html",
+      createAccount: "create-account.html"
+    };
+  }
+
+  function rootSiteRoutes() {
+    return {
+      home: "/site/index.html",
+      features: "/site/features.html",
+      trust: "/site/trust-security.html",
+      preview: "/preview/index.html",
+      pricing: "/site/pricing.html",
+      download: "/site/download-extension.html",
+      dashboard: "/site/dashboard.html",
+      developer: "/site/developer-dashboard.html",
+      settings: "/site/settings.html",
+      setup: "/site/setup.html",
+      options: "/src/options/options.html",
+      extensionOptions: "/site/extension-options.html",
+      contact: "/site/contact-support.html",
+      privacy: "/site/privacy-policy.html",
+      login: "/site/login.html",
+      createAccount: "/site/create-account.html"
+    };
+  }
+
+  function isCurrentPage(file) {
+    const current = currentFileName();
+    return current === file;
+  }
+
+  function currentFileName() {
+    const pathname = window.location.pathname.replace(/\/+$/, "");
+    if (!pathname || pathname === "/") return "index.html";
+    return pathname.split("/").pop() || "index.html";
+  }
+
+  function isHomeSection() {
+    return !isCurrentPreview() && !isCurrentOptions() && currentFileName() === "index.html" && !isPricingSection();
+  }
+
+  function isCurrentPreview() {
+    return window.location.pathname.includes("/preview/");
+  }
+
+  function isCurrentOptions() {
+    return window.location.pathname.includes("/src/options/");
+  }
+
+  function isPricingSection() {
+    return isCurrentPage("pricing.html") || (isCurrentPage("index.html") && window.location.hash === "#pricing");
+  }
+
+  function isRolecheckerSection() {
+    return isCurrentPage("features.html") ||
+      isCurrentPage("trust-security.html") ||
+      isPricingSection();
+  }
+
+  function isProfileSection() {
+    return isCurrentOptions() ||
+      isCurrentPage("login.html") ||
+      isCurrentPage("create-account.html") ||
+      isCurrentPage("confirm-email.html") ||
+      isCurrentPage("dashboard.html") ||
+      isCurrentPage("settings.html") ||
+      isCurrentPage("extension-options.html");
+  }
+
+  function showCheckoutStatus(message, isError = false) {
+    const target = document.querySelector("[data-checkout-status]") || document.querySelector(".price-note");
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle("error", Boolean(isError));
+  }
+
+  function renderCostMath() {
+    document.querySelectorAll("[data-cost-math]").forEach((target) => {
+      target.innerHTML = `
+        <h4>API usage assumptions</h4>
+        <div><strong>Model</strong><span>${API_PRICING.model}: $${API_PRICING.inputPerMillion.toFixed(2)} input / $${API_PRICING.outputPerMillion.toFixed(2)} output per 1M tokens.</span></div>
+        <div><strong>Quick scan</strong><span>2k input + 500 output = ${formatUsd(SCAN_COSTS.quick)} estimated API cost.</span></div>
+        <div><strong>Full scan</strong><span>6k input + 1.2k output = ${formatUsd(SCAN_COSTS.full)} estimated API cost.</span></div>
+        <div><strong>Deep scan</strong><span>12k input + 2.5k output = ${formatUsd(SCAN_COSTS.deep)} estimated API cost.</span></div>
+        <div><strong>Average mix</strong><span>50% quick, 35% full, 15% deep = ${formatUsd(AVG_SCAN_COST)} per scan before SaaS overhead.</span></div>
+        <div><strong>GBP pricing</strong><span>Subscriptions are converted and rounded into GBP for UK students; API estimates remain USD.</span></div>
+        <div><strong>Pricing rule</strong><span>2x API cost is too low for support, payment fees, storage, and margin, so plans use a 4x+ SaaS floor.</span></div>
+      `;
+    });
+  }
+
+  async function initLogin() {
+    initLoginModeToggle();
+
+    const loginForm = document.getElementById("rolecheckLoginForm");
+    if (loginForm) {
+      loginForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        await handleSupabaseAuth("login", () => window.RoleCheckAuth.signIn(email, password));
+      });
+    }
+
+    const signupButton = document.getElementById("signupButton");
+    if (signupButton) {
+      signupButton.addEventListener("click", () => {
+        const email = document.getElementById("loginEmail")?.value.trim();
+        const suffix = email ? `?email=${encodeURIComponent(email)}` : "";
+        window.location.href = `create-account.html${suffix}`;
+      });
+    }
+
+    const devForm = document.getElementById("devLoginForm");
+    if (devForm) {
+      devForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const status = document.getElementById("devLoginStatus");
+        if (isValidDeveloperLogin(document.getElementById("devName").value, document.getElementById("devPassword").value)) {
+          localStorage.setItem(STORAGE_KEYS.devSession, JSON.stringify({ role: "developer", name: "Internal reviewer", createdAt: Date.now() }));
+          window.location.href = developerRedirectTarget();
+          return;
+        }
+        status.textContent = "Internal access is unavailable on the public site.";
+      });
+    }
+
+    document.querySelectorAll("[data-logout]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
+        localStorage.removeItem(STORAGE_KEYS.session);
+        localStorage.removeItem(STORAGE_KEYS.devSession);
+        window.location.href = "login.html";
+      });
+    });
+  }
+
+  async function initCreateAccount() {
+    const form = document.getElementById("createAccountForm");
+    if (!form) return;
+
+    const emailInput = document.getElementById("signupEmail");
+    const passwordInput = document.getElementById("signupPassword");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("email") && emailInput) emailInput.value = params.get("email");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const status = document.getElementById("signupStatus");
+      if (!window.RoleCheckAuth) {
+        if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
+        return;
+      }
+
+      try {
+        setSignupLoading(true);
+        if (status) status.textContent = "Creating account...";
+        const result = await window.RoleCheckAuth.signUp(emailInput.value.trim(), passwordInput.value);
+        const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
+        if (confirmationNeeded) {
+          window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}`;
+          return;
+        }
+        if (status) status.textContent = "Account created. Opening setup...";
+        window.location.href = "setup.html";
+      } catch (error) {
+        if (status) status.textContent = error.message || "Could not create account.";
+      } finally {
+        setSignupLoading(false);
+      }
+    });
+  }
+
+  function setSignupLoading(isLoading) {
+    const button = document.getElementById("createAccountButton");
+    const emailInput = document.getElementById("signupEmail");
+    const passwordInput = document.getElementById("signupPassword");
+    [button, emailInput, passwordInput].forEach((element) => {
+      if (element) element.disabled = isLoading;
+    });
+    if (button) button.textContent = isLoading ? "Creating account..." : "Create account";
+  }
+
+  function initConfirmEmailPage() {
+    const panel = document.getElementById("confirmEmailPanel");
+    if (!panel) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const email = params.get("email") || "";
+    const confirmed = params.get("confirmed") === "true" || hashParams.get("type") === "signup";
+    const error = params.get("error_description") || params.get("error") || hashParams.get("error_description") || hashParams.get("error");
+    const status = document.getElementById("confirmEmailStatus");
+    const resendButton = document.getElementById("resendConfirmationButton");
+    const emailInput = document.getElementById("confirmationEmail");
+
+    if (emailInput && email) emailInput.value = email;
+    if (status && error) {
+      status.textContent = "Email confirmation link failed or expired. Request a new confirmation email, then try again.";
+      status.classList.add("error");
+    } else if (status && confirmed) {
+      status.textContent = "Email confirmed. You can now return to RoleCheck and log in.";
+      status.classList.add("success");
+    }
+
+    resendButton?.addEventListener("click", async () => {
+      if (!window.RoleCheckAuth) {
+        status.textContent = "Auth helper did not load. Start the RoleCheck dev server.";
+        status.classList.add("error");
+        return;
+      }
+      try {
+        resendButton.disabled = true;
+        status.classList.remove("error", "success");
+        status.textContent = "Sending confirmation email...";
+        await window.RoleCheckAuth.resendConfirmation(emailInput.value.trim());
+        status.textContent = "Confirmation email sent. Check your inbox.";
+        status.classList.add("success");
+      } catch (resendError) {
+        status.textContent = resendError.message || "Could not resend confirmation email.";
+        status.classList.add("error");
+      } finally {
+        resendButton.disabled = false;
+      }
+    });
+  }
+
+  async function initProfileSetup() {
+    const setup = document.querySelector("[data-profile-setup]");
+    if (!setup) return;
+
+    const state = {
+      step: 1,
+      total: 4,
+      saved: false,
+      token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
+      data: {}
+    };
+
+    if (!state.token) {
+      renderSetupStatus("Log in to load and save profile preferences.", true);
+    } else {
+      const loaded = await fetchProfileSettings(state.token);
+      if (loaded?.ok) {
+        state.data = loaded.settings || {};
+        renderSetupStatus(loaded.settings?.updated_at
+          ? `Loaded saved profile preferences. CV text is not stored here. Last updated ${formatDateTime(loaded.settings.updated_at)}.`
+          : "Loaded profile preferences. CV text is not stored here.");
+      } else {
+        renderSetupStatus(loaded?.message || "Could not load profile preferences.", true);
+      }
+      const savedJobFit = await fetchJobFitProfile(state.token);
+      if (savedJobFit?.ok && savedJobFit.profile?.profile_json) {
+        state.jobFitProfile = savedJobFit.profile.profile_json;
+        writeSavedJobFitProfileForCurrentUser(savedJobFit.profile);
+        renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
+      }
+    }
+
+    state.data = {
+      ...state.data,
+      cvText: ""
+    };
+    clearLocalCvDraft();
+    fillSetupForm(state.data);
+    renderSetupStep(state);
+
+    setup.querySelectorAll("[data-setup-next]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        if (!await saveSetupDraft(state)) return;
+        if (state.step < state.total) {
+          state.step += 1;
+          renderSetupStep(state);
+        }
+      });
+    });
+
+    setup.querySelectorAll("[data-setup-back]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        await saveSetupDraft(state);
+        if (state.step > 1) {
+          state.step -= 1;
+          renderSetupStep(state);
+        }
+      });
+    });
+
+    setup.querySelector("[data-setup-save]")?.addEventListener("click", async () => {
+      await saveSetupDraft(state, true);
+    });
+
+    setup.querySelector("[data-extract-job-fit-profile]")?.addEventListener("click", async () => {
+      await handleExtractJobFitProfile(state);
+    });
+
+    setup.querySelector("[data-save-job-fit-profile]")?.addEventListener("click", async () => {
+      await handleSaveJobFitProfile(state);
+    });
+
+    setup.querySelector("[data-cancel-job-fit-profile]")?.addEventListener("click", () => {
+      state.jobFitProfile = null;
+      const review = document.getElementById("jobFitProfileReview");
+      if (review) review.hidden = true;
+      renderJobFitProfileStatus("Extraction cancelled. No extracted profile was saved.");
+    });
+
+    setup.querySelector("[data-clear-local-cv]")?.addEventListener("click", () => {
+      clearLocalCvDraft();
+      const cvField = setup.querySelector('[data-profile-field="cvText"]');
+      if (cvField) cvField.value = "";
+      renderJobFitProfileStatus("Pasted CV text discarded from this browser. Saved structured profile remains available if you saved it.");
+    });
+  }
+
+  function fillSetupForm(data) {
+    document.querySelectorAll("[data-profile-field]").forEach((field) => {
+      const key = field.dataset.profileField;
+      if (Object.prototype.hasOwnProperty.call(data, key)) field.value = data[key];
+    });
+  }
+
+  async function saveSetupDraft(state, explicit = false) {
+    if (!state.token) {
+      renderSetupStatus("Log in to save profile preferences.", true);
+      return false;
+    }
+    const payload = collectFields("[data-profile-field]");
+    delete payload.cvText;
+    renderSetupStatus("Saving profile preferences...");
+    const saved = await saveProfileSettings(state.token, payload);
+    if (saved?.ok) {
+      state.data = saved.settings || payload;
+      state.saved = true;
+      renderSetupStatus(explicit
+        ? "Profile preferences saved. Raw CV text was not saved."
+        : "Saved just now. Raw CV text remains unsaved.");
+      return true;
+    }
+    state.saved = false;
+    renderSetupStatus(saved?.message || "Could not save profile preferences.", true);
+    return false;
+  }
+
+  async function handleExtractJobFitProfile(state) {
+    if (!state.token) {
+      renderJobFitProfileStatus("Log in before extracting a job-fit profile.", true);
+      return;
+    }
+    const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
+    if (String(cvText).trim().length < 80) {
+      renderJobFitProfileStatus("Paste a redacted CV or short profile summary first.", true);
+      return;
+    }
+    const processingConsent = document.getElementById("cvProcessingConsent");
+    if (!processingConsent?.checked) {
+      renderJobFitProfileStatus("Please confirm you understand how your CV/profile information will be processed before continuing.", true);
+      return;
+    }
+    renderJobFitProfileStatus("Extracting structured job-fit profile...");
+    const extracted = await extractJobFitProfile(state.token, cvText);
+    if (!extracted?.ok) {
+      renderJobFitProfileStatus(extracted?.message || "Could not extract job-fit profile.", true);
+      return;
+    }
+    state.jobFitProfile = extracted.profile || {};
+    renderJobFitProfileReview(state.jobFitProfile, extracted.warnings || []);
+    renderJobFitProfileStatus("Profile extracted. Review and tick consent before saving.");
+  }
+
+  async function handleSaveJobFitProfile(state) {
+    if (!state.token) {
+      renderJobFitProfileStatus("Log in before saving a job-fit profile.", true);
+      return;
+    }
+    const consent = document.getElementById("jobFitProfileConsent");
+    if (!consent?.checked) {
+      renderJobFitProfileStatus("Please confirm RoleCheck can save the extracted job-fit profile before continuing.", true);
+      return;
+    }
+    const profileJson = collectJobFitProfileReview();
+    renderJobFitProfileStatus("Saving structured job-fit profile...");
+    const saved = await saveJobFitProfile(state.token, profileJson);
+    if (!saved?.ok) {
+      renderJobFitProfileStatus(saved?.message || "Could not save job-fit profile.", true);
+      return;
+    }
+    state.jobFitProfile = saved.profile?.profile_json || profileJson;
+    writeSavedJobFitProfileForCurrentUser(saved.profile || {
+      profile_json: state.jobFitProfile,
+      updated_at: new Date().toISOString()
+    });
+    clearLocalCvDraft();
+    const cvField = document.querySelector('[data-profile-field="cvText"]');
+    if (cvField) cvField.value = "";
+    renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
+    renderJobFitProfileStatus("Job-fit profile saved. Original CV text was discarded from this browser.");
+  }
+
+  function renderJobFitProfileReview(profile = {}, warnings = [], options = {}) {
+    const card = document.getElementById("jobFitProfileReview");
+    if (!card) return;
+    card.hidden = false;
+    fillJobFitProfileReview(profile);
+    const consent = document.getElementById("jobFitProfileConsent");
+    if (consent) consent.checked = false;
+    const warningTarget = document.getElementById("jobFitProfileWarnings");
+    if (warningTarget) {
+      warningTarget.textContent = warnings.length
+        ? warnings.join(" ")
+        : options.saved
+          ? "Saved structured profile loaded. Original CV text is not stored here."
+          : "Review and edit these fields before saving.";
+      warningTarget.classList.toggle("error", Boolean(warnings.length));
+      warningTarget.classList.toggle("success", !warnings.length);
+    }
+  }
+
+  function fillJobFitProfileReview(profile = {}) {
+    document.querySelectorAll("[data-job-fit-field]").forEach((field) => {
+      const key = field.dataset.jobFitField;
+      const value = profile[key];
+      if (Array.isArray(value)) {
+        field.value = value.join(field.tagName === "TEXTAREA" ? "\n" : ", ");
+      } else {
+        field.value = value ?? "";
+      }
+    });
+    const preferences = profile.role_preferences || {};
+    document.querySelectorAll("[data-job-fit-preference]").forEach((field) => {
+      field.checked = Boolean(preferences[field.dataset.jobFitPreference]);
+    });
+  }
+
+  function collectJobFitProfileReview() {
+    const profile = {};
+    const arrayFields = new Set([
+      "skills",
+      "experience_summary",
+      "target_roles",
+      "target_industries",
+      "target_locations",
+      "tools_platforms",
+      "project_experience",
+      "commercial_experience",
+      "leadership_examples",
+      "certifications",
+      "missing_context"
+    ]);
+    document.querySelectorAll("[data-job-fit-field]").forEach((field) => {
+      const key = field.dataset.jobFitField;
+      const value = field.value.trim();
+      profile[key] = arrayFields.has(key)
+        ? value.split(/[\n,;]/).map((item) => item.trim()).filter(Boolean)
+        : value;
+    });
+    profile.role_preferences = {};
+    document.querySelectorAll("[data-job-fit-preference]").forEach((field) => {
+      profile.role_preferences[field.dataset.jobFitPreference] = Boolean(field.checked);
+    });
+    profile.profile_completeness = profileCompletenessLabel(profile);
+    return profile;
+  }
+
+  function profileCompletenessLabel(profile) {
+    const score = [
+      profile.education_level,
+      profile.degree_subject,
+      profile.skills?.length,
+      profile.experience_summary?.length,
+      profile.target_roles?.length
+    ].filter(Boolean).length;
+    if (score >= 4) return "high";
+    if (score >= 2) return "medium";
+    return "low";
+  }
+
+  function renderJobFitProfileStatus(message, isError = false) {
+    const status = document.getElementById("jobFitProfileStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  function clearLocalCvDraft() {
+    localStorage.removeItem(STORAGE_KEYS.localCvDraft);
+    notifyLocalProfileContextChanged();
+  }
+
+  function currentSiteUserId() {
+    try {
+      return window.RoleCheckAuth?.getSession?.()?.user?.id || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function writeSavedJobFitProfileForCurrentUser(profile) {
+    if (!profile?.profile_json) return;
+    localStorage.setItem(STORAGE_KEYS.jobFitProfile, JSON.stringify({
+      user_id: currentSiteUserId(),
+      profile_json: profile.profile_json,
+      updated_at: profile.updated_at || new Date().toISOString()
+    }));
+    notifyLocalProfileContextChanged();
+  }
+
+  function notifyLocalProfileContextChanged() {
+    try {
+      window.dispatchEvent(new CustomEvent("rolecheck-local-profile-context-updated"));
+    } catch {
+      // Extension sync also polls, so event delivery is only a convenience.
+    }
+  }
+
+  function renderSetupStep(state) {
+    document.querySelectorAll("[data-setup-step]").forEach((panel) => {
+      panel.hidden = Number(panel.dataset.setupStep) !== state.step;
+    });
+    document.querySelectorAll("[data-step-indicator]").forEach((indicator) => {
+      const step = Number(indicator.dataset.stepIndicator);
+      indicator.classList.toggle("active", step === state.step);
+      indicator.classList.toggle("complete", step < state.step);
+    });
+    const focusTarget = document.querySelector(`[data-setup-step="${state.step}"] input, [data-setup-step="${state.step}"] textarea, [data-setup-step="${state.step}"] select`);
+    focusTarget?.focus({ preventScroll: true });
+  }
+
+  function renderSetupStatus(message, isError = false) {
+    const status = document.getElementById("setupSaveStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  async function initAccountSettings() {
+    const form = document.getElementById("accountSettingsForm");
+    if (!form) return;
+
+    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    const user = window.RoleCheckAuth ? await window.RoleCheckAuth.getUser() : null;
+    const account = token ? await fetchAccountStatus(token) : null;
+    const profileSettings = token ? await fetchProfileSettings(token) : null;
+    if (profileSettings?.ok) {
+      fillSettingsForm(profileSettings.settings || {});
+      renderSettingsStatus(profileSettings.settings?.updated_at
+        ? `Loaded saved settings. Last updated ${formatDateTime(profileSettings.settings.updated_at)}.`
+        : "Loaded saved settings.");
+    } else {
+      renderSettingsStatus(profileSettings?.message || "Log in to load saved settings.", true);
+    }
+    renderSettingsAccountState(user, account);
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      renderSettingsStatus("Saving settings...");
+      const saved = await saveProfileSettings(token, collectFields("[data-settings-field]"));
+      if (saved?.ok) {
+        fillSettingsForm(saved.settings || {});
+        renderSettingsStatus("Settings saved.");
+        return;
+      }
+      renderSettingsStatus(saved?.message || "Save failed. Check your session and backend configuration.", true);
+    });
+  }
+
+  function fillSettingsForm(data) {
+    document.querySelectorAll("[data-settings-field]").forEach((field) => {
+      field.value = Object.prototype.hasOwnProperty.call(data, field.dataset.settingsField)
+        ? data[field.dataset.settingsField] ?? ""
+        : "";
+    });
+  }
+
+  function collectFields(selector) {
+    const payload = {};
+    document.querySelectorAll(selector).forEach((field) => {
+      payload[field.dataset.profileField || field.dataset.settingsField] = field.value.trim();
+    });
+    return payload;
+  }
+
+  function initPrivacyControls() {
+    const exportButton = document.getElementById("exportDataButton");
+    const deleteScanButton = document.getElementById("deleteScanHistoryButton");
+    const deleteProfileButton = document.getElementById("deleteProfileDataButton");
+    const deleteJobFitProfileButton = document.getElementById("deleteJobFitProfileButton");
+    if (!exportButton && !deleteScanButton && !deleteProfileButton && !deleteJobFitProfileButton) return;
+
+    exportButton?.addEventListener("click", async () => {
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Preparing your export...");
+      const result = await requestPrivacyControl(token, "/api/export-data", "GET");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not export data.", true);
+        return;
+      }
+      downloadJson(result.export, exportFileName(result.export?.exported_at));
+      renderPrivacyStatus("Export downloaded. Keep it somewhere private.");
+    });
+
+    deleteScanButton?.addEventListener("click", async () => {
+      const confirmed = window.confirm("Delete your RoleCheck scan history? This removes saved scan results, historical scan rows, and usage events where deletion is allowed. This cannot be undone.");
+      if (!confirmed) return;
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Deleting scan history...");
+      const result = await requestPrivacyControl(token, "/api/delete-scan-history", "DELETE");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete scan history.", true);
+        return;
+      }
+      renderPrivacyStatus(`Scan history deleted. Removed ${privacyDeletedCount(result.deleted)} rows where permitted.`);
+    });
+
+    deleteProfileButton?.addEventListener("click", async () => {
+      const confirmed = window.confirm("Delete your RoleCheck profile preferences, CV records, and consent records? Your account, current plan, and Stripe subscription record are preserved. This cannot be undone.");
+      if (!confirmed) return;
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Deleting profile data...");
+      const result = await requestPrivacyControl(token, "/api/delete-profile-data", "DELETE");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete profile data.", true);
+        return;
+      }
+      fillSettingsForm({});
+      localStorage.removeItem(STORAGE_KEYS.jobFitProfile);
+      localStorage.removeItem(STORAGE_KEYS.localCvDraft);
+      notifyLocalProfileContextChanged();
+      renderPrivacyStatus(`Profile data deleted. Removed or cleared ${privacyDeletedCount(result.deleted)} rows/records where permitted.`);
+      renderSettingsStatus("Profile preferences cleared.");
+    });
+
+    deleteJobFitProfileButton?.addEventListener("click", async () => {
+      const confirmed = window.confirm("Delete your saved structured job-fit profile? This does not delete your scan history, account, or subscription. This cannot be undone.");
+      if (!confirmed) return;
+      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      renderPrivacyStatus("Deleting saved job-fit profile...");
+      const result = await requestPrivacyControl(token, "/api/job-fit-profile", "DELETE");
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete saved job-fit profile.", true);
+        return;
+      }
+      localStorage.removeItem(STORAGE_KEYS.jobFitProfile);
+      notifyLocalProfileContextChanged();
+      renderPrivacyStatus("Saved job-fit profile deleted.");
+    });
+  }
+
+  function renderPrivacyStatus(message, isError = false) {
+    const status = document.getElementById("privacyControlStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  function downloadJson(data, fileName) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportFileName(exportedAt) {
+    const date = exportedAt ? new Date(exportedAt) : new Date();
+    const stamp = Number.isNaN(date.getTime()) ? "today" : date.toISOString().slice(0, 10);
+    return `rolecheck-data-export-${stamp}.json`;
+  }
+
+  function privacyDeletedCount(deleted = {}) {
+    return Object.values(deleted).reduce((sum, value) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? sum + number : sum;
+    }, 0);
+  }
+
+  function renderSettingsAccountState(user, account) {
+    const target = document.getElementById("settingsAccountState");
+    if (!target) return;
+    if (!user) {
+      target.innerHTML = `
+        <article><span>Not signed in</span><small>Log in to view account and credit state.</small></article>
+      `;
+      return;
+    }
+    target.innerHTML = `
+      <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
+      <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
+      <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
+      <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
+      <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Deep scan allowance</small></article>
+      <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
+      <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
+    `;
+  }
+
+  function renderSettingsStatus(message, isError = false) {
+    const status = document.getElementById("settingsSaveStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  async function handleSupabaseAuth(action, successMessage) {
+    const status = document.getElementById("loginStatus");
+    if (!window.RoleCheckAuth) {
+      if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
+      return;
+    }
+    try {
+      setAuthLoading(true, action);
+      if (status) status.textContent = action === "signup" ? "Creating account..." : "Checking account...";
+      const result = await successMessage();
+      const authenticated = Boolean(result?.access_token || window.RoleCheckAuth.getSession()?.access_token);
+      if (status) status.textContent = authSuccessMessage(action, result);
+      if (!authenticated) return;
+      const params = new URLSearchParams(window.location.search);
+      window.location.href = params.get("from") || "dashboard.html";
+    } catch (error) {
+      if (status) status.textContent = error.message || "Authentication failed.";
+    } finally {
+      setAuthLoading(false, action);
+    }
+  }
+
+  async function getSiteUser() {
+    if (!window.RoleCheckAuth) return readJson(STORAGE_KEYS.session, null);
+    const user = await window.RoleCheckAuth.getUser();
+    return user ? { email: user.email || "student", role: "student", id: user.id } : null;
+  }
+
+  async function renderUserDashboard() {
+    const dashboard = document.getElementById("userDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to view your job-search dashboard.</h1>
+          <p>Dashboard, account, and scan pages require a Supabase session before sensitive job or CV data can be used.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to login</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Dashboard unavailable</span>
+          <h1>No active Supabase user session is loaded.</h1>
+          <p>The student dashboard now reads real authenticated data from RoleCheck APIs. Use a normal Supabase login to view usage, plan, credits, and scan history.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in as a user</a>
+            <a class="button secondary light" href="${routes.contact}">Contact support</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const adminSummary = await fetchAdminValidationSummary(token);
+    if (adminSummary?.ok) {
+      const account = await fetchAccountStatus(token);
+      renderAdminHomeDashboard(dashboard, {
+        session,
+        token,
+        adminSummary,
+        account
+      });
+      return;
+    }
+
+    const summary = await fetchDashboardSummary(token);
+    if (!summary?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Dashboard data unavailable</span>
+          <h1>RoleCheck could not load your real dashboard data.</h1>
+          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleCheck API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in again</a>
+            <a class="button secondary light" href="${routes.preview}">Open preview</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const account = summary.account || {};
+    const metrics = summary.metrics || {};
+    const planName = formatPlanName(account.plan);
+    const displayName = summary.user?.display_name || "student";
+    const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
+    const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
+    const deepStatus = dashboardDeepScanStatus(account);
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Student dashboard</span>
+          <h1>Welcome back, ${escapeHtml(displayName)}</h1>
+          <p>Live data showing which roles you prioritised, skipped, and how much application time RoleCheck has helped you save.</p>
+        </div>
+        <button class="button secondary light" data-logout>Log out</button>
+        <a class="button secondary light" href="${routes.download}">Extension setup</a>
+      </section>
+
+      <section class="metric-grid">
+        ${dashboardMetric(planName, "Current plan")}
+        ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
+        ${dashboardMetric(allowedScans, "Included scan types")}
+        ${dashboardMetric(deepStatus, "Deep scan allowance")}
+        ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
+        ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
+        ${dashboardMetric(metrics.skipped ?? 0, "Jobs skipped")}
+        ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours saved")}
+        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "Strong-fit jobs found")}
+        ${dashboardMetric(metrics.applications_prioritised ?? 0, "Applications prioritised")}
+        ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
+        ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
+        ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
+        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card wide">
+          <h2>Recent scans</h2>
+          ${renderRecentScans(summary.recent_scans || [], summary.history_available)}
+        </article>
+        <article class="dashboard-card">
+          <h2>Account status</h2>
+          <div class="stack-list">
+            <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
+            <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
+            <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
+            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
+          </div>
+          <div class="hero-actions">
+            <a class="button secondary light" href="${routes.settings}">Settings</a>
+            <a class="button primary dark" href="${routes.pricing}">Upgrade plan</a>
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Scan type breakdown</h2>
+          ${renderScanBreakdown(summary.scan_type_breakdown)}
+        </article>
+        <article class="dashboard-card">
+          <h2>Common red flags</h2>
+          ${renderRiskFlags(summary.common_risk_flags || [])}
+        </article>
+        <article class="dashboard-card">
+          <h2>Salary realism trend</h2>
+          ${renderTrend(summary.salary_realism_trend || [])}
+        </article>
+        <article class="dashboard-card">
+          <h2>Saved preferences</h2>
+          ${renderProfilePreferences(summary.profile || {})}
+        </article>
+        <article class="dashboard-card">
+          <h2>CV fit average</h2>
+          ${renderCvFitAverage(summary.cv_fit_average)}
+        </article>
+        <article class="dashboard-card wide">
+          <h2>MVP validation signals</h2>
+          ${renderValidationMetrics(summary.validation_metrics || metrics, summary.recent_feedback || [])}
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Suggested next actions</h2>
+          ${renderSuggestedActions(summary.suggested_next_actions || [])}
+        </article>
+      </section>
+    `;
+    await initLogin();
+  }
+
+  function renderAdminHomeDashboard(dashboard, { session, token, adminSummary, account }) {
+    const routes = getNavRoutes();
+    const metrics = adminSummary.metrics || {};
+    const accountReady = account?.ok;
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Admin dashboard</span>
+          <h1>RoleCheck internal control room</h1>
+          <p>This account is authorised for internal MVP validation, testing credits, and operational checks. Student users still see the normal dashboard.</p>
+        </div>
+        <div class="admin-meta">
+          <span>Signed in as ${escapeHtml(session.email || "admin")}</span>
+          <span>Admin gate: ${escapeHtml(adminSummary.admin?.method || "server")}</span>
+        </div>
+      </section>
+
+      <section class="metric-grid">
+        ${dashboardMetric(metrics.total_scans ?? 0, "Tester scans")}
+        ${dashboardMetric(metrics.unique_testers ?? 0, "Unique testers")}
+        ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
+        ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
+        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
+        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_or_maybe_percentage), "Would pay/maybe")}
+        ${dashboardMetric(accountReady ? dashboardCreditsLabel({
+          credits_remaining: account.credits_remaining,
+          credit_allowance: account.credit_allowance
+        }) : "-- / --", "Admin credits")}
+        ${dashboardMetric(accountReady ? Number(account.testing_credit_grant || 0) : "--", "Testing credits granted")}
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card wide">
+          <h2>Validation dashboard</h2>
+          <p>Review Apply / Maybe / Skip outcomes, before/after decision changes, trust/usefulness scores, willingness to pay, and recent tester comments.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="/admin/validation">Open validation dashboard</a>
+            <a class="button secondary light" href="${routes.dashboard}">Refresh admin dashboard</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Admin account credits</h2>
+          <div class="stack-list">
+            <div><span>Plan</span><b>${escapeHtml(formatPlanName(account?.plan))}</b></div>
+            <div><span>Credits</span><b>${escapeHtml(accountReady ? `${account.credits_remaining} / ${account.credit_allowance}` : "-- / --")}</b></div>
+            <div><span>Testing grant</span><b>${escapeHtml(accountReady ? Number(account.testing_credit_grant || 0) : "--")}</b></div>
+            <div><span>Ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
+          </div>
+          <div class="hero-actions">
+            <button class="button primary dark" type="button" data-admin-grant-test-credits>Grant 1000 test credits</button>
+          </div>
+          <p id="adminCreditGrantStatus" class="status-line" aria-live="polite"></p>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Scan and credit system</h2>
+          <div class="stack-list">
+            <div><span>Credit ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
+            <div><span>Allowed scan types</span><b>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</b></div>
+            <div><span>Email status</span><b>${escapeHtml(account?.email_confirmed ? "Confirmed" : "Needs confirmation")}</b></div>
+            <div><span>Deep scans</span><b>${escapeHtml(deepScanStatusLabel(account))}</b></div>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Stripe and webhook checks</h2>
+          <ul class="insight-list">
+            <li>Verify checkout blocks logged-out, same-plan, and lower-plan requests.</li>
+            <li>Verify webhooks update subscriptions and profile plan fallback.</li>
+            <li>Verify account-status reflects paid plan credits after payment.</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="button secondary light" href="${routes.pricing}">Open pricing</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Supabase readiness</h2>
+          <ul class="insight-list">
+            <li>profiles and subscriptions RLS enabled.</li>
+            <li>scan_results cache migration applied.</li>
+            <li>scan_credit_events ledger migration applied.</li>
+            <li>scan_validation_events feedback migration applied.</li>
+          </ul>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Privacy and safety links</h2>
+          <div class="guide-links">
+            <a href="${routes.privacy}">Privacy</a>
+            <a href="${routes.trust}">Trust & Security</a>
+            <a href="${routes.contact}">Contact</a>
+            <a href="${routes.settings}">Settings</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card wide">
+          <h2>Recent validation feedback</h2>
+          ${renderAdminFeedbackList(adminSummary.recent_feedback || [])}
+        </article>
+      </section>
+    `;
+    bindAdminHomeControls(token);
+  }
+
+  function bindAdminHomeControls(token) {
+    const button = document.querySelector("[data-admin-grant-test-credits]");
+    if (!button) return;
+    button.addEventListener("click", async () => {
+      const status = document.getElementById("adminCreditGrantStatus");
+      button.disabled = true;
+      if (status) {
+        status.textContent = "Granting testing credits...";
+        status.classList.remove("success", "error");
+      }
+      try {
+        const response = await fetch("/api/admin/grant-test-credits", {
+          method: "POST",
+          headers: {
+            "Accept": "application/json",
+            "Authorization": `Bearer ${token}`
+          }
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.message || "Could not grant testing credits.");
+        }
+        if (status) {
+          status.textContent = payload.already_granted
+            ? "Testing credits were already granted for this account."
+            : "1000 testing credits granted. Refresh account status to see the updated balance.";
+          status.classList.add("success");
+        }
+      } catch (error) {
+        if (status) {
+          status.textContent = error.message || "Could not grant testing credits.";
+          status.classList.add("error");
+        }
+        button.disabled = false;
+      }
+    });
+  }
+
+  async function renderAdminValidationDashboard() {
+    const dashboard = document.getElementById("adminValidationDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    dashboard.innerHTML = `
+      <section class="auth-wall">
+        <span class="eyebrow">Internal dashboard</span>
+        <h1>Loading validation outcomes...</h1>
+        <p>RoleCheck is checking your Supabase session and admin access before loading tester data.</p>
+      </section>
+    `;
+
+    const session = await getSiteUser();
+    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    if (!session || !token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Auth required</span>
+          <h1>Log in before opening the validation dashboard.</h1>
+          <p>This internal page is for reviewing private MVP tester outcomes. It only loads data after server-side authorization.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to login</a>
+            <a class="button secondary light" href="${routes.home}">Return home</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const summary = await fetchAdminValidationSummary(token);
+    if (!summary?.ok) {
+      const isForbidden = Number(summary?.status) === 403 || summary?.error === "NOT_AUTHORISED";
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">${isForbidden ? "Not authorised" : "Dashboard unavailable"}</span>
+          <h1>${isForbidden ? "This account cannot view internal validation data." : "RoleCheck could not load validation data."}</h1>
+          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleCheck API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.dashboard}">Student dashboard</a>
+            <a class="button secondary light" href="${routes.login}">Log in again</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    window.__rolecheckAdminValidationData = summary;
+    const metrics = summary.metrics || {};
+    const rows = Array.isArray(summary.rows) ? summary.rows : [];
+    const feedback = Array.isArray(summary.recent_feedback) ? summary.recent_feedback : [];
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Internal validation dashboard</span>
+          <h1>Do students change their application decision?</h1>
+          <p>Admin-only view of scan outcomes, decision-change metrics, trust/usefulness scores, willingness to pay, and tester comments. Raw CV text and full job descriptions are not displayed.</p>
+        </div>
+        <div class="admin-meta">
+          <span>Admin gate: ${escapeHtml(summary.admin?.method || "server")}</span>
+          <span>Generated ${escapeHtml(formatDateTime(summary.generated_at))}</span>
+        </div>
+      </section>
+
+      <section class="metric-grid">
+        ${dashboardMetric(metrics.total_scans ?? 0, "Total scans")}
+        ${dashboardMetric(metrics.completed_scans ?? 0, "Completed scans")}
+        ${dashboardMetric(metrics.unique_testers ?? 0, "Unique testers")}
+        ${dashboardMetric(`${metrics.decision_changed_count ?? 0} (${formatPercent(metrics.decision_changed_percentage)})`, "Decision changed")}
+        ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
+        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
+        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_percentage), "Would pay yes")}
+        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_or_maybe_percentage), "Would pay yes/maybe")}
+        ${dashboardMetric(formatPercent(metrics.would_scan_another_yes_percentage), "Would scan again yes")}
+        ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card">
+          <h2>Verdict distribution</h2>
+          ${renderAdminVerdictDistribution(summary.verdict_distribution)}
+        </article>
+        <article class="dashboard-card">
+          <h2>Decision changes</h2>
+          ${renderAdminDecisionChanges(summary.decision_changes)}
+        </article>
+        <article class="dashboard-card">
+          <h2>Feedback intent</h2>
+          ${renderAdminFeedbackDistribution(summary.feedback_distribution)}
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Filters and export</h2>
+          ${renderAdminFilters()}
+        </article>
+        <article class="dashboard-card wide admin-wide-table">
+          <h2>Recent scan outcomes</h2>
+          <div id="adminOutcomeTable">${renderAdminOutcomeTable(rows)}</div>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Recent tester comments</h2>
+          <div id="adminFeedbackList">${renderAdminFeedbackList(feedback)}</div>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Privacy note</h2>
+          <p>${escapeHtml(summary.privacy_note || "This dashboard excludes raw CV text and raw job descriptions.")}</p>
+        </article>
+      </section>
+    `;
+    bindAdminValidationControls();
+  }
+
+  function renderAdminVerdictDistribution(distribution = {}) {
+    const items = [
+      ["apply", "Apply", distribution.apply],
+      ["maybe", "Maybe", distribution.maybe],
+      ["skip", "Skip", distribution.skip]
+    ];
+    if (!Number(distribution.total || 0)) {
+      return `<p class="dashboard-note">No scan verdicts yet.</p>`;
+    }
+    return `
+      <div class="admin-distribution">
+        ${items.map(([key, label, item = {}]) => `
+          <div>
+            <span><b class="admin-badge ${escapeHtml(key)}">${escapeHtml(label)}</b><strong>${Number(item.count || 0)}</strong></span>
+            <meter min="0" max="100" value="${Number(item.percentage || 0)}"></meter>
+            <small>${escapeHtml(formatPercent(item.percentage))}</small>
+          </div>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderAdminDecisionChanges(changes = {}) {
+    if (!Number(changes.total_with_both_decisions || 0)) {
+      return `<p class="dashboard-note">No scans have both before and after decisions yet.</p>`;
+    }
+    return `
+      <div class="stack-list">
+        <div><span>Recorded before/after</span><b>${Number(changes.total_with_both_decisions || 0)}</b></div>
+        <div><span>Changed decision</span><b>${Number(changes.changed_count || 0)} (${escapeHtml(formatPercent(changes.changed_percentage))})</b></div>
+        <div><span>Yes -> Maybe/Skip</span><b>${Number(changes.yes_to_maybe_or_skip || 0)}</b></div>
+        <div><span>Maybe -> Apply/Skip</span><b>${Number(changes.maybe_to_apply_or_skip || 0)}</b></div>
+        <div><span>No -> Maybe/Apply</span><b>${Number(changes.no_to_maybe_or_apply || 0)}</b></div>
+      </div>
+    `;
+  }
+
+  function renderAdminFeedbackDistribution(distribution = {}) {
+    const wouldScanAgain = distribution.would_scan_again || {};
+    const willingness = distribution.willingness_to_pay || {};
+    return `
+      <div class="stack-list">
+        <div><span>Would scan again: yes</span><b>${Number(wouldScanAgain.yes || 0)}</b></div>
+        <div><span>Would scan again: maybe</span><b>${Number(wouldScanAgain.maybe || 0)}</b></div>
+        <div><span>Would scan again: no</span><b>${Number(wouldScanAgain.no || 0)}</b></div>
+        <div><span>Would pay: yes</span><b>${Number(willingness.yes || 0)}</b></div>
+        <div><span>Would pay: maybe</span><b>${Number(willingness.maybe || 0)}</b></div>
+        <div><span>Would pay: no</span><b>${Number(willingness.no || 0)}</b></div>
+      </div>
+    `;
+  }
+
+  function renderAdminFilters() {
+    return `
+      <div class="admin-filter-grid">
+        <label>Verdict
+          <select data-admin-filter="verdict">
+            <option value="">All verdicts</option>
+            <option value="apply">Apply</option>
+            <option value="maybe">Maybe</option>
+            <option value="skip">Skip</option>
+          </select>
+        </label>
+        <label>Decision changed
+          <select data-admin-filter="decision">
+            <option value="">All decisions</option>
+            <option value="yes">Changed</option>
+            <option value="no">Not changed</option>
+          </select>
+        </label>
+        <label>Willingness to pay
+          <select data-admin-filter="pay">
+            <option value="">All answers</option>
+            <option value="yes">Yes</option>
+            <option value="maybe">Maybe</option>
+            <option value="no">No</option>
+          </select>
+        </label>
+        <label>Would scan again
+          <select data-admin-filter="again">
+            <option value="">All answers</option>
+            <option value="yes">Yes</option>
+            <option value="maybe">Maybe</option>
+            <option value="no">No</option>
+          </select>
+        </label>
+        <label>From
+          <input type="date" data-admin-filter="from">
+        </label>
+        <label>To
+          <input type="date" data-admin-filter="to">
+        </label>
+      </div>
+      <div class="admin-csv-actions">
+        <p id="adminFilterStatus" class="dashboard-note">Showing the latest authorised validation rows.</p>
+        <button class="button primary dark" type="button" data-admin-export-csv>Export CSV</button>
+      </div>
+    `;
+  }
+
+  function renderAdminOutcomeTable(rows = []) {
+    if (!Array.isArray(rows) || !rows.length) {
+      return `
+        <div class="empty-state">
+          <strong>No validation rows yet.</strong>
+          <p>Run scans with tester feedback to populate scan outcomes, decision changes, and usefulness/trust scores.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Tester</th>
+              <th>Role</th>
+              <th>Verdict</th>
+              <th>Before -> after</th>
+              <th>Useful</th>
+              <th>Trust</th>
+              <th>Pay?</th>
+              <th>Time saved</th>
+              <th>Safe summary</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((row) => `
+              <tr>
+                <td>${escapeHtml(formatDateTime(row.created_at))}</td>
+                <td><strong>${escapeHtml(row.user_label || row.user_id || "tester")}</strong><small>${escapeHtml(row.user_email || row.user_id || "")}</small></td>
+                <td><strong>${escapeHtml(row.role_title || "Untitled role")}</strong><small>${escapeHtml(row.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(row.scan_type))}</small></td>
+                <td><b class="admin-badge ${escapeHtml(row.verdict || "maybe")}">${escapeHtml(verdictLabel(row.verdict))}</b></td>
+                <td>${renderDecisionChangeCell(row)}</td>
+                <td>${escapeHtml(formatScore(row.usefulness_score))}</td>
+                <td>${escapeHtml(formatScore(row.trust_score))}</td>
+                <td>${escapeHtml(titleCase(row.willingness_to_pay || "--"))}</td>
+                <td>${escapeHtml(formatMinutesSaved(row.estimated_time_saved_minutes))}</td>
+                <td>${renderAdminScanDetails(row)}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderDecisionChangeCell(row) {
+    const before = verdictLabel(row.decision_before);
+    const after = verdictLabel(row.decision_after);
+    const changed = row.decision_changed ? "Changed" : "Same";
+    const badgeClass = row.decision_changed ? "changed" : "same";
+    return `
+      <span>${escapeHtml(before)} -> ${escapeHtml(after)}</span>
+      <b class="admin-badge ${escapeHtml(badgeClass)}">${escapeHtml(changed)}</b>
+    `;
+  }
+
+  function renderAdminScanDetails(row) {
+    const reasons = Array.isArray(row.top_reasons) ? row.top_reasons.filter(Boolean).slice(0, 3) : [];
+    if (!row.summary && !reasons.length && !row.biggest_blocker) return `<span class="muted-cell">No summary</span>`;
+    return `
+      <details class="admin-summary-details">
+        <summary>View summary</summary>
+        ${row.summary ? `<p>${escapeHtml(row.summary)}</p>` : ""}
+        ${reasons.length ? `<ul>${reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>` : ""}
+        ${row.biggest_blocker ? `<p><strong>Blocker:</strong> ${escapeHtml(row.biggest_blocker)}</p>` : ""}
+      </details>
+    `;
+  }
+
+  function renderAdminFeedbackList(feedback = []) {
+    if (!Array.isArray(feedback) || !feedback.length) {
+      return `<p class="dashboard-note">Tester comments will appear here after feedback forms are submitted.</p>`;
+    }
+    return `
+      <ul class="admin-feedback-list">
+        ${feedback.map((item) => `
+          <li>
+            <div>
+              <strong>${escapeHtml(item.user_label || "tester")} · ${escapeHtml(verdictLabel(item.verdict))}</strong>
+              <span>${escapeHtml(item.role_title || "Untitled role")} · ${escapeHtml(item.company || "Unknown company")} · ${escapeHtml(formatDateTime(item.created_at))}</span>
+            </div>
+            <p><b>Useful:</b> ${escapeHtml(formatScore(item.usefulness_score))} · <b>Trust:</b> ${escapeHtml(formatScore(item.trust_score))}</p>
+            ${item.most_useful_part ? `<p><b>Most useful:</b> ${escapeHtml(item.most_useful_part)}</p>` : ""}
+            ${item.wrong_vague_missing ? `<p><b>Wrong, vague, or missing:</b> ${escapeHtml(item.wrong_vague_missing)}</p>` : ""}
+          </li>
+        `).join("")}
+      </ul>
+    `;
+  }
+
+  function bindAdminValidationControls() {
+    const data = window.__rolecheckAdminValidationData;
+    if (!data) return;
+    document.querySelectorAll("[data-admin-filter]").forEach((control) => {
+      control.addEventListener("input", refreshAdminValidationRows);
+      control.addEventListener("change", refreshAdminValidationRows);
+    });
+    const exportButton = document.querySelector("[data-admin-export-csv]");
+    if (exportButton) {
+      exportButton.addEventListener("click", () => exportAdminValidationCsv(getAdminFilteredRows()));
+    }
+    refreshAdminValidationRows();
+  }
+
+  function refreshAdminValidationRows() {
+    const rows = getAdminFilteredRows();
+    const table = document.getElementById("adminOutcomeTable");
+    if (table) table.innerHTML = renderAdminOutcomeTable(rows);
+    const feedbackList = document.getElementById("adminFeedbackList");
+    if (feedbackList) {
+      const scanIds = new Set(rows.map((row) => row.scan_id).filter(Boolean));
+      const feedback = (window.__rolecheckAdminValidationData?.recent_feedback || []).filter((item) => {
+        if (!scanIds.size) return true;
+        return !item.scan_id || scanIds.has(item.scan_id);
+      });
+      feedbackList.innerHTML = renderAdminFeedbackList(feedback);
+    }
+    const status = document.getElementById("adminFilterStatus");
+    if (status) status.textContent = `Showing ${rows.length} validation ${rows.length === 1 ? "row" : "rows"}.`;
+  }
+
+  function getAdminFilteredRows() {
+    const data = window.__rolecheckAdminValidationData;
+    const rows = Array.isArray(data?.rows) ? data.rows : [];
+    const filters = {
+      verdict: filterValue("verdict"),
+      decision: filterValue("decision"),
+      pay: filterValue("pay"),
+      again: filterValue("again"),
+      from: filterValue("from"),
+      to: filterValue("to")
+    };
+    const fromTime = filters.from ? new Date(`${filters.from}T00:00:00`).getTime() : null;
+    const toTime = filters.to ? new Date(`${filters.to}T23:59:59`).getTime() : null;
+    return rows.filter((row) => {
+      if (filters.verdict && row.verdict !== filters.verdict) return false;
+      if (filters.decision === "yes" && !row.decision_changed) return false;
+      if (filters.decision === "no" && row.decision_changed) return false;
+      if (filters.pay && row.willingness_to_pay !== filters.pay) return false;
+      if (filters.again && row.would_scan_again !== filters.again) return false;
+      const rowTime = row.created_at ? new Date(row.created_at).getTime() : null;
+      if (fromTime && rowTime && rowTime < fromTime) return false;
+      if (toTime && rowTime && rowTime > toTime) return false;
+      return true;
+    });
+  }
+
+  function filterValue(name) {
+    return String(document.querySelector(`[data-admin-filter="${name}"]`)?.value || "").trim().toLowerCase();
+  }
+
+  function exportAdminValidationCsv(rows) {
+    const fields = [
+      "scan_id",
+      "created_at",
+      "user_id",
+      "user_email",
+      "verdict",
+      "decision_before",
+      "decision_after",
+      "decision_changed",
+      "usefulness_score",
+      "trust_score",
+      "would_scan_again",
+      "willingness_to_pay",
+      "estimated_time_saved_minutes",
+      "most_useful_part",
+      "wrong_vague_missing",
+      "role_title",
+      "company"
+    ];
+    const csv = [
+      fields.join(","),
+      ...rows.map((row) => fields.map((field) => csvCell(row[field])).join(","))
+    ].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `rolecheck-validation-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function csvCell(value) {
+    const text = Array.isArray(value) ? value.join("; ") : String(value ?? "");
+    return `"${text.replace(/"/g, "\"\"")}"`;
+  }
+
+  function titleCase(value) {
+    const clean = String(value || "").replace(/_/g, " ").trim();
+    if (!clean) return "--";
+    return clean.charAt(0).toUpperCase() + clean.slice(1);
+  }
+
+  function formatMinutesSaved(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return "--";
+    return `${Math.round(number)} min`;
+  }
+
+  function dashboardMetric(value, label) {
+    return `<article><span>${escapeHtml(value ?? "--")}</span><small>${escapeHtml(label)}</small></article>`;
+  }
+
+  function formatHoursSaved(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return "0 hrs";
+    if (number < 1) return `${Math.round(number * 60)} min`;
+    return `${number.toFixed(number % 1 ? 1 : 0)} hrs`;
+  }
+
+  function formatPercent(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${Math.round(number)}%` : "--";
+  }
+
+  function formatScore(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? `${number}/10` : "--";
+  }
+
+  function dashboardCreditWindowLabel(account) {
+    const windowName = String(account?.credit_window || "").toLowerCase();
+    if (windowName === "lifetime") return "Lifetime";
+    if (windowName === "weekly") return "Weekly";
+    return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
+  }
+
+  function dashboardCreditsLabel(account) {
+    const remaining = Number.isFinite(Number(account?.credits_remaining)) ? Number(account.credits_remaining) : null;
+    const allowance = Number.isFinite(Number(account?.credit_allowance)) ? Number(account.credit_allowance) : null;
+    if (remaining === null || allowance === null) return "-- / --";
+    return `${remaining} / ${allowance}`;
+  }
+
+  function dashboardDeepScanStatus(account) {
+    const allowedTypes = Array.isArray(account?.allowed_scan_types) ? account.allowed_scan_types : [];
+    if (!allowedTypes.includes("deep")) return "Not included";
+    if (normalizeSitePlan(account?.plan) === "sprint") return "Within credits";
+    if (Number.isFinite(Number(account?.deep_scans_remaining))) {
+      return `${Number(account.deep_scans_remaining)} remaining this week`;
+    }
+    return "Within credits";
+  }
+
+  function renderRecentScans(scans, historyAvailable) {
+    if (!historyAvailable) {
+      return `
+        <div class="empty-state">
+          <strong>Scan history table not available yet.</strong>
+          <p>Apply the scan_results Supabase migration to show cached scan results here.</p>
+        </div>
+      `;
+    }
+    if (!Array.isArray(scans) || !scans.length) {
+      return `
+        <div class="empty-state">
+          <strong>No scans yet.</strong>
+          <p>Run a Quick scan from the extension to start building real dashboard insights.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="decision-list">
+        ${scans.map((scan) => {
+          const decision = scan.decision_verdict || scan.verdict;
+          const statusClass = scan.verdict === "high_risk" ? "risky" : decision;
+          const cacheLabel = scan.cached_reusable ? "Reusable cache" : "Fresh scan";
+          const savedLabel = scan.estimated_time_saved?.range ? ` · ${scan.estimated_time_saved.range} saved` : "";
+          return `
+            <div>
+              <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
+              <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))} · ${escapeHtml(cacheLabel)}${escapeHtml(savedLabel)} · ${escapeHtml(formatDate(scan.created_at))}</span>
+              <b class="${escapeHtml(statusClass)}">${escapeHtml(verdictLabel(decision))}</b>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderScanBreakdown(breakdown = {}) {
+    return `
+      <div class="stack-list">
+        <div><span>Quick</span><b>${Number(breakdown.quick || 0)}</b></div>
+        <div><span>Full + CV</span><b>${Number(breakdown.full_cv || 0)}</b></div>
+        <div><span>Deep</span><b>${Number(breakdown.deep || 0)}</b></div>
+      </div>
+    `;
+  }
+
+  function renderRiskFlags(flags) {
+    if (!flags.length) {
+      return `<p class="dashboard-note">No repeated risk flags found yet.</p>`;
+    }
+    return `
+      <ul class="insight-list">
+        ${flags.map((flag) => `<li><strong>${escapeHtml(flag.label)}</strong> · ${Number(flag.count || 0)} ${Number(flag.count || 0) === 1 ? "time" : "times"} · ${escapeHtml(flag.severity || "medium")}</li>`).join("")}
+      </ul>
+    `;
+  }
+
+  function renderProfilePreferences(profile) {
+    const rows = [
+      ["Target roles", profile.target_roles],
+      ["Location", profile.location],
+      ["Remote", profile.remote_preference],
+      ["Contract", profile.contract_preference],
+      ["Target salary", profile.target_salary ? `£${Number(profile.target_salary).toLocaleString()}` : ""]
+    ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
+
+    if (!rows.length) {
+      return `<p class="dashboard-note">No saved profile preferences yet. Add them from Settings or Profile Setup.</p>`;
+    }
+    return `
+      <div class="stack-list">
+        ${rows.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`).join("")}
+      </div>
+    `;
+  }
+
+  function renderTrend(values) {
+    if (!Array.isArray(values) || !values.length) {
+      return `<p class="dashboard-note">Salary realism trend will appear after scans with salary data.</p>`;
+    }
+    const average = Math.round(values.reduce((sum, value) => sum + Number(value || 0), 0) / values.length);
+    return `
+      <div class="mini-chart" aria-label="Salary realism trend">
+        ${values.map((value) => `<span style="height:${Math.max(6, Math.min(100, Number(value) || 0))}%"></span>`).join("")}
+      </div>
+      <p>Average salary realism: <strong>${average}%</strong></p>
+    `;
+  }
+
+  function renderCvFitAverage(value) {
+    if (!Number.isFinite(Number(value))) {
+      return `<p class="dashboard-note">CV fit average will appear after Full + CV or Deep scans.</p>`;
+    }
+    const score = Math.max(0, Math.min(100, Number(value)));
+    return `
+      <div class="score-ring" style="--score:${score}%">${Math.round(score)}<small>/100</small></div>
+      <p>Average CV fit from recent saved scan summaries.</p>
+    `;
+  }
+
+  function renderSuggestedActions(actions) {
+    const safeActions = Array.isArray(actions) && actions.length ? actions : ["Run a scan to generate personalised next actions."];
+    return `
+      <ul class="insight-list">
+        ${safeActions.map((action) => `<li>${escapeHtml(action)}</li>`).join("")}
+      </ul>
+    `;
+  }
+
+  function renderValidationMetrics(metrics = {}, recentFeedback = []) {
+    const hasFeedback = Number(metrics.validation_events || 0) > 0;
+    if (!hasFeedback) {
+      return `
+        <div class="empty-state">
+          <strong>No validation feedback yet.</strong>
+          <p>Run a test scan, answer the before/after decision prompts, and submit the short feedback form after the result.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="stack-list">
+        <div><span>Decision changes</span><b>${escapeHtml(metrics.decision_changed_count ?? 0)} (${escapeHtml(formatPercent(metrics.decision_changed_percentage))})</b></div>
+        <div><span>Usefulness</span><b>${escapeHtml(formatScore(metrics.average_usefulness_score))}</b></div>
+        <div><span>Trust</span><b>${escapeHtml(formatScore(metrics.average_trust_score))}</b></div>
+        <div><span>Would scan again</span><b>${escapeHtml(formatPercent(metrics.scan_another_yes_or_maybe_percentage))}</b></div>
+        <div><span>Would pay / maybe pay</span><b>${escapeHtml(formatPercent(metrics.would_pay_yes_or_maybe_percentage))}</b></div>
+      </div>
+      ${renderRecentFeedback(recentFeedback)}
+    `;
+  }
+
+  function renderRecentFeedback(feedback = []) {
+    if (!Array.isArray(feedback) || !feedback.length) return `<p class="dashboard-note">Short feedback comments will appear here after testers submit them.</p>`;
+    return `
+      <ul class="insight-list">
+        ${feedback.slice(0, 4).map((item) => `
+          <li>
+            <strong>${escapeHtml(verdictLabel(item.verdict))} · usefulness ${escapeHtml(formatScore(item.usefulness_score))}</strong>
+            ${item.most_useful ? `<br>${escapeHtml(item.most_useful)}` : ""}
+            ${item.wrong_vague_missing ? `<br><span>Missing: ${escapeHtml(item.wrong_vague_missing)}</span>` : ""}
+          </li>
+        `).join("")}
+      </ul>
+    `;
+  }
+
+  function scanTypeLabel(scanType) {
+    return {
+      quick: "Quick",
+      full: "Full + CV",
+      full_cv: "Full + CV",
+      deep: "Deep"
+    }[String(scanType || "").toLowerCase()] || "Scan";
+  }
+
+  function verdictLabel(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
+    }[String(verdict || "").toLowerCase()] || "Maybe";
+  }
+
+  function formatDate(value) {
+    if (!value) return "recent";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "recent";
+    return date.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+  }
+
+  function formatDateTime(value) {
+    if (!value) return "just now";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "just now";
+    return date.toLocaleString(undefined, {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    });
+  }
+
+  function renderDeveloperDashboard() {
+    const dashboard = document.getElementById("developerDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Restricted</span>
+          <h1>Internal dashboards are not available on the public site.</h1>
+          <p>RoleCheck internal analytics, pricing assumptions, and test controls must be protected by server-side authorization before exposure. Use the student dashboard for private MVP testing.</p>
+        </div>
+        <div class="hero-actions">
+          <a class="button primary" href="${routes.home}">Return home</a>
+          <a class="button secondary light" href="${routes.dashboard}">Student dashboard</a>
+          <a class="button secondary light" href="${routes.login}">Log in</a>
+        </div>
+      </section>
+    `;
+  }
+
+  function initPlanEditor() {
+    const form = document.getElementById("planEditor");
+    if (!form) return;
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const next = {};
+      DEFAULT_PLANS.forEach((plan) => {
+        next[plan.key] = {
+          price: data.get(`${plan.key}:price`),
+          allowance: data.get(`${plan.key}:allowance`),
+          note: data.get(`${plan.key}:note`)
+        };
+      });
+      localStorage.setItem(STORAGE_KEYS.planOverrides, JSON.stringify(next));
+      document.getElementById("planEditorStatus").textContent = "Mock plan settings saved locally.";
+      renderPlanCards();
+    });
+    document.getElementById("resetPlanEditor").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEYS.planOverrides);
+      renderDeveloperDashboard();
+    });
+  }
+
+  function initLoginModeToggle() {
+    const studentPanel = document.getElementById("studentLoginPanel");
+    const developerPanel = document.getElementById("developerLoginPanel");
+    const developerButton = document.getElementById("developerAccessButton");
+    const backButton = document.getElementById("backToStudentLogin");
+    if (!studentPanel || !developerPanel || !developerButton) return;
+
+    if (!PUBLIC_DEVELOPER_ACCESS_ENABLED) {
+      developerPanel.remove();
+      developerButton.remove();
+      return;
+    }
+
+    developerButton.addEventListener("click", () => {
+      studentPanel.hidden = true;
+      developerPanel.hidden = false;
+      developerButton.hidden = true;
+      document.getElementById("devName")?.focus();
+    });
+
+    backButton?.addEventListener("click", () => {
+      developerPanel.hidden = true;
+      studentPanel.hidden = false;
+      developerButton.hidden = false;
+      document.getElementById("loginEmail")?.focus();
+    });
+  }
+
+  function setAuthLoading(isLoading, action) {
+    const loginButton = document.getElementById("loginSubmitButton");
+    const signupButton = document.getElementById("signupButton");
+    const emailInput = document.getElementById("loginEmail");
+    const passwordInput = document.getElementById("loginPassword");
+    [loginButton, signupButton, emailInput, passwordInput].forEach((element) => {
+      if (element) element.disabled = isLoading;
+    });
+    if (loginButton) loginButton.textContent = isLoading && action === "login" ? "Logging in..." : "Log in";
+    if (signupButton) signupButton.textContent = isLoading && action === "signup" ? "Creating..." : "Create account";
+  }
+
+  function authSuccessMessage(action, result) {
+    if (result?.profileStatus?.reason === "email_confirmation_required_profile_pending") return "Account created. Check your email, then log in so RoleCheck can finish creating your profile.";
+    if (result?.profileStatus?.reason === "profiles_table_missing") return "Account ready. TODO: apply the Supabase profiles migration.";
+    if (result?.profileStatus?.reason === "profile_rls_rejected") return `Account ready. Profile row was blocked by RLS: ${result.profileStatus.minimalFix}`;
+    if (result?.profileStatus?.reason === "profile_create_failed") return `Account ready. Profile row was not created: ${result.profileStatus.minimalFix}`;
+    if (action === "signup" && !result?.access_token) return "Account created. Check your email to confirm it, then log in.";
+    if (action === "signup") return "Account created. Opening your dashboard...";
+    return "Logged in. Opening your dashboard...";
+  }
+
+  function isValidDeveloperLogin(name, password) {
+    if (!PUBLIC_DEVELOPER_ACCESS_ENABLED) return false;
+    const expectedName = window.localStorage.getItem("rolecheck_internal_dev_name") || "";
+    const expectedPassword = window.localStorage.getItem("rolecheck_internal_dev_password") || "";
+    return Boolean(expectedName && expectedPassword) &&
+      String(name || "").trim().toLowerCase() === expectedName.trim().toLowerCase() &&
+      String(password || "") === expectedPassword;
+  }
+
+  function developerRedirectTarget() {
+    const params = new URLSearchParams(window.location.search);
+    const from = params.get("from");
+    return safeLocalRedirect(from) || "developer-dashboard.html";
+  }
+
+  function safeLocalRedirect(path) {
+    if (!path || typeof path !== "string") return "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return "";
+    if (!path.startsWith("/") && !path.startsWith("./") && !path.startsWith("../")) return "";
+    return path;
+  }
+
+  function buildDeveloperMetrics(plans) {
+    const visits = 1840;
+    const signups = 286;
+    const scansStarted = 4210;
+    const deepScans = 631;
+    const applications = 744;
+    const revenue = plans.reduce((sum, plan) => {
+      const price = Number(String(plan.price).replace(/[^0-9.]/g, "")) || 0;
+      const seats = { free: 0, starter: 84, pro: 61, sprint: 28 }[plan.key] || 0;
+      return sum + price * seats;
+    }, 0);
+    const apiCost = scansStarted * AVG_SCAN_COST;
+    const margin = Math.round(((revenue - apiCost) / revenue) * 100);
+    return { visits, signups, scansStarted, deepScans, applications, revenue, avgCost: AVG_SCAN_COST, margin };
+  }
+
+  function ensureFavicon() {
+    if (typeof document === "undefined") return;
+    if (document.querySelector("link[rel~='icon']")) return;
+    const favicon = document.createElement("link");
+    favicon.rel = "icon";
+    favicon.type = "image/svg+xml";
+    favicon.href = "/favicon.svg";
+    document.head.appendChild(favicon);
+  }
+
+  function readJson(key, fallback) {
+    try {
+      return JSON.parse(localStorage.getItem(key) || "null") || fallback;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  function formatUsd(value) {
+    if (value < 0.01) return `$${value.toFixed(4)}`;
+    return `$${value.toFixed(2)}`;
+  }
+
+  function formatGbp(value) {
+    return `£${value.toFixed(2)}`;
+  }
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+})();

@@ -1,0 +1,72 @@
+# RoleCheck MVP Privacy Notes
+
+This document describes the privacy posture for private MVP testing. It is a product and engineering checklist, not final legal advice.
+
+## CV and Profile Handling
+
+- RoleCheck does not store the original CV text or CV file after extraction in the MVP flow.
+- Users can paste a redacted CV or short profile summary on `/site/setup.html`.
+- The backend extracts a structured `JobFitProfile` in request memory and returns only job-fit-relevant fields for review.
+- Users must tick explicit processing consent before extraction.
+- Users must review the extracted profile and tick explicit storage consent before saving.
+- Saved profile data is limited to structured career-fit fields such as education level, degree subject, target roles, skills, experience summary, tools/platforms, project examples, role preferences, profile completeness, and missing context.
+- The saved `job_fit_profiles.raw_cv_stored` flag is always `false`.
+
+## Data Deliberately Not Stored
+
+The MVP extraction flow should not store:
+
+- full CV text;
+- uploaded CV files;
+- full home address;
+- phone number;
+- personal email copied from the CV;
+- references;
+- date of birth;
+- passport details;
+- National Insurance numbers;
+- banking details;
+- medical information;
+- disability information;
+- ethnicity, religion, trade union membership, or other special category data.
+
+If users paste sensitive details, RoleCheck excludes them from the structured profile where detected and shows a warning.
+
+## Consent and Deletion
+
+- Before extraction, the user must confirm: “I understand that my CV/profile information will be processed to generate job-fit insights.”
+- Before saving the extracted profile, the user must confirm: “I agree that RoleCheck can save the extracted job-fit profile for future scans. I can delete it later.”
+- `cv_processing_consent` and `profile_storage_consent` are recorded in `public.consent_records`.
+- Apply `supabase/migrations/20260505010000_add_consent_record_context.sql` so consent records can include `consent_version` and `source`.
+- `/site/settings.html` includes a “Delete job-fit profile” privacy control.
+- `DELETE /api/job-fit-profile` deletes only the authenticated user’s saved structured profile.
+- `DELETE /api/delete-profile-data` also deletes user-owned `job_fit_profiles` rows where RLS permits deletion.
+
+## Backend and RLS
+
+- The migration `supabase/migrations/20260505000000_create_job_fit_profiles.sql` creates `public.job_fit_profiles`.
+- The migration `supabase/migrations/20260505010000_add_consent_record_context.sql` adds consent context fields to `public.consent_records`.
+- RLS is enabled.
+- Authenticated users can select, insert, update, and delete only their own row using `auth.uid() = user_id`.
+- Authenticated users can insert/select only their own consent records under the existing `consent_records` RLS policies.
+- Service-role keys remain server-only and must not be exposed to the website or Chrome extension.
+
+## Scan Flow
+
+- Full + CV and Deep scans should use the saved structured `job_fit_profile` where available.
+- If no saved structured profile exists, one-off raw CV/profile context can still be sent for a scan only with `processing_consent: true`, and it must not be persisted by RoleCheck unless the user has explicitly consented to saving a structured profile.
+- `/api/analyze-job` receives `job_fit_profile` and avoids storing raw CV text or raw job descriptions in scan result cache rows.
+
+## Admin and Analytics
+
+- Admin validation dashboards must not show raw CV text.
+- Admin dashboards may show high-level non-sensitive fields only when necessary, such as education level, target roles, or skills count.
+- Raw CV/profile text must not be sent to analytics.
+- Raw CV/profile text must not be printed to console logs or included in error messages.
+
+## Remaining Privacy Work Before Wider Launch
+
+- Final legal review of privacy policy, terms, cookie policy, and processor wording.
+- Decide whether saved CV storage is needed at all. If it is, implement a separate explicit consent, encryption, retention, export, and deletion flow.
+- Add automated tests for extraction redaction and RLS ownership.
+- Review OpenAI data-processing configuration and retention terms before public launch.

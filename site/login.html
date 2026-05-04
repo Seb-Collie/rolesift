@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Sign in to your RoleCheck account. Only use the password you created for RoleCheck.">
+    <title>RoleCheck Account Sign In</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body class="setup-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Account</strong>
+          <small>Secure account access</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="auth-shell auth-shell-single">
+      <section class="login-panel" id="studentLoginPanel">
+        <div>
+          <span class="eyebrow">Protected student area</span>
+          <h1>Sign in to your RoleCheck account.</h1>
+          <p>Use this page only for the email and password you created for RoleCheck. Supabase handles authentication; secret server keys never run in the browser.</p>
+        </div>
+        <div class="auth-safety-note" id="rolecheckLoginSafety">
+          <strong>RoleCheck will never ask for another service's password.</strong>
+          <span>Do not enter passwords for Google, LinkedIn, your university, your bank, or any job board here.</span>
+        </div>
+        <form id="rolecheckLoginForm" class="auth-form" aria-describedby="rolecheckLoginSafety">
+          <label>Email
+            <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="student@example.com">
+          </label>
+          <label>RoleCheck password
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="Your RoleCheck password">
+          </label>
+          <button type="submit" id="loginSubmitButton">Log in</button>
+        </form>
+        <p class="auth-switch">New to RoleCheck? <a href="create-account.html" id="signupButton">Create an account.</a></p>
+        <p id="loginStatus" class="status-line"></p>
+        <p class="privacy-line">RoleCheck never asks for banking details, passwords for job sites, API keys, or national ID numbers. See <a href="/site/privacy-policy.html">Privacy Policy</a>, <a href="/site/terms.html">Terms</a>, and <a href="/site/contact-support.html">Contact</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

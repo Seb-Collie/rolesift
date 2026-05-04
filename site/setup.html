@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleCheck Setup</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="setup-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Setup</strong>
+          <small>Profile · CV · Preferences</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="setup-shell" data-profile-setup>
+      <div class="setup-progress">
+        <span class="active" data-step-indicator="1">1 <small>Profile</small></span>
+        <span data-step-indicator="2">2 <small>Insert CV</small></span>
+        <span data-step-indicator="3">3 <small>Job Prefs</small></span>
+        <span data-step-indicator="4">4 <small>Review</small></span>
+      </div>
+
+      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile preferences...</p>
+
+      <section class="setup-card" data-setup-step="1">
+        <h1>Basic profile details</h1>
+        <p>Add the basics RoleCheck uses to frame job-fit checks. These fields are optional, but they improve scan guidance.</p>
+        <div class="setup-grid">
+          <label class="input-label">Display name
+            <input data-profile-field="display_name" placeholder="Seb">
+          </label>
+          <label class="input-label">Location
+            <input data-profile-field="location" placeholder="London, UK">
+          </label>
+          <label class="input-label">Target salary
+            <input data-profile-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label class="input-label">Skills
+            <input data-profile-field="skills" placeholder="JavaScript, SQL, customer research, Excel">
+          </label>
+        </div>
+        <div class="setup-actions">
+          <a class="button secondary" href="dashboard.html">Back to dashboard</a>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="2" hidden>
+        <h1>Insert CV</h1>
+        <p>You can use your CV or profile summary to create a job-fit profile. RoleCheck uses this to assess roles against your experience, skills, education, and preferences.</p>
+        <p class="dashboard-note">This is a beta test. Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
+        <div class="drop-zone">
+          <span>Insert CV</span>
+          <strong>Paste your CV text below</strong>
+          <small>Upload support can be added later; this build supports pasted text.</small>
+        </div>
+        <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
+        <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
+          <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
+          <p>RoleCheck can use your CV or profile information to create a job-fit profile and assess roles against your experience, skills, education, and preferences. Please remove sensitive details that are not needed for job-fit scanning.</p>
+          <p class="dashboard-note">Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
+          <label class="input-label consent-check">
+            <input type="checkbox" id="cvProcessingConsent">
+            I understand that my CV/profile information will be processed to generate job-fit insights.
+          </label>
+        </section>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
+          <span id="jobFitProfileStatus" class="status-line">Extracted profile will appear here for review before saving.</span>
+        </div>
+        <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
+          <h2>Review extracted profile</h2>
+          <p>Review this extracted profile before saving. We only need job-fit information such as education, skills, experience, target roles, locations, and preferences. Remove anything that is not relevant.</p>
+          <p class="dashboard-note">We use your CV/profile text to extract relevant job-fit information. The original CV text is not saved to your profile.</p>
+          <div id="jobFitProfileWarnings" class="status-line"></div>
+          <div class="setup-grid">
+            <label class="input-label">Education level
+              <input data-job-fit-field="education_level">
+            </label>
+            <label class="input-label">Degree / subject
+              <input data-job-fit-field="degree_subject">
+            </label>
+            <label class="input-label">Graduation year
+              <input data-job-fit-field="graduation_year">
+            </label>
+            <label class="input-label">Seniority level
+              <select data-job-fit-field="seniority_level">
+                <option value="unknown">Unknown</option>
+                <option value="student">Student</option>
+                <option value="recent_graduate">Recent graduate</option>
+                <option value="entry_level">Entry level</option>
+                <option value="experienced">Experienced</option>
+              </select>
+            </label>
+          </div>
+          <label class="input-label">Skills
+            <textarea rows="3" data-job-fit-field="skills" placeholder="Comma-separated skills"></textarea>
+          </label>
+          <label class="input-label">Experience summary
+            <textarea rows="4" data-job-fit-field="experience_summary" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Target roles
+            <textarea rows="3" data-job-fit-field="target_roles" placeholder="Comma-separated target roles"></textarea>
+          </label>
+          <label class="input-label">Target industries
+            <textarea rows="3" data-job-fit-field="target_industries" placeholder="Comma-separated target industries"></textarea>
+          </label>
+          <label class="input-label">Target locations
+            <textarea rows="3" data-job-fit-field="target_locations" placeholder="Comma-separated locations"></textarea>
+          </label>
+          <label class="input-label">Tools / platforms
+            <textarea rows="3" data-job-fit-field="tools_platforms" placeholder="Comma-separated tools"></textarea>
+          </label>
+          <label class="input-label">Project experience
+            <textarea rows="3" data-job-fit-field="project_experience" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Commercial experience
+            <textarea rows="3" data-job-fit-field="commercial_experience" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Leadership examples
+            <textarea rows="3" data-job-fit-field="leadership_examples" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Certifications
+            <textarea rows="3" data-job-fit-field="certifications" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Work authorisation summary
+            <input data-job-fit-field="work_authorisation_summary" placeholder="Optional, e.g. right-to-work context">
+          </label>
+          <label class="input-label">Missing context
+            <textarea rows="3" data-job-fit-field="missing_context" placeholder="One point per line"></textarea>
+          </label>
+          <div class="check-grid">
+            <label><input type="checkbox" data-job-fit-preference="graduate_scheme"> Graduate schemes</label>
+            <label><input type="checkbox" data-job-fit-preference="internship"> Internships</label>
+            <label><input type="checkbox" data-job-fit-preference="entry_level"> Entry-level roles</label>
+            <label><input type="checkbox" data-job-fit-preference="remote"> Remote</label>
+            <label><input type="checkbox" data-job-fit-preference="hybrid"> Hybrid</label>
+            <label><input type="checkbox" data-job-fit-preference="onsite"> On-site</label>
+          </div>
+          <label class="input-label consent-check">
+            <input type="checkbox" id="jobFitProfileConsent">
+            I agree that RoleCheck can save the extracted job-fit profile for future scans. I can delete it later.
+          </label>
+          <div class="setup-actions">
+            <button class="button primary" type="button" data-save-job-fit-profile>Save extracted profile</button>
+            <button class="button secondary" type="button" data-cancel-job-fit-profile>Cancel</button>
+            <button class="button secondary" type="button" data-clear-local-cv>Discard pasted CV text</button>
+          </div>
+        </section>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="3" hidden>
+        <h1>Role and job preferences</h1>
+        <p>Tell RoleCheck what a worthwhile application looks like. Optional fields can be left blank.</p>
+        <div class="setup-grid">
+          <label class="input-label">Preferred contract
+            <select data-profile-field="contract_preference">
+              <option value="">Any</option>
+              <option value="full-time">Full-time</option>
+              <option value="internship">Internship</option>
+              <option value="fixed-term">Fixed-term</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </label>
+          <label class="input-label">Remote preference
+            <select data-profile-field="remote_preference">
+              <option value="">Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="on-site">On-site</option>
+            </select>
+          </label>
+          <label class="input-label">Target roles
+            <input data-profile-field="target_roles" placeholder="Data analyst, software engineer, product intern">
+          </label>
+          <label class="input-label">Career goals
+            <input data-profile-field="career_goals" placeholder="Graduate scheme with training, analyst pathway, product experience">
+          </label>
+        </div>
+        <label class="input-label">Dealbreakers
+          <textarea data-profile-field="dealbreakers" rows="4" placeholder="Commission-only, unpaid trial, no salary range, vague employer details"></textarea>
+        </label>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="4" hidden>
+        <h1>Review and extension setup</h1>
+        <p>Save your profile preferences, then install or open the extension. Full + CV and Deep scans use your saved structured job-fit profile when available, not the original CV text.</p>
+        <div class="check-grid">
+          <label><input type="checkbox" checked> Basic profile details reviewed.</label>
+          <label><input type="checkbox" checked> Insert CV section completed or intentionally skipped.</label>
+          <label><input type="checkbox" checked> Job preferences reviewed.</label>
+          <label><input type="checkbox"> Extension installed in Chrome developer mode.</label>
+        </div>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button secondary" type="button" data-setup-save>Save profile</button>
+          <a class="button primary" href="download-extension.html">Extension setup</a>
+        </div>
+      </section>
+    </main>
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

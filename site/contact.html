@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleCheck contact and support route for MVP testing.">
+    <title>RoleCheck Contact</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body>
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span><strong>Contact</strong><small>Support route</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main>
+      <section class="section">
+        <div class="section-head">
+          <span class="eyebrow">Support</span>
+          <h1>Contact and support details for RoleCheck.</h1>
+          <p>Add a monitored production support email or help desk before public launch. During MVP testing, use this page to explain how testers should report account, payment, security, or extension issues.</p>
+        </div>
+        <div class="value-grid">
+          <article><strong>Account issues</strong><p>Check email confirmation, Supabase Auth settings, and login redirect URLs first.</p></article>
+          <article><strong>Payment issues</strong><p>Stripe is in sandbox mode until live billing is intentionally enabled. Never send card details through support messages.</p></article>
+          <article><strong>Security reports</strong><p>Do not include secrets in support messages. Add a secure security contact before public testing.</p></article>
+          <article><strong>Extension issues</strong><p>Include browser version, extension version, configured backend URL, and the affected job site.</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/site.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

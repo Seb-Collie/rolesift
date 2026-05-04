@@ -1,0 +1,1690 @@
+(function () {
+  if (window.__ROLECHECK_LOADED__) return;
+  window.__ROLECHECK_LOADED__ = true;
+
+  const Shared = window.RoleCheckShared;
+
+  const state = {
+    overlayState: "idle",
+    currentJob: null,
+    result: null,
+    resultJobHash: "",
+    resultScanType: "",
+    profile: { ...Shared.DEFAULT_PROFILE },
+    credits: { ...Shared.DEFAULT_CREDITS },
+    panelOpen: Boolean(window.RoleCheckPreview),
+    panelExpanded: false,
+    panelPosition: null,
+    activeTab: "decision",
+    scanType: "full",
+    error: "",
+    errorCode: "",
+    errorDetails: null,
+    lastCost: null,
+    lastElapsedMs: null,
+    resultCached: false,
+    cacheStored: null,
+    serverUsage: null,
+    previewMode: Boolean(window.RoleCheckPreview),
+    isRescan: false,
+    validation: createValidationState()
+  };
+
+  const host = document.createElement("div");
+  host.id = "rolecheck-host";
+  const previewFrame = window.RoleCheckPreview ? document.querySelector(".preview-browser") : null;
+  if (previewFrame) {
+    host.className = "rolecheck-preview-host";
+    host.style.cssText = "all: initial; position: absolute; inset: 42px 0 0 0; z-index: 20; pointer-events: none;";
+    previewFrame.appendChild(host);
+  } else {
+    host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; pointer-events: none;";
+    document.documentElement.appendChild(host);
+  }
+
+  const shadow = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = getOverlayCss();
+  const app = document.createElement("div");
+  app.className = "rc-root";
+  shadow.append(style, app);
+
+  const bootReady = boot();
+
+  async function boot() {
+    bindRuntimeMessages();
+    await loadBootstrap();
+    detectJob();
+    render();
+    bindPageListeners();
+  }
+
+  async function loadBootstrap() {
+    const response = await sendMessage({ type: "GET_BOOTSTRAP" });
+    if (response?.ok) {
+      state.profile = { ...Shared.DEFAULT_PROFILE, ...(response.profile || {}) };
+      state.credits = { ...Shared.DEFAULT_CREDITS, ...(response.credits || {}) };
+      state.serverUsage = response.scanAllowance || null;
+    }
+  }
+
+  function bindPageListeners() {
+    document.addEventListener("selectionchange", debounce(() => {
+      if (window.RoleCheckSelection?.hasSelection()) {
+        state.overlayState = state.currentJob ? state.overlayState : "job_detected";
+        render();
+      }
+    }, 250));
+
+    const observer = new MutationObserver(debounce(() => {
+      const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+      detectJob();
+      const afterHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+      if (beforeHash !== afterHash) {
+        resetResult();
+        resetValidation();
+        render();
+      }
+    }, 800));
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    if (window.RoleCheckPreview) {
+      window.addEventListener("rolecheck-preview-job-change", () => {
+        detectJob();
+        resetResult();
+        resetValidation();
+        state.overlayState = "job_detected";
+        render();
+      });
+    }
+  }
+
+  function bindRuntimeMessages() {
+    if (!hasChromeRuntime()) return;
+    chrome.runtime.onMessage.addListener((message) => {
+      handleRuntimeMessage(message);
+    });
+  }
+
+  async function handleRuntimeMessage(message) {
+    if (!message?.type) return;
+
+    if (message.type === "SCAN_SELECTED_TEXT") {
+      await bootReady;
+      const job = window.RoleCheckSelection.extractFromText(message.text, message.sourceUrl);
+      if (job) {
+        state.currentJob = job;
+        resetResult();
+        resetValidation();
+        state.panelOpen = true;
+        state.overlayState = "job_detected";
+        render();
+        runScan(state.scanType);
+      }
+      return;
+    }
+
+    if (message.type === "OPEN_PANEL") {
+      await bootReady;
+      detectJob();
+      state.panelOpen = true;
+      render();
+      return;
+    }
+
+    if (message.type === "SCAN_CURRENT_JOB" || message.type === "OPEN_OVERLAY_AND_START_SCAN") {
+      await bootReady;
+      detectJob();
+      state.panelOpen = true;
+      state.panelExpanded = message.type === "OPEN_OVERLAY_AND_START_SCAN" ? true : state.panelExpanded;
+      render();
+      runScan(normalizeScanType(message.scanType || state.scanType));
+      return;
+    }
+
+    if (message.type === "OPEN_OVERLAY_STATUS") {
+      await bootReady;
+      showOverlayStatus(message.status || {});
+    }
+  }
+
+  function detectJob() {
+    let job = null;
+    if (window.RoleCheckExtractors?.extractLinkedInJob) {
+      job = window.RoleCheckExtractors.extractLinkedInJob();
+    }
+    if (!job && window.RoleCheckExtractors?.extractGoogleJob) {
+      job = window.RoleCheckExtractors.extractGoogleJob();
+    }
+    if (!job && window.RoleCheckSelection?.hasSelection()) {
+      job = window.RoleCheckSelection.extractFromSelection();
+    }
+
+    state.currentJob = job;
+    if (state.result) state.overlayState = "score_ready";
+    else if (job) state.overlayState = "job_detected";
+    else state.overlayState = "idle";
+  }
+
+  async function runScan(scanType) {
+    const normalizedScanType = normalizeScanType(scanType);
+    if (!state.currentJob) {
+      detectJob();
+      if (!state.currentJob) {
+        state.error = "No job detected. Highlight the job text, then scan again.";
+        state.errorCode = "NO_JOB_DETECTED";
+        state.errorDetails = null;
+        state.overlayState = "error";
+        state.panelOpen = true;
+        render();
+        return;
+      }
+    }
+
+    state.scanType = normalizedScanType;
+    if (!state.validation.decisionBefore) {
+      state.validation.pendingScanType = normalizedScanType;
+      state.validation.feedbackStatus = "Choose your before-scan decision to start.";
+      state.panelOpen = true;
+      state.overlayState = "job_detected";
+      render();
+      return;
+    }
+
+    state.validation = {
+      ...state.validation,
+      decisionAfter: "",
+      usefulnessScore: 0,
+      trustScore: 0,
+      mostUseful: "",
+      wrongVagueMissing: "",
+      scanAnother: "",
+      wouldPay: "",
+      usedChatgpt: "",
+      chatgptComparison: "",
+      pendingScanType: "",
+      feedbackStatus: "",
+      feedbackError: "",
+      feedbackSubmitted: false
+    };
+    state.overlayState = "scanning";
+    state.error = "";
+    state.errorCode = "";
+    state.errorDetails = null;
+    state.panelOpen = true;
+    render();
+    trackRoleCheckEvent("scan_started", {
+      scanType: normalizedScanType,
+      decisionBefore: state.validation.decisionBefore
+    });
+
+    const response = await sendMessage({
+      type: "SCAN_JOB",
+      job: state.currentJob,
+      scanType: normalizedScanType,
+      profile: state.profile
+    });
+
+    if (!response?.ok) {
+      state.overlayState = "error";
+      state.errorCode = response?.code || "";
+      state.errorDetails = response || null;
+      state.error = scanErrorMessage(response);
+      if (response?.credits) state.credits = response.credits;
+      trackRoleCheckEvent("scan_failed", {
+        scanType: normalizedScanType,
+        code: response?.code || "SCAN_FAILED"
+      });
+      render();
+      return;
+    }
+
+    state.result = Shared.enrichDecisionAnalysis(response.result, state.currentJob, state.profile);
+    state.resultJobHash = Shared.computeJobHash(state.currentJob);
+    state.resultScanType = normalizedScanType;
+    state.credits = response.credits || state.credits;
+    state.lastCost = response.cost;
+    state.lastElapsedMs = response.elapsedMs;
+    state.resultCached = Boolean(response.cached || response.isRescan || response.result?.roleCheckMeta?.cached);
+    state.cacheStored = response.cacheStored ?? response.result?.roleCheckMeta?.cacheStored ?? null;
+    state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
+    state.isRescan = Boolean(response.isRescan);
+    state.overlayState = "score_ready";
+    state.activeTab = "decision";
+    trackRoleCheckEvent("scan_completed", {
+      scanType: normalizedScanType,
+      verdict: decisionVerdict(state.result),
+      cached: state.resultCached
+    });
+    trackRoleCheckEvent(`verdict_${decisionVerdict(state.result)}`, {
+      scanType: normalizedScanType,
+      cached: state.resultCached
+    });
+    trackRoleCheckEvent("result_viewed", {
+      scanType: normalizedScanType,
+      verdict: decisionVerdict(state.result)
+    });
+    render();
+  }
+
+  function showOverlayStatus(status) {
+    detectJob();
+    state.panelOpen = true;
+    state.panelExpanded = Boolean(status.expand ?? true);
+    state.overlayState = status.state || "error";
+    state.errorCode = status.code || "";
+    state.error = status.message || "RoleCheck needs attention.";
+    state.errorDetails = {
+      ...(status.details || {}),
+      helpText: status.helpText || "",
+      upgradeUrl: status.upgradeUrl || ""
+    };
+    render();
+  }
+
+  function resetResult() {
+    state.result = null;
+    state.resultJobHash = "";
+    state.resultScanType = "";
+    state.lastCost = null;
+    state.lastElapsedMs = null;
+    state.resultCached = false;
+    state.cacheStored = null;
+    state.error = "";
+    state.errorCode = "";
+    state.errorDetails = null;
+  }
+
+  function createValidationState() {
+    return {
+      decisionBefore: "",
+      decisionAfter: "",
+      usefulnessScore: 0,
+      trustScore: 0,
+      mostUseful: "",
+      wrongVagueMissing: "",
+      scanAnother: "",
+      wouldPay: "",
+      usedChatgpt: "",
+      chatgptComparison: "",
+      pendingScanType: "",
+      feedbackStatus: "",
+      feedbackError: "",
+      feedbackSubmitted: false
+    };
+  }
+
+  function resetValidation() {
+    state.validation = createValidationState();
+  }
+
+  function scanErrorMessage(response) {
+    if (!response) return "Scan failed.";
+    if (response.code === "SCAN_LIMIT_REACHED") {
+      const allowed = response.creditsAllowed === null ? "unlimited" : response.creditsAllowed;
+      if (response.currentPlan === "free") {
+        return `Free allowance used (${response.creditsUsed ?? response.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
+      }
+      return `Not enough credits on ${response.currentPlan || "free"} plan (${response.creditsUsed ?? response.scansUsed}/${allowed}). Upgrade to continue.`;
+    }
+    if (response.code === "RATE_LIMITED") {
+      return response.error || "Too many scan attempts. Please wait before trying again.";
+    }
+    if (response.code === "EMAIL_CONFIRMATION_REQUIRED") {
+      return response.error || "Please confirm your email before using free scans.";
+    }
+    if (response.code === "SCAN_TYPE_NOT_ALLOWED") {
+      return response.error || "This scan type is not included in your current plan.";
+    }
+    if (response.code === "DEEP_SCAN_LIMIT_REACHED" || response.code === "PRO_DEEP_LIMIT_REACHED") {
+      return response.error || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
+    }
+    if (response.loggedOut) return "Log in to scan this job.";
+    return response.error || "Scan failed.";
+  }
+
+  function render() {
+    app.innerHTML = `
+      ${state.panelOpen ? "" : renderPill()}
+      ${state.panelOpen ? renderPanel() : ""}
+    `;
+  }
+
+  function renderPill() {
+    const label = pillLabel();
+    const score = state.result ? `<span class="rc-pill-score">${escapeHtml(decisionLabel(state.result))}</span>` : "";
+    return `
+      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleCheck">
+        <span class="rc-dot rc-dot-${state.overlayState}"></span>
+        <span>${escapeHtml(label)}</span>
+        ${score}
+      </button>
+    `;
+  }
+
+  function pillLabel() {
+    if (state.overlayState === "idle") return "RoleCheck";
+    if (state.overlayState === "job_detected") return "Job detected";
+    if (state.overlayState === "scanning") return "Scanning...";
+    if (state.overlayState === "error") return "Check needed";
+    return state.result ? decisionLabel(state.result) : "Maybe";
+  }
+
+  function renderPanel() {
+    const sizeLabel = state.panelExpanded ? "Compact" : "Expand";
+    const sizeActionLabel = state.panelExpanded ? "Collapse report" : "Expand report";
+    const positionStyle = panelPositionStyle();
+    return `
+      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleCheck review panel">
+        <header class="rc-panel-head">
+          <div class="rc-brand">
+            <span class="rc-shield">R</span>
+            <div>
+              <div class="rc-title">RoleCheck</div>
+              <div class="rc-subtitle">${state.currentJob ? escapeHtml(shortJobLine(state.currentJob)) : "No job detected"}</div>
+            </div>
+          </div>
+          <div class="rc-head-status" title="${escapeHtml(scanAllowanceLabel())}">
+            <span>${escapeHtml(scanPlanLabel())}</span>
+            <small>${escapeHtml(scanCreditLabel())}</small>
+          </div>
+          <div class="rc-head-actions">
+            <button class="rc-size-btn" data-action="toggle-panel-size" aria-label="${sizeActionLabel}" title="${sizeActionLabel}">${sizeLabel}</button>
+            <button class="rc-icon-btn" data-action="close-panel" aria-label="Close">x</button>
+          </div>
+        </header>
+        <div class="rc-panel-body">
+          ${renderPanelBody()}
+        </div>
+      </aside>
+    `;
+  }
+
+  function scanAllowanceLabel() {
+    if (state.previewMode) return "Preview mode";
+    if (state.profile.backendUrl) {
+      if (state.serverUsage) {
+        return `${formatPlanName(state.serverUsage.currentPlan)} · ${scanUsageLabel(state.serverUsage)}`;
+      }
+      return "Server credits";
+    }
+    return `${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}`;
+  }
+
+  function scanPlanLabel() {
+    if (state.previewMode) return "Preview";
+    if (state.profile.backendUrl && state.serverUsage) return formatPlanName(state.serverUsage.currentPlan);
+    if (state.profile.backendUrl) return "Account";
+    return formatPlanName(state.credits.plan);
+  }
+
+  function scanCreditLabel() {
+    if (state.previewMode) return "No credits used";
+    if (state.profile.backendUrl && state.serverUsage) return scanUsageLabel(state.serverUsage);
+    if (state.profile.backendUrl) return "Credits unavailable";
+    const allowance = Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining;
+    return `${state.credits.remaining} / ${allowance} local credits`;
+  }
+
+  function scanUsageLabel(usage) {
+    if (usage.currentPlan === "free") {
+      const remaining = creditsRemaining(usage);
+      if (remaining === 0) return "No free scans remaining";
+      const quickScans = Math.floor(remaining / 2);
+      return `${quickScans} free Quick ${quickScans === 1 ? "scan" : "scans"}`;
+    }
+    if (usage.creditsAllowed === null || usage.scansAllowed === null) return "Unlimited credits";
+    const remaining = creditsRemaining(usage);
+    return `${remaining} credits this week`;
+  }
+
+  function creditsRemaining(usage) {
+    if (!usage || usage.creditsAllowed === null || usage.scansAllowed === null) return null;
+    if (Number.isFinite(usage.creditsRemaining)) return Math.max(0, usage.creditsRemaining);
+    if (Number.isFinite(usage.creditsAllowed) && Number.isFinite(usage.creditsUsed)) {
+      return Math.max(0, Number(usage.creditsAllowed || 0) - Number(usage.creditsUsed || 0));
+    }
+    if (Number.isFinite(usage.scansRemaining)) return Math.max(0, usage.scansRemaining);
+    return Math.max(0, Number(usage.scansAllowed || 0) - Number(usage.scansUsed || 0));
+  }
+
+  function scanAccessBlock(scanType, usage, explicitCost) {
+    if (!usage) {
+      return {
+        code: "ACCOUNT_STATUS_UNAVAILABLE",
+        message: "Account status unavailable.",
+        helpText: "Open Extension Settings to confirm the backend connection.",
+        showPricing: false
+      };
+    }
+
+    const normalizedScanType = normalizeScanType(scanType);
+    const plan = String(usage.currentPlan || "free").toLowerCase();
+    if (usage.requiresConfirmedEmail && usage.emailConfirmed === false) {
+      return {
+        code: "EMAIL_CONFIRMATION_REQUIRED",
+        message: "Please confirm your email before using free scans.",
+        helpText: "Open your confirmation email, then return to RoleCheck.",
+        showPricing: false
+      };
+    }
+
+    if (!serverAllowsScanType(normalizedScanType, usage)) {
+      return {
+        code: "SCAN_TYPE_NOT_ALLOWED",
+        message: disallowedScanMessage(plan, normalizedScanType),
+        helpText: "Choose an included scan type or upgrade your plan.",
+        showPricing: true
+      };
+    }
+
+    if (normalizedScanType === "deep" && plan === "pro") {
+      const allowed = usage.deepScansAllowed;
+      const used = Number(usage.deepScansUsed || 0);
+      if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
+        return {
+          code: "PRO_DEEP_LIMIT_REACHED",
+          message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
+          helpText: "Quick and Full + CV scans remain available if you have credits.",
+          showPricing: true
+        };
+      }
+    }
+
+    const remaining = creditsRemaining(usage);
+    const cost = explicitCost || Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    if (remaining !== null && remaining < cost) {
+      return {
+        code: "SCAN_LIMIT_REACHED",
+        message: remaining === 0 ? "No credits remaining." : "Not enough credits for this scan.",
+        helpText: "View plans to continue with this scan type.",
+        showPricing: true
+      };
+    }
+
+    return null;
+  }
+
+  function serverAllowsScanType(scanType, usage) {
+    const allowed = usage.allowedScanTypes || [];
+    if (!allowed.length) return true;
+    const publicType = normalizeScanType(scanType) === "full" ? "full_cv" : normalizeScanType(scanType);
+    return allowed.includes(publicType);
+  }
+
+  function disallowedScanMessage(plan, scanType) {
+    if (plan === "starter" && scanType === "deep") return "Deep scans are not included in Starter.";
+    if (plan === "free" && scanType !== "quick") return "Free users can only use Quick scans.";
+    if (scanType === "deep") return "This scan type requires Pro or Sprint.";
+    return "This scan type is not included in your current plan.";
+  }
+
+  function formatPlanName(plan) {
+    return {
+      free: "Free",
+      starter: "Starter",
+      pro: "Pro",
+      sprint: "Sprint"
+    }[String(plan || "free").toLowerCase()] || "Free";
+  }
+
+  function renderPanelBody() {
+    if (state.overlayState === "scanning") {
+      return `
+        <div class="rc-empty rc-loading-state">
+          <span class="rc-spinner"></span>
+          <h2>Scanning this role</h2>
+          <p>Reading the job, checking fit, and preparing your RoleCheck result.</p>
+          <div class="rc-loading-steps" aria-label="Scan progress">
+            <span>Reading job</span>
+            <span>Checking fit</span>
+            <span>Preparing result</span>
+          </div>
+        </div>
+      `;
+    }
+
+    if (state.overlayState === "error") {
+      return `
+        <div class="rc-alert">
+          <strong>${escapeHtml(state.error || "Something went wrong.")}</strong>
+          <p>${escapeHtml(errorHelpText())}</p>
+          ${renderErrorAction()}
+        </div>
+        ${renderScanControls()}
+      `;
+    }
+
+    if (!state.result) {
+      return `
+        <div class="rc-empty">
+          <div class="rc-outline-shield">R</div>
+          <h2>Get an instant fit analysis</h2>
+          <p>Scan the role and get a fast Apply, Maybe, or Skip decision. First, tell us what you would do before seeing the result.</p>
+        </div>
+        ${renderScanControls()}
+      `;
+    }
+
+    return `
+      ${renderVerdict()}
+      ${renderResultNotice()}
+      ${renderTabs()}
+      ${renderTabContent()}
+      ${renderValidationFeedback()}
+      ${renderScanControls()}
+      <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
+    `;
+  }
+
+  function errorHelpText() {
+    if (state.errorDetails?.helpText) return state.errorDetails.helpText;
+    if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
+    if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
+    if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleCheck result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
+    if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/CV or use Full + CV instead of Deep.";
+    if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";
+    if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
+    return "Try selected-text scan or open the options page to check your backend login and profile settings.";
+  }
+
+  function renderErrorAction() {
+    if (state.errorCode !== "SCAN_LIMIT_REACHED" && !state.errorDetails?.upgradeUrl) return "";
+    const upgradeUrl = state.errorDetails?.upgradeUrl || "/site/pricing.html";
+    return `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="${escapeHtml(upgradeUrl)}">View plans</button>`;
+  }
+
+  function resultMetaText() {
+    const elapsed = state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : "";
+    if (state.resultCached) return `Loaded previous scan — no credits charged${elapsed}`;
+    if (state.previewMode) return `${state.scanType} preview scan · no credits used${elapsed}`;
+    if (state.serverUsage) {
+      const charged = Number.isFinite(state.lastCost) ? `${state.lastCost} credits used · ` : "";
+      return `${state.scanType} scan · ${charged}${formatPlanName(state.serverUsage.currentPlan)} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
+    }
+    return `${state.scanType} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${elapsed}`;
+  }
+
+  function renderResultNotice() {
+    if (state.resultCached) {
+      return `<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`;
+    }
+    if (state.profile.backendUrl && state.cacheStored === false) {
+      return `<div class="rc-cache-note rc-cache-warning">Scan completed, but result caching is unavailable until the Supabase migration is applied.</div>`;
+    }
+    return "";
+  }
+
+  function renderVerdict() {
+    const result = state.result;
+    const verdict = decisionVerdict(result);
+    const timeSaved = estimatedTimeSaved(result);
+    const score = Number(result.overallScore ?? result.fitScore);
+    const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
+    return `
+      <section class="rc-verdict rc-verdict-${verdict}">
+        <div>
+          <span class="rc-verdict-kicker">Verdict</span>
+          <h2>${escapeHtml(decisionLabel(result))}</h2>
+          <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
+          <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
+        </div>
+        <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small></strong>
+      </section>
+    `;
+  }
+
+  function renderTabs() {
+    const tabs = [
+      ["decision", "Decision"],
+      ["scores", "Fit"],
+      ["flags", "Risks"],
+      ["questions", "Questions"]
+    ];
+    return `
+      <div class="rc-tabs" role="tablist">
+        ${tabs.map(([tab, label]) => `
+          <button class="${state.activeTab === tab ? "active" : ""}" data-tab="${tab}" role="tab">${escapeHtml(label)}</button>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderTabContent() {
+    if (state.activeTab === "flags") return renderFlags();
+    if (state.activeTab === "questions") return renderQuestions();
+    if (state.activeTab === "decision") return renderDecision();
+    return renderScores();
+  }
+
+  function renderDecision() {
+    const result = state.result;
+    const timeSaved = estimatedTimeSaved(result);
+    const improvements = result.howToImproveFit || Shared.buildHowToImproveFit(result, decisionVerdict(result), result.biggestBlocker);
+    return `
+      <section class="rc-section rc-decision-section">
+        <div class="rc-value-grid">
+          <article>
+            <span>Time-worthiness</span>
+            <strong>${escapeHtml(result.timeWorthiness || timeWorthiness(decisionVerdict(result)))}</strong>
+          </article>
+          <article>
+            <span>Estimated time saved</span>
+            <strong>${escapeHtml(timeSaved.range)}</strong>
+            <small>${escapeHtml(timeSaved.copy)}</small>
+          </article>
+          <article>
+            <span>Confidence</span>
+            <strong>${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</strong>
+          </article>
+        </div>
+        <div class="rc-next-step">
+          <strong>Recommended next step</strong>
+          <p>${escapeHtml(recommendedNextStep(result))}</p>
+        </div>
+        ${renderTopReasons()}
+        <div class="rc-mini-card rc-blocker-card">
+          <strong>${decisionVerdict(result) === "apply" ? "Main caution" : "Biggest blocker"}</strong>
+          <p>${escapeHtml(result.biggestBlocker || Shared.getBiggestBlocker(result))}</p>
+        </div>
+        <div class="rc-mini-card">
+          <strong>How to improve fit</strong>
+          <ul>${improvements.slice(0, 4).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderScores() {
+    const scores = state.result.scores;
+    const rows = [
+      ["CV Match", scores.cvFit],
+      ["Salary Realism", scores.salaryRealism],
+      ["Contract Clarity", scores.contractClarity],
+      ["Scam Safety", scores.scamRisk],
+      ["Career Value", scores.careerValue],
+      ["Commute/Flex", scores.commuteFlexibility],
+      ["Role Clarity", scores.roleExpectationClarity]
+    ];
+
+    return `
+      <section class="rc-section">
+        <h3>Graduate Fit Breakdown</h3>
+        ${renderGraduateFitBreakdown()}
+        <h3>Score Breakdown</h3>
+        ${rows.map(([label, value]) => `
+          <div class="rc-score-row">
+            <span>${escapeHtml(label)}</span>
+            <div class="rc-bar"><i style="width:${value}%; background:${scoreColor(value)}"></i></div>
+            <strong>${value}</strong>
+          </div>
+        `).join("")}
+        ${renderPositiveSignals()}
+      </section>
+    `;
+  }
+
+  function renderGraduateFitBreakdown() {
+    const items = state.result.graduateFitBreakdown || Shared.buildGraduateFitBreakdown(state.result, state.currentJob, state.profile, decisionVerdict(state.result));
+    return `
+      <div class="rc-fit-grid">
+        ${items.slice(0, 9).map((item) => `
+          <article>
+            <span>${escapeHtml(item.label)}</span>
+            <strong>${escapeHtml(item.value)}</strong>
+            ${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}
+          </article>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderTopReasons() {
+    const reasons = state.result.topReasons || [];
+    if (!reasons.length) return "";
+    return `
+      <div class="rc-mini-card">
+        <strong>Top reasons</strong>
+        <ul>${reasons.slice(0, 3).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+      </div>
+    `;
+  }
+
+  function renderFlags() {
+    const flags = state.result.flags || [];
+    const missing = state.result.missingInformation || [];
+    return `
+      <section class="rc-section">
+        <h3>Risk Flags</h3>
+        ${flags.length ? flags.map((flag) => `
+          <article class="rc-flag rc-flag-${flag.severity}">
+            <strong>${escapeHtml(flag.title)}</strong>
+            <p>${escapeHtml(flag.detail)}</p>
+            <span>${escapeHtml(flag.category)} · ${escapeHtml(flag.severity)}</span>
+          </article>
+        `).join("") : `<div class="rc-good">No major risk flags in this scan.</div>`}
+        ${missing.length ? `<h3>Missing Information</h3><ul class="rc-list">${missing.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+      </section>
+    `;
+  }
+
+  function renderQuestions() {
+    const notes = state.result.cvFitNotes || {};
+    return `
+      <section class="rc-section">
+        <h3>Questions To Ask</h3>
+        <ul class="rc-list">${(state.result.questionsToAsk || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        ${renderFullCvExtras()}
+        ${renderDeepDive()}
+        <h3>CV Fit Notes</h3>
+        <p class="rc-note">${escapeHtml(notes.seniorityAssessment || "")}</p>
+        <p class="rc-note">${escapeHtml(notes.applicationAdvice || "")}</p>
+        ${notes.matchedSkills?.length ? `<div class="rc-tags">${notes.matchedSkills.map((skill) => `<span>${escapeHtml(skill)}</span>`).join("")}</div>` : ""}
+      </section>
+    `;
+  }
+
+  function renderFullCvExtras() {
+    const result = state.result || {};
+    const shouldShow = state.scanType !== "quick" && (
+      result.cvEvidence?.length ||
+      result.missingRequirements?.length ||
+      result.transferableStrengths?.length ||
+      result.weaknessesToAddress?.length ||
+      result.cvPositioningBullets?.length ||
+      result.applicationAngle ||
+      result.shouldApply?.reasoning
+    );
+    if (!shouldShow) return "";
+    const groups = [
+      ["CV evidence", result.cvEvidence],
+      ["Missing requirements", result.missingRequirements],
+      ["Transferable strengths", result.transferableStrengths],
+      ["Gaps to address", result.weaknessesToAddress],
+      ["CV positioning", result.cvPositioningBullets]
+    ];
+    return `
+      <div class="rc-tier-extra">
+        <h3>Full + CV Value</h3>
+        ${result.shouldApply?.reasoning ? `
+          <article>
+            <strong>${escapeHtml(result.shouldApply.decision || "Should I apply?")}</strong>
+            <p>${escapeHtml(result.shouldApply.reasoning)}</p>
+            <span>Confidence: ${escapeHtml(result.shouldApply.confidence || result.confidence || "low")}</span>
+          </article>
+        ` : ""}
+        ${result.applicationAngle ? `
+          <article>
+            <strong>Tailored application angle</strong>
+            <p>${escapeHtml(result.applicationAngle)}</p>
+          </article>
+        ` : ""}
+        ${groups.map(([title, items]) => Array.isArray(items) && items.length ? `
+          <article>
+            <strong>${escapeHtml(title)}</strong>
+            <ul>${items.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : "").join("")}
+      </div>
+    `;
+  }
+
+  function renderDeepDive() {
+    const deepDive = state.result.deepDive;
+    if (!deepDive) return "";
+    const groups = [
+      ["Expectation Audit", deepDive.expectationAudit],
+      ["Career Value Read", deepDive.careerValueRead],
+      ["Risk Review", deepDive.riskReview],
+      ["Application Strategy", deepDive.applicationStrategy],
+      ["Compensation Risks", deepDive.compensationRisks],
+      ["Interview / Task Risks", deepDive.interviewRisks],
+      ["Negotiation Questions", deepDive.negotiationQuestions],
+      ["What Would Change This", deepDive.whatWouldChangeRecommendation],
+      ["Positioning Strategy", deepDive.positioningStrategy],
+      ["Do Not Emphasise", deepDive.doNotEmphasise]
+    ];
+    const groupArticles = groups
+      .map(([title, items]) => renderDeepDiveListArticle(title, items))
+      .join("");
+    const granularScoreItems = renderGranularScoreItems(deepDive.granularScores);
+    return `
+      <div class="rc-deep-dive">
+        <h3>Deep Scan</h3>
+        ${(deepDive.decisionSummary || deepDive.effortWorthiness) ? `
+          <article>
+            <strong>Decision summary</strong>
+            ${deepDive.decisionSummary ? `<p>${escapeHtml(deepDive.decisionSummary)}</p>` : ""}
+            ${deepDive.effortWorthiness ? `<p>Application effort: ${escapeHtml(deepDive.effortWorthiness)}</p>` : ""}
+          </article>
+        ` : ""}
+        ${groupArticles}
+        ${granularScoreItems ? `
+          <article>
+            <strong>Granular scores</strong>
+            <ul>${granularScoreItems}</ul>
+          </article>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  function renderDeepDiveListArticle(title, items) {
+    if (!Array.isArray(items) || !items.length) return "";
+    const listItems = items
+      .slice(0, 8)
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join("");
+    return `
+      <article>
+        <strong>${escapeHtml(title)}</strong>
+        <ul>${listItems}</ul>
+      </article>
+    `;
+  }
+
+  function renderGranularScoreItems(granularScores) {
+    if (!granularScores || typeof granularScores !== "object") return "";
+    return Object.entries(granularScores)
+      .slice(0, 8)
+      .map(([label, value]) => `<li>${escapeHtml(label)}: ${escapeHtml(formatScoreValue(value))}</li>`)
+      .join("");
+  }
+
+  function formatScoreValue(value) {
+    if (Array.isArray(value)) return value.join(", ");
+    if (value && typeof value === "object") return Object.values(value).join(", ");
+    return String(value ?? "");
+  }
+
+  function renderPositiveSignals() {
+    const signals = state.result.positiveSignals || [];
+    if (!signals.length) return "";
+    return `
+      <div class="rc-positive">
+        <h3>Positive Signals</h3>
+        ${signals.slice(0, 5).map((signal) => `<span>${escapeHtml(signal)}</span>`).join("")}
+      </div>
+    `;
+  }
+
+  function renderValidationBeforePrompt() {
+    const choices = [
+      ["yes", "Yes"],
+      ["maybe", "Maybe"],
+      ["no", "No"]
+    ];
+    return `
+      <div class="rc-validation-card ${state.validation.decisionBefore ? "is-complete" : ""}">
+        <strong>Before seeing the result, would you apply to this job?</strong>
+        <div class="rc-choice-row">
+          ${choices.map(([value, label]) => `
+            <button type="button" class="rc-choice ${state.validation.decisionBefore === value ? "active" : ""}" data-validation-before="${value}">
+              ${escapeHtml(label)}
+            </button>
+          `).join("")}
+        </div>
+        <p>${state.validation.decisionBefore ? `Before scan: ${escapeHtml(beforeDecisionLabel(state.validation.decisionBefore))}` : "One tap. This helps test whether RoleCheck changes real application decisions."}</p>
+      </div>
+    `;
+  }
+
+  function renderValidationFeedback() {
+    if (!state.result) return "";
+    const afterChoices = [
+      ["apply", "Apply"],
+      ["maybe", "Maybe apply after improving/tailoring"],
+      ["skip", "Skip"]
+    ];
+    return `
+      <section class="rc-validation-card rc-feedback-card">
+        <strong>After seeing this result, what will you do?</strong>
+        <div class="rc-choice-row rc-choice-row-wide">
+          ${afterChoices.map(([value, label]) => `
+            <button type="button" class="rc-choice ${state.validation.decisionAfter === value ? "active" : ""}" data-validation-after="${value}">
+              ${escapeHtml(label)}
+            </button>
+          `).join("")}
+        </div>
+        <div class="rc-feedback-grid">
+          ${renderScorePicker("usefulness", "How useful was this result?", state.validation.usefulnessScore)}
+          ${renderScorePicker("trust", "How much do you trust it?", state.validation.trustScore)}
+        </div>
+        <label class="rc-feedback-field">
+          <span>Most useful part</span>
+          <textarea id="rc-feedback-most-useful" maxlength="700" rows="2" placeholder="e.g. Biggest blocker, clear Skip verdict, what to fix first">${escapeHtml(state.validation.mostUseful)}</textarea>
+        </label>
+        <label class="rc-feedback-field">
+          <span>What felt wrong, vague, or missing?</span>
+          <textarea id="rc-feedback-wrong" maxlength="700" rows="2" placeholder="Tell us where the result was weak">${escapeHtml(state.validation.wrongVagueMissing)}</textarea>
+        </label>
+        <div class="rc-feedback-grid">
+          ${renderChoicePicker("scan-another", "Would you scan another job?", state.validation.scanAnother, [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]])}
+          ${renderChoicePicker("would-pay", "Would you pay £4.99 during application season?", state.validation.wouldPay, [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]])}
+        </div>
+        <div class="rc-feedback-grid">
+          ${renderChoicePicker("used-chatgpt", "Tried ChatGPT manually for this?", state.validation.usedChatgpt, [["yes", "Yes"], ["no", "No"]])}
+          ${state.validation.usedChatgpt === "yes" ? renderChoicePicker("chatgpt-comparison", "Compared with ChatGPT, this was...", state.validation.chatgptComparison, [["more_useful", "More useful"], ["about_same", "About the same"], ["less_useful", "Less useful"]]) : ""}
+        </div>
+        <button class="rc-primary rc-feedback-submit" data-action="submit-feedback" ${feedbackSubmitDisabled() ? "disabled" : ""}>${state.validation.feedbackSubmitted ? "Feedback saved" : "Save feedback"}</button>
+        ${renderFeedbackStatus()}
+      </section>
+    `;
+  }
+
+  function renderScorePicker(name, label, value) {
+    return `
+      <div class="rc-feedback-picker">
+        <span>${escapeHtml(label)}</span>
+        <div class="rc-score-picks">
+          ${Array.from({ length: 10 }, (_, index) => index + 1).map((score) => `
+            <button type="button" class="${Number(value) === score ? "active" : ""}" data-feedback-score="${name}" data-feedback-value="${score}">${score}</button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderChoicePicker(name, label, selected, choices) {
+    return `
+      <div class="rc-feedback-picker">
+        <span>${escapeHtml(label)}</span>
+        <div class="rc-choice-row rc-choice-row-small">
+          ${choices.map(([value, optionLabel]) => `
+            <button type="button" class="rc-choice ${selected === value ? "active" : ""}" data-feedback-choice="${name}" data-feedback-value="${value}">
+              ${escapeHtml(optionLabel)}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFeedbackStatus() {
+    if (state.validation.feedbackError) return `<p class="rc-feedback-status error">${escapeHtml(state.validation.feedbackError)}</p>`;
+    if (state.validation.feedbackStatus) return `<p class="rc-feedback-status">${escapeHtml(state.validation.feedbackStatus)}</p>`;
+    return "";
+  }
+
+  function feedbackSubmitDisabled() {
+    return state.validation.feedbackSubmitted ||
+      !state.validation.decisionBefore ||
+      !state.validation.decisionAfter ||
+      !state.validation.usefulnessScore ||
+      !state.validation.trustScore;
+  }
+
+  function renderScanControls() {
+    const options = [
+      ["quick", "Quick", Shared.SCAN_COSTS.quick],
+      ["full", "Full + CV", Shared.SCAN_COSTS.full],
+      ["deep", "Deep", Shared.SCAN_COSTS.deep]
+    ];
+    const usesBackend = Boolean(state.profile.backendUrl);
+    const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
+    const notEnoughForAnyScan = usesBackend && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
+    const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage) : null;
+    const selectedHardBlock = selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED";
+    const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+    const isRescan = Boolean(
+      state.result &&
+      activeHash &&
+      activeHash === state.resultJobHash &&
+      state.scanType === state.resultScanType
+    );
+    const buttonCost = isRescan ? Shared.RESCAN_COST : Shared.SCAN_COSTS[state.scanType];
+
+    return `
+      <div class="rc-scan-controls">
+        ${state.result ? "" : renderValidationBeforePrompt()}
+        ${selectedBlock ? `
+          <div class="rc-limit-inline">
+            <strong>${escapeHtml(selectedBlock.message)}</strong>
+            ${selectedBlock.showPricing ? `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>` : ""}
+          </div>
+        ` : notEnoughForAnyScan ? `
+          <div class="rc-limit-inline">
+            <strong>Not enough credits remaining</strong>
+            <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>
+          </div>
+        ` : ""}
+        <div class="rc-scan-types">
+          ${options.map(([type, label, cost]) => {
+            const typeCost = state.result && activeHash === state.resultJobHash && type === state.resultScanType
+              ? Shared.RESCAN_COST
+              : cost;
+            const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost) : null;
+            const disabled = Boolean(typeBlock && typeBlock.code !== "SCAN_LIMIT_REACHED");
+            return `
+            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" ${disabled ? "disabled" : ""}>
+              <span>${label}</span><small>${scanCostLabel(typeCost, usesBackend)}</small>
+            </button>
+          `;
+          }).join("")}
+        </div>
+        <button class="rc-primary" data-action="scan" ${selectedHardBlock || !state.validation.decisionBefore ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
+      </div>
+    `;
+  }
+
+  function scanCostLabel(typeCost, usesBackend) {
+    if (state.previewMode) return "No credits";
+    if (typeCost === 0) return "No charge";
+    return `${typeCost} credits`;
+  }
+
+  function primaryScanCostLabel(buttonCost) {
+    if (state.previewMode) return "";
+    if (buttonCost === 0) return " · no charge";
+    return ` · ${buttonCost} credits`;
+  }
+
+  app.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+
+    const action = target.dataset.action;
+    const scanType = target.dataset.scanType;
+    const tab = target.dataset.tab;
+    const decisionBefore = target.dataset.validationBefore;
+    const decisionAfter = target.dataset.validationAfter;
+    const feedbackScore = target.dataset.feedbackScore;
+    const feedbackChoice = target.dataset.feedbackChoice;
+
+    if (decisionBefore) {
+      state.validation.decisionBefore = decisionBefore;
+      state.validation.feedbackStatus = "";
+      state.validation.feedbackError = "";
+      trackRoleCheckEvent("decision_before_submitted", {
+        decisionBefore,
+        scanType: state.scanType
+      });
+      const pendingScanType = state.validation.pendingScanType;
+      state.validation.pendingScanType = "";
+      render();
+      if (pendingScanType) runScan(pendingScanType);
+      return;
+    }
+
+    if (decisionAfter) {
+      persistFeedbackTextFromDom();
+      state.validation.decisionAfter = decisionAfter;
+      state.validation.feedbackSubmitted = false;
+      state.validation.feedbackStatus = "";
+      state.validation.feedbackError = "";
+      trackRoleCheckEvent("decision_after_submitted", {
+        decisionBefore: state.validation.decisionBefore,
+        decisionAfter,
+        verdict: decisionVerdict(state.result)
+      });
+      if (decisionChanged(state.validation.decisionBefore, decisionAfter)) {
+        trackRoleCheckEvent("decision_changed", {
+          decisionBefore: state.validation.decisionBefore,
+          decisionAfter,
+          verdict: decisionVerdict(state.result)
+        });
+      }
+      render();
+      return;
+    }
+
+    if (feedbackScore) {
+      persistFeedbackTextFromDom();
+      const value = Number(target.dataset.feedbackValue || 0);
+      if (feedbackScore === "usefulness") state.validation.usefulnessScore = value;
+      if (feedbackScore === "trust") state.validation.trustScore = value;
+      state.validation.feedbackSubmitted = false;
+      state.validation.feedbackStatus = "";
+      state.validation.feedbackError = "";
+      render();
+      return;
+    }
+
+    if (feedbackChoice) {
+      persistFeedbackTextFromDom();
+      const value = target.dataset.feedbackValue || "";
+      if (feedbackChoice === "scan-another") state.validation.scanAnother = value;
+      if (feedbackChoice === "would-pay") state.validation.wouldPay = value;
+      if (feedbackChoice === "used-chatgpt") {
+        state.validation.usedChatgpt = value;
+        if (value !== "yes") state.validation.chatgptComparison = "";
+      }
+      if (feedbackChoice === "chatgpt-comparison") state.validation.chatgptComparison = value;
+      state.validation.feedbackSubmitted = false;
+      state.validation.feedbackStatus = "";
+      state.validation.feedbackError = "";
+      render();
+      return;
+    }
+
+    if (action === "toggle-panel") {
+      state.panelOpen = !state.panelOpen;
+      render();
+    }
+    if (action === "close-panel") {
+      state.panelOpen = false;
+      state.panelExpanded = false;
+      render();
+    }
+    if (action === "toggle-panel-size") {
+      state.panelExpanded = !state.panelExpanded;
+      render();
+    }
+    if (action === "scan") {
+      const selectedCost = Shared.SCAN_COSTS[state.scanType] || Shared.SCAN_COSTS.full;
+      if (!state.validation.decisionBefore) {
+        state.validation.pendingScanType = state.scanType;
+        state.validation.feedbackStatus = "Choose what you would do before seeing the result.";
+        render();
+        return;
+      }
+      const selectedBlock = state.profile.backendUrl ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost) : null;
+      if (selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED") {
+        state.overlayState = "error";
+        state.errorCode = selectedBlock.code;
+        state.errorDetails = {
+          code: selectedBlock.code,
+          helpText: selectedBlock.helpText,
+          upgradeUrl: selectedBlock.showPricing ? "/site/pricing.html" : ""
+        };
+        state.error = selectedBlock.message;
+        render();
+        return;
+      }
+      const remainingServerCredits = state.serverUsage ? creditsRemaining(state.serverUsage) : null;
+      if (state.result) trackRoleCheckEvent("scan_again_clicked", { scanType: state.scanType });
+      runScan(state.scanType);
+    }
+    if (action === "submit-feedback") {
+      submitValidationFeedback();
+      return;
+    }
+    if (action === "open-upgrade") {
+      openUpgradePage(target.dataset.upgradeUrl || "/site/pricing.html");
+    }
+    if (scanType) {
+      state.scanType = scanType;
+      render();
+    }
+    if (tab) {
+      state.activeTab = tab;
+      render();
+    }
+  });
+
+  async function submitValidationFeedback() {
+    if (feedbackSubmitDisabled()) return;
+    persistFeedbackTextFromDom();
+    state.validation.feedbackStatus = "Saving feedback...";
+    state.validation.feedbackError = "";
+    render();
+
+    const payload = buildValidationPayload();
+    const response = await sendMessage({
+      type: "SUBMIT_SCAN_FEEDBACK",
+      feedback: payload
+    });
+
+    if (!response?.ok) {
+      state.validation.feedbackStatus = "";
+      state.validation.feedbackError = response?.error || "Could not save feedback.";
+      render();
+      return;
+    }
+
+    state.validation.feedbackSubmitted = true;
+    state.validation.feedbackStatus = "Feedback saved. Thank you.";
+    state.validation.feedbackError = "";
+    trackRoleCheckEvent("feedback_submitted", {
+      scanType: payload.scan_type,
+      verdict: payload.verdict,
+      decisionChanged: decisionChanged(payload.decision_before, payload.decision_after),
+      usefulnessScore: payload.usefulness_score,
+      trustScore: payload.trust_score,
+      scanAnother: payload.scan_another,
+      wouldPay: payload.would_pay
+    });
+    if (payload.scan_another === "yes") trackRoleCheckEvent("scan_again_clicked", { source: "feedback" });
+    if (payload.would_pay === "yes" || payload.would_pay === "maybe") {
+      trackRoleCheckEvent("pricing_interest_clicked", { source: "feedback", wouldPay: payload.would_pay });
+    }
+    render();
+  }
+
+  function persistFeedbackTextFromDom() {
+    const mostUseful = shadow.getElementById("rc-feedback-most-useful");
+    const wrongMissing = shadow.getElementById("rc-feedback-wrong");
+    if (mostUseful) state.validation.mostUseful = mostUseful.value || "";
+    if (wrongMissing) state.validation.wrongVagueMissing = wrongMissing.value || "";
+  }
+
+  function buildValidationPayload() {
+    const result = state.result || {};
+    const meta = result.roleCheckMeta || {};
+    return {
+      scan_result_id: meta.scanResultId || "",
+      scan_type: state.resultScanType || state.scanType,
+      job_title: state.currentJob?.title || "",
+      company: state.currentJob?.company || "",
+      verdict: decisionVerdict(result),
+      decision_before: state.validation.decisionBefore,
+      decision_after: state.validation.decisionAfter,
+      usefulness_score: state.validation.usefulnessScore,
+      trust_score: state.validation.trustScore,
+      most_useful: state.validation.mostUseful,
+      wrong_vague_missing: state.validation.wrongVagueMissing,
+      scan_another: state.validation.scanAnother,
+      would_pay: state.validation.wouldPay,
+      used_chatgpt: state.validation.usedChatgpt,
+      chatgpt_comparison: state.validation.chatgptComparison,
+      estimated_minutes_saved: estimatedMinutesFromRange(estimatedTimeSaved(result).range)
+    };
+  }
+
+  app.addEventListener("pointerdown", startPanelDrag);
+
+  function startPanelDrag(event) {
+    const header = event.target.closest(".rc-panel-head");
+    if (!header || event.target.closest("button")) return;
+
+    const panel = event.target.closest(".rc-panel");
+    if (!panel) return;
+
+    event.preventDefault();
+    const hostRect = getPanelDragBounds();
+    const panelRect = panel.getBoundingClientRect();
+    const drag = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: panelRect.left - hostRect.left,
+      originTop: panelRect.top - hostRect.top,
+      panelWidth: panelRect.width,
+      panelHeight: panelRect.height,
+      hostRect
+    };
+
+    panel.classList.add("rc-panel-dragging");
+    window.addEventListener("pointermove", onPanelDragMove);
+    window.addEventListener("pointerup", stopPanelDrag);
+    window.addEventListener("pointercancel", stopPanelDrag);
+
+    function onPanelDragMove(moveEvent) {
+      moveEvent.preventDefault();
+      const nextLeft = drag.originLeft + moveEvent.clientX - drag.startX;
+      const nextTop = drag.originTop + moveEvent.clientY - drag.startY;
+      state.panelPosition = {
+        left: clampPanelPosition(nextLeft, 8, drag.hostRect.width - drag.panelWidth - 8),
+        top: clampPanelPosition(nextTop, 8, drag.hostRect.height - drag.panelHeight - 8)
+      };
+      applyPanelPosition(panel);
+    }
+
+    function stopPanelDrag() {
+      panel.classList.remove("rc-panel-dragging");
+      window.removeEventListener("pointermove", onPanelDragMove);
+      window.removeEventListener("pointerup", stopPanelDrag);
+      window.removeEventListener("pointercancel", stopPanelDrag);
+    }
+  }
+
+  function openUpgradePage(path) {
+    trackRoleCheckEvent("pricing_interest_clicked", { source: "upgrade_cta", path });
+    const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
+    const targetUrl = backendUrl
+      ? `${backendUrl}${path === "/pricing" ? "/site/pricing.html" : path}`
+      : path;
+    window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function panelPositionStyle() {
+    if (!state.panelPosition) return "";
+    return `left:${state.panelPosition.left}px; top:${state.panelPosition.top}px; right:auto; bottom:auto;`;
+  }
+
+  function applyPanelPosition(panel) {
+    if (!state.panelPosition) return;
+    panel.style.left = `${state.panelPosition.left}px`;
+    panel.style.top = `${state.panelPosition.top}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+  }
+
+  function getPanelDragBounds() {
+    if (host.classList.contains("rolecheck-preview-host")) {
+      const rect = host.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+    return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+  }
+
+  function clampPanelPosition(value, min, max) {
+    const safeMax = Math.max(min, max);
+    return Math.max(min, Math.min(safeMax, Math.round(value)));
+  }
+
+  function hasChromeRuntime() {
+    return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+  }
+
+  function sendMessage(message) {
+    if (hasChromeRuntime()) {
+      return chrome.runtime.sendMessage(message);
+    }
+    return previewMessage(message);
+  }
+
+  async function previewMessage(message) {
+    const key = "rolecheck_preview_state";
+    const saved = JSON.parse(localStorage.getItem(key) || "{}");
+    const credits = { remaining: "∞", totalUsed: 0, lastReset: Date.now(), plan: "preview" };
+    const profile = saved.profile || { ...Shared.DEFAULT_PROFILE, cvText: "Senior frontend engineer with React, TypeScript, testing, accessibility, and product experience." };
+    const cache = saved.cache || {};
+    const feedback = Array.isArray(saved.feedback) ? saved.feedback : [];
+
+    if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits };
+    if (message.type === "SCAN_JOB") {
+      const hash = Shared.computeJobHash(message.job);
+      const cacheKey = `${hash}:${message.scanType}`;
+      const isRescan = isRecentPreviewCacheEntry(cache[cacheKey], message.scanType);
+      const result = isRescan ? cache[cacheKey].result : Shared.createMockAnalysis(message.job, profile, message.scanType);
+      cache[cacheKey] = { result, scanType: message.scanType, cachedAt: Date.now() };
+      localStorage.setItem(key, JSON.stringify({ profile, cache, feedback }));
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      return { ok: true, result, credits, cost: 0, isRescan, elapsedMs: 1900, previewMode: true };
+    }
+    if (message.type === "SUBMIT_SCAN_FEEDBACK") {
+      feedback.unshift({
+        ...(message.feedback || {}),
+        id: `preview-${Date.now()}`,
+        created_at: new Date().toISOString()
+      });
+      localStorage.setItem(key, JSON.stringify({ profile, cache, feedback: feedback.slice(0, 100) }));
+      return { ok: true, feedback_id: feedback[0].id, preview: true };
+    }
+    return { ok: false, error: "Preview message not implemented." };
+  }
+
+  function shortJobLine(job) {
+    return `${job.title} · ${job.company}`;
+  }
+
+  function normalizeScanType(scanType) {
+    const cleanType = String(scanType || "full").toLowerCase();
+    if (cleanType === "full_cv") return "full";
+    if (["quick", "full", "deep"].includes(cleanType)) return cleanType;
+    return "full";
+  }
+
+  function verdictLabel(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
+    }[verdict] || "Maybe";
+  }
+
+  function decisionVerdict(result) {
+    return Shared.getDecisionVerdict(result);
+  }
+
+  function decisionLabel(result) {
+    return Shared.getDecisionLabel(decisionVerdict(result));
+  }
+
+  function estimatedTimeSaved(result) {
+    return result?.estimatedTimeSaved || Shared.getEstimatedTimeSaved(decisionVerdict(result));
+  }
+
+  function estimatedMinutesFromRange(range) {
+    const numbers = String(range || "").match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
+    if (!numbers.length) return 0;
+    return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
+  }
+
+  function timeWorthiness(verdict) {
+    return Shared.getTimeWorthiness(verdict);
+  }
+
+  function confidenceLevel(result) {
+    return Shared.getConfidenceLevel(result, state.currentJob);
+  }
+
+  function recommendedNextStep(result) {
+    if (Shared.getRecommendedNextStep) return Shared.getRecommendedNextStep(result, decisionVerdict(result));
+    const verdict = decisionVerdict(result);
+    if (verdict === "apply") return "Apply now, but tailor your first evidence to this role.";
+    if (verdict === "skip") return "Skip this role unless new information fixes the blocker.";
+    return "Clarify the blocker before starting the full application.";
+  }
+
+  function legacyVerdictLabel(verdict) {
+    return {
+      apply: "Apply",
+      maybe: "Maybe",
+      skip: "Skip",
+      high_risk: "Skip"
+    }[verdict] || "Review";
+  }
+
+  function beforeDecisionLabel(value) {
+    return {
+      yes: "Yes, I would apply",
+      maybe: "Maybe",
+      no: "No, I would skip"
+    }[value] || "";
+  }
+
+  function decisionChanged(before, after) {
+    const mappedBefore = {
+      yes: "apply",
+      maybe: "maybe",
+      no: "skip"
+    }[before] || "";
+    return Boolean(mappedBefore && after && mappedBefore !== after);
+  }
+
+  function scoreColor(value) {
+    if (value >= 78) return "#54b883";
+    if (value >= 55) return "#f4c64f";
+    return "#ef6b6b";
+  }
+
+  function capitalize(value) {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  }
+
+  function escapeHtml(value) {
+    return String(value || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function isRecentPreviewCacheEntry(entry, scanType) {
+    if (!entry || entry.scanType !== scanType) return false;
+    const cachedAt = Number(entry.cachedAt || 0);
+    return Number.isFinite(cachedAt) && cachedAt > 0 && Date.now() - cachedAt < 30 * 24 * 60 * 60 * 1000;
+  }
+
+  function debounce(fn, delay) {
+    let timeout = null;
+    return (...args) => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => fn(...args), delay);
+    };
+  }
+
+  function trackRoleCheckEvent(name, detail = {}) {
+    if (!name) return;
+    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+      detail: { name, detail, created_at: new Date().toISOString() }
+    }));
+  }
+
+  function getOverlayCss() {
+    return `
+      :host { all: initial; }
+      * { box-sizing: border-box; }
+      .rc-root { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #172033; letter-spacing: 0; }
+      .rc-pill { pointer-events: auto; position: fixed; right: 18px; bottom: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px; border: 1px solid rgba(255,255,255,.14); border-radius: 999px; background: #111827; color: #fff; font: 700 13px/1 Inter, system-ui, sans-serif; box-shadow: 0 16px 40px rgba(15,23,42,.22); cursor: pointer; z-index: 2147483647; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; animation: rc-soft-pop .22s ease both; }
+      .rc-pill:hover { transform: translateY(-1px); box-shadow: 0 20px 46px rgba(15,23,42,.26); }
+      .rc-pill:active { transform: translateY(1px) scale(.99); }
+      .rc-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
+      .rc-dot-job_detected { background: #3b82f6; }
+      .rc-dot-scanning { background: #f59e0b; animation: rc-spin 1s linear infinite; }
+      .rc-dot-score_ready { background: #22c55e; }
+      .rc-dot-error { background: #ef4444; }
+      .rc-pill-score { display: inline-flex; min-width: 28px; min-height: 24px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111827; padding: 0 7px; }
+      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 430px; max-width: calc(100vw - 36px); height: min(650px, calc(100vh - 104px)); background: #fff; border: 1px solid #dce6f1; border-radius: 16px; box-shadow: 0 28px 70px rgba(15,23,42,.22); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; animation: rc-overlay-in .22s ease both; transition: box-shadow .18s ease, border-color .18s ease, opacity .18s ease; }
+      .rc-panel-expanded { right: 20px; bottom: 20px; width: min(720px, calc(100vw - 40px)); height: min(800px, calc(100vh - 40px)); }
+      .rc-panel-head { min-height: 74px; flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, auto) auto; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.97); cursor: grab; user-select: none; touch-action: none; }
+      .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
+      .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
+      .rc-brand > div { min-width: 0; }
+      .rc-shield { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; background: #111827; color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 10px 22px rgba(15,23,42,.16); }
+      .rc-title { font-size: 14px; font-weight: 900; color: #172033; }
+      .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
+      .rc-head-status { min-width: 0; max-width: 160px; border: 1px solid #dde6f0; border-radius: 999px; background: #f8fafc; color: #475569; padding: 6px 10px; line-height: 1.15; cursor: default; }
+      .rc-head-status span, .rc-head-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rc-head-status span { color: #172033; font-size: 11px; font-weight: 900; }
+      .rc-head-status small { margin-top: 1px; color: #64748b; font-size: 10px; font-weight: 700; }
+      .rc-head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
+      .rc-size-btn { min-height: 30px; border: 1px solid #dce3ec; border-radius: 999px; background: #fff; color: #526176; padding: 0 10px; font-size: 11px; font-weight: 900; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, color .16s ease; }
+      .rc-size-btn:hover { border-color: #111827; color: #111827; }
+      .rc-size-btn:active, .rc-icon-btn:active, .rc-primary:active, .rc-secondary-action:active { transform: translateY(1px) scale(.99); }
+      .rc-icon-btn { width: 28px; height: 28px; border: 0; background: transparent; color: #91a0b5; cursor: pointer; font-size: 18px; }
+      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 18px 16px 20px; scrollbar-gutter: stable; background: linear-gradient(180deg, #fff 0, #fbfcfe 100%); }
+      .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; animation: rc-fade-up .22s ease both; }
+      .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
+      .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
+      .rc-outline-shield { width: 42px; height: 42px; border: 2px solid #e8edf4; border-radius: 14px; display: grid; place-items: center; color: #c0cad7; font-weight: 900; }
+      .rc-spinner { width: 36px; height: 36px; border: 3px solid #dbe3ed; border-top-color: #111827; border-radius: 50%; animation: rc-spin 1s linear infinite; }
+      .rc-loading-state { min-height: 330px; }
+      .rc-loading-steps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+      .rc-loading-steps span { border: 1px solid #dce6f1; border-radius: 999px; background: #fff; padding: 6px 8px; color: #526176; font-size: 11px; font-weight: 800; animation: rc-soft-pop .42s ease both; }
+      .rc-loading-steps span:nth-child(2) { animation-delay: .08s; }
+      .rc-loading-steps span:nth-child(3) { animation-delay: .16s; }
+      .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 14px; padding: 16px; margin-bottom: 14px; border: 1px solid #e6edf5; box-shadow: 0 10px 24px rgba(15,23,42,.05); }
+      .rc-verdict > div { min-width: 0; }
+      .rc-verdict h2 { margin: 3px 0 0; color: #111827; font-size: 30px; line-height: 1; letter-spacing: 0; }
+      .rc-verdict p { margin: 7px 0 0; font-size: 12px; line-height: 1.48; color: #526176; overflow-wrap: anywhere; }
+      .rc-verdict strong { flex: 0 0 auto; font-size: 30px; line-height: 1; color: #111827; }
+      .rc-verdict small { display: block; margin-top: 8px; font-size: 11px; font-weight: 800; color: #66758a; }
+      .rc-verdict strong small { display: inline; margin-top: 0; font-size: 12px; color: #8b98aa; }
+      .rc-verdict-score { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 68px; border: 1px solid rgba(15,23,42,.08); border-radius: 12px; background: rgba(255,255,255,.62); padding: 9px 10px; font-size: 22px !important; }
+      .rc-verdict-score span { color: #64748b; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-verdict-score small { font-size: 10px !important; color: #8b98aa; }
+      .rc-verdict-kicker { font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: 0; color: #172033; }
+      .rc-verdict-apply { background: #effdf5; border-color: #b9efd1; }
+      .rc-verdict-maybe { background: #fff9e8; border-color: #f7dc82; }
+      .rc-verdict-skip, .rc-verdict-high_risk { background: #fff1f1; border-color: #f5b4b4; }
+      .rc-cache-note { margin: -2px 0 12px; padding: 10px 11px; border: 1px solid #c7e7d2; border-radius: 12px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; animation: rc-fade-up .22s ease both; }
+      .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
+      .rc-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 999px; background: #eef3f8; }
+      .rc-tabs button { border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+      .rc-tabs button:active { transform: scale(.99); }
+      .rc-tabs button.active { color: #111827; background: #fff; box-shadow: 0 6px 14px rgba(15,23,42,.08); }
+      .rc-section { animation: rc-fade-up .24s ease both; }
+      .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
+      .rc-value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+      .rc-value-grid article, .rc-fit-grid article { min-width: 0; border: 1px solid #e5ebf3; border-radius: 12px; background: #fff; padding: 10px; box-shadow: 0 5px 14px rgba(15,23,42,.03); }
+      .rc-value-grid span, .rc-fit-grid span { display: block; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
+      .rc-value-grid strong, .rc-fit-grid strong { display: block; margin-top: 4px; color: #172033; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+      .rc-value-grid small, .rc-fit-grid small { display: block; margin-top: 5px; color: #64748b; font-size: 11px; line-height: 1.35; }
+      .rc-next-step { margin: 0 0 12px; border: 1px solid #d8e7ff; border-radius: 12px; background: #f4f8ff; padding: 11px; }
+      .rc-next-step strong { display: block; color: #172033; font-size: 12px; margin-bottom: 5px; }
+      .rc-next-step p { margin: 0; color: #405066; font-size: 12px; line-height: 1.45; }
+      .rc-blocker-card { border-color: #fde68a; background: #fffaf0; }
+      .rc-blocker-card p { margin: 0; color: #614700; font-size: 12px; line-height: 1.45; }
+      .rc-fit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 14px; }
+      .rc-score-row { display: grid; grid-template-columns: minmax(94px, 112px) minmax(0, 1fr) 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
+      .rc-score-row span { min-width: 0; overflow-wrap: anywhere; }
+      .rc-bar { height: 6px; background: #edf1f6; border-radius: 999px; overflow: hidden; }
+      .rc-bar i { display: block; height: 100%; border-radius: inherit; }
+      .rc-score-row strong { text-align: right; color: #172033; }
+      .rc-positive { margin-top: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
+      .rc-positive h3 { width: 100%; margin-bottom: 2px; }
+      .rc-positive span, .rc-tags span { padding: 5px 8px; border-radius: 999px; background: #e9f8f0; color: #197647; font-size: 11px; font-weight: 700; }
+      .rc-mini-card { margin: 13px 0 4px; padding: 10px; border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; }
+      .rc-mini-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-mini-card ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-flag { padding: 12px; border-radius: 12px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+      .rc-flag:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(15,23,42,.06); }
+      .rc-flag strong { display: block; color: #172033; font-size: 13px; margin-bottom: 4px; }
+      .rc-flag p { margin: 0 0 7px; color: #526176; font-size: 12px; line-height: 1.45; }
+      .rc-flag span { color: #8996a8; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+      .rc-flag-high { border-color: #fecaca; background: #fff5f5; }
+      .rc-flag-medium { border-color: #fde68a; background: #fffaf0; }
+      .rc-good { padding: 11px; border-radius: 10px; background: #effdf5; color: #197647; font-size: 12px; font-weight: 700; }
+      .rc-list { margin: 0; padding-left: 18px; color: #526176; font-size: 12px; line-height: 1.6; }
+      .rc-note { margin: 0 0 8px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+      .rc-tier-extra { display: grid; gap: 9px; margin: 13px 0 14px; }
+      .rc-tier-extra article { border: 1px solid #e5ebf3; border-radius: 10px; background: #fbfcfe; padding: 10px; }
+      .rc-tier-extra strong { display: block; color: #172033; font-size: 12px; margin-bottom: 5px; }
+      .rc-tier-extra p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
+      .rc-tier-extra span { display: block; margin-top: 6px; color: #8b98aa; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+      .rc-tier-extra ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-deep-dive { display: grid; gap: 9px; margin: 12px 0 14px; }
+      .rc-deep-dive article { border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; padding: 10px; }
+      .rc-deep-dive strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-deep-dive ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-deep-dive p { margin: 5px 0 0; color: #526176; font-size: 12px; line-height: 1.45; }
+      .rc-validation-card { margin: 0 0 11px; padding: 11px; border: 1px solid #dbeafe; border-radius: 12px; background: #f7fbff; color: #172033; animation: rc-fade-up .22s ease both; }
+      .rc-validation-card.is-complete { border-color: #c7e7d2; background: #f3fcf7; }
+      .rc-validation-card strong { display: block; margin-bottom: 8px; color: #172033; font-size: 12px; line-height: 1.35; }
+      .rc-validation-card p { margin: 8px 0 0; color: #64748b; font-size: 11px; line-height: 1.4; }
+      .rc-feedback-card { margin: 14px 0; background: #fff; border-color: #e5ebf3; }
+      .rc-choice-row { display: flex; flex-wrap: wrap; gap: 7px; }
+      .rc-choice-row-wide .rc-choice { flex: 1 1 110px; }
+      .rc-choice-row-small .rc-choice { flex: 1 1 auto; min-height: 30px; padding: 0 8px; font-size: 10px; }
+      .rc-choice { min-height: 34px; border: 1px solid #dce6f1; border-radius: 999px; background: #fff; color: #526176; padding: 0 11px; font-size: 11px; font-weight: 900; cursor: pointer; transition: transform .16s ease, border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease; }
+      .rc-choice:hover:not(:disabled) { transform: translateY(-1px); border-color: #111827; color: #111827; box-shadow: 0 7px 16px rgba(15,23,42,.06); }
+      .rc-choice.active { background: #111827; border-color: #111827; color: #fff; }
+      .rc-feedback-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+      .rc-feedback-picker { min-width: 0; border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; padding: 9px; }
+      .rc-feedback-picker > span, .rc-feedback-field span { display: block; margin-bottom: 7px; color: #64748b; font-size: 10px; font-weight: 900; text-transform: uppercase; }
+      .rc-score-picks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+      .rc-score-picks button { min-height: 25px; border: 1px solid #dce6f1; border-radius: 7px; background: #fff; color: #526176; font-size: 10px; font-weight: 900; cursor: pointer; transition: background-color .16s ease, color .16s ease, border-color .16s ease; }
+      .rc-score-picks button.active { background: #111827; border-color: #111827; color: #fff; }
+      .rc-feedback-field { display: block; margin-top: 10px; }
+      .rc-feedback-field textarea { width: 100%; resize: vertical; min-height: 54px; border: 1px solid #dce6f1; border-radius: 10px; background: #fff; color: #172033; padding: 9px; font: 12px/1.45 Inter, system-ui, sans-serif; outline: none; }
+      .rc-feedback-field textarea:focus { border-color: #111827; box-shadow: 0 0 0 3px rgba(17,24,39,.08); }
+      .rc-feedback-submit { margin-top: 11px; }
+      .rc-feedback-status { margin: 8px 0 0; color: #197647; font-size: 11px; font-weight: 800; }
+      .rc-feedback-status.error { color: #991b1b; }
+      .rc-alert { border: 1px solid #fecaca; background: #fff5f5; border-radius: 14px; padding: 13px; color: #991b1b; font-size: 12px; line-height: 1.45; }
+      .rc-alert p { margin: 6px 0 0; color: #7f1d1d; }
+      .rc-secondary-action { margin-top: 10px; min-height: 32px; border: 1px solid #fecaca; border-radius: 7px; background: #fff; color: #991b1b; padding: 0 11px; font-weight: 900; cursor: pointer; }
+      .rc-secondary-action:hover { border-color: #991b1b; }
+      .rc-scan-controls { position: sticky; bottom: 0; z-index: 2; margin: 18px -16px -20px; padding: 14px 16px 16px; border-top: 1px solid #edf2f7; background: linear-gradient(180deg, rgba(255,255,255,.78), #fff 24%); backdrop-filter: blur(10px); }
+      .rc-limit-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-bottom: 9px; border: 1px solid #fecaca; border-radius: 9px; background: #fff5f5; color: #991b1b; font-size: 12px; }
+      .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 9px; }
+      .rc-scan-types button { min-width: 0; border: 1px solid #dce3ec; background: #fff; border-radius: 10px; padding: 10px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; transition: transform .16s ease, border-color .16s ease, background-color .16s ease, color .16s ease, box-shadow .16s ease; }
+      .rc-scan-types button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(15,23,42,.06); }
+      .rc-scan-types button.active { background: #111827; border-color: #111827; color: #fff; }
+      .rc-scan-types button:disabled, .rc-primary:disabled { opacity: .5; cursor: not-allowed; }
+      .rc-scan-types span { max-width: 100%; font-size: 12px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rc-scan-types small { font-size: 10px; opacity: .78; }
+      .rc-primary { width: 100%; min-height: 42px; border: 0; border-radius: 11px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease; }
+      .rc-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(15,23,42,.13); }
+      .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
+      :host(.rolecheck-preview-host) { display: block; }
+      :host(.rolecheck-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
+      :host(.rolecheck-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
+      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 430px; max-width: min(430px, calc(100% - 36px)); height: min(620px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 16px; box-shadow: 0 20px 52px rgba(15,23,42,.18); z-index: 3; }
+      :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(650px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
+      @keyframes rc-overlay-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+      @keyframes rc-fade-up { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+      @keyframes rc-soft-pop { from { opacity: 0; transform: translateY(4px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
+      @keyframes rc-spin { to { transform: rotate(360deg); } }
+      @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
+      @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
+    `;
+  }
+})();
