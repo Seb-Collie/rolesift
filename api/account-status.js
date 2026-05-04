@@ -36,6 +36,8 @@ async function handleAccountStatus(req, res) {
 	      credits_remaining: allowance.creditsRemaining,
 	      weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
 	      credit_allowance: allowance.creditsAllowed,
+	      base_credit_allowance: allowance.baseCreditsAllowed,
+	      testing_credit_grant: allowance.testCreditGrant || 0,
 	      credit_window: allowance.creditWindow,
 	      lifetime_credits_remaining_if_applicable: allowance.creditWindow === "lifetime" ? allowance.creditsRemaining : null,
 	      email_confirmed: allowance.emailConfirmed,

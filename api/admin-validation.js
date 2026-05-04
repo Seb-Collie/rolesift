@@ -4,6 +4,11 @@ const {
 } = require("./supabase-auth");
 
 const MAX_ROWS = 2000;
+const DEFAULT_ADMIN_EMAILS = ["sebcolliedog@gmail.com"];
+const ADMIN_TEST_CREDIT_EMAIL = "sebcolliedog@gmail.com";
+const ADMIN_TEST_CREDIT_AMOUNT = 1000;
+const ADMIN_TEST_CREDIT_EVENT = "admin_test_credit_grant";
+const ADMIN_TEST_CREDIT_SOURCE = "admin_test";
 
 async function handleAdminValidation(req, res) {
   setCorsHeaders(req, res);
@@ -39,6 +44,73 @@ async function handleAdminValidation(req, res) {
       ok: false,
       error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : statusCode === 503 ? "ADMIN_BACKEND_NOT_CONFIGURED" : "ADMIN_VALIDATION_ERROR",
       message: statusCode === 401 ? "Log in before opening the admin validation dashboard." : "Could not load admin validation data."
+    });
+  }
+}
+
+async function handleAdminGrantTestCredits(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "POST") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const user = await requireSupabaseUser(req);
+    const admin = await getAdminAuthorization(user);
+    if (!admin.allowed) {
+      sendJson(res, 403, {
+        ok: false,
+        error: "NOT_AUTHORISED",
+        message: admin.reason || "Only an admin can grant test credits."
+      });
+      return;
+    }
+
+    const target = await resolveAdminTestCreditTarget(user);
+    if (!target?.user_id) {
+      sendJson(res, 404, {
+        ok: false,
+        error: "ADMIN_TEST_USER_NOT_FOUND",
+        message: "Could not find the configured admin test account profile."
+      });
+      return;
+    }
+
+    const existingGrant = await findExistingAdminTestGrant(target.user_id);
+    if (existingGrant) {
+      sendJson(res, 200, {
+        ok: true,
+        already_granted: true,
+        credits_granted: Number(existingGrant.credits_delta || ADMIN_TEST_CREDIT_AMOUNT),
+        target_user_id: target.user_id,
+        message: "Admin testing credits were already granted for this account."
+      });
+      return;
+    }
+
+    const grant = await insertAdminTestCreditGrant(target.user_id);
+    sendJson(res, 200, {
+      ok: true,
+      already_granted: false,
+      credits_granted: ADMIN_TEST_CREDIT_AMOUNT,
+      credit_event_id: grant?.id || null,
+      target_user_id: target.user_id,
+      message: "Admin testing credits granted."
+    });
+  } catch (error) {
+    const statusCode = error.statusCode === 401 ? 401 : error.statusCode === 503 ? 503 : 500;
+    sendJson(res, statusCode, {
+      ok: false,
+      error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : statusCode === 503 ? "ADMIN_BACKEND_NOT_CONFIGURED" : "ADMIN_TEST_CREDIT_GRANT_ERROR",
+      message: statusCode === 401 ? "Log in before granting admin test credits." : "Could not grant admin test credits."
     });
   }
 }
@@ -293,6 +365,46 @@ async function readProfiles() {
   }
 }
 
+async function resolveAdminTestCreditTarget(user) {
+  if (cleanEmail(user.email) === ADMIN_TEST_CREDIT_EMAIL) {
+    return { user_id: user.id, email: ADMIN_TEST_CREDIT_EMAIL };
+  }
+
+  const rows = await supabaseServiceRest(
+    `profiles?email=eq.${encodeValue(ADMIN_TEST_CREDIT_EMAIL)}&select=user_id,email&limit=1`
+  ).catch((error) => {
+    if (isMissingColumnOrTable(error)) return [];
+    throw error;
+  });
+  return rows[0] || null;
+}
+
+async function findExistingAdminTestGrant(userId) {
+  const rows = await supabaseServiceRest(
+    `scan_credit_events?user_id=eq.${encodeValue(userId)}&event_type=eq.${ADMIN_TEST_CREDIT_EVENT}&source=eq.${ADMIN_TEST_CREDIT_SOURCE}&select=id,credits_delta,created_at&limit=1`
+  ).catch((error) => {
+    if (isMissingColumnOrTable(error)) return [];
+    throw error;
+  });
+  return rows[0] || null;
+}
+
+async function insertAdminTestCreditGrant(userId) {
+  const rows = await supabaseServiceRest("scan_credit_events", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      user_id: userId,
+      event_type: ADMIN_TEST_CREDIT_EVENT,
+      scan_type: null,
+      credits_delta: ADMIN_TEST_CREDIT_AMOUNT,
+      scan_result_id: null,
+      source: ADMIN_TEST_CREDIT_SOURCE
+    }
+  });
+  return rows[0] || null;
+}
+
 async function readScanResults() {
   return supabaseServiceRest(
     `scan_results?select=id,user_id,scan_type,job_title,company,result_json,credits_charged,created_at,expires_at&order=created_at.desc&limit=${MAX_ROWS}`
@@ -342,10 +454,13 @@ async function supabaseServiceRest(path, options = {}) {
 }
 
 function adminEmailSet() {
-  return new Set(String(process.env.ADMIN_EMAILS || "")
+  return new Set([
+    ...DEFAULT_ADMIN_EMAILS,
+    ...String(process.env.ADMIN_EMAILS || "")
     .split(",")
     .map(cleanEmail)
-    .filter(Boolean));
+    .filter(Boolean)
+  ]);
 }
 
 function normalizeDecision(value) {
@@ -494,7 +609,7 @@ function setCorsHeaders(req, res) {
     res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
     res.setHeader("Vary", "Origin");
   }
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
@@ -520,6 +635,7 @@ function sendJson(res, statusCode, payload) {
 
 module.exports = {
   handleAdminValidation,
+  handleAdminGrantTestCredits,
   normalizeDecision,
   hasDecisionChanged,
   calculateValidationMetrics

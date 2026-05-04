@@ -868,6 +868,7 @@
         options: "../src/options/options.html",
         extensionOptions: "../site/extension-options.html",
         contact: "../site/contact-support.html",
+        privacy: "../site/privacy-policy.html",
         login: "../site/login.html",
         createAccount: "../site/create-account.html"
       };
@@ -887,6 +888,7 @@
         options: "options.html",
         extensionOptions: "../../site/extension-options.html",
         contact: "../../site/contact-support.html",
+        privacy: "../../site/privacy-policy.html",
         login: "../../site/login.html",
         createAccount: "../../site/create-account.html"
       };
@@ -905,6 +907,7 @@
       options: "../src/options/options.html",
       extensionOptions: "extension-options.html",
       contact: "contact-support.html",
+      privacy: "privacy-policy.html",
       login: "login.html",
       createAccount: "create-account.html"
     };
@@ -925,6 +928,7 @@
       options: "/src/options/options.html",
       extensionOptions: "/site/extension-options.html",
       contact: "/site/contact-support.html",
+      privacy: "/site/privacy-policy.html",
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
     };
@@ -1454,6 +1458,18 @@
       return;
     }
 
+    const adminSummary = await fetchAdminValidationSummary(token);
+    if (adminSummary?.ok) {
+      const account = await fetchAccountStatus(token);
+      renderAdminHomeDashboard(dashboard, {
+        session,
+        token,
+        adminSummary,
+        account
+      });
+      return;
+    }
+
     const summary = await fetchDashboardSummary(token);
     if (!summary?.ok) {
       dashboard.innerHTML = `
@@ -1554,6 +1570,150 @@
       </section>
     `;
     await initLogin();
+  }
+
+  function renderAdminHomeDashboard(dashboard, { session, token, adminSummary, account }) {
+    const routes = getNavRoutes();
+    const metrics = adminSummary.metrics || {};
+    const accountReady = account?.ok;
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Admin dashboard</span>
+          <h1>RoleCheck internal control room</h1>
+          <p>This account is authorised for internal MVP validation, testing credits, and operational checks. Student users still see the normal dashboard.</p>
+        </div>
+        <div class="admin-meta">
+          <span>Signed in as ${escapeHtml(session.email || "admin")}</span>
+          <span>Admin gate: ${escapeHtml(adminSummary.admin?.method || "server")}</span>
+        </div>
+      </section>
+
+      <section class="metric-grid">
+        ${dashboardMetric(metrics.total_scans ?? 0, "Tester scans")}
+        ${dashboardMetric(metrics.unique_testers ?? 0, "Unique testers")}
+        ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
+        ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
+        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
+        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_or_maybe_percentage), "Would pay/maybe")}
+        ${dashboardMetric(accountReady ? dashboardCreditsLabel({
+          credits_remaining: account.credits_remaining,
+          credit_allowance: account.credit_allowance
+        }) : "-- / --", "Admin credits")}
+        ${dashboardMetric(accountReady ? Number(account.testing_credit_grant || 0) : "--", "Testing credits granted")}
+      </section>
+
+      <section class="dashboard-grid">
+        <article class="dashboard-card wide">
+          <h2>Validation dashboard</h2>
+          <p>Review Apply / Maybe / Skip outcomes, before/after decision changes, trust/usefulness scores, willingness to pay, and recent tester comments.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="/admin/validation">Open validation dashboard</a>
+            <a class="button secondary light" href="${routes.dashboard}">Refresh admin dashboard</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Admin account credits</h2>
+          <div class="stack-list">
+            <div><span>Plan</span><b>${escapeHtml(formatPlanName(account?.plan))}</b></div>
+            <div><span>Credits</span><b>${escapeHtml(accountReady ? `${account.credits_remaining} / ${account.credit_allowance}` : "-- / --")}</b></div>
+            <div><span>Testing grant</span><b>${escapeHtml(accountReady ? Number(account.testing_credit_grant || 0) : "--")}</b></div>
+            <div><span>Ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
+          </div>
+          <div class="hero-actions">
+            <button class="button primary dark" type="button" data-admin-grant-test-credits>Grant 1000 test credits</button>
+          </div>
+          <p id="adminCreditGrantStatus" class="status-line" aria-live="polite"></p>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Scan and credit system</h2>
+          <div class="stack-list">
+            <div><span>Credit ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
+            <div><span>Allowed scan types</span><b>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</b></div>
+            <div><span>Email status</span><b>${escapeHtml(account?.email_confirmed ? "Confirmed" : "Needs confirmation")}</b></div>
+            <div><span>Deep scans</span><b>${escapeHtml(deepScanStatusLabel(account))}</b></div>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Stripe and webhook checks</h2>
+          <ul class="insight-list">
+            <li>Verify checkout blocks logged-out, same-plan, and lower-plan requests.</li>
+            <li>Verify webhooks update subscriptions and profile plan fallback.</li>
+            <li>Verify account-status reflects paid plan credits after payment.</li>
+          </ul>
+          <div class="hero-actions">
+            <a class="button secondary light" href="${routes.pricing}">Open pricing</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Supabase readiness</h2>
+          <ul class="insight-list">
+            <li>profiles and subscriptions RLS enabled.</li>
+            <li>scan_results cache migration applied.</li>
+            <li>scan_credit_events ledger migration applied.</li>
+            <li>scan_validation_events feedback migration applied.</li>
+          </ul>
+        </article>
+
+        <article class="dashboard-card">
+          <h2>Privacy and safety links</h2>
+          <div class="guide-links">
+            <a href="${routes.privacy}">Privacy</a>
+            <a href="${routes.trust}">Trust & Security</a>
+            <a href="${routes.contact}">Contact</a>
+            <a href="${routes.settings}">Settings</a>
+          </div>
+        </article>
+
+        <article class="dashboard-card wide">
+          <h2>Recent validation feedback</h2>
+          ${renderAdminFeedbackList(adminSummary.recent_feedback || [])}
+        </article>
+      </section>
+    `;
+    bindAdminHomeControls(token);
+  }
+
+  function bindAdminHomeControls(token) {
+    const button = document.querySelector("[data-admin-grant-test-credits]");
+    if (!button) return;
+    button.addEventListener("click", async () => {
+      const status = document.getElementById("adminCreditGrantStatus");
+      button.disabled = true;
+      if (status) {
+        status.textContent = "Granting testing credits...";
+        status.classList.remove("success", "error");
+      }
+      try {
+        const response = await fetch("/api/admin/grant-test-credits", {
+          method: "POST",
+          headers: {
+            "Accept": "application/json",
+            "Authorization": `Bearer ${token}`
+          }
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.ok) {
+          throw new Error(payload.message || "Could not grant testing credits.");
+        }
+        if (status) {
+          status.textContent = payload.already_granted
+            ? "Testing credits were already granted for this account."
+            : "1000 testing credits granted. Refresh account status to see the updated balance.";
+          status.classList.add("success");
+        }
+      } catch (error) {
+        if (status) {
+          status.textContent = error.message || "Could not grant testing credits.";
+          status.classList.add("error");
+        }
+        button.disabled = false;
+      }
+    });
   }
 
   async function renderAdminValidationDashboard() {

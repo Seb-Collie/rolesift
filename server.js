@@ -7,7 +7,7 @@ loadEnvLocal();
 
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
-const { handleAdminValidation } = require("./api/admin-validation");
+const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/admin-validation");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
 const { handleDashboardSummary, handleScanHistory } = require("./api/dashboard-data");
@@ -50,6 +50,11 @@ async function handleRequest(req, res) {
 
   if (url.pathname === "/api/admin/validation-summary") {
     await handleAdminValidation(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/admin/grant-test-credits") {
+    await handleAdminGrantTestCredits(req, res);
     return;
   }
 

@@ -141,12 +141,23 @@ The page itself is static, but all tester metrics come from `GET /api/admin/vali
 - `SUPABASE_SERVICE_ROLE_KEY` configured only in the backend environment;
 - the `scan_results` and `scan_validation_events` migrations applied for useful scan/feedback data.
 
-Admin authorization currently supports two safe server-side gates:
+Admin authorization currently supports these safe server-side gates:
 
-1. `ADMIN_EMAILS` allowlist, for example `ADMIN_EMAILS=admin@example.com,founder@example.com`.
-2. Optional `profiles.role = 'admin'` if you later add and protect a `role` column. The bundled base migrations do not create this column, so `ADMIN_EMAILS` is the practical MVP gate.
+1. Built-in bootstrap admin: `sebcolliedog@gmail.com`.
+2. `ADMIN_EMAILS` allowlist, for example `ADMIN_EMAILS=sebcolliedog@gmail.com,admin@example.com`.
+3. Optional `profiles.role = 'admin'` if you later add and protect a `role` column. The bundled base migrations do not create this column, so the bootstrap email plus `ADMIN_EMAILS` are the practical MVP gates.
 
 The dashboard shows total scans, completed scans, unique testers, verdict distribution, decision-change percentage, usefulness/trust averages, willingness-to-pay metrics, repeat-scan intent, estimated hours saved, recent scan outcomes, and recent tester comments. It also includes an admin-only CSV export of non-sensitive validation fields.
+
+When an authorised admin opens `site/dashboard.html`, the student dashboard is replaced by an internal admin dashboard shell with links to `/admin/validation`, account/credit status, scan/credit checks, Stripe/webhook checklist notes, Supabase migration reminders, and privacy/security links. Normal authenticated users still see the student dashboard.
+
+To grant the bootstrap admin account 1000 one-time testing credits through the server-side credit ledger:
+
+```bash
+npm run grant:admin-test-credits
+```
+
+The script reads server env vars locally, resolves `sebcolliedog@gmail.com` from `public.profiles`, and inserts one `scan_credit_events` row with `event_type = 'admin_test_credit_grant'`, `source = 'admin_test'`, and `credits_delta = 1000` if it does not already exist. It does not print secrets and is idempotent. The same grant can also be triggered from the admin dashboard button, which calls the server-only `POST /api/admin/grant-test-credits` endpoint.
 
 Privacy guardrails:
 
@@ -462,7 +473,7 @@ OPENAI_TIMEOUT_MS=45000
 OPENAI_TIMEOUT_QUICK_MS=20000
 OPENAI_TIMEOUT_FULL_MS=35000
 OPENAI_TIMEOUT_DEEP_MS=50000
-ADMIN_EMAILS=admin@example.com
+ADMIN_EMAILS=sebcolliedog@gmail.com
 ```
 
 Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:

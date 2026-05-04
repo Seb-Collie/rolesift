@@ -93,6 +93,8 @@ async function getCreditUsageDetails(userId, plan, accessToken) {
 
   return {
     creditsUsed: await getLegacyCreditUsage(userId, normalizedPlan, accessToken),
+    creditsGranted: 0,
+    testCreditGrant: 0,
     source: "usage_events_legacy"
   };
 }
@@ -163,8 +165,11 @@ async function getCreditAllowance(userOrId, accessToken) {
     getDeepScanUsageDetails(userId, currentPlan, accessToken)
   ]);
   const creditsUsed = creditUsage.creditsUsed;
+  const creditsGranted = Number(creditUsage.creditsGranted || 0);
+  const testCreditGrant = Number(creditUsage.testCreditGrant || 0);
   const deepScansUsed = deepUsage.deepScansUsed;
-  const creditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
+  const baseCreditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
+  const creditsAllowed = baseCreditsAllowed === null ? null : baseCreditsAllowed + Math.max(0, creditsGranted);
   const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
   const scanRules = PLAN_SCAN_RULES[currentPlan];
   const deepScansAllowed = scanRules.deepScansAllowed;
@@ -176,6 +181,9 @@ async function getCreditAllowance(userOrId, accessToken) {
     emailConfirmed,
     creditsUsed,
     creditsAllowed,
+    baseCreditsAllowed,
+    creditsGranted,
+    testCreditGrant,
     creditsRemaining,
     creditWindow: PLAN_LIMITS[currentPlan].window,
     creditLedgerStatus: creditUsage.source,
@@ -312,7 +320,7 @@ async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalize
 
 async function getCreditLedgerUsage(userId, plan) {
   const normalizedPlan = normalizePlan(plan);
-  const query = new URLSearchParams({
+  const debitQuery = new URLSearchParams({
     user_id: `eq.${userId}`,
     event_type: "eq.scan_credit_debit",
     select: "credits_delta",
@@ -321,13 +329,26 @@ async function getCreditLedgerUsage(userId, plan) {
 
   if (PLAN_LIMITS[normalizedPlan].window === "week") {
     const { start, end } = getCurrentWeekWindow();
-    query.set("created_at", `gte.${start}`);
-    query.append("created_at", `lt.${end}`);
+    debitQuery.set("created_at", `gte.${start}`);
+    debitQuery.append("created_at", `lt.${end}`);
   }
 
-  const rows = await supabaseServiceRest(`scan_credit_events?${query.toString()}`);
+  const grantQuery = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    event_type: "eq.admin_test_credit_grant",
+    select: "credits_delta",
+    limit: "10000"
+  });
+
+  const [debitRows, grantRows] = await Promise.all([
+    supabaseServiceRest(`scan_credit_events?${debitQuery.toString()}`),
+    supabaseServiceRest(`scan_credit_events?${grantQuery.toString()}`)
+  ]);
+  const testCreditGrant = grantRows.reduce((sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)), 0);
   return {
-    creditsUsed: rows.reduce((sum, row) => sum + Math.max(0, -Number(row.credits_delta || 0)), 0),
+    creditsUsed: debitRows.reduce((sum, row) => sum + Math.max(0, -Number(row.credits_delta || 0)), 0),
+    creditsGranted: testCreditGrant,
+    testCreditGrant,
     source: "scan_credit_events"
   };
 }
