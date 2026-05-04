@@ -1029,30 +1029,30 @@
       .rc-dot-score_ready { background: #22c55e; }
       .rc-dot-error { background: #ef4444; }
       .rc-pill-score { display: inline-flex; min-width: 28px; min-height: 24px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111827; padding: 0 7px; }
-      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 408px; max-width: calc(100vw - 36px); height: min(610px, calc(100vh - 104px)); background: #fff; border: 1px solid #e1e8f0; border-radius: 8px; box-shadow: 0 22px 54px rgba(15,23,42,.2); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
-      .rc-panel-expanded { right: 20px; bottom: 20px; width: min(680px, calc(100vw - 40px)); height: min(760px, calc(100vh - 40px)); }
-      .rc-panel-head { min-height: 68px; flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(108px, auto) auto; align-items: center; gap: 10px; padding: 11px 12px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.96); cursor: grab; user-select: none; touch-action: none; }
+      .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 430px; max-width: calc(100vw - 36px); height: min(650px, calc(100vh - 104px)); background: #fff; border: 1px solid #dce6f1; border-radius: 16px; box-shadow: 0 28px 70px rgba(15,23,42,.22); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; }
+      .rc-panel-expanded { right: 20px; bottom: 20px; width: min(720px, calc(100vw - 40px)); height: min(800px, calc(100vh - 40px)); }
+      .rc-panel-head { min-height: 74px; flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, auto) auto; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #eef2f7; background: rgba(255,255,255,.97); cursor: grab; user-select: none; touch-action: none; }
       .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
       .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
       .rc-brand > div { min-width: 0; }
-      .rc-shield { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: #111827; color: #fff; font-size: 12px; font-weight: 800; }
-      .rc-title { font-size: 13px; font-weight: 800; color: #172033; }
+      .rc-shield { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 11px; background: #111827; color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 10px 22px rgba(15,23,42,.16); }
+      .rc-title { font-size: 14px; font-weight: 900; color: #172033; }
       .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #7a869a; margin-top: 2px; }
-      .rc-head-status { min-width: 0; max-width: 154px; border: 1px solid #dde6f0; border-radius: 999px; background: #f8fafc; color: #475569; padding: 5px 9px; line-height: 1.15; cursor: default; }
+      .rc-head-status { min-width: 0; max-width: 160px; border: 1px solid #dde6f0; border-radius: 999px; background: #f8fafc; color: #475569; padding: 6px 10px; line-height: 1.15; cursor: default; }
       .rc-head-status span, .rc-head-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .rc-head-status span { color: #172033; font-size: 11px; font-weight: 900; }
       .rc-head-status small { margin-top: 1px; color: #64748b; font-size: 10px; font-weight: 700; }
       .rc-head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
-      .rc-size-btn { min-height: 28px; border: 1px solid #dce3ec; border-radius: 999px; background: #fff; color: #526176; padding: 0 9px; font-size: 11px; font-weight: 900; cursor: pointer; }
+      .rc-size-btn { min-height: 30px; border: 1px solid #dce3ec; border-radius: 999px; background: #fff; color: #526176; padding: 0 10px; font-size: 11px; font-weight: 900; cursor: pointer; }
       .rc-size-btn:hover { border-color: #111827; color: #111827; }
       .rc-icon-btn { width: 28px; height: 28px; border: 0; background: transparent; color: #91a0b5; cursor: pointer; font-size: 18px; }
-      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 16px 14px 18px; scrollbar-gutter: stable; }
+      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 18px 16px 20px; scrollbar-gutter: stable; background: linear-gradient(180deg, #fff 0, #fbfcfe 100%); }
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
       .rc-outline-shield { width: 42px; height: 42px; border: 2px solid #e8edf4; border-radius: 14px; display: grid; place-items: center; color: #c0cad7; font-weight: 900; }
       .rc-spinner { width: 36px; height: 36px; border: 3px solid #dbe3ed; border-top-color: #111827; border-radius: 50%; animation: rc-spin 1s linear infinite; }
-      .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 12px; padding: 14px; margin-bottom: 13px; border: 1px solid #e6edf5; }
+      .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 14px; padding: 16px; margin-bottom: 14px; border: 1px solid #e6edf5; box-shadow: 0 10px 24px rgba(15,23,42,.05); }
       .rc-verdict > div { min-width: 0; }
       .rc-verdict p { margin: 5px 0 0; font-size: 12px; line-height: 1.48; color: #526176; overflow-wrap: anywhere; }
       .rc-verdict strong { flex: 0 0 auto; font-size: 30px; line-height: 1; color: #111827; }
@@ -1061,11 +1061,11 @@
       .rc-verdict-apply { background: #effdf5; border-color: #b9efd1; }
       .rc-verdict-maybe { background: #fff9e8; border-color: #f7dc82; }
       .rc-verdict-skip, .rc-verdict-high_risk { background: #fff1f1; border-color: #f5b4b4; }
-      .rc-cache-note { margin: -2px 0 11px; padding: 9px 10px; border: 1px solid #c7e7d2; border-radius: 9px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; }
+      .rc-cache-note { margin: -2px 0 12px; padding: 10px 11px; border: 1px solid #c7e7d2; border-radius: 12px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; }
       .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
-      .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-bottom: 1px solid #edf1f6; margin: 0 -14px 13px; padding: 0 14px; }
-      .rc-tabs button { border: 0; background: transparent; padding: 10px 0; font-size: 12px; font-weight: 700; color: #8793a6; cursor: pointer; border-bottom: 2px solid transparent; }
-      .rc-tabs button.active { color: #111827; border-bottom-color: #111827; }
+      .rc-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 999px; background: #eef3f8; }
+      .rc-tabs button { border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; }
+      .rc-tabs button.active { color: #111827; background: #fff; box-shadow: 0 6px 14px rgba(15,23,42,.08); }
       .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
       .rc-score-row { display: grid; grid-template-columns: minmax(94px, 112px) minmax(0, 1fr) 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
       .rc-score-row span { min-width: 0; overflow-wrap: anywhere; }
@@ -1078,7 +1078,7 @@
       .rc-mini-card { margin: 13px 0 4px; padding: 10px; border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; }
       .rc-mini-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
       .rc-mini-card ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
-      .rc-flag { padding: 11px; border-radius: 10px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; }
+      .rc-flag { padding: 12px; border-radius: 12px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; }
       .rc-flag strong { display: block; color: #172033; font-size: 13px; margin-bottom: 4px; }
       .rc-flag p { margin: 0 0 7px; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-flag span { color: #8996a8; font-size: 10px; font-weight: 800; text-transform: uppercase; }
@@ -1099,25 +1099,25 @@
       .rc-deep-dive strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
       .rc-deep-dive ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-deep-dive p { margin: 5px 0 0; color: #526176; font-size: 12px; line-height: 1.45; }
-      .rc-alert { border: 1px solid #fecaca; background: #fff5f5; border-radius: 12px; padding: 12px; color: #991b1b; font-size: 12px; line-height: 1.45; }
+      .rc-alert { border: 1px solid #fecaca; background: #fff5f5; border-radius: 14px; padding: 13px; color: #991b1b; font-size: 12px; line-height: 1.45; }
       .rc-alert p { margin: 6px 0 0; color: #7f1d1d; }
       .rc-secondary-action { margin-top: 10px; min-height: 32px; border: 1px solid #fecaca; border-radius: 7px; background: #fff; color: #991b1b; padding: 0 11px; font-weight: 900; cursor: pointer; }
       .rc-secondary-action:hover { border-color: #991b1b; }
-      .rc-scan-controls { position: sticky; bottom: -18px; z-index: 2; margin: 16px -2px -6px; padding: 12px 2px 8px; background: linear-gradient(180deg, rgba(255,255,255,.72), #fff 22%); }
+      .rc-scan-controls { position: sticky; bottom: 0; z-index: 2; margin: 18px -16px -20px; padding: 14px 16px 16px; border-top: 1px solid #edf2f7; background: linear-gradient(180deg, rgba(255,255,255,.78), #fff 24%); backdrop-filter: blur(10px); }
       .rc-limit-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-bottom: 9px; border: 1px solid #fecaca; border-radius: 9px; background: #fff5f5; color: #991b1b; font-size: 12px; }
-      .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
-      .rc-scan-types button { min-width: 0; border: 1px solid #dce3ec; background: #fff; border-radius: 7px; padding: 9px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+      .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 9px; }
+      .rc-scan-types button { min-width: 0; border: 1px solid #dce3ec; background: #fff; border-radius: 10px; padding: 10px 6px; color: #526176; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; }
       .rc-scan-types button.active { background: #111827; border-color: #111827; color: #fff; }
       .rc-scan-types button:disabled, .rc-primary:disabled { opacity: .5; cursor: not-allowed; }
       .rc-scan-types span { max-width: 100%; font-size: 12px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .rc-scan-types small { font-size: 10px; opacity: .78; }
-      .rc-primary { width: 100%; min-height: 40px; border: 0; border-radius: 8px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; }
+      .rc-primary { width: 100%; min-height: 42px; border: 0; border-radius: 11px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; }
       .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
       :host(.rolecheck-preview-host) { display: block; }
       :host(.rolecheck-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
       :host(.rolecheck-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
-      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 408px; max-width: min(408px, calc(100% - 36px)); height: min(590px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 8px; box-shadow: 0 18px 44px rgba(15,23,42,.18); z-index: 3; }
-      :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(610px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
+      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 430px; max-width: min(430px, calc(100% - 36px)); height: min(620px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 16px; box-shadow: 0 20px 52px rgba(15,23,42,.18); z-index: 3; }
+      :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(650px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
       @keyframes rc-spin { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }

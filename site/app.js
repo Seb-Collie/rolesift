@@ -1418,7 +1418,7 @@
     const account = summary.account || {};
     const metrics = summary.metrics || {};
     const planName = formatPlanName(account.plan);
-    const displayName = summary.user?.display_name || String(session.email || "student").split("@")[0] || "student";
+    const displayName = summary.user?.display_name || "student";
     const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
     const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
     const deepStatus = dashboardDeepScanStatus(account);

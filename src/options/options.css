@@ -6,13 +6,13 @@ body {
   margin: 0;
   color: #172033;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f7f8fb;
+  background: linear-gradient(180deg, #fbfcff 0, #eef3f8 100%);
 }
 
 .page {
-  max-width: 900px;
+  max-width: 960px;
   margin: 0 auto;
-  padding: 24px 18px 44px;
+  padding: 28px 18px 48px;
 }
 
 .settings-header {
@@ -27,7 +27,7 @@ body {
   height: 42px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #111827;
   color: #fff;
   font-weight: 900;
@@ -64,9 +64,10 @@ h3 {
 section {
   background: #fff;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
-  padding: 18px;
+  border-radius: 16px;
+  padding: 20px;
   margin-bottom: 14px;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, .06);
 }
 
 .setup-steps {
@@ -81,7 +82,7 @@ section {
 .setup-steps article {
   min-height: 138px;
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: 14px;
   background: #fff;
   padding: 14px;
 }
@@ -130,11 +131,19 @@ select,
 textarea {
   width: 100%;
   border: 1px solid #d8e0eb;
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 11px;
   color: #172033;
   font: 500 14px/1.4 inherit;
   background: #fff;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 3px solid rgba(52, 101, 232, .24);
+  outline-offset: 2px;
 }
 
 textarea {
@@ -149,7 +158,7 @@ textarea {
 
 .auth-box {
   border: 1px solid #e2e8f0;
-  border-radius: 8px;
+  border-radius: 14px;
   background: #f8fafc;
   padding: 14px;
   margin-bottom: 14px;
@@ -166,11 +175,17 @@ button {
   border: 1px solid #d8e0eb;
   background: #fff;
   color: #172033;
-  border-radius: 8px;
+  border-radius: 12px;
   min-height: 42px;
   padding: 9px 12px;
   font-weight: 900;
   cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  border-color: #111827;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, .08);
 }
 
 button.active,
@@ -196,7 +211,8 @@ button[type="submit"] small {
   position: sticky;
   bottom: 0;
   padding: 12px 0;
-  background: #f7f8fb;
+  background: linear-gradient(180deg, rgba(247, 248, 251, .72), #eef3f8 38%);
+  backdrop-filter: blur(10px);
 }
 
 .secondary {
