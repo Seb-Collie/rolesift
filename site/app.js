@@ -1392,13 +1392,14 @@
     renderJobFitProfileStatus(filePayload ? "Extracting structured job-fit profile from uploaded CV..." : "Extracting structured job-fit profile...");
     const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
     if (!extracted?.ok) {
+      const extractionMessage = cvExtractionErrorMessage(extracted, file);
       if (filePayload) {
         renderCvUploadStatus(
-          extracted?.message || "Error extracting file. Choose a different file or paste the CV text instead.",
+          extractionMessage,
           true
         );
       }
-      renderJobFitProfileStatus(extracted?.message || "Could not extract job-fit profile.", true);
+      renderJobFitProfileStatus(extractionMessage, true);
       return;
     }
     state.jobFitProfile = extracted.profile || {};
@@ -1461,6 +1462,23 @@
       reader.onerror = () => reject(new Error("Could not read that CV file."));
       reader.readAsDataURL(file);
     });
+  }
+
+  function cvExtractionErrorMessage(payload = {}, file = null) {
+    const message = payload?.message || "Could not extract job-fit profile.";
+    if (payload?.error === "CV_FILE_UNREADABLE" && file && isPdfUploadFile(file)) {
+      return "Couldn’t read this PDF clearly. Some CV PDFs use layouts or encoding that make text hard to extract. Paste CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.";
+    }
+    if (payload?.error === "CV_TEXT_TOO_LONG") {
+      return message;
+    }
+    if (payload?.error === "UNSUPPORTED_CV_FILE_TYPE") {
+      return "Unsupported file type. Upload a PDF, DOCX, or TXT CV, or paste your CV text manually.";
+    }
+    if (payload?.error === "CV_FILE_TOO_LARGE" || payload?.error === "CV_UPLOAD_PAYLOAD_TOO_LARGE") {
+      return "That CV file is too large. Upload a file up to 5MB or paste a shorter CV/profile summary.";
+    }
+    return message;
   }
 
   function renderCvUploadState(file) {

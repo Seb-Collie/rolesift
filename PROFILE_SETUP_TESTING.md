@@ -13,7 +13,7 @@ This checklist covers the private MVP profile setup flow. It is an engineering/t
 
 File parsing happens server-side in `/api/profile/extract` (`/api/extract-profile` remains as a legacy alias). The raw file/text is held only for the request, converted into text for extraction, and is not saved to the user profile. The saved record is the reviewed structured `job_fit_profile` only via `/api/profile/save`.
 
-PDF uploads are extracted server-side with `pdf-parse` in the Node API, then readability-checked after text extraction. If parsing still produces fragmented language tags, one-letter tokens, or otherwise noisy text, the API rejects the upload with a “paste text / export TXT” message instead of showing a misleading extracted profile.
+PDF uploads are extracted server-side with `pdf-parse` in the Node API. The backend tries several text extraction modes, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed`. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and show a “paste text / export TXT / try a simpler PDF” fallback instead of showing a misleading extracted profile.
 
 Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. In that mode `/api/profile/extract` sends CV/profile text to OpenAI API server-side after clear processing consent and returns only a structured `JobFitProfile`. If profile AI config is missing, the route can fall back to local extraction and returns `extraction_engine: "local"`. See `PROFILE_EXTRACTION_ARCHITECTURE.md`.
 
@@ -61,7 +61,7 @@ The MVP flow should not store:
 6. Select a valid TXT file under 5MB; confirm the selected filename appears.
 7. Click “Remove file”; confirm the selected file clears and paste mode remains available.
 8. Upload a valid TXT file under 5MB; confirm extraction returns a review screen.
-9. Upload a valid PDF file under 5MB; confirm text extraction works or returns a clear “paste text instead” error for unreadable PDFs.
+9. Upload a valid text-based PDF file under 5MB; confirm text extraction works, or shows a partial warning when only limited text is available.
 10. Upload a valid DOCX file under 5MB; confirm extraction works or returns a clear DOCX parsing error.
 11. Upload an unsupported file type; confirm it is rejected before extraction.
 12. Upload an empty or over-5MB file; confirm it is rejected.
@@ -84,13 +84,13 @@ The MVP flow should not store:
 - A CV that does not explicitly say `BSc Economics` must not save `BSc Economics`; the user can add missing education manually on the review screen if it is accurate.
 - Skills and tools should be meaningful values, not single-letter junk such as only `r`.
 - Experience, project, commercial, and leadership fields should contain short evidence lines where the CV includes them.
-- If RoleCheck extracts very little useful information, the review screen should warn the user and suggest uploading a simpler PDF/TXT file or pasting CV text manually.
-- If PDF text extraction is unreadable or artifact-heavy, RoleCheck should stop before AI extraction and ask the user to paste CV text or export TXT. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
+- If RoleCheck extracts limited but usable PDF text, the review screen should warn the user and suggest reviewing carefully or pasting CV text manually.
+- If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleCheck should stop before AI extraction and ask the user to paste CV text, upload TXT, try a simpler text-based PDF, or choose another file. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
 - `DEBUG_CV_EXTRACTION=true` may be used locally to log safe extraction metadata and a short redacted preview. Do not enable this in production.
 
 ## Known Limitations
 
-- PDF extraction uses the server-side `pdf-parse` library, with the older lightweight stream parser only as a fallback. It may still fail on scanned/image-only PDFs, password-protected files, or unusually encoded layouts. Users should paste text or export as TXT if extraction fails.
+- PDF extraction uses the server-side `pdf-parse` library, with several parser modes and the older lightweight stream parser only as a fallback. It may still fail on scanned/image-only PDFs, password-protected files, or unusually encoded layouts. Users should paste text or export as TXT if extraction fails.
 - DOCX extraction supports normal `.docx` files containing `word/document.xml`; unusual compression or corrupted files may be rejected.
 - No raw CV file storage is implemented by default.
 - Profile AI uses server-only OpenAI env vars; do not expose them to the frontend or extension.
