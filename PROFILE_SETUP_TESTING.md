@@ -13,7 +13,7 @@ This checklist covers the private MVP profile setup flow. It is an engineering/t
 
 File parsing happens server-side in `/api/profile/extract` (`/api/extract-profile` remains as a legacy alias). The raw file/text is held only for the request, converted into text for extraction, and is not saved to the user profile. The saved record is the reviewed structured `job_fit_profile` only via `/api/profile/save`.
 
-PDF uploads are extracted server-side with `pdf-parse` in the Node API. The backend tries several text extraction modes, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed`. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and show a “paste text / export TXT / try a simpler PDF” fallback instead of showing a misleading extracted profile.
+PDF uploads are extracted server-side with `pdf-parse` in the Node API. If that output is weak, the backend also tries a direct `pdfjs-dist` positioned-text parser that can recover some designed/FlowCV-style PDFs. RoleCheck chooses the best readable output, then classifies the text as `good`, `partial`, or `failed`. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and show a “paste text / export TXT / try a simpler PDF” fallback instead of showing a misleading extracted profile.
 
 Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. In that mode `/api/profile/extract` sends CV/profile text to OpenAI API server-side after clear processing consent and returns only a structured `JobFitProfile`. If profile AI config is missing, the route can fall back to local extraction and returns `extraction_engine: "local"`. See `PROFILE_EXTRACTION_ARCHITECTURE.md`.
 
@@ -90,7 +90,7 @@ The MVP flow should not store:
 
 ## Known Limitations
 
-- PDF extraction uses the server-side `pdf-parse` library, with several parser modes and the older lightweight stream parser only as a fallback. It may still fail on scanned/image-only PDFs, password-protected files, or unusually encoded layouts. Users should paste text or export as TXT if extraction fails.
+- PDF extraction uses the server-side `pdf-parse` library, a direct `pdfjs-dist` positioned-text fallback, and the older lightweight stream parser only as a final fallback. It may still fail on scanned/image-only PDFs, password-protected files, or unusually encoded layouts. Users should paste text or export as TXT if extraction fails.
 - DOCX extraction supports normal `.docx` files containing `word/document.xml`; unusual compression or corrupted files may be rejected.
 - No raw CV file storage is implemented by default.
 - Profile AI uses server-only OpenAI env vars; do not expose them to the frontend or extension.

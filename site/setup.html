@@ -73,6 +73,11 @@
             <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
           </div>
           <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected. You can paste text instead.</p>
+          <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
+            <button class="button secondary" type="button" data-retry-cv-paste>Paste CV text manually</button>
+            <button class="button secondary" type="button" data-trigger-cv-file>Upload TXT / choose another file</button>
+            <button class="button secondary light" type="button" data-trigger-cv-file>Try a simpler PDF</button>
+          </div>
         </section>
         <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">

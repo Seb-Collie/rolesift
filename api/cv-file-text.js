@@ -4,6 +4,7 @@ const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_CV_FILE_TYPES = [".pdf", ".docx", ".txt"];
 const MIN_USEFUL_PDF_CHARS = 250;
 let pdfParseModulePromise = null;
+let pdfJsModulePromise = null;
 
 async function extractTextFromCvFile(file = {}) {
   const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
@@ -70,18 +71,34 @@ async function extractTextFromPdf(buffer) {
     throw cvUploadError("CV_FILE_INVALID", "That file does not look like a PDF.", 400);
   }
 
-  const parsed = await extractTextFromPdfWithParser(buffer);
-  if (parsed.text) return parsed;
+  const candidates = [];
+  const primary = await extractTextFromPdfWithParser(buffer);
+  if (primary.text) candidates.push(primary);
+
+  const fallbackParser = await extractTextFromPdfWithPdfJs(buffer);
+  if (fallbackParser.text) candidates.push(fallbackParser);
+
+  const best = chooseBestPdfTextCandidate(candidates);
+  if (best) {
+    return validatePdfExtraction({
+      ...best,
+      warnings: dedupeWarnings(best.warnings || [])
+    });
+  }
 
   const fallback = extractTextFromPdfStreams(binary);
   return {
     ...fallback,
     diagnostics: {
       ...fallback.diagnostics,
-      primaryParser: parsed.diagnostics || null
+      primaryParser: primary.diagnostics || null,
+      secondaryParser: fallbackParser.diagnostics || null
     },
     warnings: [
-      ...(parsed.warnings || []),
+      ...dedupeWarnings([
+        ...(primary.warnings || []),
+        ...(fallbackParser.warnings || [])
+      ]),
       ...(fallback.warnings || [])
     ]
   };
@@ -118,7 +135,10 @@ async function extractTextFromPdfWithParser(buffer) {
         warnings: ["Primary PDF parser could not extract readable text; RoleCheck tried a fallback text extractor."]
       };
     }
-    return validatePdfExtraction(best);
+    return {
+      ...best,
+      warnings: ["RoleCheck parsed this PDF with the primary PDF parser."]
+    };
   } catch (error) {
     return {
       text: "",
@@ -138,6 +158,124 @@ function loadPdfParseModule() {
     pdfParseModulePromise = import("pdf-parse");
   }
   return pdfParseModulePromise;
+}
+
+async function extractTextFromPdfWithPdfJs(buffer) {
+  let document = null;
+  try {
+    const pdfjs = await loadPdfJsModule();
+    const loadingTask = pdfjs.getDocument({
+      data: new Uint8Array(buffer),
+      disableWorker: true,
+      isEvalSupported: false,
+      useSystemFonts: true
+    });
+    document = await loadingTask.promise;
+    const pageTexts = [];
+    for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
+      const page = await document.getPage(pageNumber);
+      const textContent = await page.getTextContent({ disableNormalization: false });
+      pageTexts.push(pdfJsTextContentToText(textContent));
+      page.cleanup();
+    }
+    const rawText = pageTexts.join("\n\n");
+    const candidate = pdfTextCandidate(rawText, {
+      parser: "pdfjs-dist",
+      parserMode: "positioned-items",
+      pages: document.numPages || null
+    });
+    return {
+      ...candidate,
+      warnings: ["RoleCheck used a secondary PDF parser. Please review the extracted profile carefully."]
+    };
+  } catch (error) {
+    return {
+      text: "",
+      diagnostics: {
+        parser: "pdfjs-dist",
+        parserError: classifyPdfParserError(error)
+      },
+      warnings: ["Secondary PDF parser could not read this file."]
+    };
+  } finally {
+    if (document) {
+      await document.destroy().catch(() => {});
+    }
+  }
+}
+
+function loadPdfJsModule() {
+  if (!pdfJsModulePromise) {
+    pdfJsModulePromise = import("pdfjs-dist/legacy/build/pdf.mjs");
+  }
+  return pdfJsModulePromise;
+}
+
+function pdfJsTextContentToText(textContent = {}) {
+  const items = Array.isArray(textContent.items) ? textContent.items : [];
+  const positioned = items
+    .filter((item) => typeof item?.str === "string" && item.str.trim())
+    .map((item) => ({
+      str: item.str,
+      x: Number(item.transform?.[4] || 0),
+      y: Number(item.transform?.[5] || 0),
+      width: Math.max(0, Number(item.width || 0)),
+      height: Math.max(1, Number(item.height || item.transform?.[3] || 1))
+    }));
+  return mergePdfPositionedText(positioned);
+}
+
+function mergePdfPositionedText(items = []) {
+  const sorted = [...items].sort((a, b) => {
+    const yDiff = b.y - a.y;
+    if (Math.abs(yDiff) > 2) return yDiff;
+    return a.x - b.x;
+  });
+  const lines = [];
+  for (const item of sorted) {
+    const existing = lines.find((line) => Math.abs(line.y - item.y) <= Math.max(2.5, line.height * 0.45, item.height * 0.45));
+    if (existing) {
+      existing.items.push(item);
+      existing.y = (existing.y + item.y) / 2;
+      existing.height = Math.max(existing.height, item.height);
+    } else {
+      lines.push({ y: item.y, height: item.height, items: [item] });
+    }
+  }
+  return lines
+    .sort((a, b) => b.y - a.y)
+    .map((line) => mergePdfLineItems(line.items, line.height))
+    .filter(Boolean)
+    .join("\n");
+}
+
+function mergePdfLineItems(items = [], lineHeight = 10) {
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  let line = "";
+  let previous = null;
+  for (const item of sorted) {
+    const value = item.str.replace(/\s+/g, " ").trim();
+    if (!value) continue;
+    if (!line) {
+      line = value;
+      previous = item;
+      continue;
+    }
+    const gap = previous ? item.x - (previous.x + previous.width) : 0;
+    const needsSpace = shouldInsertPdfTextSpace(line, value, gap, lineHeight);
+    line += `${needsSpace ? " " : ""}${value}`;
+    previous = item;
+  }
+  return line.trim();
+}
+
+function shouldInsertPdfTextSpace(current = "", next = "", gap = 0, lineHeight = 10) {
+  if (!current || !next) return false;
+  if (/\s$/.test(current) || /^\s/.test(next)) return false;
+  if (/^[,.;:!?)]/.test(next)) return false;
+  if (/[(/[{+&-]$/.test(current)) return false;
+  if (current.length === 1 && next.length === 1 && gap < Math.max(6, lineHeight * 0.5)) return false;
+  return gap > Math.max(2.5, lineHeight * 0.22);
 }
 
 function pdfParseModes() {
@@ -165,6 +303,10 @@ function chooseBestPdfTextCandidate(candidates = []) {
   return candidates
     .filter((candidate) => candidate && candidate.text)
     .sort((a, b) => pdfTextCandidateScore(b) - pdfTextCandidateScore(a))[0] || null;
+}
+
+function dedupeWarnings(warnings = []) {
+  return Array.from(new Set(warnings.filter(Boolean)));
 }
 
 function pdfTextCandidateScore(candidate = {}) {
@@ -215,21 +357,29 @@ function extractTextFromPdfStreams(binary) {
 }
 
 function validatePdfExtraction({ text, diagnostics, parser, warnings = [] }) {
+  const readability = diagnostics.readability || assessExtractedTextReadability(text);
   if (text.length < MIN_USEFUL_PDF_CHARS) {
-    throw cvUploadError(
+    const error = cvUploadError(
       "CV_FILE_UNREADABLE",
       "We could not read enough useful text from this PDF. Please upload a simpler text-based PDF, export as TXT, or paste your CV text manually.",
       400
     );
+    error.diagnostics = {
+      ...diagnostics,
+      readability
+    };
+    throw error;
   }
-  const readability = diagnostics.readability || assessExtractedTextReadability(text);
   if (readability.status === "failed") {
     const error = cvUploadError(
       "CV_FILE_UNREADABLE",
       "We could not read enough useful text from this PDF. Please upload a simpler text-based PDF, export as TXT, or paste your CV text manually.",
       400
     );
-    error.diagnostics = readability;
+    error.diagnostics = {
+      ...diagnostics,
+      readability
+    };
     throw error;
   }
   const qualityWarnings = [...warnings];
@@ -517,15 +667,22 @@ function assessExtractedTextReadability(text) {
   const value = String(text || "");
   const tokens = value.split(/\s+/).filter(Boolean);
   const tokenCount = tokens.length;
+  const lineBreakCount = (value.match(/\n/g) || []).length;
   const languageTagCount = (value.match(/\b[a-z]{2}-[A-Z]{2}\b/g) || []).length;
   const replacementCharCount = (value.match(/\uFFFD/g) || []).length;
   const oneOrTwoLetterTokens = tokens.filter((token) => /^[A-Za-z]{1,2}$/.test(token)).length;
   const meaningfulWords = tokens.filter(isMeaningfulExtractedWord).length;
+  const alnumCount = (value.match(/[A-Za-z0-9]/g) || []).length;
+  const alphaCount = (value.match(/[A-Za-z]/g) || []).length;
+  const controlCount = (value.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g) || []).length;
   const cvSignalCount = countCvSignalWords(value);
   const noise = detectPdfExtractionNoise(value);
   const shortTokenRatio = tokenCount ? oneOrTwoLetterTokens / tokenCount : 1;
   const meaningfulWordRatio = tokenCount ? meaningfulWords / tokenCount : 0;
   const languageTagRatio = tokenCount ? languageTagCount / tokenCount : 0;
+  const alphanumericRatio = value.length ? alnumCount / value.length : 0;
+  const alphabeticRatio = value.length ? alphaCount / value.length : 0;
+  const controlCharacterRatio = value.length ? controlCount / value.length : 0;
   const warnings = [];
   let status = "good";
   let reason = "";
@@ -533,7 +690,12 @@ function assessExtractedTextReadability(text) {
   if (value.length < MIN_USEFUL_PDF_CHARS || tokenCount < 45 || meaningfulWords < 25) {
     status = "failed";
     reason = "too_little_readable_text";
-  } else if (noise.hasBinaryNoise || replacementCharCount > 20) {
+  } else if (
+    replacementCharCount > 20 ||
+    noise.xmlLikeCount > 12 ||
+    noise.noiseRatio > 0.45 ||
+    (noise.base64RunCount > 2 && meaningfulWordRatio < 0.35 && cvSignalCount < 2)
+  ) {
     status = "failed";
     reason = "binary_or_corrupt_text";
   } else if (meaningfulWordRatio < 0.12 && shortTokenRatio > 0.6) {
@@ -548,7 +710,7 @@ function assessExtractedTextReadability(text) {
     if (value.length < 900 || tokenCount < 140 || meaningfulWords < 80) {
       warnings.push("The extracted PDF text is short, so some CV fields may be incomplete.");
     }
-    if (shortTokenRatio > 0.34 || languageTagRatio > 0.015 || noise.noiseRatio > 0.16) {
+    if (shortTokenRatio > 0.34 || languageTagRatio > 0.015 || noise.noiseRatio > 0.16 || noise.base64RunCount > 2) {
       warnings.push("The PDF text looked partially fragmented. Review extracted fields carefully.");
     }
     if (cvSignalCount < 2) {
@@ -571,10 +733,14 @@ function assessExtractedTextReadability(text) {
     wordCount: tokenCount,
     meaningfulWords,
     meaningfulWordRatio: Number(meaningfulWordRatio.toFixed(3)),
+    alphanumericRatio: Number(alphanumericRatio.toFixed(3)),
+    alphabeticRatio: Number(alphabeticRatio.toFixed(3)),
     shortTokenRatio: Number(shortTokenRatio.toFixed(3)),
     languageTagCount,
     languageTagRatio: Number(languageTagRatio.toFixed(3)),
     replacementCharCount,
+    controlCharacterRatio: Number(controlCharacterRatio.toFixed(3)),
+    lineBreakCount,
     cvSignalCount,
     noiseRatio: Number(noise.noiseRatio.toFixed(3)),
     xmlLikeCount: noise.xmlLikeCount,

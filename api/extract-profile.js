@@ -22,6 +22,7 @@ const CONSENT_VERSION = "2026-05-05";
 
 async function handleExtractProfile(req, res) {
   setCorsHeaders(req, res);
+  let parsedBody = null;
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -37,6 +38,7 @@ async function handleExtractProfile(req, res) {
   try {
     await requireSupabaseUser(req);
     const body = parseExtractionBody(req, await readRequestBody(req));
+    parsedBody = body;
     if (body.processing_consent !== true && body.processingConsent !== true) {
       sendJson(res, 400, {
         ok: false,
@@ -95,6 +97,7 @@ async function handleExtractProfile(req, res) {
       profile: extracted.profile,
       warnings,
       quality: responseQuality(extracted.quality, cvCharacterCount),
+      extraction_text_quality: extractionTextQuality(input.diagnostics, cvCharacterCount),
       profile_quality: extracted.quality || null,
       extraction_engine: extracted.engine || "local",
       raw_cv_stored: false,
@@ -104,6 +107,7 @@ async function handleExtractProfile(req, res) {
         : "Review the extracted profile before saving. RoleCheck has not stored your original CV."
     });
   } catch (error) {
+    maybeLogCvExtractionFailure({ body: parsedBody, error });
     const statusCode = allowedErrorStatus(error.statusCode);
     sendJson(res, statusCode, {
       ok: false,
@@ -315,28 +319,83 @@ function responseQuality(quality = {}, extractedTextLength = 0) {
   };
 }
 
+function extractionTextQuality(diagnostics = {}, extractedTextLength = 0) {
+  const readability = diagnostics?.readability || {};
+  return {
+    status: readability.status || "unknown",
+    reason: readability.reason || "",
+    warnings: Array.isArray(readability.warnings) ? readability.warnings : [],
+    extractedTextLength: Number(extractedTextLength || diagnostics?.extractedTextLengthAfterCleaning || 0),
+    wordCount: Number(readability.wordCount || readability.tokenCount || 0),
+    cvSignalCount: Number(readability.cvSignalCount || 0),
+    parser: diagnostics?.parser || null,
+    parserMode: diagnostics?.parserMode || null,
+    pages: diagnostics?.pages || null
+  };
+}
+
 function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount, extracted }) {
-  if (String(process.env.DEBUG_CV_EXTRACTION || "").toLowerCase() !== "true") return;
   const quality = extracted.quality || {};
+  const readability = input.diagnostics?.readability || {};
   const safePayload = {
     fileName: input.upload?.filename || null,
     fileType: input.upload?.fileType || null,
     fileSizeBytes: input.upload?.fileSizeBytes || null,
+    parser: input.diagnostics?.parser || null,
+    parserMode: input.diagnostics?.parserMode || null,
+    pages: input.diagnostics?.pages || null,
     extractedTextLengthAfterCleaning: cvCharacterCount,
     extractedTextLengthBeforeCleaning: input.diagnostics?.extractedTextLengthBeforeCleaning ?? null,
+    wordCount: readability.wordCount ?? readability.tokenCount ?? null,
+    alphanumericRatio: readability.alphanumericRatio ?? null,
+    alphabeticRatio: readability.alphabeticRatio ?? null,
+    symbolRatio: readability.noiseRatio ?? null,
+    controlCharacterRatio: readability.controlCharacterRatio ?? null,
+    lineBreakCount: readability.lineBreakCount ?? null,
+    cvSignalCount: readability.cvSignalCount ?? null,
+    extractionTextQualityStatus: readability.status || null,
+    extractionTextQualityReason: readability.reason || null,
     validationTarget: input.upload ? "extracted_text" : "pasted_text",
     firstPassFieldCompletenessScore: quality.completenessScore ?? null,
-    extractionWarnings: extracted.warnings || [],
+    extractionWarningCount: (extracted.warnings || []).length,
     modelResponseParseSuccess: extracted.diagnostics?.modelResponseParseSuccess ?? null,
     fieldsPopulatedCount: quality.fieldsPopulatedCount ?? null,
-    arraysPopulatedCount: quality.arraysPopulatedCount ?? null,
-    redactedPreview: redactedCvPreview(cvText)
+    arraysPopulatedCount: quality.arraysPopulatedCount ?? null
   };
   if (body?.file && typeof body.file === "object") {
     safePayload.uploadedFileSizeBytes = Number(body.file.size || body.file.size_bytes || 0) || null;
     safePayload.mimeType = String(body.file.type || body.file.mime_type || body.file.mimeType || "");
   }
+  if (String(process.env.DEBUG_CV_EXTRACTION || "").toLowerCase() === "true") {
+    safePayload.redactedPreview = redactedCvPreview(cvText);
+  }
   console.info("RoleCheck CV extraction diagnostics", safePayload);
+}
+
+function maybeLogCvExtractionFailure({ body, error }) {
+  if (!body?.file || typeof body.file !== "object") return;
+  const diagnostics = error?.diagnostics || {};
+  const readability = diagnostics.readability || diagnostics;
+  console.warn("RoleCheck CV extraction failed", {
+    fileName: cleanUploadFileName(body.file.name || body.file.file_name || body.file.filename || ""),
+    fileType: String(body.file.type || body.file.mime_type || body.file.mimeType || ""),
+    fileSizeBytes: Number(body.file.size || body.file.size_bytes || body.file.fileSizeBytes || 0) || null,
+    parser: diagnostics.parser || null,
+    parserMode: diagnostics.parserMode || null,
+    pages: diagnostics.pages || null,
+    extractedTextLengthBeforeCleaning: diagnostics.extractedTextLengthBeforeCleaning ?? null,
+    extractedTextLengthAfterCleaning: diagnostics.extractedTextLengthAfterCleaning ?? null,
+    wordCount: readability.wordCount ?? readability.tokenCount ?? null,
+    alphanumericRatio: readability.alphanumericRatio ?? null,
+    alphabeticRatio: readability.alphabeticRatio ?? null,
+    symbolRatio: readability.noiseRatio ?? null,
+    controlCharacterRatio: readability.controlCharacterRatio ?? null,
+    lineBreakCount: readability.lineBreakCount ?? null,
+    cvSignalCount: readability.cvSignalCount ?? null,
+    qualityStatus: readability.status || null,
+    qualityReason: readability.reason || null,
+    errorCode: error?.code || null
+  });
 }
 
 function redactedCvPreview(text) {
