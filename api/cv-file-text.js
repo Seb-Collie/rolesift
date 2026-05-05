@@ -1,9 +1,10 @@
 const zlib = require("node:zlib");
+const { PDFParse } = require("pdf-parse");
 
 const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_CV_FILE_TYPES = [".pdf", ".docx", ".txt"];
 
-function extractTextFromCvFile(file = {}) {
+async function extractTextFromCvFile(file = {}) {
   const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
   const mimeType = String(file.type || file.mime_type || file.mimeType || "").toLowerCase();
   const buffer = decodeBase64File(file.data_base64 || file.base64 || file.content_base64 || file.data || "");
@@ -19,11 +20,14 @@ function extractTextFromCvFile(file = {}) {
     };
   }
   if (isPdf(fileName, mimeType)) {
-    const extracted = extractTextFromPdf(buffer);
+    const extracted = await extractTextFromPdf(buffer);
     return {
       text: extracted.text,
       diagnostics: extracted.diagnostics,
-      warnings: [`PDF upload processed from ${fileName}. The original file was not stored.`]
+      warnings: [
+        `PDF upload processed from ${fileName}. The original file was not stored.`,
+        ...(extracted.warnings || [])
+      ]
     };
   }
   if (isDocx(fileName, mimeType)) {
@@ -59,12 +63,61 @@ function decodeBase64File(value) {
   return Buffer.from(base64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s/g, ""), "base64");
 }
 
-function extractTextFromPdf(buffer) {
+async function extractTextFromPdf(buffer) {
   const binary = buffer.toString("latin1");
   if (!binary.includes("%PDF")) {
     throw cvUploadError("CV_FILE_INVALID", "That file does not look like a PDF.", 400);
   }
 
+  const parsed = await extractTextFromPdfWithParser(buffer);
+  if (parsed.text) return parsed;
+
+  const fallback = extractTextFromPdfStreams(binary);
+  return {
+    ...fallback,
+    diagnostics: {
+      ...fallback.diagnostics,
+      primaryParser: parsed.diagnostics || null
+    },
+    warnings: [
+      ...(parsed.warnings || []),
+      ...(fallback.warnings || [])
+    ]
+  };
+}
+
+async function extractTextFromPdfWithParser(buffer) {
+  let parser = null;
+  try {
+    parser = new PDFParse({ data: buffer });
+    const result = await parser.getText();
+    const rawText = String(result?.text || "");
+    const text = cleanExtractedText(rawText);
+    const diagnostics = extractionDiagnostics(rawText, text, assessExtractedTextReadability(text), {
+      parser: "pdf-parse",
+      pages: Number(result?.total || result?.pages?.length || 0) || null
+    });
+    return validatePdfExtraction({
+      rawText,
+      text,
+      diagnostics,
+      parser: "pdf-parse"
+    });
+  } catch (error) {
+    return {
+      text: "",
+      diagnostics: {
+        parser: "pdf-parse",
+        parserError: classifyPdfParserError(error)
+      },
+      warnings: ["Primary PDF parser could not read this file; RoleCheck tried a fallback text extractor."]
+    };
+  } finally {
+    if (parser) await parser.destroy().catch(() => {});
+  }
+}
+
+function extractTextFromPdfStreams(binary) {
   const chunks = [];
   const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n?([\s\S]*?)\r?\n?endstream/g;
   let match;
@@ -87,6 +140,20 @@ function extractTextFromPdf(buffer) {
 
   const rawText = chunks.join("\n");
   const text = cleanExtractedText(rawText, { dedupeAdjacent: true });
+  const diagnostics = extractionDiagnostics(rawText, text, assessExtractedTextReadability(text), {
+    parser: "rolecheck-lightweight-pdf-streams",
+    pages: null
+  });
+  return validatePdfExtraction({
+    rawText,
+    text,
+    diagnostics,
+    parser: "rolecheck-lightweight-pdf-streams",
+    warnings: ["RoleCheck used a fallback PDF parser. Please review the extracted profile carefully."]
+  });
+}
+
+function validatePdfExtraction({ text, diagnostics, parser, warnings = [] }) {
   if (text.length < 80) {
     throw cvUploadError(
       "CV_FILE_UNREADABLE",
@@ -94,10 +161,36 @@ function extractTextFromPdf(buffer) {
       400
     );
   }
+  const readability = diagnostics.readability || assessExtractedTextReadability(text);
+  if (readability.status === "failed") {
+    const error = cvUploadError(
+      "CV_FILE_UNREADABLE",
+      "We could not read this PDF cleanly. Please export it as TXT or paste your CV text manually for a better extraction.",
+      400
+    );
+    error.diagnostics = readability;
+    throw error;
+  }
+  const qualityWarnings = [...warnings];
+  if (readability.status === "low") {
+    qualityWarnings.push("We extracted limited information from this PDF. Please review carefully or paste your CV text manually for better results.");
+  }
   return {
     text,
-    diagnostics: extractionDiagnostics(rawText, text)
+    diagnostics: {
+      ...diagnostics,
+      parser
+    },
+    warnings: qualityWarnings
   };
+}
+
+function classifyPdfParserError(error) {
+  const name = String(error?.name || "");
+  const message = String(error?.message || "");
+  if (/password/i.test(`${name} ${message}`)) return "password_protected";
+  if (/invalid|format/i.test(`${name} ${message}`)) return "invalid_pdf";
+  return "parser_error";
 }
 
 function looksLikePdfTextStream(text) {
@@ -317,11 +410,73 @@ function dedupeAdjacentLines(lines) {
   return result;
 }
 
-function extractionDiagnostics(rawText, cleanText) {
+function extractionDiagnostics(rawText, cleanText, readability = null, extra = {}) {
   return {
     extractedTextLengthBeforeCleaning: String(rawText || "").length,
-    extractedTextLengthAfterCleaning: String(cleanText || "").length
+    extractedTextLengthAfterCleaning: String(cleanText || "").length,
+    readability,
+    ...extra
   };
+}
+
+function assessExtractedTextReadability(text) {
+  const value = String(text || "");
+  const tokens = value.split(/\s+/).filter(Boolean);
+  const tokenCount = tokens.length;
+  const languageTagCount = (value.match(/\b[a-z]{2}-[A-Z]{2}\b/g) || []).length;
+  const replacementCharCount = (value.match(/\uFFFD/g) || []).length;
+  const oneOrTwoLetterTokens = tokens.filter((token) => /^[A-Za-z]{1,2}$/.test(token)).length;
+  const meaningfulWords = tokens.filter(isMeaningfulExtractedWord).length;
+  const cvSignalCount = countCvSignalWords(value);
+  const shortTokenRatio = tokenCount ? oneOrTwoLetterTokens / tokenCount : 1;
+  const meaningfulWordRatio = tokenCount ? meaningfulWords / tokenCount : 0;
+  const languageTagRatio = tokenCount ? languageTagCount / tokenCount : 0;
+
+  const failed =
+    (languageTagCount >= 10 && shortTokenRatio > 0.4) ||
+    (languageTagRatio > 0.025 && meaningfulWordRatio < 0.2) ||
+    (tokenCount > 200 && meaningfulWordRatio < 0.18 && shortTokenRatio > 0.45) ||
+    (cvSignalCount === 0 && tokenCount > 120 && meaningfulWordRatio < 0.25) ||
+    replacementCharCount > 20;
+
+  return {
+    status: failed ? "failed" : "good",
+    tokenCount,
+    meaningfulWords,
+    meaningfulWordRatio: Number(meaningfulWordRatio.toFixed(3)),
+    shortTokenRatio: Number(shortTokenRatio.toFixed(3)),
+    languageTagCount,
+    replacementCharCount,
+    cvSignalCount
+  };
+}
+
+function isMeaningfulExtractedWord(token) {
+  const clean = String(token || "").replace(/^[^\w]+|[^\w]+$/g, "");
+  if (!/^[A-Za-z][A-Za-z'’.-]{2,}$/.test(clean)) return false;
+  if (/^[a-z]{2}-[A-Z]{2}$/.test(clean)) return false;
+  if (/^(com|www|http|https|pdf|cid|obj|endobj|stream|endstream)$/i.test(clean)) return false;
+  return true;
+}
+
+function countCvSignalWords(text) {
+  const value = String(text || "").toLowerCase();
+  const signals = [
+    "education",
+    "university",
+    "degree",
+    "experience",
+    "employment",
+    "project",
+    "skills",
+    "leadership",
+    "certification",
+    "internship",
+    "graduate",
+    "workshop",
+    "volunteer"
+  ];
+  return signals.reduce((count, signal) => count + (value.includes(signal) ? 1 : 0), 0);
 }
 
 function cleanFileName(value) {

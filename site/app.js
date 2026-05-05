@@ -1377,6 +1377,7 @@
     let filePayload = null;
     if (file) {
       try {
+        renderCvUploadStatus(isPdfUploadFile(file) ? `Reading PDF from ${file.name}...` : `Reading ${file.name}...`);
         filePayload = await buildCvFilePayload(file);
       } catch (error) {
         renderCvUploadStatus(error.message || "Could not read that CV file.", true);
@@ -1391,7 +1392,12 @@
     renderJobFitProfileStatus(filePayload ? "Extracting structured job-fit profile from uploaded CV..." : "Extracting structured job-fit profile...");
     const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
     if (!extracted?.ok) {
-      if (filePayload) renderCvUploadStatus("Error extracting file. Choose a different file or paste the CV text instead.", true);
+      if (filePayload) {
+        renderCvUploadStatus(
+          extracted?.message || "Error extracting file. Choose a different file or paste the CV text instead.",
+          true
+        );
+      }
       renderJobFitProfileStatus(extracted?.message || "Could not extract job-fit profile.", true);
       return;
     }
@@ -1429,6 +1435,12 @@
     const type = String(file?.type || "").toLowerCase();
     return SUPPORTED_CV_UPLOAD_EXTENSIONS.some((extension) => name.endsWith(extension)) ||
       ["application/pdf", "text/plain", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(type);
+  }
+
+  function isPdfUploadFile(file) {
+    const name = String(file?.name || "").toLowerCase();
+    const type = String(file?.type || "").toLowerCase();
+    return name.endsWith(".pdf") || type === "application/pdf";
   }
 
   function fileTypeFromName(name = "") {

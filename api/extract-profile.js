@@ -45,7 +45,7 @@ async function handleExtractProfile(req, res) {
       });
       return;
     }
-    const input = extractProfileInput(body);
+    const input = await extractProfileInput(body);
     const cvText = normaliseCvText(input.text);
     const cvCharacterCount = getCvCharacterCount(cvText);
     const minCharacters = input.upload ? MIN_UPLOADED_CV_CHARS : MIN_PASTED_CV_CHARS;
@@ -113,9 +113,9 @@ async function handleExtractProfile(req, res) {
   }
 }
 
-function extractProfileInput(body) {
+async function extractProfileInput(body) {
   if (body.file && typeof body.file === "object" && !Array.isArray(body.file)) {
-    const extracted = extractTextFromCvFile(body.file);
+    const extracted = await extractTextFromCvFile(body.file);
     return {
       text: cleanText(extracted.text),
       warnings: extracted.warnings || [],

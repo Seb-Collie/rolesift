@@ -6,6 +6,7 @@ This document describes the approved privacy-conscious profile extraction archit
 
 - `/api/profile/extract` is the profile extraction endpoint. `/api/extract-profile` remains a legacy alias.
 - The current checked-in extractor is server-side and model-backed when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
+- PDF CV uploads are parsed server-side in the Node API using `pdf-parse`, then passed through RoleCheck readability checks before any AI profile extraction. The older lightweight PDF stream parser remains only as a fallback if the primary parser cannot read a file.
 - `/api/profile/save` saves the reviewed structured profile. `/api/job-fit-profile` remains a legacy load/save/delete route.
 - Raw CV text/files are processed in request memory and are not saved to `public.job_fit_profiles`.
 - `public.job_fit_profiles.raw_cv_stored` must remain `false`.
@@ -18,7 +19,7 @@ The implemented architecture is:
 2. UI shows sensitive-data warnings and beta-test copy.
 3. User gives explicit processing consent.
 4. Backend authenticates the user.
-5. Backend validates file type/size, extracts plain text server-side, and normalises the text.
+5. Backend validates file type/size, extracts plain text server-side using the appropriate parser, and normalises the text.
 6. Backend sends CV/profile text to OpenAI API server-side for structured profile extraction.
 7. Backend validates and sanitises the returned `JobFitProfile`.
 8. Frontend shows the structured profile for review and editing.
