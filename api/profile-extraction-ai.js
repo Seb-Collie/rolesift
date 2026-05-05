@@ -134,23 +134,25 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
     ],
     extractionRules: [
       "Extract only information explicitly supported by the CV/profile text.",
+      "Extract CV facts only: education, degree/subject, graduation year, experience, projects, skills, tools clearly present, certifications, leadership, seniority, missing CV evidence, and extraction warnings.",
+      "Do not infer career preferences, target industries, target locations, right-to-work status, availability, salary expectations, or preferred work style. Those preferences are collected from the user in a separate step, so leave them out of the extracted CV facts even if the CV hints at them.",
       "Only extract fields that are directly evidenced in the submitted text. Do not use account data, file names, previous conversations, or common student-profile assumptions.",
       "Never infer exact degrees, degree subjects, institutions, employers, job titles, certifications, dates, locations, or work authorisation unless directly supported by the text.",
       "If the text says MSc Management, return MSc Management. Do not add BSc Economics unless the submitted text explicitly says BSc Economics.",
-      "If education details are missing or ambiguous, leave the field empty or unknown and add the missing item to missing_context.",
+      "If education details are missing or ambiguous, leave the field empty or unknown and add the missing item to missing_cv_context.",
       "Never put the candidate's name into degree_subject.",
-      "Never put a candidate name into skills, tools_platforms, target_roles, target_industries, or target_locations.",
+      "Never put a candidate name into skills or tools_platforms.",
       "Never invent missing degrees, roles, skills, locations, employers, work authorisation, or certifications.",
       "Use empty strings, empty arrays, or 'unknown' where information is not available.",
-      "Preserve uncertainty: if something is implied but not explicit, put it in missing_context or extraction_warnings rather than as a confirmed profile field.",
+      "Preserve uncertainty: if something is implied but not explicit, put it in missing_cv_context or extraction_warnings rather than as a confirmed profile field.",
       "Keep skills as useful skill phrases, not individual letters.",
       "Keep tools_platforms as software/tools/platforms only.",
       "Put universities/degrees into education fields.",
       "Put work history into experience_summary and commercial_experience where relevant.",
       "Put academic/coursework/portfolio/dissertation evidence into project_experience.",
       "Put society, sports, mentoring, volunteering, team, or committee evidence into leadership_examples where relevant.",
-      "Put target roles only if stated or strongly inferable from repeated evidence.",
-      "Add missing_context for important missing information such as target roles, preferred locations, work authorisation, graduation year, or evidence gaps.",
+      "Do not output target roles, target industries, target locations, right-to-work summaries, role preferences, work-style preferences, availability, or salary expectations as CV facts.",
+      "Add missing_cv_context for important missing CV evidence such as unclear education, graduation year, skills evidence, or work/project evidence gaps.",
       "Add extraction_warnings if the input looked messy, incomplete, low-quality, or appeared to include sensitive details that should be excluded.",
       extractionQuality.status === "partial"
         ? "The backend marked the source CV text as partial. Be extra conservative: leave any unsupported exact field empty, avoid exact education/employer/location claims unless plainly present, and add extraction_warnings for uncertainty."
@@ -160,10 +162,7 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       education_level: "string",
       degree_subject: "string",
       graduation_year: "string",
-      target_roles: ["string"],
-      target_industries: ["string"],
-      target_locations: ["string"],
-      work_authorisation_summary: "string",
+      education_summary: ["string"],
       experience_summary: ["string"],
       skills: ["string"],
       tools_platforms: ["string"],
@@ -171,19 +170,11 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       commercial_experience: ["string"],
       project_experience: ["string"],
       certifications: ["string"],
-      role_preferences: {
-        graduate_scheme: false,
-        internship: false,
-        entry_level: false,
-        remote: false,
-        hybrid: false,
-        onsite: false
-      },
       seniority_level: "student | recent_graduate | entry_level | experienced | unknown",
       profile_completeness: "low | medium | high",
-      missing_context: ["string"],
+      missing_cv_context: ["string"],
       extraction_warnings: ["string"],
-      field_confidence: "Optional object in saved profile only; for this strict JSON response, express low confidence through extraction_warnings and missing_context."
+      field_confidence: "Optional object in saved profile only; for this strict JSON response, express low confidence through extraction_warnings and missing_cv_context."
     },
     cvProfileText: cvText
   });
@@ -216,10 +207,7 @@ function jobFitProfileResponseFormat() {
         "education_level",
         "degree_subject",
         "graduation_year",
-        "target_roles",
-        "target_industries",
-        "target_locations",
-        "work_authorisation_summary",
+        "education_summary",
         "experience_summary",
         "skills",
         "tools_platforms",
@@ -227,10 +215,9 @@ function jobFitProfileResponseFormat() {
         "commercial_experience",
         "project_experience",
         "certifications",
-        "role_preferences",
         "seniority_level",
         "profile_completeness",
-        "missing_context",
+        "missing_cv_context",
         "extraction_warnings",
         "unsupported_fields_removed"
       ],
@@ -238,10 +225,7 @@ function jobFitProfileResponseFormat() {
         education_level: { type: "string" },
         degree_subject: { type: "string" },
         graduation_year: { type: "string" },
-        target_roles: profileStringArraySchema(),
-        target_industries: profileStringArraySchema(),
-        target_locations: profileStringArraySchema(),
-        work_authorisation_summary: { type: "string" },
+        education_summary: profileStringArraySchema(),
         experience_summary: profileStringArraySchema(),
         skills: profileStringArraySchema(),
         tools_platforms: profileStringArraySchema(),
@@ -249,19 +233,6 @@ function jobFitProfileResponseFormat() {
         commercial_experience: profileStringArraySchema(),
         project_experience: profileStringArraySchema(),
         certifications: profileStringArraySchema(),
-        role_preferences: {
-          type: "object",
-          additionalProperties: false,
-          required: ["graduate_scheme", "internship", "entry_level", "remote", "hybrid", "onsite"],
-          properties: {
-            graduate_scheme: { type: "boolean" },
-            internship: { type: "boolean" },
-            entry_level: { type: "boolean" },
-            remote: { type: "boolean" },
-            hybrid: { type: "boolean" },
-            onsite: { type: "boolean" }
-          }
-        },
         seniority_level: {
           type: "string",
           enum: ["student", "recent_graduate", "entry_level", "experienced", "unknown"]
@@ -270,7 +241,7 @@ function jobFitProfileResponseFormat() {
           type: "string",
           enum: ["low", "medium", "high"]
         },
-        missing_context: profileStringArraySchema(),
+        missing_cv_context: profileStringArraySchema(),
         extraction_warnings: profileStringArraySchema(),
         unsupported_fields_removed: profileStringArraySchema()
       }

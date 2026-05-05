@@ -412,7 +412,7 @@ function scanTierInstructions(scanType = "full") {
     return [
       "Deep scan purpose: premium application and risk report in one model call.",
       "Include everything in Full + CV, then add detailed red-flag/risk assessment, application strategy, negotiation questions, effort-worthiness, decision summary, and what would change the recommendation.",
-      "Use jobFitProfile as structured profile evidence when present. Do not require or repeat raw CV text.",
+      "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
       "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
       "Be detailed but compact. Prefer sharp bullets over paragraphs.",
       "Use the deepDive fields for premium detail. Do not duplicate the same point across multiple arrays."
@@ -421,7 +421,8 @@ function scanTierInstructions(scanType = "full") {
   return [
     "Full + CV scan purpose: apply/not-apply decision using the user's structured CV/profile evidence.",
     "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, CV positioning bullets, tailored application angle, 5 recruiter/interview questions, decision reasoning, and confidence.",
-    "If jobFitProfile is present, use it as the source of profile truth. Do not ask for raw CV text.",
+    "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
+    "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
     "Do not produce the full Deep risk report unless scanType is deep."
   ];
 }

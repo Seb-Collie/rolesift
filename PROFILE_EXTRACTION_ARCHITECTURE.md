@@ -22,11 +22,12 @@ The implemented architecture is:
 5. Backend validates file type/size, extracts plain text server-side using the appropriate parser, and normalises the text.
 6. Backend quality-checks extracted text using a multi-signal score: length, word count, meaningful-line count, meaningful-word ratio, alphanumeric/symbol/control-character ratios, common CV section hints, line breaks, repeated junk, and binary/XML/base64-noise indicators. `good` text proceeds; `partial` text proceeds with user-visible warnings; `failed` text stops before AI and asks the user to paste CV text, upload TXT, or try a simpler text-based PDF.
 7. Backend sends readable CV/profile text to OpenAI API server-side for structured profile extraction.
-8. Backend validates and sanitises the returned `JobFitProfile`.
-9. Frontend shows the structured profile for review and editing.
-10. User gives separate storage consent.
-11. Backend saves only the reviewed structured `JobFitProfile`.
-12. Raw CV text/files are discarded and must not be logged, stored, sent to analytics, or shown in admin dashboards.
+8. Backend validates and sanitises the returned CV factual fields.
+9. Frontend shows the extracted CV facts for review and editing.
+10. User adds job search preferences in a separate step because preferences are usually not present in a CV.
+11. User gives separate storage consent.
+12. Backend saves only the reviewed structured `JobFitProfile`, combining `cv_facts` and `job_preferences`.
+13. Raw CV text/files are discarded and must not be logged, stored, sent to analytics, or shown in admin dashboards.
 
 ## Data Sent To OpenAI API
 
@@ -49,24 +50,39 @@ It must not include:
 
 ## Data Stored By RoleCheck
 
-RoleCheck should store only the reviewed structured `JobFitProfile`, including fields such as:
+RoleCheck should store only the reviewed structured `JobFitProfile`. The current MVP shape is logically split into:
+
+- `cv_facts`: evidence-based details extracted from the CV/profile text;
+- `job_preferences`: user-entered preferences collected after CV extraction.
+
+`cv_facts` may include:
 
 - education level;
 - degree/subject;
 - graduation year;
-- target roles;
-- target industries;
-- target locations;
-- work-authorisation summary where relevant;
+- education summary;
 - experience summaries;
 - skills;
 - tools/platforms;
 - leadership, commercial, project, and certification examples;
-- role preferences;
 - seniority level;
-- profile completeness;
-- missing context;
+- CV facts completeness;
+- missing CV context;
 - extraction warnings.
+
+`job_preferences` may include:
+
+- target roles;
+- target industries;
+- target locations;
+- work-authorisation summary where relevant;
+- preferred work style;
+- role type preferences such as graduate schemes, internships, entry-level roles, or placements;
+- availability;
+- salary expectation;
+- additional preferences.
+
+For backward compatibility, the saved JSON may still expose flat aliases for older scan and dashboard code while the canonical structure moves toward `cv_facts` and `job_preferences`.
 
 RoleCheck should also store consent records where migrations are applied:
 
@@ -106,7 +122,7 @@ Admin validation dashboards should focus on:
 - tester comments;
 - aggregate validation metrics.
 
-They should not display raw CV/profile text. If profile context is useful, show only high-level derived fields such as profile completeness, target-role count, or skills count.
+They should not display raw CV/profile text. If profile context is useful, show only high-level derived fields such as CV facts completeness, preferences completeness, target-role count, or skills count.
 
 ## OpenAI Data-Use Note
 

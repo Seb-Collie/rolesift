@@ -338,22 +338,30 @@ function sanitizeJobFitProfileStatus(row) {
       raw_cv_stored: false
     };
   }
-  const profileCompleteness = cleanText(profile.profile_completeness || "medium") || "medium";
+  const cvFacts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
+  const preferences = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
+  const profileCompleteness = cleanText(cvFacts.profile_completeness || profile.profile_completeness || "medium") || "medium";
+  const preferencesCompleteness = cleanText(profile.preferences_completeness || preferences.preferences_completeness || "");
   const evidenceCount = [
-    profile.education_level,
-    profile.degree_subject,
-    Array.isArray(profile.skills) && profile.skills.length,
-    Array.isArray(profile.experience_summary) && profile.experience_summary.length,
-    Array.isArray(profile.target_roles) && profile.target_roles.length
+    cvFacts.education_level,
+    cvFacts.degree_subject,
+    Array.isArray(cvFacts.skills) && cvFacts.skills.length,
+    Array.isArray(cvFacts.experience_summary) && cvFacts.experience_summary.length,
+    Array.isArray(preferences.target_roles) && preferences.target_roles.length
   ].filter(Boolean).length;
+  const ready = profile.profile_status === "complete" ||
+    profileCompleteness === "high" && preferencesCompleteness !== "missing" ||
+    evidenceCount >= 4;
   return {
     saved: true,
     profile_completeness: profileCompleteness,
-    label: profileCompleteness === "high" || evidenceCount >= 4 ? "Profile ready" : "Profile partially complete",
+    preferences_completeness: preferencesCompleteness || "unknown",
+    profile_status: cleanText(profile.profile_status || (ready ? "complete" : "needs_preferences")),
+    label: ready ? "Profile ready" : preferencesCompleteness === "missing" ? "Finish preferences" : "Profile partially complete",
     updated_at: row.updated_at || row.created_at || null,
     raw_cv_stored: Boolean(row.raw_cv_stored),
-    skills_count: Array.isArray(profile.skills) ? profile.skills.length : 0,
-    target_roles_count: Array.isArray(profile.target_roles) ? profile.target_roles.length : 0
+    skills_count: Array.isArray(cvFacts.skills) ? cvFacts.skills.length : 0,
+    target_roles_count: Array.isArray(preferences.target_roles) ? preferences.target_roles.length : 0
   };
 }
 

@@ -26,15 +26,18 @@ Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OP
 
 ## What Is Extracted
 
-RoleCheck keeps only job-fit fields such as:
+RoleCheck extracts only CV-factual job-fit fields in the CV review step, such as:
 
 - education level and degree subject;
-- target roles, industries, and locations;
+- graduation year and education summary;
 - skills and tools/platforms;
 - work/project/commercial/leadership experience summaries;
 - certifications;
-- work-authorisation context where relevant;
-- role preferences and profile completeness.
+- seniority level;
+- CV facts completeness;
+- missing CV context and extraction warnings.
+
+Target roles, target industries, target locations, work-authorisation/right-to-work summary, role type preferences, preferred work style, availability, salary expectations, and additional preferences are collected manually in the preferences step after extraction.
 
 ## What Is Not Stored
 
@@ -66,16 +69,18 @@ The MVP flow should not store:
 11. Upload an unsupported file type; confirm it is rejected before extraction.
 12. Upload an empty or over-5MB file; confirm it is rejected.
 13. Paste CV/profile text and confirm the original paste flow still works.
-14. Edit extracted profile fields before saving.
-15. Try saving without storage consent; confirm it is blocked.
-16. Tick storage consent and save; confirm only structured profile fields are saved.
-17. Confirm the wizard moves to “Profile setup complete” and shows extension setup, dashboard, scan, and edit-profile actions.
-18. Run a Full + CV scan and confirm the extension/site uses `job_fit_profile`, not raw `cv_text`.
-19. Run Full + CV without a saved structured profile; confirm it says to complete the profile first.
-20. Use Settings to delete the saved job-fit profile.
-21. Confirm admin validation views do not show raw CV text.
-22. With profile AI env vars configured, confirm the extraction response includes `extraction_engine: "openai"`.
-23. Temporarily disable profile AI in a local environment and confirm the route falls back safely to `extraction_engine: "local"` without storing raw CV text.
+14. Confirm the extracted review screen shows CV facts only; target roles, target industries, target locations, work authorisation, and role preferences should not appear as extracted CV fields.
+15. Edit extracted CV fact fields and continue to preferences.
+16. Add target roles, target industries, target locations, work-authorisation/right-to-work summary, role type preferences, work style, availability, salary expectation, and any extra preferences as needed.
+17. Try saving without storage consent; confirm it is blocked.
+18. Tick storage consent and save; confirm only structured profile fields are saved.
+19. Confirm the wizard moves to “Profile setup complete” and shows extension setup, dashboard, scan, and edit-profile actions.
+20. Run a Full + CV scan and confirm the extension/site uses `job_fit_profile.cv_facts` plus `job_fit_profile.job_preferences`, not raw `cv_text`.
+21. Run Full + CV without a saved structured profile; confirm it says to complete the profile first.
+22. Use Settings to delete the saved job-fit profile.
+23. Confirm admin validation views do not show raw CV text.
+24. With profile AI env vars configured, confirm the extraction response includes `extraction_engine: "openai"`.
+25. Temporarily disable profile AI in a local environment and confirm the route falls back safely to `extraction_engine: "local"` without storing raw CV text.
 
 ## Extraction Quality Checks
 

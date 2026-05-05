@@ -33,10 +33,7 @@ function extractJobFitProfile(rawText = "") {
     education_level: education.education_level || educationLevelFromText(lower),
     degree_subject: education.degree_subject,
     graduation_year: graduationYearFromText(text),
-    target_roles: inferredRoles(lines, lower),
-    target_industries: matchingKeywords(lower, INDUSTRY_KEYWORDS, 8),
-    target_locations: inferredLocations(lines),
-    work_authorisation_summary: workAuthorisationFromText(lines),
+    education_summary: cleanProfileArray([education.education_line]),
     experience_summary: experienceSummaryFromLines(lines),
     skills: skillsFromText(lines, lower),
     tools_platforms: toolsFromText(lines, lower),
@@ -44,9 +41,8 @@ function extractJobFitProfile(rawText = "") {
     commercial_experience: selectedLines(lines, /(sales|customer|client|revenue|commercial|campaign|marketing|business development|retail|brand|crm)/i, 5),
     project_experience: selectedLines(lines, /(project|dissertation|portfolio|built|created|developed|analysis|research|case study)/i, 6),
     certifications: selectedLines(lines, /(certificate|certification|certified|qualification|award|course)/i, 5),
-    role_preferences: rolePreferencesFromText(lower),
     seniority_level: seniorityFromText(lower, education),
-    missing_context: missingContextFromProfile({ lower, education }),
+    missing_cv_context: missingCvContextFromProfile({ lower, education }),
     profile_completeness: "medium"
   });
   removeSingleLetterOnlyArrays(profile);
@@ -64,14 +60,42 @@ function extractJobFitProfile(rawText = "") {
 
 function sanitizeJobFitProfile(input = {}) {
   const raw = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const rawCvFacts = raw.cv_facts && typeof raw.cv_facts === "object" && !Array.isArray(raw.cv_facts) ? raw.cv_facts : {};
+  const rawPreferences = raw.job_preferences && typeof raw.job_preferences === "object" && !Array.isArray(raw.job_preferences) ? raw.job_preferences : {};
+  const cvFacts = sanitizeCvFacts({ ...raw, ...rawCvFacts });
+  const jobPreferences = sanitizeJobPreferences({ ...raw, ...rawPreferences });
   const profile = {
+    ...cvFacts,
+    target_roles: jobPreferences.target_roles,
+    target_industries: jobPreferences.target_industries,
+    target_locations: jobPreferences.target_locations,
+    work_authorisation_summary: jobPreferences.work_authorisation_summary,
+    role_preferences: {
+      ...jobPreferences.role_preferences,
+      remote: Boolean(jobPreferences.preferred_work_style.remote),
+      hybrid: Boolean(jobPreferences.preferred_work_style.hybrid),
+      onsite: Boolean(jobPreferences.preferred_work_style.onsite)
+    },
+    job_preferences: jobPreferences,
+    cv_facts: cvFacts,
+    source: cleanProfileText(raw.source || "mixed"),
+    profile_status: cleanProfileText(raw.profile_status || profileStatus(cvFacts, jobPreferences)),
+    preferences_completeness: preferencesCompleteness(jobPreferences),
+    created_at: cleanProfileText(raw.created_at),
+    updated_at: cleanProfileText(raw.updated_at)
+  };
+  profile.profile_completeness = profileCompleteness(profile);
+  assertProfileSize(profile);
+  return profile;
+}
+
+function sanitizeCvFacts(input = {}) {
+  const raw = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const facts = {
     education_level: cleanProfileText(raw.education_level),
     degree_subject: cleanProfileText(raw.degree_subject),
     graduation_year: graduationYear(raw.graduation_year),
-    target_roles: cleanProfileArray(raw.target_roles),
-    target_industries: cleanProfileArray(raw.target_industries),
-    target_locations: cleanProfileArray(raw.target_locations),
-    work_authorisation_summary: cleanProfileText(raw.work_authorisation_summary),
+    education_summary: cleanProfileArray(raw.education_summary),
     experience_summary: cleanProfileArray(raw.experience_summary),
     skills: cleanProfileArray(raw.skills, { allowSingleLetter: ["R", "C"] }),
     tools_platforms: cleanProfileArray(raw.tools_platforms, { allowSingleLetter: ["R", "C"] }),
@@ -79,16 +103,46 @@ function sanitizeJobFitProfile(input = {}) {
     commercial_experience: cleanProfileArray(raw.commercial_experience),
     project_experience: cleanProfileArray(raw.project_experience),
     certifications: cleanProfileArray(raw.certifications),
-    role_preferences: sanitizeRolePreferences(raw.role_preferences),
     seniority_level: oneOf(raw.seniority_level, ["student", "recent_graduate", "entry_level", "experienced", "unknown"], "unknown"),
     profile_completeness: oneOf(raw.profile_completeness, ["low", "medium", "high"], "medium"),
-    missing_context: cleanProfileArray(raw.missing_context),
+    missing_cv_context: cleanProfileArray(raw.missing_cv_context || raw.missing_context),
+    missing_context: cleanProfileArray(raw.missing_cv_context || raw.missing_context),
     extraction_warnings: cleanProfileArray(raw.extraction_warnings),
     unsupported_fields_removed: cleanProfileArray(raw.unsupported_fields_removed),
     field_confidence: sanitizeFieldConfidence(raw.field_confidence)
   };
-  assertProfileSize(profile);
-  return profile;
+  facts.profile_completeness = profileCompleteness(facts);
+  return facts;
+}
+
+function sanitizeJobPreferences(input = {}) {
+  const raw = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const rawStyle = raw.preferred_work_style && typeof raw.preferred_work_style === "object" && !Array.isArray(raw.preferred_work_style)
+    ? raw.preferred_work_style
+    : {};
+  const rawRoles = raw.role_preferences && typeof raw.role_preferences === "object" && !Array.isArray(raw.role_preferences)
+    ? raw.role_preferences
+    : {};
+  return {
+    target_roles: cleanProfileArray(raw.target_roles),
+    target_industries: cleanProfileArray(raw.target_industries),
+    target_locations: cleanProfileArray(raw.target_locations),
+    work_authorisation_summary: cleanProfileText(raw.work_authorisation_summary),
+    preferred_work_style: {
+      remote: Boolean(rawStyle.remote ?? raw.remote),
+      hybrid: Boolean(rawStyle.hybrid ?? raw.hybrid),
+      onsite: Boolean(rawStyle.onsite ?? raw.onsite)
+    },
+    role_preferences: {
+      graduate_scheme: Boolean(rawRoles.graduate_scheme ?? raw.graduate_scheme),
+      internship: Boolean(rawRoles.internship ?? raw.internship),
+      entry_level: Boolean(rawRoles.entry_level ?? raw.entry_level),
+      placement: Boolean(rawRoles.placement ?? raw.placement)
+    },
+    availability: cleanProfileText(raw.availability),
+    salary_expectation: cleanProfileText(raw.salary_expectation || raw.target_salary),
+    additional_preferences: cleanProfileText(raw.additional_preferences || raw.career_goals || raw.dealbreakers)
+  };
 }
 
 function assertNoRawCvFields(input = {}) {
@@ -106,9 +160,12 @@ function assertNoRawCvFields(input = {}) {
 function profileSummaryForPrompt(profile = {}) {
   const safe = sanitizeJobFitProfile(profile);
   return {
+    cv_facts: safe.cv_facts,
+    job_preferences: safe.job_preferences,
     education_level: safe.education_level,
     degree_subject: safe.degree_subject,
     graduation_year: safe.graduation_year,
+    education_summary: safe.education_summary,
     target_roles: safe.target_roles,
     target_industries: safe.target_industries,
     target_locations: safe.target_locations,
@@ -123,10 +180,13 @@ function profileSummaryForPrompt(profile = {}) {
     role_preferences: safe.role_preferences,
     seniority_level: safe.seniority_level,
     profile_completeness: safe.profile_completeness,
+    missing_cv_context: safe.missing_cv_context,
     missing_context: safe.missing_context,
     extraction_warnings: safe.extraction_warnings,
     unsupported_fields_removed: safe.unsupported_fields_removed,
-    field_confidence: safe.field_confidence
+    field_confidence: safe.field_confidence,
+    preferences_completeness: safe.preferences_completeness,
+    profile_status: safe.profile_status
   };
 }
 
@@ -412,26 +472,46 @@ function seniorityFromText(lower, education = {}) {
   return "unknown";
 }
 
-function missingContextFromProfile({ lower, education }) {
+function missingCvContextFromProfile({ lower, education }) {
   const missing = [];
   if (!education?.degree_subject) missing.push("Education or degree subject");
   if (!lower.includes("experience") && !lower.includes("intern") && !lower.includes("project")) missing.push("Work, project, or internship evidence");
-  if (!lower.includes("right to work") && !lower.includes("visa")) missing.push("Work authorisation context if relevant");
   return missing;
 }
 
 function profileCompleteness(profile) {
+  const facts = profile.cv_facts || profile;
   const score = [
-    profile.education_level,
-    profile.degree_subject,
-    profile.experience_summary.length,
-    profile.skills.length,
-    profile.target_roles.length,
-    profile.project_experience.length || profile.commercial_experience.length
+    facts.education_level,
+    facts.degree_subject,
+    facts.experience_summary?.length,
+    facts.skills?.length,
+    facts.project_experience?.length || facts.commercial_experience?.length,
+    facts.leadership_examples?.length || facts.certifications?.length
   ].filter(Boolean).length;
   if (score >= 5) return "high";
   if (score >= 3) return "medium";
   return "low";
+}
+
+function preferencesCompleteness(preferences = {}) {
+  const score = [
+    preferences.target_roles?.length,
+    preferences.target_industries?.length,
+    preferences.target_locations?.length,
+    preferences.work_authorisation_summary,
+    preferences.role_preferences && Object.values(preferences.role_preferences).some(Boolean),
+    preferences.preferred_work_style && Object.values(preferences.preferred_work_style).some(Boolean)
+  ].filter(Boolean).length;
+  if (score >= 3) return "complete";
+  if (score >= 1) return "partial";
+  return "missing";
+}
+
+function profileStatus(cvFacts = {}, preferences = {}) {
+  if (profileCompleteness(cvFacts) === "low") return "incomplete";
+  if (preferencesCompleteness(preferences) === "missing") return "needs_preferences";
+  return "complete";
 }
 
 function matchingKeywords(lower, keywords, limit) {
@@ -485,37 +565,44 @@ function removeSingleLetterOnlyArrays(profile) {
     if (Array.isArray(profile[field]) && profile[field].length === 1 && String(profile[field][0] || "").length === 1) {
       profile[field] = [];
     }
+    if (
+      profile.cv_facts &&
+      typeof profile.cv_facts === "object" &&
+      Array.isArray(profile.cv_facts[field]) &&
+      profile.cv_facts[field].length === 1 &&
+      String(profile.cv_facts[field][0] || "").length === 1
+    ) {
+      profile.cv_facts[field] = [];
+    }
   }
 }
 
 function assessJobFitProfileQuality(profile = {}, context = {}) {
+  const cvFacts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
   const warnings = [];
   const fieldsPopulatedCount = [
-    profile.education_level,
-    profile.degree_subject,
-    profile.graduation_year,
-    profile.work_authorisation_summary,
-    profile.seniority_level && profile.seniority_level !== "unknown"
+    cvFacts.education_level,
+    cvFacts.degree_subject,
+    cvFacts.graduation_year,
+    cvFacts.seniority_level && cvFacts.seniority_level !== "unknown"
   ].filter(Boolean).length;
   const arrayFields = [
-    profile.target_roles,
-    profile.target_industries,
-    profile.target_locations,
-    profile.experience_summary,
-    profile.skills,
-    profile.tools_platforms,
-    profile.leadership_examples,
-    profile.commercial_experience,
-    profile.project_experience,
-    profile.certifications
+    cvFacts.education_summary,
+    cvFacts.experience_summary,
+    cvFacts.skills,
+    cvFacts.tools_platforms,
+    cvFacts.leadership_examples,
+    cvFacts.commercial_experience,
+    cvFacts.project_experience,
+    cvFacts.certifications
   ];
   const arraysPopulatedCount = arrayFields.filter((items) => Array.isArray(items) && items.length).length;
-  const singleLetterJunk = [...(profile.skills || []), ...(profile.tools_platforms || [])]
+  const singleLetterJunk = [...(cvFacts.skills || []), ...(cvFacts.tools_platforms || [])]
     .filter((item) => String(item || "").length === 1);
-  if (resemblesCandidateName(profile.degree_subject, context.candidateName)) {
+  if (resemblesCandidateName(cvFacts.degree_subject, context.candidateName)) {
     warnings.push("Degree/subject looked like the candidate name and was left blank. Please add the actual degree subject if relevant.");
   }
-  if (singleLetterJunk.length && (profile.skills || []).length + (profile.tools_platforms || []).length <= singleLetterJunk.length) {
+  if (singleLetterJunk.length && (cvFacts.skills || []).length + (cvFacts.tools_platforms || []).length <= singleLetterJunk.length) {
     warnings.push("Skills/tools extraction looked too weak. Please review these fields or paste the CV text manually.");
   }
   if (Array.isArray(profile.unsupported_fields_removed) && profile.unsupported_fields_removed.length) {
@@ -581,12 +668,6 @@ function sanitiseUnsupportedProfileFields(profile = {}, sourceText = "") {
   }
 
   safe.certifications = filterSupportedArrayField(safe.certifications, sourceText, "certifications", removed);
-  safe.target_locations = filterSupportedArrayField(safe.target_locations, sourceText, "target_locations", removed, { minRatio: 0.75 });
-
-  if (safe.work_authorisation_summary && !workAuthorisationAppearsSupported(safe.work_authorisation_summary, sourceText)) {
-    removed.push("work_authorisation_summary");
-    safe.work_authorisation_summary = "";
-  }
 
   safe.skills = filterUnsupportedSingleLetterItems(safe.skills, sourceText, "skills", removed);
   safe.tools_platforms = filterUnsupportedSingleLetterItems(safe.tools_platforms, sourceText, "tools_platforms", removed);
@@ -597,6 +678,7 @@ function sanitiseUnsupportedProfileFields(profile = {}, sourceText = "") {
 
   safe.unsupported_fields_removed = cleanProfileArray(removed);
   safe.extraction_warnings = cleanProfileArray(warnings);
+  safe.cv_facts = sanitizeCvFacts(safe);
   safe.profile_completeness = profileCompleteness(safe);
   return safe;
 }

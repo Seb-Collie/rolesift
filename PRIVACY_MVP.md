@@ -6,10 +6,10 @@ This document describes the privacy posture for private MVP testing. It is a pro
 
 - RoleCheck does not store the original CV text or CV file after extraction in the MVP flow.
 - Users can paste a redacted CV/short profile summary or upload a PDF/DOCX/TXT CV up to 5MB on `/site/setup.html`.
-- The backend extracts plain text in request memory, sends CV/profile text to OpenAI API server-side after processing consent when `ROLECHECK_USE_OPENAI_PROFILE=true`, and returns only job-fit-relevant structured fields for review.
+- The backend extracts plain text in request memory, sends CV/profile text to OpenAI API server-side after processing consent when `ROLECHECK_USE_OPENAI_PROFILE=true`, and returns only CV-factual job-fit fields for review.
 - Users must tick explicit processing consent before extraction.
 - Users must review the extracted profile and tick explicit storage consent before saving.
-- Saved profile data is limited to structured career-fit fields such as education level, degree subject, target roles, skills, experience summary, tools/platforms, project examples, role preferences, profile completeness, and missing context.
+- Saved profile data is limited to structured career-fit fields. The canonical MVP shape separates `cv_facts` such as education level, degree subject, skills, experience summary, tools/platforms, project examples, certifications, leadership examples, profile completeness, and missing CV context from `job_preferences` such as target roles, target industries, target locations, right-to-work summary, role type preferences, work style, availability, salary expectation, and additional preferences.
 - The saved `job_fit_profiles.raw_cv_stored` flag is always `false`.
 - Model-backed profile extraction now runs server-side when configured with `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and a profile extraction model. If profile AI env vars are missing, the endpoint can fall back to the local extractor and reports `extraction_engine: "local"`.
 
@@ -35,8 +35,8 @@ If users paste sensitive details, RoleCheck excludes them from the structured pr
 
 ## Consent and Deletion
 
-- Before extraction in the current backend, the user must confirm: “I understand that my CV/profile text will be sent to OpenAI API server-side to extract a structured job-fit profile.”
-- Before saving the extracted profile, the user must confirm: “I agree that RoleCheck can save my reviewed structured job-fit profile for future scans. I can delete it later.”
+- Before extraction in the current backend, the user must confirm: “I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.”
+- Before saving the combined profile, the user must confirm: “I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.”
 - `cv_processing_consent` and `profile_storage_consent` are recorded in `public.consent_records`.
 - Apply `supabase/migrations/20260505010000_add_consent_record_context.sql` so consent records can include `consent_version` and `source`.
 - `/site/settings.html` includes a “Delete job-fit profile” privacy control.
@@ -65,16 +65,17 @@ If users paste sensitive details, RoleCheck excludes them from the structured pr
 3. Backend authenticates the user and extracts/normalises text server-side.
 4. Backend sends CV/profile text to OpenAI API server-side for profile extraction.
 5. OpenAI returns structured extraction output.
-6. Backend validates and sanitises the `JobFitProfile`.
-7. Frontend shows review/edit UI.
-8. User gives storage consent.
-9. Backend saves only the reviewed structured `JobFitProfile`.
-10. Raw CV text/file is discarded and must not be stored, logged, sent to analytics, or shown in admin dashboards.
+6. Backend validates and sanitises the extracted CV facts.
+7. Frontend shows CV facts review/edit UI.
+8. User manually adds job search preferences that are usually not in a CV.
+9. User gives storage consent.
+10. Backend saves only the reviewed structured `JobFitProfile`, combining `cv_facts` and `job_preferences`.
+11. Raw CV text/file is discarded and must not be stored, logged, sent to analytics, or shown in admin dashboards.
 
 ## Admin and Analytics
 
 - Admin validation dashboards must not show raw CV text.
-- Admin dashboards may show high-level non-sensitive fields only when necessary, such as profile completeness, target roles count, or skills count.
+- Admin dashboards may show high-level non-sensitive fields only when necessary, such as CV facts completeness, preferences completeness, target roles count, or skills count.
 - Raw CV/profile text must not be sent to analytics.
 - Raw CV/profile text must not be printed to console logs or included in error messages.
 

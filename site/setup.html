@@ -27,7 +27,7 @@
         <span data-step-indicator="5">5 <small>Complete</small></span>
       </div>
 
-      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile preferences...</p>
+      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile...</p>
 
       <section class="setup-card" data-setup-step="1">
         <h1>Basic profile details</h1>
@@ -54,12 +54,12 @@
 
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
-        <p>Upload a CV or paste a redacted profile summary. We’ll extract only the job-fit details needed for scans, then you can review and edit them before saving.</p>
+        <p>Upload a CV or paste a redacted profile summary. We’ll extract factual CV details first; job search preferences come in the next step.</p>
         <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleCheck. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
           <strong>Choose a CV file or paste text below</strong>
-          <small>PDF, DOCX, or TXT. Max 5MB. After your consent, CV/profile text is sent to OpenAI API server-side for extraction and the original file is not saved to your profile.</small>
+          <small>PDF, DOCX, or TXT. Max 5MB. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
         </div>
         <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
           <div class="cv-upload-copy">
@@ -82,21 +82,21 @@
         <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
           <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
-          <p>To extract your job-fit profile, RoleCheck will send the CV/profile text you submit to OpenAI API server-side. This is used to identify relevant education, experience, skills, target roles, locations, and preferences. RoleCheck does not store the original CV/profile text after extraction.</p>
+          <p>To extract your CV details, RoleCheck will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleCheck does not store the original CV/profile text after extraction.</p>
           <p class="dashboard-note">Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
           <label class="input-label consent-check">
             <input type="checkbox" id="cvProcessingConsent">
-            I understand that my CV/profile text will be sent to OpenAI API server-side to extract a structured job-fit profile.
+            I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.
           </label>
         </section>
         <div class="setup-actions">
           <button class="button secondary" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
-          <span id="jobFitProfileStatus" class="status-line">Extracted profile will appear here for review before saving.</span>
+          <span id="jobFitProfileStatus" class="status-line">Extracted CV details will appear here for review before preferences.</span>
         </div>
         <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
-          <h2>Review extracted job-fit profile</h2>
-          <p>We extracted a structured job-fit profile from your CV/profile text. Review and edit it before saving. The original CV/profile text is not saved by RoleCheck after extraction.</p>
-          <p class="dashboard-note">Some fields may be incomplete or inaccurate. You can edit them before saving or paste your CV text manually.</p>
+          <h2>Review extracted CV details</h2>
+          <p>We extracted factual details from your CV/profile text. Review and edit them before continuing. Job search preferences come next.</p>
+          <p class="dashboard-note">Some CV facts may be incomplete or inaccurate. Add preferences such as target roles, locations, and work style in the next step.</p>
           <div id="jobFitProfileWarnings" class="status-line"></div>
           <div class="setup-grid">
             <label class="input-label">Education level
@@ -118,20 +118,14 @@
               </select>
             </label>
           </div>
+          <label class="input-label">Education summary
+            <textarea rows="2" data-job-fit-field="education_summary" placeholder="One point per line"></textarea>
+          </label>
           <label class="input-label">Skills
             <textarea rows="3" data-job-fit-field="skills" placeholder="Comma-separated skills"></textarea>
           </label>
           <label class="input-label">Experience summary
             <textarea rows="4" data-job-fit-field="experience_summary" placeholder="One point per line"></textarea>
-          </label>
-          <label class="input-label">Target roles
-            <textarea rows="3" data-job-fit-field="target_roles" placeholder="Comma-separated target roles"></textarea>
-          </label>
-          <label class="input-label">Target industries
-            <textarea rows="3" data-job-fit-field="target_industries" placeholder="Comma-separated target industries"></textarea>
-          </label>
-          <label class="input-label">Target locations
-            <textarea rows="3" data-job-fit-field="target_locations" placeholder="Comma-separated locations"></textarea>
           </label>
           <label class="input-label">Tools / platforms
             <textarea rows="3" data-job-fit-field="tools_platforms" placeholder="Comma-separated tools"></textarea>
@@ -148,30 +142,11 @@
           <label class="input-label">Certifications
             <textarea rows="3" data-job-fit-field="certifications" placeholder="One point per line"></textarea>
           </label>
-          <label class="input-label">Work authorisation summary
-            <input data-job-fit-field="work_authorisation_summary" placeholder="Optional, e.g. right-to-work context">
+          <label class="input-label">Missing CV evidence
+            <textarea rows="3" data-job-fit-field="missing_cv_context" placeholder="One point per line"></textarea>
           </label>
-          <label class="input-label">Missing context
-            <textarea rows="3" data-job-fit-field="missing_context" placeholder="One point per line"></textarea>
-          </label>
-          <div class="check-grid">
-            <label><input type="checkbox" data-job-fit-preference="graduate_scheme"> Graduate schemes</label>
-            <label><input type="checkbox" data-job-fit-preference="internship"> Internships</label>
-            <label><input type="checkbox" data-job-fit-preference="entry_level"> Entry-level roles</label>
-            <label><input type="checkbox" data-job-fit-preference="remote"> Remote</label>
-            <label><input type="checkbox" data-job-fit-preference="hybrid"> Hybrid</label>
-            <label><input type="checkbox" data-job-fit-preference="onsite"> On-site</label>
-          </div>
-          <section class="consent-panel" aria-labelledby="jobFitProfileStorageConsentHeading">
-            <h3 id="jobFitProfileStorageConsentHeading">Save structured profile</h3>
-            <p>RoleCheck will save only the reviewed structured job-fit profile for future scans. This may include education level, degree/subject, skills, experience summaries, target roles, locations, preferences, profile completeness, and extraction warnings. You can delete your saved profile later.</p>
-            <label class="input-label consent-check">
-              <input type="checkbox" id="jobFitProfileConsent">
-              I agree that RoleCheck can save my reviewed structured job-fit profile for future scans. I can delete it later.
-            </label>
-          </section>
           <div class="setup-actions">
-            <button class="button primary" type="button" data-save-job-fit-profile>Save extracted profile</button>
+            <button class="button primary" type="button" data-continue-preferences>Continue to preferences</button>
             <button class="button secondary" type="button" data-retry-cv-paste>Paste CV text instead</button>
             <button class="button secondary" type="button" data-cancel-job-fit-profile>Cancel</button>
             <button class="button secondary" type="button" data-clear-local-cv>Discard pasted/uploaded CV input</button>
@@ -184,35 +159,44 @@
       </section>
 
       <section class="setup-card" data-setup-step="3" hidden>
-        <h1>Role and job preferences</h1>
-        <p>Tell RoleCheck what a worthwhile application looks like. Optional fields can be left blank.</p>
+        <h1>Add job search preferences</h1>
+        <p>Your CV usually does not include everything RoleCheck needs to judge whether a job is worth applying to. Add your target roles, locations, and preferences so scans are more useful.</p>
         <div class="setup-grid">
-          <label class="input-label">Preferred contract
-            <select data-profile-field="contract_preference">
-              <option value="">Any</option>
-              <option value="full-time">Full-time</option>
-              <option value="internship">Internship</option>
-              <option value="fixed-term">Fixed-term</option>
-              <option value="part-time">Part-time</option>
-            </select>
-          </label>
-          <label class="input-label">Remote preference
-            <select data-profile-field="remote_preference">
-              <option value="">Any</option>
-              <option value="remote">Remote</option>
-              <option value="hybrid">Hybrid</option>
-              <option value="on-site">On-site</option>
-            </select>
-          </label>
           <label class="input-label">Target roles
-            <input data-profile-field="target_roles" placeholder="Data analyst, software engineer, product intern">
+            <input data-job-pref-field="target_roles" data-profile-field="target_roles" placeholder="Sales Development Representative, Consulting Analyst, Marketing Executive">
           </label>
-          <label class="input-label">Career goals
-            <input data-profile-field="career_goals" placeholder="Graduate scheme with training, analyst pathway, product experience">
+          <label class="input-label">Target industries
+            <input data-job-pref-field="target_industries" placeholder="Technology, Consulting, Finance, Consumer goods">
+          </label>
+          <label class="input-label">Target locations
+            <input data-job-pref-field="target_locations" placeholder="London, Manchester, Remote, UK-wide">
+          </label>
+          <label class="input-label">Work authorisation
+            <select data-job-pref-field="work_authorisation_summary">
+              <option value="">Prefer not to say</option>
+              <option value="I can work in the UK">I can work in the UK</option>
+              <option value="I require sponsorship">I require sponsorship</option>
+              <option value="Unsure / depends on role">Unsure / depends on role</option>
+            </select>
+          </label>
+          <label class="input-label">Availability
+            <input data-job-pref-field="availability" placeholder="e.g. available from September 2026">
+          </label>
+          <label class="input-label">Salary expectation
+            <input data-job-pref-field="salary_expectation" placeholder="Optional, e.g. £28,000+">
           </label>
         </div>
-        <label class="input-label">Dealbreakers
-          <textarea data-profile-field="dealbreakers" rows="4" placeholder="Commission-only, unpaid trial, no salary range, vague employer details"></textarea>
+        <div class="check-grid">
+          <label><input type="checkbox" data-job-pref-role="graduate_scheme"> Graduate schemes</label>
+          <label><input type="checkbox" data-job-pref-role="internship"> Internships</label>
+          <label><input type="checkbox" data-job-pref-role="entry_level"> Entry-level roles</label>
+          <label><input type="checkbox" data-job-pref-role="placement"> Placements</label>
+          <label><input type="checkbox" data-job-pref-style="hybrid"> Hybrid</label>
+          <label><input type="checkbox" data-job-pref-style="remote"> Remote</label>
+          <label><input type="checkbox" data-job-pref-style="onsite"> On-site</label>
+        </div>
+        <label class="input-label">Anything else RoleCheck should consider?
+          <textarea data-job-pref-field="additional_preferences" rows="4" placeholder="e.g. prefer client-facing roles, open to relocation, avoiding unpaid internships"></textarea>
         </label>
         <div class="setup-actions">
           <button class="button secondary" type="button" data-setup-back>Back</button>
@@ -221,25 +205,32 @@
       </section>
 
       <section class="setup-card" data-setup-step="4" hidden>
-        <h1>Review and extension setup</h1>
-        <p>Save your profile preferences, then install or open the extension. Full + CV and Deep scans use your saved structured job-fit profile when available, not the original CV text.</p>
+        <h1>Confirm and complete profile</h1>
+        <p>Save your reviewed CV details and job search preferences. Full + CV and Deep scans use this structured profile, not the original CV text.</p>
+        <div id="combinedProfileSummary" class="stack-list"></div>
         <div class="check-grid">
-          <label><input type="checkbox" checked> Basic profile details reviewed.</label>
-          <label><input type="checkbox" checked> Insert CV section completed or intentionally skipped.</label>
-          <label><input type="checkbox" checked> Job preferences reviewed.</label>
-          <label><input type="checkbox"> Extension installed in Chrome developer mode.</label>
+          <label><input type="checkbox" checked disabled> CV details reviewed.</label>
+          <label><input type="checkbox" checked disabled> Job preferences added or intentionally skipped.</label>
+          <label><input type="checkbox" checked disabled> Original CV text/file will not be saved.</label>
         </div>
+        <section class="consent-panel" aria-labelledby="jobFitProfileStorageConsentHeading">
+          <h3 id="jobFitProfileStorageConsentHeading">Save structured profile</h3>
+          <p>RoleCheck will save your reviewed CV details and job search preferences as your structured job-fit profile for future scans. You can delete it later.</p>
+          <label class="input-label consent-check">
+            <input type="checkbox" id="jobFitProfileConsent">
+            I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
+          </label>
+        </section>
         <div class="setup-actions">
           <button class="button secondary" type="button" data-setup-back>Back</button>
-          <button class="button secondary" type="button" data-setup-save>Save profile</button>
-          <a class="button primary" href="download-extension.html">Extension setup</a>
+          <button class="button primary" type="button" data-save-job-fit-profile>Finish profile setup</button>
         </div>
       </section>
 
       <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
         <span class="status-pill success">Profile ready</span>
         <h1>Profile setup complete</h1>
-        <p>Your structured job-fit profile has been saved. RoleCheck can now compare jobs against your education, experience, skills, and target roles.</p>
+        <p>Your job-fit profile has been saved. RoleCheck can now compare roles against your CV details and job search preferences.</p>
         <div class="feature-grid compact-grid">
           <article>
             <strong>Next: set up the Chrome extension</strong>

@@ -18,7 +18,7 @@ const MAX_BODY_BYTES = 8_000_000;
 const MIN_PASTED_CV_CHARS = 80;
 const MIN_UPLOADED_CV_CHARS = 500;
 const MIN_PARTIAL_UPLOADED_CV_CHARS = 250;
-const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile text will be sent to OpenAI API server-side to extract a structured job-fit profile.";
+const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.";
 const CONSENT_VERSION = "2026-05-05";
 
 async function handleExtractProfile(req, res) {

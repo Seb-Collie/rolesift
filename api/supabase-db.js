@@ -180,7 +180,7 @@ async function saveJobFitProfile(req, input = {}) {
   await recordConsent(req, {
     consentType: "profile_storage_consent",
     consentVersion: input.consent_version || input.consentVersion || "2026-05-05",
-    consentText: input.consent_text || input.consentText || "I agree that RoleCheck can save the extracted job-fit profile for future scans. I can delete it later.",
+    consentText: input.consent_text || input.consentText || "I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
     source: input.source_context || input.sourceContext || "job_fit_profile_save"
   });
 

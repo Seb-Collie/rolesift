@@ -704,7 +704,7 @@
       const body = {
         processing_consent: true,
         consent_version: "2026-05-05",
-        consent_text: "I understand that my CV/profile text will be sent to OpenAI API server-side to extract a structured job-fit profile."
+        consent_text: "I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile."
       };
       if (filePayload) {
         body.file = filePayload;
@@ -758,7 +758,7 @@
         body: JSON.stringify({
           consent_confirmed: true,
           consent_version: "2026-05-05",
-          consent_text: "I agree that RoleCheck can save the extracted job-fit profile for future scans. I can delete it later.",
+          consent_text: "I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
           source_context: "profile_setup",
           source: "cv_extraction",
           profile_json: profileJson
@@ -1224,26 +1224,31 @@
       saved: false,
       token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
       data: {},
+      cvFacts: null,
+      jobPreferences: null,
       extractionRequestId: 0
     };
 
     if (!state.token) {
-      renderSetupStatus("Log in to load and save profile preferences.", true);
+      renderSetupStatus("Log in to load and save your profile.", true);
     } else {
       const loaded = await fetchProfileSettings(state.token);
       if (loaded?.ok) {
         state.data = loaded.settings || {};
         renderSetupStatus(loaded.settings?.updated_at
-          ? `Loaded saved profile preferences. CV text is not stored here. Last updated ${formatDateTime(loaded.settings.updated_at)}.`
-          : "Loaded profile preferences. CV text is not stored here.");
+          ? `Loaded saved profile. CV text is not stored here. Last updated ${formatDateTime(loaded.settings.updated_at)}.`
+          : "Loaded profile. CV text is not stored here.");
       } else {
         renderSetupStatus(loaded?.message || "Could not load profile preferences.", true);
       }
       const savedJobFit = await fetchJobFitProfile(state.token);
       if (savedJobFit?.ok && savedJobFit.profile?.profile_json) {
-        state.jobFitProfile = savedJobFit.profile.profile_json;
+        state.jobFitProfile = normalizeJobFitProfileShape(savedJobFit.profile.profile_json);
+        state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
+        state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
         writeSavedJobFitProfileForCurrentUser(savedJobFit.profile);
-        renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
+        renderJobFitProfileReview(state.cvFacts, [], { saved: true });
+        fillJobPreferencesForm(state.jobPreferences);
       }
     }
 
@@ -1258,6 +1263,12 @@
     setup.querySelectorAll("[data-setup-next]").forEach((button) => {
       button.addEventListener("click", async () => {
         if (!await saveSetupDraft(state)) return;
+        if (state.step === 2 && !document.getElementById("jobFitProfileReview")?.hidden) {
+          state.cvFacts = collectJobFitProfileReview();
+        }
+        if (state.step === 3) {
+          state.jobPreferences = collectJobPreferences();
+        }
         if (state.step < state.total) {
           state.step += 1;
           renderSetupStep(state);
@@ -1281,6 +1292,14 @@
 
     setup.querySelector("[data-extract-job-fit-profile]")?.addEventListener("click", async () => {
       await handleExtractJobFitProfile(state);
+    });
+
+    setup.querySelector("[data-continue-preferences]")?.addEventListener("click", async () => {
+      state.cvFacts = collectJobFitProfileReview();
+      state.jobPreferences = collectJobPreferences();
+      state.jobFitProfile = buildCombinedJobFitProfile(state.cvFacts, state.jobPreferences);
+      state.step = 3;
+      renderSetupStep(state);
     });
 
     setup.querySelectorAll("[data-trigger-cv-file]").forEach((button) => {
@@ -1351,23 +1370,23 @@
 
   async function saveSetupDraft(state, explicit = false) {
     if (!state.token) {
-      renderSetupStatus("Log in to save profile preferences.", true);
+      renderSetupStatus("Log in to save your profile.", true);
       return false;
     }
     const payload = collectFields("[data-profile-field]");
     delete payload.cvText;
-    renderSetupStatus("Saving profile preferences...");
+    renderSetupStatus("Saving profile...");
     const saved = await saveProfileSettings(state.token, payload);
     if (saved?.ok) {
       state.data = saved.settings || payload;
       state.saved = true;
       renderSetupStatus(explicit
-        ? "Profile preferences saved. Raw CV text was not saved."
+        ? "Profile saved. Raw CV text was not saved."
         : "Saved just now. Raw CV text remains unsaved.");
       return true;
     }
     state.saved = false;
-    renderSetupStatus(saved?.message || "Could not save profile preferences.", true);
+    renderSetupStatus(saved?.message || "Could not save profile.", true);
     return false;
   }
 
@@ -1402,7 +1421,7 @@
       return;
     }
     if (filePayload) renderCvUploadStatus(`Extracting profile from ${file.name}...`);
-    renderJobFitProfileStatus(filePayload ? "Extracting structured job-fit profile from uploaded CV..." : "Extracting structured job-fit profile...");
+    renderJobFitProfileStatus(filePayload ? "Extracting factual CV details from uploaded CV..." : "Extracting factual CV details...");
     const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
     if (!isLatestExtractionRequest(state, requestId)) return;
     if (!extracted?.ok) {
@@ -1417,9 +1436,14 @@
       renderJobFitProfileStatus(extractionMessage, true);
       return;
     }
-    state.jobFitProfile = extracted.profile || {};
+    state.cvFacts = cvFactsFromProfile(extracted.profile || {});
+    state.jobPreferences = {
+      ...collectJobPreferences(),
+      ...jobPreferencesFromProfile(extracted.profile || {})
+    };
+    state.jobFitProfile = buildCombinedJobFitProfile(state.cvFacts, state.jobPreferences);
     renderCvExtractionFallbackActions(false);
-    renderJobFitProfileReview(state.jobFitProfile, extracted.warnings || extracted.quality?.warnings || [], {
+    renderJobFitProfileReview(state.cvFacts, extracted.warnings || extracted.quality?.warnings || [], {
       lowQuality: Boolean(extracted.profile_quality?.lowQuality || extracted.quality?.status === "low" || extracted.extraction_text_quality?.status === "partial")
     });
     if (extracted.upload) renderCvUploadStatus(`Extraction successful: ${extracted.upload.filename || file?.name || "CV file"} processed.`, false);
@@ -1435,6 +1459,7 @@
   function startExtractionRequest(state) {
     state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
     state.jobFitProfile = null;
+    state.cvFacts = null;
     renderCvExtractionFallbackActions(false);
     const review = document.getElementById("jobFitProfileReview");
     if (review) review.hidden = true;
@@ -1449,6 +1474,7 @@
   function resetExtractedProfileState(state) {
     state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
     state.jobFitProfile = null;
+    state.cvFacts = null;
     const review = document.getElementById("jobFitProfileReview");
     if (review) review.hidden = true;
     const consent = document.getElementById("jobFitProfileConsent");
@@ -1576,7 +1602,9 @@
       renderJobFitProfileStatus("Please confirm you agree to save your reviewed structured profile before continuing.", true);
       return;
     }
-    const profileJson = collectJobFitProfileReview();
+    const cvFacts = state.cvFacts || collectJobFitProfileReview();
+    const jobPreferences = collectJobPreferences();
+    const profileJson = buildCombinedJobFitProfile(cvFacts, jobPreferences);
     const saveButton = document.querySelector("[data-save-job-fit-profile]");
     const originalButtonText = saveButton?.textContent || "";
     if (saveButton) {
@@ -1588,12 +1616,14 @@
     if (!saved?.ok) {
       if (saveButton) {
         saveButton.disabled = false;
-        saveButton.textContent = originalButtonText || "Save extracted profile";
+        saveButton.textContent = originalButtonText || "Finish profile setup";
       }
       renderJobFitProfileStatus(saved?.message || "Could not save job-fit profile.", true);
       return;
     }
-    state.jobFitProfile = saved.profile?.profile_json || profileJson;
+    state.jobFitProfile = normalizeJobFitProfileShape(saved.profile?.profile_json || profileJson);
+    state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
+    state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
     writeSavedJobFitProfileForCurrentUser(saved.profile || {
       profile_json: state.jobFitProfile,
       updated_at: new Date().toISOString()
@@ -1603,10 +1633,10 @@
     if (cvField) cvField.value = "";
     clearSelectedCvFile();
     renderCvUploadState(null);
-    renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
+    renderJobFitProfileReview(state.cvFacts, [], { saved: true });
     if (saveButton) {
       saveButton.disabled = false;
-      saveButton.textContent = originalButtonText || "Save extracted profile";
+      saveButton.textContent = originalButtonText || "Finish profile setup";
     }
     renderJobFitProfileStatus("Structured job-fit profile saved. RoleCheck keeps the reviewed profile for future scans, not your original CV text.");
     renderSetupStatus("Profile setup complete. Your structured profile is saved.", false);
@@ -1632,7 +1662,7 @@
         ? warningText
           : options.saved
           ? "Saved structured profile loaded. Scans use this structured profile, not your original CV."
-          : "Review and edit these fields before saving.";
+          : "Review and edit these CV details before continuing to preferences.";
       warningTarget.classList.toggle("error", Boolean(warningText));
       warningTarget.classList.toggle("success", !warningText);
     }
@@ -1657,16 +1687,15 @@
   function collectJobFitProfileReview() {
     const profile = {};
     const arrayFields = new Set([
+      "education_summary",
       "skills",
       "experience_summary",
-      "target_roles",
-      "target_industries",
-      "target_locations",
       "tools_platforms",
       "project_experience",
       "commercial_experience",
       "leadership_examples",
       "certifications",
+      "missing_cv_context",
       "missing_context"
     ]);
     document.querySelectorAll("[data-job-fit-field]").forEach((field) => {
@@ -1676,12 +1705,142 @@
         ? textareaToArray(value)
         : value;
     });
-    profile.role_preferences = {};
-    document.querySelectorAll("[data-job-fit-preference]").forEach((field) => {
-      profile.role_preferences[field.dataset.jobFitPreference] = Boolean(field.checked);
-    });
     profile.profile_completeness = profileCompletenessLabel(profile);
+    profile.missing_context = profile.missing_cv_context || [];
     return profile;
+  }
+
+  function collectJobPreferences() {
+    const preferences = {};
+    document.querySelectorAll("[data-job-pref-field]").forEach((field) => {
+      const key = field.dataset.jobPrefField;
+      const value = field.value.trim();
+      preferences[key] = ["target_roles", "target_industries", "target_locations"].includes(key)
+        ? textareaToArray(value)
+        : value;
+    });
+    preferences.role_preferences = {};
+    document.querySelectorAll("[data-job-pref-role]").forEach((field) => {
+      preferences.role_preferences[field.dataset.jobPrefRole] = Boolean(field.checked);
+    });
+    preferences.preferred_work_style = {};
+    document.querySelectorAll("[data-job-pref-style]").forEach((field) => {
+      preferences.preferred_work_style[field.dataset.jobPrefStyle] = Boolean(field.checked);
+    });
+    return preferences;
+  }
+
+  function fillJobPreferencesForm(preferences = {}) {
+    const prefs = jobPreferencesFromProfile({ job_preferences: preferences });
+    document.querySelectorAll("[data-job-pref-field]").forEach((field) => {
+      const key = field.dataset.jobPrefField;
+      const value = prefs[key];
+      field.value = Array.isArray(value) ? value.join(", ") : value || "";
+    });
+    document.querySelectorAll("[data-job-pref-role]").forEach((field) => {
+      field.checked = Boolean(prefs.role_preferences?.[field.dataset.jobPrefRole]);
+    });
+    document.querySelectorAll("[data-job-pref-style]").forEach((field) => {
+      field.checked = Boolean(prefs.preferred_work_style?.[field.dataset.jobPrefStyle]);
+    });
+  }
+
+  function buildCombinedJobFitProfile(cvFacts = {}, jobPreferences = {}) {
+    const facts = cvFactsFromProfile(cvFacts);
+    const prefs = jobPreferencesFromProfile({ job_preferences: jobPreferences });
+    return {
+      cv_facts: facts,
+      job_preferences: prefs,
+      education_level: facts.education_level || "",
+      degree_subject: facts.degree_subject || "",
+      graduation_year: facts.graduation_year || "",
+      education_summary: facts.education_summary || [],
+      experience_summary: facts.experience_summary || [],
+      skills: facts.skills || [],
+      tools_platforms: facts.tools_platforms || [],
+      leadership_examples: facts.leadership_examples || [],
+      commercial_experience: facts.commercial_experience || [],
+      project_experience: facts.project_experience || [],
+      certifications: facts.certifications || [],
+      seniority_level: facts.seniority_level || "unknown",
+      profile_completeness: profileCompletenessLabel(facts),
+      missing_cv_context: facts.missing_cv_context || [],
+      missing_context: facts.missing_cv_context || [],
+      extraction_warnings: facts.extraction_warnings || [],
+      unsupported_fields_removed: facts.unsupported_fields_removed || [],
+      field_confidence: facts.field_confidence || {},
+      target_roles: prefs.target_roles || [],
+      target_industries: prefs.target_industries || [],
+      target_locations: prefs.target_locations || [],
+      work_authorisation_summary: prefs.work_authorisation_summary || "",
+      role_preferences: {
+        ...(prefs.role_preferences || {}),
+        remote: Boolean(prefs.preferred_work_style?.remote),
+        hybrid: Boolean(prefs.preferred_work_style?.hybrid),
+        onsite: Boolean(prefs.preferred_work_style?.onsite)
+      },
+      preferences_completeness: preferencesCompletenessLabel(prefs),
+      profile_status: profileStatusLabel(facts, prefs),
+      source: "mixed",
+      updated_at: new Date().toISOString()
+    };
+  }
+
+  function normalizeJobFitProfileShape(profile = {}) {
+    return buildCombinedJobFitProfile(cvFactsFromProfile(profile), jobPreferencesFromProfile(profile));
+  }
+
+  function cvFactsFromProfile(profile = {}) {
+    const source = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
+    return {
+      education_level: source.education_level || "",
+      degree_subject: source.degree_subject || "",
+      graduation_year: source.graduation_year || "",
+      education_summary: arrayValue(source.education_summary),
+      experience_summary: arrayValue(source.experience_summary),
+      skills: arrayValue(source.skills),
+      tools_platforms: arrayValue(source.tools_platforms),
+      leadership_examples: arrayValue(source.leadership_examples),
+      commercial_experience: arrayValue(source.commercial_experience),
+      project_experience: arrayValue(source.project_experience),
+      certifications: arrayValue(source.certifications),
+      seniority_level: source.seniority_level || "unknown",
+      profile_completeness: source.profile_completeness || "medium",
+      missing_cv_context: arrayValue(source.missing_cv_context || source.missing_context),
+      extraction_warnings: arrayValue(source.extraction_warnings),
+      unsupported_fields_removed: arrayValue(source.unsupported_fields_removed),
+      field_confidence: source.field_confidence || {}
+    };
+  }
+
+  function jobPreferencesFromProfile(profile = {}) {
+    const source = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
+    const rolePrefs = source.role_preferences || profile.role_preferences || {};
+    const workStyle = source.preferred_work_style || {};
+    return {
+      target_roles: arrayValue(source.target_roles),
+      target_industries: arrayValue(source.target_industries),
+      target_locations: arrayValue(source.target_locations),
+      work_authorisation_summary: source.work_authorisation_summary || "",
+      preferred_work_style: {
+        remote: Boolean(workStyle.remote ?? rolePrefs.remote),
+        hybrid: Boolean(workStyle.hybrid ?? rolePrefs.hybrid),
+        onsite: Boolean(workStyle.onsite ?? rolePrefs.onsite)
+      },
+      role_preferences: {
+        graduate_scheme: Boolean(rolePrefs.graduate_scheme),
+        internship: Boolean(rolePrefs.internship),
+        entry_level: Boolean(rolePrefs.entry_level),
+        placement: Boolean(rolePrefs.placement)
+      },
+      availability: source.availability || "",
+      salary_expectation: source.salary_expectation || "",
+      additional_preferences: source.additional_preferences || ""
+    };
+  }
+
+  function arrayValue(value) {
+    return Array.isArray(value) ? value : textareaToArray(value);
   }
 
   function profileCompletenessLabel(profile) {
@@ -1690,11 +1849,31 @@
       profile.degree_subject,
       profile.skills?.length,
       profile.experience_summary?.length,
-      profile.target_roles?.length
+      profile.project_experience?.length || profile.commercial_experience?.length
     ].filter(Boolean).length;
     if (score >= 4) return "high";
     if (score >= 2) return "medium";
     return "low";
+  }
+
+  function preferencesCompletenessLabel(preferences = {}) {
+    const score = [
+      preferences.target_roles?.length,
+      preferences.target_industries?.length,
+      preferences.target_locations?.length,
+      preferences.work_authorisation_summary,
+      Object.values(preferences.role_preferences || {}).some(Boolean),
+      Object.values(preferences.preferred_work_style || {}).some(Boolean)
+    ].filter(Boolean).length;
+    if (score >= 3) return "complete";
+    if (score >= 1) return "partial";
+    return "missing";
+  }
+
+  function profileStatusLabel(facts = {}, preferences = {}) {
+    if (profileCompletenessLabel(facts) === "low") return "incomplete";
+    if (preferencesCompletenessLabel(preferences) === "missing") return "needs_preferences";
+    return "complete";
   }
 
   function arrayToTextarea(value, field) {
@@ -1764,6 +1943,12 @@
   }
 
   function renderSetupStep(state) {
+    if (state.step === 4) {
+      state.cvFacts = state.cvFacts || collectJobFitProfileReview();
+      state.jobPreferences = collectJobPreferences();
+      state.jobFitProfile = buildCombinedJobFitProfile(state.cvFacts, state.jobPreferences);
+      renderCombinedProfileSummary(state.jobFitProfile);
+    }
     document.querySelectorAll("[data-setup-step]").forEach((panel) => {
       panel.hidden = Number(panel.dataset.setupStep) !== state.step;
     });
@@ -1774,6 +1959,24 @@
     });
     const focusTarget = document.querySelector(`[data-setup-step="${state.step}"] input, [data-setup-step="${state.step}"] textarea, [data-setup-step="${state.step}"] select`);
     focusTarget?.focus({ preventScroll: true });
+  }
+
+  function renderCombinedProfileSummary(profile = {}) {
+    const target = document.getElementById("combinedProfileSummary");
+    if (!target) return;
+    const prefs = jobPreferencesFromProfile(profile);
+    const facts = cvFactsFromProfile(profile);
+    const rows = [
+      ["CV facts", `${profileCompletenessLabel(facts)} completeness`],
+      ["Skills", facts.skills.length ? `${facts.skills.length} saved` : "No skills saved yet"],
+      ["Experience", facts.experience_summary.length ? `${facts.experience_summary.length} evidence points` : "No experience evidence saved yet"],
+      ["Target roles", prefs.target_roles.length ? prefs.target_roles.join(", ") : "Not added"],
+      ["Target locations", prefs.target_locations.length ? prefs.target_locations.join(", ") : "Not added"],
+      ["Preferences", preferencesCompletenessLabel(prefs)]
+    ];
+    target.innerHTML = rows
+      .map(([label, value]) => `<div><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></div>`)
+      .join("");
   }
 
   function renderSetupStatus(message, isError = false) {
@@ -2809,7 +3012,7 @@
     const title = ready ? "Your job-fit profile is ready" : saved ? "Improve your job-fit profile" : "Complete your job-fit profile";
     const body = ready
       ? "RoleCheck can use your saved structured profile for Full + CV and Deep scans. Keep it current as your CV changes."
-      : "Add your CV or a short profile summary so scans can compare jobs against your actual experience, skills, education, and target roles.";
+      : "Add your CV details and job preferences so scans can compare roles against your real evidence and application goals.";
     const meta = ready || saved
       ? `${escapeHtml(status.label || "Profile saved")}${status.updated_at ? ` · Updated ${escapeHtml(formatDate(status.updated_at))}` : ""}`
       : "Takes around 1 minute. You can review what gets saved.";
@@ -2828,6 +3031,7 @@
 
   function profileSetupButtonLabel(status = {}) {
     if (!status?.saved) return "Set up profile";
+    if (String(status.profile_status || "").toLowerCase() === "needs_preferences" || String(status.preferences_completeness || "").toLowerCase() === "missing") return "Finish profile setup";
     if (String(status.profile_completeness || "").toLowerCase() === "high") return "Edit profile";
     return "Complete profile";
   }
