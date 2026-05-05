@@ -1,8 +1,8 @@
 const zlib = require("node:zlib");
-const { PDFParse } = require("pdf-parse");
 
 const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_CV_FILE_TYPES = [".pdf", ".docx", ".txt"];
+let pdfParseModulePromise = null;
 
 async function extractTextFromCvFile(file = {}) {
   const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
@@ -89,6 +89,7 @@ async function extractTextFromPdf(buffer) {
 async function extractTextFromPdfWithParser(buffer) {
   let parser = null;
   try {
+    const { PDFParse } = await loadPdfParseModule();
     parser = new PDFParse({ data: buffer });
     const result = await parser.getText();
     const rawText = String(result?.text || "");
@@ -115,6 +116,13 @@ async function extractTextFromPdfWithParser(buffer) {
   } finally {
     if (parser) await parser.destroy().catch(() => {});
   }
+}
+
+function loadPdfParseModule() {
+  if (!pdfParseModulePromise) {
+    pdfParseModulePromise = import("pdf-parse");
+  }
+  return pdfParseModulePromise;
 }
 
 function extractTextFromPdfStreams(binary) {
