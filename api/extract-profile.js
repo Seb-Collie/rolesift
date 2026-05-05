@@ -1,11 +1,15 @@
 const { requireSupabaseUser } = require("./supabase-auth");
 const { recordConsent } = require("./supabase-db");
 const {
+  MAX_CV_UPLOAD_BYTES,
+  extractTextFromCvFile
+} = require("./cv-file-text");
+const {
   MAX_EXTRACTION_INPUT_CHARS,
   extractJobFitProfile
 } = require("./job-fit-profile-utils");
 
-const MAX_BODY_BYTES = 70_000;
+const MAX_BODY_BYTES = 8_000_000;
 const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile information will be processed to generate job-fit insights.";
 const CONSENT_VERSION = "2026-05-05";
 
@@ -34,12 +38,13 @@ async function handleExtractProfile(req, res) {
       });
       return;
     }
-    const rawText = cleanText(body.cv_text || body.cvText || body.profile_text || body.profileText || "");
+    const input = extractProfileInput(body);
+    const rawText = input.text;
     if (rawText.length < 80) {
       sendJson(res, 400, {
         ok: false,
         error: "CV_TEXT_REQUIRED",
-        message: "Paste at least a short redacted CV or profile summary before extracting."
+        message: body.file ? "The uploaded CV did not contain enough readable text. Please upload a clearer PDF/DOCX/TXT file or paste a redacted profile summary." : "Paste at least a short redacted CV or profile summary before extracting."
       });
       return;
     }
@@ -53,27 +58,69 @@ async function handleExtractProfile(req, res) {
     }
 
     const extracted = extractJobFitProfile(rawText);
+    const warnings = [
+      ...input.warnings,
+      ...extracted.warnings
+    ];
     await recordConsent(req, {
       consentType: "cv_processing_consent",
       consentVersion: body.consent_version || body.consentVersion || CONSENT_VERSION,
       consentText: body.consent_text || body.consentText || CV_PROCESSING_CONSENT_TEXT,
-      source: "profile_extraction"
+      source: input.source
     });
     sendJson(res, 200, {
       ok: true,
       profile: extracted.profile,
-      warnings: extracted.warnings,
+      warnings,
       raw_cv_stored: false,
+      upload: input.upload,
       message: "Review the extracted profile before saving. RoleCheck has not stored your original CV."
     });
   } catch (error) {
-    const statusCode = error.statusCode === 401 ? 401 : error.statusCode === 413 ? 413 : 500;
+    const statusCode = allowedErrorStatus(error.statusCode);
     sendJson(res, statusCode, {
       ok: false,
-      error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "PROFILE_EXTRACTION_ERROR",
-      message: statusCode === 401 ? "Log in before extracting a job-fit profile." : "Could not extract a job-fit profile from that text."
+      error: profileExtractionErrorCode(error, statusCode),
+      message: profileExtractionErrorMessage(error, statusCode)
     });
   }
+}
+
+function extractProfileInput(body) {
+  if (body.file && typeof body.file === "object" && !Array.isArray(body.file)) {
+    const extracted = extractTextFromCvFile(body.file);
+    return {
+      text: cleanText(extracted.text),
+      warnings: extracted.warnings || [],
+      source: "profile_file_extraction",
+      upload: {
+        filename: cleanUploadFileName(body.file.name || body.file.file_name || body.file.filename || ""),
+        raw_cv_stored: false
+      }
+    };
+  }
+  return {
+    text: cleanText(body.cv_text || body.cvText || body.profile_text || body.profileText || ""),
+    warnings: [],
+    source: "profile_extraction",
+    upload: null
+  };
+}
+
+function allowedErrorStatus(statusCode) {
+  if ([400, 401, 413, 415].includes(Number(statusCode))) return Number(statusCode);
+  return 500;
+}
+
+function profileExtractionErrorCode(error, statusCode) {
+  if (statusCode === 401) return "AUTHENTICATION_REQUIRED";
+  return error.code || (statusCode >= 500 ? "PROFILE_EXTRACTION_ERROR" : "PROFILE_EXTRACTION_REQUEST_ERROR");
+}
+
+function profileExtractionErrorMessage(error, statusCode) {
+  if (statusCode === 401) return "Log in before extracting a job-fit profile.";
+  if (statusCode >= 500) return "Could not extract a job-fit profile from that input.";
+  return error.message || "Could not extract a job-fit profile from that input.";
 }
 
 function parseJsonBody(text) {
@@ -100,8 +147,9 @@ function readRequestBody(req) {
     req.on("data", (chunk) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        const error = new Error("Profile extraction payload is too large.");
+        const error = new Error(`CV upload payload is too large. Upload a ${Math.round(MAX_CV_UPLOAD_BYTES / (1024 * 1024))}MB PDF, DOCX, or TXT file, or paste a shorter profile summary.`);
         error.statusCode = 413;
+        error.code = "CV_UPLOAD_PAYLOAD_TOO_LARGE";
         reject(error);
         req.destroy();
         return;
@@ -119,6 +167,15 @@ function cleanText(value) {
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function cleanUploadFileName(value) {
+  return String(value || "")
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[^\w .()\-]/g, "")
+    .trim()
+    .slice(0, 160);
 }
 
 function setCorsHeaders(req, res) {

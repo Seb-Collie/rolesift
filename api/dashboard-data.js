@@ -83,13 +83,14 @@ async function getDashboardContext(req) {
 }
 
 async function buildDashboardSummary(context) {
-  const [allowance, profile, subscription, usageEvents, history, validationEvents] = await Promise.all([
+  const [allowance, profile, subscription, usageEvents, history, validationEvents, jobFitProfile] = await Promise.all([
     getCreditAllowance(context.user, context.accessToken),
     readProfile(context.accessToken, context.user.id),
     readSubscription(context.accessToken, context.user.id),
     readUsageEvents(context.accessToken, context.user.id),
     readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS),
-    readValidationEvents(context.accessToken, context.user.id)
+    readValidationEvents(context.accessToken, context.user.id),
+    readJobFitProfile(context.accessToken, context.user.id)
   ]);
 
   const usageBreakdown = scanTypeBreakdownFromUsage(usageEvents);
@@ -138,6 +139,7 @@ async function buildDashboardSummary(context) {
       created_at: profile?.created_at || null,
       updated_at: profile?.updated_at || null
     },
+    job_fit_profile: sanitizeJobFitProfileStatus(jobFitProfile),
     metrics,
     scan_type_breakdown: scanTypeBreakdown,
     validation_metrics: validationMetrics(validationEvents),
@@ -170,6 +172,19 @@ async function readBasicProfile(accessToken, userId) {
 async function readSubscription(accessToken, userId) {
   try {
     const rows = await supabaseRest(accessToken, `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end,created_at,updated_at&limit=1`);
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
+}
+
+async function readJobFitProfile(accessToken, userId) {
+  try {
+    const rows = await supabaseRest(
+      accessToken,
+      `job_fit_profiles?user_id=eq.${encodeValue(userId)}&select=id,profile_json,raw_cv_stored,updated_at,created_at&limit=1`
+    );
     return rows[0] || null;
   } catch (error) {
     if (isMissingTableError(error)) return null;
@@ -310,6 +325,36 @@ function sanitizeRecentFeedback(events) {
       wrong_vague_missing: cleanText(event.wrong_vague_missing || ""),
       created_at: event.created_at || null
     }));
+}
+
+function sanitizeJobFitProfileStatus(row) {
+  const profile = row?.profile_json && typeof row.profile_json === "object" ? row.profile_json : null;
+  if (!profile) {
+    return {
+      saved: false,
+      profile_completeness: "missing",
+      label: "Profile incomplete",
+      updated_at: null,
+      raw_cv_stored: false
+    };
+  }
+  const profileCompleteness = cleanText(profile.profile_completeness || "medium") || "medium";
+  const evidenceCount = [
+    profile.education_level,
+    profile.degree_subject,
+    Array.isArray(profile.skills) && profile.skills.length,
+    Array.isArray(profile.experience_summary) && profile.experience_summary.length,
+    Array.isArray(profile.target_roles) && profile.target_roles.length
+  ].filter(Boolean).length;
+  return {
+    saved: true,
+    profile_completeness: profileCompleteness,
+    label: profileCompleteness === "high" || evidenceCount >= 4 ? "Profile ready" : "Profile partially complete",
+    updated_at: row.updated_at || row.created_at || null,
+    raw_cv_stored: Boolean(row.raw_cv_stored),
+    skills_count: Array.isArray(profile.skills) ? profile.skills.length : 0,
+    target_roles_count: Array.isArray(profile.target_roles) ? profile.target_roles.length : 0
+  };
 }
 
 function percentage(numerator, denominator) {

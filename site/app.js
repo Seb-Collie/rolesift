@@ -8,6 +8,8 @@
   };
 
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
+  const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
+  const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
   ensureFavicon();
 
   const API_PRICING = {
@@ -696,9 +698,19 @@
     }
   }
 
-  async function extractJobFitProfile(token, cvText) {
+  async function extractJobFitProfile(token, cvText, filePayload = null) {
     if (!token) return { ok: false, message: "Log in before extracting a job-fit profile." };
     try {
+      const body = {
+        processing_consent: true,
+        consent_version: "2026-05-05",
+        consent_text: "I understand that my CV/profile information will be processed to generate job-fit insights."
+      };
+      if (filePayload) {
+        body.file = filePayload;
+      } else {
+        body.cv_text = cvText;
+      }
       const response = await fetch("/api/extract-profile", {
         method: "POST",
         headers: {
@@ -706,12 +718,7 @@
           "Authorization": `Bearer ${token}`,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          cv_text: cvText,
-          processing_consent: true,
-          consent_version: "2026-05-05",
-          consent_text: "I understand that my CV/profile information will be processed to generate job-fit insights."
-        })
+        body: JSON.stringify(body)
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) return payload || { ok: false, message: "Could not extract a job-fit profile." };
@@ -833,6 +840,7 @@
     return `
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
+      <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
@@ -1274,6 +1282,19 @@
       await handleExtractJobFitProfile(state);
     });
 
+    setup.querySelector("[data-trigger-cv-file]")?.addEventListener("click", () => {
+      setup.querySelector("#cvUploadFile")?.click();
+    });
+
+    setup.querySelector("#cvUploadFile")?.addEventListener("change", (event) => {
+      renderCvUploadState(event.target.files?.[0] || null);
+    });
+
+    setup.querySelector("[data-remove-cv-file]")?.addEventListener("click", () => {
+      clearSelectedCvFile();
+      renderCvUploadStatus("File removed. You can choose another CV file or paste text instead.");
+    });
+
     setup.querySelector("[data-save-job-fit-profile]")?.addEventListener("click", async () => {
       await handleSaveJobFitProfile(state);
     });
@@ -1289,7 +1310,10 @@
       clearLocalCvDraft();
       const cvField = setup.querySelector('[data-profile-field="cvText"]');
       if (cvField) cvField.value = "";
-      renderJobFitProfileStatus("Pasted CV text discarded from this browser. Saved structured profile remains available if you saved it.");
+      const fileField = setup.querySelector("#cvUploadFile");
+      if (fileField) fileField.value = "";
+      renderCvUploadState(null);
+      renderJobFitProfileStatus("Pasted/uploaded CV input discarded from this browser. Saved structured profile remains available if you saved it.");
     });
   }
 
@@ -1327,25 +1351,119 @@
       renderJobFitProfileStatus("Log in before extracting a job-fit profile.", true);
       return;
     }
-    const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
-    if (String(cvText).trim().length < 80) {
-      renderJobFitProfileStatus("Paste a redacted CV or short profile summary first.", true);
-      return;
-    }
     const processingConsent = document.getElementById("cvProcessingConsent");
     if (!processingConsent?.checked) {
       renderJobFitProfileStatus("Please confirm you understand how your CV/profile information will be processed before continuing.", true);
       return;
     }
-    renderJobFitProfileStatus("Extracting structured job-fit profile...");
-    const extracted = await extractJobFitProfile(state.token, cvText);
+    const file = document.getElementById("cvUploadFile")?.files?.[0] || null;
+    const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
+    let filePayload = null;
+    if (file) {
+      try {
+        filePayload = await buildCvFilePayload(file);
+      } catch (error) {
+        renderCvUploadStatus(error.message || "Could not read that CV file.", true);
+        renderJobFitProfileStatus(error.message || "Could not read that CV file.", true);
+        return;
+      }
+    } else if (String(cvText).trim().length < 80) {
+      renderJobFitProfileStatus("Upload a CV file or paste a redacted CV/profile summary first.", true);
+      return;
+    }
+    if (filePayload) renderCvUploadStatus(`Extracting profile from ${file.name}...`);
+    renderJobFitProfileStatus(filePayload ? "Extracting structured job-fit profile from uploaded CV..." : "Extracting structured job-fit profile...");
+    const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
     if (!extracted?.ok) {
+      if (filePayload) renderCvUploadStatus("Error extracting file. Choose a different file or paste the CV text instead.", true);
       renderJobFitProfileStatus(extracted?.message || "Could not extract job-fit profile.", true);
       return;
     }
     state.jobFitProfile = extracted.profile || {};
     renderJobFitProfileReview(state.jobFitProfile, extracted.warnings || []);
-    renderJobFitProfileStatus("Profile extracted. Review and tick consent before saving.");
+    if (extracted.upload) renderCvUploadStatus(`Extraction successful: ${extracted.upload.filename || file?.name || "CV file"} processed.`, false);
+    renderJobFitProfileStatus(extracted.upload
+      ? "Profile extracted from uploaded CV. Review and tick consent before saving."
+      : "Profile extracted. Review and tick consent before saving.");
+  }
+
+  async function buildCvFilePayload(file) {
+    validateCvUploadFile(file);
+    const dataBase64 = await readFileAsBase64(file);
+    return {
+      name: file.name,
+      type: file.type || fileTypeFromName(file.name),
+      size: file.size,
+      data_base64: dataBase64
+    };
+  }
+
+  function validateCvUploadFile(file) {
+    if (!file) throw new Error("Choose a PDF, DOCX, or TXT CV file first.");
+    if (file.size === 0) throw new Error("That CV file appears to be empty. Choose another file or paste the CV text.");
+    if (file.size > MAX_CV_UPLOAD_BYTES) throw new Error("CV upload must be 5MB or smaller.");
+    if (!isSupportedCvUploadFile(file)) throw new Error("Upload a PDF, DOCX, or TXT CV file.");
+  }
+
+  function isSupportedCvUploadFile(file) {
+    const name = String(file?.name || "").toLowerCase();
+    const type = String(file?.type || "").toLowerCase();
+    return SUPPORTED_CV_UPLOAD_EXTENSIONS.some((extension) => name.endsWith(extension)) ||
+      ["application/pdf", "text/plain", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(type);
+  }
+
+  function fileTypeFromName(name = "") {
+    const cleanName = String(name).toLowerCase();
+    if (cleanName.endsWith(".pdf")) return "application/pdf";
+    if (cleanName.endsWith(".docx")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (cleanName.endsWith(".txt")) return "text/plain";
+    return "";
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        resolve(result.includes(",") ? result.split(",").pop() : result);
+      };
+      reader.onerror = () => reject(new Error("Could not read that CV file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderCvUploadState(file) {
+    const removeButton = document.querySelector("[data-remove-cv-file]");
+    if (removeButton) removeButton.hidden = !file;
+    if (!file) {
+      renderCvUploadStatus("No file selected. You can paste text instead.");
+      return;
+    }
+    const hasError = file.size === 0 || file.size > MAX_CV_UPLOAD_BYTES || !isSupportedCvUploadFile(file);
+    renderCvUploadStatus(selectedCvFileStatus(file), hasError);
+  }
+
+  function selectedCvFileStatus(file) {
+    if (!file) return "No file selected. You can paste text instead.";
+    if (file.size === 0) return "Selected file is empty. Choose another file or paste the CV text.";
+    if (file.size > MAX_CV_UPLOAD_BYTES) return "File is too large. Upload a CV file up to 5MB.";
+    if (!isSupportedCvUploadFile(file)) return "Unsupported file type. Upload a PDF, DOCX, or TXT CV.";
+    return `Selected: ${file.name} (${formatFileSize(file.size)}).`;
+  }
+
+  function renderCvUploadStatus(message, isError = false) {
+    const target = document.getElementById("cvUploadStatus");
+    if (!target) return;
+    target.textContent = message;
+    target.classList.toggle("error", Boolean(isError));
+    target.classList.toggle("success", !isError && !/^No file selected/i.test(String(message || "")));
+  }
+
+  function formatFileSize(bytes) {
+    const value = Number(bytes || 0);
+    if (value >= 1024 * 1024) return `${Math.round((value / (1024 * 1024)) * 10) / 10}MB`;
+    if (value >= 1024) return `${Math.round(value / 1024)}KB`;
+    return `${value} bytes`;
   }
 
   async function handleSaveJobFitProfile(state) {
@@ -1373,6 +1491,8 @@
     clearLocalCvDraft();
     const cvField = document.querySelector('[data-profile-field="cvText"]');
     if (cvField) cvField.value = "";
+    clearSelectedCvFile();
+    renderCvUploadState(null);
     renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
     renderJobFitProfileStatus("Job-fit profile saved. Original CV text was discarded from this browser.");
   }
@@ -1466,6 +1586,13 @@
   function clearLocalCvDraft() {
     localStorage.removeItem(STORAGE_KEYS.localCvDraft);
     notifyLocalProfileContextChanged();
+  }
+
+  function clearSelectedCvFile() {
+    const fileField = document.getElementById("cvUploadFile");
+    if (fileField) fileField.value = "";
+    const removeButton = document.querySelector("[data-remove-cv-file]");
+    if (removeButton) removeButton.hidden = true;
   }
 
   function currentSiteUserId() {
@@ -1796,8 +1923,11 @@
           <p>Live data showing which roles you prioritised, skipped, and how much application time RoleCheck has helped you save.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
+        <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
         <a class="button secondary light" href="${routes.download}">Extension setup</a>
       </section>
+
+      ${renderProfileSetupCta(summary.job_fit_profile, routes)}
 
       <section class="metric-grid">
         ${dashboardMetric(planName, "Current plan")}
@@ -1849,6 +1979,9 @@
         <article class="dashboard-card">
           <h2>Saved preferences</h2>
           ${renderProfilePreferences(summary.profile || {})}
+          <div class="hero-actions">
+            <a class="button secondary light" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
+          </div>
         </article>
         <article class="dashboard-card">
           <h2>CV fit average</h2>
@@ -2526,6 +2659,35 @@
         ${flags.map((flag) => `<li><strong>${escapeHtml(flag.label)}</strong> · ${Number(flag.count || 0)} ${Number(flag.count || 0) === 1 ? "time" : "times"} · ${escapeHtml(flag.severity || "medium")}</li>`).join("")}
       </ul>
     `;
+  }
+
+  function renderProfileSetupCta(status = {}, routes = getNavRoutes()) {
+    const saved = Boolean(status?.saved);
+    const ready = saved && String(status.profile_completeness || "").toLowerCase() === "high";
+    const title = ready ? "Your job-fit profile is ready" : saved ? "Improve your job-fit profile" : "Complete your job-fit profile";
+    const body = ready
+      ? "RoleCheck can use your saved structured profile for Full + CV and Deep scans. Keep it current as your CV changes."
+      : "Add your CV or a short profile summary so scans can compare jobs against your actual experience, skills, education, and target roles.";
+    const meta = ready || saved
+      ? `${escapeHtml(status.label || "Profile saved")}${status.updated_at ? ` · Updated ${escapeHtml(formatDate(status.updated_at))}` : ""}`
+      : "Takes around 1 minute. You can review what gets saved.";
+    return `
+      <section class="profile-setup-callout">
+        <div>
+          <span class="eyebrow">${escapeHtml(status?.label || "Profile incomplete")}</span>
+          <h2>${escapeHtml(title)}</h2>
+          <p>${escapeHtml(body)}</p>
+          <small>${meta}</small>
+        </div>
+        <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(status)}</a>
+      </section>
+    `;
+  }
+
+  function profileSetupButtonLabel(status = {}) {
+    if (!status?.saved) return "Set up profile";
+    if (String(status.profile_completeness || "").toLowerCase() === "high") return "Edit profile";
+    return "Complete profile";
   }
 
   function renderProfilePreferences(profile) {

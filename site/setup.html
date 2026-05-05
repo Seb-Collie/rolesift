@@ -53,13 +53,26 @@
 
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
-        <p>You can use your CV or profile summary to create a job-fit profile. RoleCheck uses this to assess roles against your experience, skills, education, and preferences.</p>
+        <p>Upload a CV or paste a redacted profile summary. We’ll extract only the job-fit details needed for scans, then you can review and edit them before saving.</p>
         <p class="dashboard-note">This is a beta test. Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
-          <strong>Paste your CV text below</strong>
-          <small>Upload support can be added later; this build supports pasted text.</small>
+          <strong>Choose a CV file or paste text below</strong>
+          <small>PDF, DOCX, or TXT. Max 5MB. The original file is processed for extraction and not saved to your profile.</small>
         </div>
+        <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
+          <div class="cv-upload-copy">
+            <h2 id="cvUploadHeading">Upload CV</h2>
+            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB.</p>
+            <p class="dashboard-note">Your CV is used to extract relevant job-fit details. We do not need sensitive information such as passport numbers, National Insurance numbers, full home address, banking details, or medical information.</p>
+          </div>
+          <div class="cv-upload-actions">
+            <button class="button secondary cv-picker-button" type="button" data-trigger-cv-file>Choose CV file</button>
+            <input id="cvUploadFile" class="visually-hidden" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Choose CV file" aria-describedby="cvUploadHelp cvUploadStatus">
+            <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
+          </div>
+          <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected. You can paste text instead.</p>
+        </section>
         <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
           <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
@@ -150,7 +163,7 @@
           <div class="setup-actions">
             <button class="button primary" type="button" data-save-job-fit-profile>Save extracted profile</button>
             <button class="button secondary" type="button" data-cancel-job-fit-profile>Cancel</button>
-            <button class="button secondary" type="button" data-clear-local-cv>Discard pasted CV text</button>
+            <button class="button secondary" type="button" data-clear-local-cv>Discard pasted/uploaded CV input</button>
           </div>
         </section>
         <div class="setup-actions">

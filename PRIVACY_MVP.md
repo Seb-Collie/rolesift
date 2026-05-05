@@ -5,7 +5,7 @@ This document describes the privacy posture for private MVP testing. It is a pro
 ## CV and Profile Handling
 
 - RoleCheck does not store the original CV text or CV file after extraction in the MVP flow.
-- Users can paste a redacted CV or short profile summary on `/site/setup.html`.
+- Users can paste a redacted CV/short profile summary or upload a PDF/DOCX/TXT CV up to 5MB on `/site/setup.html`.
 - The backend extracts a structured `JobFitProfile` in request memory and returns only job-fit-relevant fields for review.
 - Users must tick explicit processing consent before extraction.
 - Users must review the extracted profile and tick explicit storage consent before saving.

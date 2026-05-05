@@ -660,7 +660,7 @@ If you edited `.env.local`, stop and restart `node server.js`. The server reads 
 
 `/site/settings.html` also loads and saves the same backend preferences. The visible save state now reflects the authenticated backend result instead of browser-only storage.
 
-CV text is not sent to `/api/profile-settings` and is not stored in `public.profiles`. The setup flow now supports privacy-conscious extraction: the user pastes a redacted CV/profile summary, `POST /api/extract-profile` extracts a structured job-fit profile in request memory, the user reviews and edits it, and `POST /api/job-fit-profile` saves only the reviewed structured profile after explicit consent. The original CV text is discarded from the browser after save and is not copied into extension storage.
+CV text is not sent to `/api/profile-settings` and is not stored in `public.profiles`. The setup flow now supports privacy-conscious extraction from either pasted text or a PDF/DOCX/TXT upload up to 5MB: `POST /api/extract-profile` extracts text in request memory, creates a structured job-fit profile, the user reviews and edits it, and `POST /api/job-fit-profile` saves only the reviewed structured profile after explicit consent. The original CV text/file is discarded after extraction/save and is not copied into extension storage.
 
 The saved structured profile lives in `public.job_fit_profiles` after applying `supabase/migrations/20260505000000_create_job_fit_profiles.sql`. RLS restricts rows to `auth.uid() = user_id`, and `raw_cv_stored` is always `false`.
 
@@ -779,7 +779,7 @@ Expected response shape:
 - If a direct API caller sends one-off raw `cv_text`, the request must include `processing_consent: true`. The website and extension prefer `job_fit_profile` so raw CV text is not needed for normal scans.
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
 - `/api/account-status` returns the signed-in user's safe plan, credit, allowed scan type, and subscription display state for the site and extension.
-- `/api/extract-profile` extracts a structured job-fit profile from pasted CV/profile text only after explicit processing consent, records that consent in `consent_records`, and does not store the original CV.
+- `/api/extract-profile` extracts a structured job-fit profile from pasted CV/profile text or a PDF/DOCX/TXT upload only after explicit processing consent, records that consent in `consent_records`, and does not store the original CV text/file.
 - `/api/job-fit-profile` loads, saves, and deletes the authenticated user's reviewed structured job-fit profile. It rejects raw CV fields and requires explicit storage consent before saving.
 - `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. Credit allowance is enforced from `scan_credit_events` when that migration is applied. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
 - `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, `scan_results`, `scan_credit_events`, and `job_fit_profiles` using the signed-in user's bearer token.
