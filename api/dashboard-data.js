@@ -563,7 +563,10 @@ function cleanSeverity(value) {
 }
 
 function cleanVerdict(value) {
-  const verdict = String(value || "maybe").trim().toLowerCase();
+  const verdict = String(value || "maybe").trim().toLowerCase().replace(/\s+/g, "_");
+  if (["strong_fit", "high_potential"].includes(verdict)) return "apply";
+  if (["partial_fit", "needs_review"].includes(verdict)) return "maybe";
+  if (["poor_fit", "low_potential"].includes(verdict)) return "skip";
   return ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
 }
 
@@ -606,8 +609,8 @@ function defaultTimeSavedRange(verdict) {
 function defaultTimeSavedCopy(verdict) {
   const clean = cleanDecisionVerdict(verdict);
   if (clean === "apply") return "Time saved by confirming this role is worth prioritising.";
-  if (clean === "skip") return "Time saved if you avoid this low-value application.";
-  return "Time saved by knowing what to fix before applying.";
+  if (clean === "skip") return "Time saved if you deprioritise this lower-potential application.";
+  return "Time saved by knowing what to check before investing in the application.";
 }
 
 function normalizePublicScanType(value) {

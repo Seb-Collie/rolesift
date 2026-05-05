@@ -249,7 +249,7 @@
       salaryRealism = midpoint >= targetSalary ? 88 : Math.max(35, 72 - ((targetSalary - midpoint) / targetSalary) * 70);
     }
     if (!hasSalary) {
-      flags.push(flag("medium", "salary", "No salary listed", "Missing salary makes it harder to judge whether the role is worth applying to."));
+      flags.push(flag("medium", "salary", "No salary listed", "Missing salary makes it harder to judge whether the role is worth prioritising."));
       missing.push("Salary range");
       questions.push("What is the approved salary range for this role?");
     } else {
@@ -390,12 +390,7 @@
   }
 
   function verdictLabelForMock(verdict) {
-    return {
-      apply: "Apply",
-      maybe: "Maybe",
-      skip: "Skip",
-      high_risk: "Skip"
-    }[verdict] || "Maybe";
+    return getVerdictDisplayLabel(verdict);
   }
 
   function flag(severity, category, title, detail) {
@@ -404,17 +399,17 @@
 
   function buildSummary(verdict, job, scores, scanType) {
     if (scanType === "deep") {
-      if (verdict === "apply") return `${job.title} at ${job.company} looks worth a serious application. The deeper read suggests good fit, acceptable risk, and enough clarity to justify tailored effort.`;
+      if (verdict === "apply") return `${job.title} at ${job.company} looks promising based on the available profile and job information. The deeper read suggests good fit, acceptable risk, and enough clarity to justify tailored effort.`;
       if (verdict === "high_risk") return "Deep Scan found risk indicators that should be resolved before sharing personal details, completing tests, or speaking outside official channels.";
-      if (verdict === "skip") return "Deep Scan suggests this role is unlikely to repay the application effort unless there is a strong strategic reason to pursue it.";
+      if (verdict === "skip") return "Deep Scan suggests this role may not be the best use of application time unless new information changes the main blocker.";
       if (scores.salaryRealism < 55) return "Deep Scan sees possible value, but salary realism and missing commercial detail need to be clarified before investing application time.";
-      return "Deep Scan found a mixed role. Treat it as worth a targeted question round before deciding whether to apply.";
+      return "Deep Scan found a mixed role. Treat it as worth a targeted question round before deciding whether to prioritise it.";
     }
-    if (verdict === "apply") return `${job.title} at ${job.company} looks worth applying to. Fit, safety, and role clarity are all strong.`;
-    if (verdict === "high_risk") return "This role has risk indicators that should be checked before sharing personal details or applying.";
-    if (verdict === "skip") return "This role appears to be a weak fit against the applicant profile or job quality signals.";
+    if (verdict === "apply") return `${job.title} at ${job.company} looks promising based on fit, safety, and role clarity signals.`;
+    if (verdict === "high_risk") return "This role has risk indicators that should be checked before sharing personal details or prioritising it.";
+    if (verdict === "skip") return "This role may not be the best use of application time based on the current profile and job-quality signals.";
     if (scores.salaryRealism < 55) return "This could be worth exploring, but salary realism is a concern.";
-    return "This role has a mixed profile. Review the flags before deciding whether to apply.";
+    return "This role has a mixed profile. Review the flags before deciding whether to prioritise it.";
   }
 
   function assessSeniority(job, profile) {
@@ -432,16 +427,16 @@
         const skillAdvice = missingSkills.length
           ? `Bridge weaker areas directly: ${missingSkills.slice(0, 3).join(", ")}.`
           : "Use the opening paragraph to connect your strongest matched skills to the role outcome.";
-        return `Apply with a tailored CV, a short evidence-led cover note, and a salary question ready. ${skillAdvice}`;
+        return `Prioritise this with a tailored CV, a short evidence-led cover note, and a salary question ready. ${skillAdvice}`;
       }
       if (verdict === "high_risk") return "Pause before applying. Verify employer identity, salary, contract status, and official application route first.";
-      if (verdict === "skip") return "Do not spend a full application on this unless a referral, unusually strong employer interest, or a strategic career angle changes the expected value.";
+      if (verdict === "skip") return "Deprioritise this unless a referral, unusually strong employer interest, or a strategic career angle changes the expected value.";
       if (scores.salaryRealism < 55) return "Ask salary and flexibility questions before writing a tailored application. If they avoid specifics, preserve credits and time.";
-      return "Send a short clarifying message first, then apply only if the answers improve salary, scope, and fit confidence.";
+      return "Send a short clarifying message first, then prioritise it only if the answers improve salary, scope, and fit confidence.";
     }
-    if (verdict === "apply") return "Apply if the role matches your current search priorities.";
+    if (verdict === "apply") return "Prioritise this if the role matches your current search preferences.";
     if (verdict === "high_risk") return "Do not share sensitive information until the employer identity and application path are verified.";
-    if (verdict === "skip") return "Only apply if there is a specific strategic reason, such as a referral or unusually strong company interest.";
+    if (verdict === "skip") return "Deprioritise this unless there is a specific strategic reason, such as a referral or unusually strong company interest.";
     return "Ask the listed questions first, then decide whether the application is worth the time.";
   }
 
@@ -505,7 +500,7 @@
         "Which requirements are hard filters versus nice-to-have experience?"
       ],
       effortWorthiness: scores.cvFit >= 70 && scores.scamRisk >= 70 ? "high" : scores.scamRisk < 55 ? "low" : "medium",
-      decisionSummary: scores.scamRisk < 55 ? "Skip until risk signals are resolved." : scores.cvFit >= 70 ? "Apply now with a tailored CV." : "Apply only if the missing information improves.",
+      decisionSummary: scores.scamRisk < 55 ? "Low Potential until risk signals are resolved." : scores.cvFit >= 70 ? "High Potential with a tailored CV." : "Needs Review until the missing information improves.",
       whatWouldChangeRecommendation: [
         "A clearer salary band.",
         "Specific first-90-day outcomes.",
@@ -551,11 +546,14 @@
 
   function getDecisionVerdict(result) {
     const verdict = String(result?.decisionVerdict || result?.overallVerdict || "").toLowerCase();
-    if (verdict === "apply") return "apply";
-    if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid") return "skip";
-    if (verdict === "maybe") return "maybe";
+    if (verdict === "apply" || verdict === "strong_fit" || verdict === "high_potential") return "apply";
+    if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid" || verdict === "poor_fit" || verdict === "low_potential") return "skip";
+    if (verdict === "maybe" || verdict === "partial_fit" || verdict === "needs_review") return "maybe";
 
     const decision = String(result?.decision || result?.shouldApply?.decision || "").toLowerCase();
+    if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
+    if (decision.includes("needs review") || decision.includes("partial fit")) return "maybe";
+    if (decision.includes("low potential") || decision.includes("poor fit")) return "skip";
     if (isConditionalApplyDecision(decision)) return "maybe";
     if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
     if (decision.includes("apply")) return "apply";
@@ -571,11 +569,22 @@
   }
 
   function getDecisionLabel(verdict) {
+    return getVerdictDisplayLabel(getDecisionVerdict({ decisionVerdict: verdict }));
+  }
+
+  function getVerdictDisplayLabel(verdict) {
     return {
-      apply: "Apply",
-      maybe: "Maybe",
-      skip: "Skip"
-    }[getDecisionVerdict({ decisionVerdict: verdict })] || "Maybe";
+      apply: "High Potential",
+      maybe: "Needs Review",
+      skip: "Low Potential",
+      high_risk: "Low Potential",
+      strong_fit: "High Potential",
+      partial_fit: "Needs Review",
+      poor_fit: "Low Potential",
+      high_potential: "High Potential",
+      needs_review: "Needs Review",
+      low_potential: "Low Potential"
+    }[String(verdict || "").toLowerCase()] || "Needs Review";
   }
 
   function getVerdictExplanation(result, verdict = getDecisionVerdict(result)) {
@@ -583,9 +592,9 @@
     const summary = cleanText(result?.summary || result?.shouldApply?.reasoning || "");
     if (summary) return sentenceLimit(summary, 145);
     return {
-      apply: "This role looks worth prioritising because the fit and role-quality signals are strong enough to justify the application time.",
-      maybe: "This role may be worth applying to, but only after fixing the clearest blocker or confirming missing information.",
-      skip: "This role is unlikely to repay the application time unless new information changes the fit, safety, or seniority picture."
+      apply: "This role looks promising based on your profile and the available job information.",
+      maybe: "This role may be worth considering, but there are gaps or uncertainties to check before investing time.",
+      skip: "This role may not be the best use of application time unless you can address the main blocker."
     }[verdict] || "This role needs a quick decision review before you spend time applying.";
   }
 
@@ -593,9 +602,9 @@
     const direct = cleanText(result?.recommendedNextStep || result?.nextStep || "");
     if (direct) return sentenceLimit(direct, 160);
     const blocker = getBiggestBlocker(result, verdict);
-    if (verdict === "apply") return "Apply now, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
-    if (verdict === "skip") return "Skip this role for now unless new information directly fixes the blocker.";
-    return `Do not start the full application yet. First resolve this blocker: ${sentenceLimit(blocker, 95)}`;
+    if (verdict === "apply") return "Prioritise this, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
+    if (verdict === "skip") return "Deprioritise this for now unless new information directly fixes the blocker.";
+    return `Check this before investing in the full application: ${sentenceLimit(blocker, 95)}`;
   }
 
   function buildTopReasons(result, verdict = getDecisionVerdict(result)) {
@@ -659,10 +668,10 @@
 
   function getTimeWorthiness(verdict) {
     return {
-      apply: "Worth the time",
-      maybe: "Only worth it if you tailor properly",
-      skip: "Probably not worth the time"
-    }[verdict] || "Only worth it if you tailor properly";
+      apply: "Worth prioritising",
+      maybe: "Worth checking first",
+      skip: "Lower priority"
+    }[verdict] || "Worth checking first";
   }
 
   function getEstimatedTimeSaved(verdict) {
@@ -683,7 +692,7 @@
         range: "45-75 minutes",
         minutesLow: 45,
         minutesHigh: 75,
-        copy: "Time saved if you skip this application."
+        copy: "Time saved if you deprioritise this application."
       }
     };
     return values[verdict] || values.maybe;
@@ -773,9 +782,9 @@
 
   function applicationEffortLabel(verdict) {
     return {
-      apply: "Worth tailoring",
+      apply: "Worth prioritising",
       maybe: "Clarify first",
-      skip: "Avoid long form"
+      skip: "Lower priority"
     }[verdict] || "Clarify first";
   }
 
@@ -865,6 +874,7 @@
     enrichDecisionAnalysis,
     getDecisionVerdict,
     getDecisionLabel,
+    getVerdictDisplayLabel,
     getVerdictExplanation,
     getRecommendedNextStep,
     buildTopReasons,

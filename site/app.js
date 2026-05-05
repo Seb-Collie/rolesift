@@ -2265,7 +2265,7 @@
         <div>
           <span class="eyebrow">Student dashboard</span>
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
-          <p>Live data showing which roles you prioritised, skipped, and how much application time RoleCheck has helped you save.</p>
+          <p>Live data showing which roles you prioritised, deprioritised, and how much application time RoleCheck has helped you save.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
@@ -2281,9 +2281,9 @@
         ${dashboardMetric(deepStatus, "Deep scan allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
         ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
-        ${dashboardMetric(metrics.skipped ?? 0, "Jobs skipped")}
+        ${dashboardMetric(metrics.skipped ?? 0, "Jobs deprioritised")}
         ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours saved")}
-        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "Strong-fit jobs found")}
+        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "High-potential jobs found")}
         ${dashboardMetric(metrics.applications_prioritised ?? 0, "Applications prioritised")}
         ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
         ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
@@ -2379,7 +2379,7 @@
       <section class="dashboard-grid">
         <article class="dashboard-card wide">
           <h2>Validation dashboard</h2>
-          <p>Review Apply / Maybe / Skip outcomes, before/after decision changes, trust/usefulness scores, willingness to pay, and recent tester comments.</p>
+          <p>Review High Potential / Needs Review / Low Potential outcomes, before/after decision changes, trust/usefulness scores, willingness to pay, and recent tester comments.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="/admin/validation">Open validation dashboard</a>
             <a class="button secondary light" href="${routes.dashboard}">Refresh admin dashboard</a>
@@ -2601,9 +2601,9 @@
 
   function renderAdminVerdictDistribution(distribution = {}) {
     const items = [
-      ["apply", "Apply", distribution.apply],
-      ["maybe", "Maybe", distribution.maybe],
-      ["skip", "Skip", distribution.skip]
+      ["apply", "High Potential", distribution.apply],
+      ["maybe", "Needs Review", distribution.maybe],
+      ["skip", "Low Potential", distribution.skip]
     ];
     if (!Number(distribution.total || 0)) {
       return `<p class="dashboard-note">No scan verdicts yet.</p>`;
@@ -2629,9 +2629,9 @@
       <div class="stack-list">
         <div><span>Recorded before/after</span><b>${Number(changes.total_with_both_decisions || 0)}</b></div>
         <div><span>Changed decision</span><b>${Number(changes.changed_count || 0)} (${escapeHtml(formatPercent(changes.changed_percentage))})</b></div>
-        <div><span>Yes -> Maybe/Skip</span><b>${Number(changes.yes_to_maybe_or_skip || 0)}</b></div>
-        <div><span>Maybe -> Apply/Skip</span><b>${Number(changes.maybe_to_apply_or_skip || 0)}</b></div>
-        <div><span>No -> Maybe/Apply</span><b>${Number(changes.no_to_maybe_or_apply || 0)}</b></div>
+        <div><span>Yes -> Consider/Deprioritise</span><b>${Number(changes.yes_to_maybe_or_skip || 0)}</b></div>
+        <div><span>Maybe -> Prioritise/Deprioritise</span><b>${Number(changes.maybe_to_apply_or_skip || 0)}</b></div>
+        <div><span>No -> Consider/Prioritise</span><b>${Number(changes.no_to_maybe_or_apply || 0)}</b></div>
       </div>
     `;
   }
@@ -2657,9 +2657,9 @@
         <label>Verdict
           <select data-admin-filter="verdict">
             <option value="">All verdicts</option>
-            <option value="apply">Apply</option>
-            <option value="maybe">Maybe</option>
-            <option value="skip">Skip</option>
+            <option value="apply">High Potential</option>
+            <option value="maybe">Needs Review</option>
+            <option value="skip">Low Potential</option>
           </select>
         </label>
         <label>Decision changed
@@ -2747,8 +2747,8 @@
   }
 
   function renderDecisionChangeCell(row) {
-    const before = verdictLabel(row.decision_before);
-    const after = verdictLabel(row.decision_after);
+    const before = beforeDecisionLabel(row.decision_before);
+    const after = afterDecisionLabel(row.decision_after);
     const changed = row.decision_changed ? "Changed" : "Same";
     const badgeClass = row.decision_changed ? "changed" : "same";
     return `
@@ -2858,7 +2858,8 @@
       "created_at",
       "user_id",
       "user_email",
-      "verdict",
+      "verdict_value",
+      "verdict_label",
       "decision_before",
       "decision_after",
       "decision_changed",
@@ -2874,7 +2875,11 @@
     ];
     const csv = [
       fields.join(","),
-      ...rows.map((row) => fields.map((field) => csvCell(row[field])).join(","))
+      ...rows.map((row) => fields.map((field) => {
+        if (field === "verdict_value") return csvCell(row.verdict);
+        if (field === "verdict_label") return csvCell(verdictLabel(row.verdict));
+        return csvCell(row[field]);
+      }).join(","))
     ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -3136,11 +3141,37 @@
 
   function verdictLabel(verdict) {
     return {
-      apply: "Apply",
+      apply: "High Potential",
+      maybe: "Needs Review",
+      skip: "Low Potential",
+      high_risk: "Low Potential",
+      strong_fit: "High Potential",
+      partial_fit: "Needs Review",
+      poor_fit: "Low Potential",
+      high_potential: "High Potential",
+      needs_review: "Needs Review",
+      low_potential: "Low Potential"
+    }[String(verdict || "").toLowerCase()] || "Needs Review";
+  }
+
+  function beforeDecisionLabel(value) {
+    return {
+      yes: "Yes",
       maybe: "Maybe",
-      skip: "Skip",
-      high_risk: "Skip"
-    }[String(verdict || "").toLowerCase()] || "Maybe";
+      no: "No",
+      apply: "Yes",
+      skip: "No"
+    }[String(value || "").toLowerCase()] || "--";
+  }
+
+  function afterDecisionLabel(value) {
+    return {
+      apply: "Prioritise",
+      maybe: "Consider",
+      skip: "Deprioritise",
+      yes: "Prioritise",
+      no: "Deprioritise"
+    }[String(value || "").toLowerCase()] || "--";
   }
 
   function formatDate(value) {

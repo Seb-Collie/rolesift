@@ -41,7 +41,7 @@ Must be included:
 
 - Login/account flow.
 - Job scan flow.
-- Apply / Maybe / Skip verdict.
+- High Potential / Needs Review / Low Potential verdict.
 - Top 3 reasons.
 - Biggest blocker.
 - How to improve fit.
@@ -150,15 +150,15 @@ Checklist:
 - Paste or select a job description.
 - Answer: "Before seeing the result, would you apply?"
 - Run a Quick scan.
-- Confirm result shows Apply / Maybe / Skip.
+- Confirm result shows High Potential / Needs Review / Low Potential.
 - Confirm result includes useful, specific student-focused reasoning.
 - Submit after-result decision.
 - Submit feedback.
 - Confirm dashboard validation metrics update.
 - Repeat the same scan and confirm cache prevents duplicate charge.
-- Try a poor-fit role and confirm Skip feels justified.
-- Try a strong-fit role and confirm Apply feels justified.
-- Try a Maybe role and confirm the blocker/improvement advice is useful.
+- Try a low-potential role and confirm the main blocker feels justified.
+- Try a high-potential role and confirm the positive signal feels justified.
+- Try a needs-review role and confirm the blocker/improvement advice is useful.
 
 If the first scan does not feel useful, do not recruit students yet.
 
@@ -175,7 +175,7 @@ Recommended first-use flow:
 5. Optionally paste a redacted CV/profile summary.
 6. Answer before-scan decision.
 7. Run scan.
-8. Read Apply / Maybe / Skip result.
+8. Read High Potential / Needs Review / Low Potential result.
 9. Answer after-result decision.
 10. Submit feedback.
 11. Optionally scan another job.
@@ -243,7 +243,7 @@ Hi [Name],
 
 I am building a small private beta of RoleCheck, a student-focused job-fit scanner for graduate jobs and internships.
 
-The idea is simple: students often spend 30-90 minutes applying to roles that may not be worth their time. RoleCheck scans a job description against a student's profile and gives an Apply / Maybe / Skip verdict, with reasons and the biggest blocker.
+The idea is simple: students often spend 30-90 minutes applying to roles that may not be worth their time. RoleCheck scans a job description against a student's profile and gives a High Potential / Needs Review / Low Potential verdict, with reasons and the biggest blocker.
 
 I would like to test whether students actually find this useful before building further. The key question is whether the result changes or clarifies their application decision.
 
@@ -262,7 +262,7 @@ Hi,
 
 I am testing RoleCheck, a student-focused tool that helps you decide whether a grad job, internship, or entry-level role is worth applying to before you spend 45 minutes on it.
 
-You paste a job description, optionally add a redacted CV/profile summary, and get an Apply / Maybe / Skip verdict with reasons.
+You paste a job description, optionally add a redacted CV/profile summary, and get a High Potential / Needs Review / Low Potential verdict with reasons.
 
 The test should take around 10 minutes. The main thing I want to know is whether it changes or clarifies your application decision.
 
@@ -370,7 +370,7 @@ Important secondary metrics:
 - percentage who say they would scan another job
 - percentage who say yes/maybe to paying during application season
 - percentage who say it is better than ChatGPT manually
-- number of Skip verdicts
+- number of Low Potential verdicts
 - estimated hours saved
 
 Qualitative evidence to look for:

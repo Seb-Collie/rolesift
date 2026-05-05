@@ -20,7 +20,7 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
   - Same-job cached re-scan: 0 additional credits when the backend returns a cached result.
 - MVP validation capture:
   - before-scan decision: Yes / Maybe / No
-  - after-result decision: Apply / Maybe apply after improving / Skip
+  - after-result decision: Prioritise / Consider after checking gaps / Deprioritise
   - usefulness, trust, scan-again intent, willingness-to-pay, and ChatGPT comparison feedback.
 - Mock analysis engine so the extension works without a backend.
 - Backend API abstraction for later AI integration.
@@ -109,7 +109,7 @@ RoleCheck's immediate private-test question is: do students change their applica
 For each test scan, the overlay now asks:
 
 1. Before seeing the result: `Yes`, `Maybe`, or `No`.
-2. After seeing the result: `Apply`, `Maybe apply after improving/tailoring`, or `Skip`.
+2. After seeing the result: `Prioritise`, `Consider after checking gaps`, or `Deprioritise`.
 3. Short feedback: usefulness score, trust score, most useful part, what felt wrong or missing, scan-again intent, willingness to pay during application season, and optional ChatGPT comparison.
 
 Apply the Supabase migration:
@@ -736,7 +736,7 @@ Expected response shape:
   "result": {
     "fitScore": 84,
     "riskScore": 12,
-    "decision": "Apply",
+    "decision": "High Potential",
     "overallVerdict": "apply",
     "overallScore": 84,
     "confidence": "medium",

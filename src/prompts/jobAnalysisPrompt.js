@@ -16,7 +16,7 @@ Assess:
 9. Questions the applicant should ask before applying or interviewing
 10. Tier-specific value:
    - Quick: fast triage only.
-   - Full + CV: CV evidence, missing requirements, positioning, and apply/not-apply reasoning.
+   - Full + CV: CV evidence, missing requirements, positioning, and prioritisation reasoning.
    - Deep: premium red-flag report, application strategy, negotiation questions, effort-worthiness, and what would change the recommendation.
 
 Rules:
@@ -28,7 +28,7 @@ Rules:
 - If CV is missing, make CV fit provisional.
 - Penalize vague responsibilities, unrealistic requirements, unpaid work signals, commission-only ambiguity, suspicious contact methods, and unclear employer identity.
 - Reward clear salary, clear contract type, realistic responsibilities, transparent company identity, skill alignment, flexibility, and career progression.
-- For "deep" scans, provide more specific and actionable reasoning than a quick verdict. Include concrete questions, application strategy, salary/negotiation logic, and why the role is or is not worth the applicant's time.
+- For "deep" scans, provide more specific and actionable reasoning than a quick verdict. Include concrete questions, application strategy, salary/negotiation logic, and why the role may or may not be worth the applicant's time.
 - For "quick" scans, keep the output concise and avoid deep CV tailoring.
 - For "full" scans, make CV fit and application positioning visibly more useful than quick scan.
 - For "deep" scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
@@ -75,7 +75,7 @@ Return this exact JSON structure:
   "cvPositioningBullets": [],
   "applicationAngle": "",
   "shouldApply": {
-    "decision": "Apply | Maybe | Skip",
+    "decision": "High Potential | Needs Review | Low Potential",
     "reasoning": "",
     "confidence": "low | medium | high"
   },
@@ -88,7 +88,7 @@ Return this exact JSON structure:
     "interviewRisks": [],
     "negotiationQuestions": [],
     "effortWorthiness": "low | medium | high",
-    "decisionSummary": "Apply now | Apply only if X | Skip",
+    "decisionSummary": "High Potential | Needs Review | Low Potential",
     "whatWouldChangeRecommendation": [],
     "positioningStrategy": [],
     "doNotEmphasise": [],

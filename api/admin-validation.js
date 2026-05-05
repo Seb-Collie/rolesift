@@ -465,9 +465,9 @@ function adminEmailSet() {
 
 function normalizeDecision(value) {
   const clean = String(value || "").trim().toLowerCase().replace(/_/g, " ");
-  if (clean === "yes" || clean === "apply") return "apply";
-  if (clean === "maybe" || clean.includes("maybe")) return "maybe";
-  if (clean === "no" || clean === "skip" || clean === "high risk" || clean === "high_risk") return "skip";
+  if (clean === "yes" || clean === "apply" || clean === "strong fit" || clean === "high potential" || clean === "prioritise" || clean === "prioritize") return "apply";
+  if (clean === "maybe" || clean.includes("maybe") || clean === "partial fit" || clean === "needs review" || clean === "consider") return "maybe";
+  if (clean === "no" || clean === "skip" || clean === "high risk" || clean === "poor fit" || clean === "low potential" || clean === "deprioritise" || clean === "deprioritize") return "skip";
   return "";
 }
 

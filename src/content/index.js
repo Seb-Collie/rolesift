@@ -254,15 +254,18 @@
     trackRoleCheckEvent("scan_completed", {
       scanType: normalizedScanType,
       verdict: decisionVerdict(state.result),
+      verdict_label: decisionLabel(state.result),
       cached: state.resultCached
     });
     trackRoleCheckEvent(`verdict_${decisionVerdict(state.result)}`, {
       scanType: normalizedScanType,
+      verdict_label: decisionLabel(state.result),
       cached: state.resultCached
     });
     trackRoleCheckEvent("result_viewed", {
       scanType: normalizedScanType,
-      verdict: decisionVerdict(state.result)
+      verdict: decisionVerdict(state.result),
+      verdict_label: decisionLabel(state.result)
     });
     render();
   }
@@ -367,7 +370,7 @@
     if (state.overlayState === "job_detected") return "Job detected";
     if (state.overlayState === "scanning") return "Scanning...";
     if (state.overlayState === "error") return "Check needed";
-    return state.result ? decisionLabel(state.result) : "Maybe";
+    return state.result ? decisionLabel(state.result) : "Needs Review";
   }
 
   function renderPanel() {
@@ -560,7 +563,7 @@
         <div class="rc-empty">
           <div class="rc-outline-shield">R</div>
           <h2>Get an instant fit analysis</h2>
-          <p>Scan the role and get a fast Apply, Maybe, or Skip decision. First, tell us what you would do before seeing the result.</p>
+          <p>Scan the role and get a fast High Potential, Needs Review, or Low Potential assessment. First, tell us what you would do before seeing the result.</p>
         </div>
         ${renderScanControls()}
       `;
@@ -809,7 +812,7 @@
         <h3>Full + CV Value</h3>
         ${result.shouldApply?.reasoning ? `
           <article>
-            <strong>${escapeHtml(result.shouldApply.decision || "Should I apply?")}</strong>
+            <strong>${escapeHtml(result.shouldApply.decision || decisionLabel(result))}</strong>
             <p>${escapeHtml(result.shouldApply.reasoning)}</p>
             <span>Confidence: ${escapeHtml(result.shouldApply.confidence || result.confidence || "low")}</span>
           </article>
@@ -933,9 +936,9 @@
   function renderValidationFeedback() {
     if (!state.result) return "";
     const afterChoices = [
-      ["apply", "Apply"],
-      ["maybe", "Maybe apply after improving/tailoring"],
-      ["skip", "Skip"]
+      ["apply", "Prioritise"],
+      ["maybe", "Consider after checking gaps"],
+      ["skip", "Deprioritise"]
     ];
     return `
       <section class="rc-validation-card rc-feedback-card">
@@ -953,7 +956,7 @@
         </div>
         <label class="rc-feedback-field">
           <span>Most useful part</span>
-          <textarea id="rc-feedback-most-useful" maxlength="700" rows="2" placeholder="e.g. Biggest blocker, clear Skip verdict, what to fix first">${escapeHtml(state.validation.mostUseful)}</textarea>
+          <textarea id="rc-feedback-most-useful" maxlength="700" rows="2" placeholder="e.g. Biggest blocker, clear Low Potential signal, what to fix first">${escapeHtml(state.validation.mostUseful)}</textarea>
         </label>
         <label class="rc-feedback-field">
           <span>What felt wrong, vague, or missing?</span>
@@ -1417,12 +1420,7 @@
   }
 
   function verdictLabel(verdict) {
-    return {
-      apply: "Apply",
-      maybe: "Maybe",
-      skip: "Skip",
-      high_risk: "Skip"
-    }[verdict] || "Maybe";
+    return Shared.getVerdictDisplayLabel ? Shared.getVerdictDisplayLabel(verdict) : legacyVerdictLabel(verdict);
   }
 
   function decisionVerdict(result) {
@@ -1454,25 +1452,25 @@
   function recommendedNextStep(result) {
     if (Shared.getRecommendedNextStep) return Shared.getRecommendedNextStep(result, decisionVerdict(result));
     const verdict = decisionVerdict(result);
-    if (verdict === "apply") return "Apply now, but tailor your first evidence to this role.";
-    if (verdict === "skip") return "Skip this role unless new information fixes the blocker.";
-    return "Clarify the blocker before starting the full application.";
+    if (verdict === "apply") return "Prioritise this, but tailor your first evidence to this role.";
+    if (verdict === "skip") return "Deprioritise this unless new information fixes the blocker.";
+    return "Clarify the blocker before investing in the full application.";
   }
 
   function legacyVerdictLabel(verdict) {
     return {
-      apply: "Apply",
-      maybe: "Maybe",
-      skip: "Skip",
-      high_risk: "Skip"
-    }[verdict] || "Review";
+      apply: "High Potential",
+      maybe: "Needs Review",
+      skip: "Low Potential",
+      high_risk: "Low Potential"
+    }[verdict] || "Needs Review";
   }
 
   function beforeDecisionLabel(value) {
     return {
       yes: "Yes, I would apply",
       maybe: "Maybe",
-      no: "No, I would skip"
+      no: "No"
     }[value] || "";
   }
 

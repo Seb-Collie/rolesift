@@ -969,7 +969,7 @@ function normalizeAnalysisResult(result, source) {
 function normalizeShouldApply(value, fallbackDecision, fallbackConfidence) {
   const source = value && typeof value === "object" ? value : {};
   return {
-    decision: cleanText(source.decision || fallbackDecision || "Maybe"),
+    decision: verdictToDecision(decisionToVerdict(source.decision || fallbackDecision || "maybe")),
     reasoning: cleanText(source.reasoning || ""),
     confidence: oneOf(source.confidence, ["low", "medium", "high"], oneOf(fallbackConfidence, ["low", "medium", "high"], "low"))
   };
@@ -996,11 +996,14 @@ function normalizeDeepDive(value) {
 
 function decisionVerdictFromResult(result, fallbackVerdict, fallbackScore) {
   const direct = cleanText(result.decisionVerdict || result.overallVerdict || "").toLowerCase();
-  if (direct === "apply") return "apply";
-  if (direct === "maybe") return "maybe";
-  if (["skip", "avoid", "high_risk", "high risk"].includes(direct)) return "skip";
+  if (direct === "apply" || direct === "strong_fit" || direct === "high_potential") return "apply";
+  if (direct === "maybe" || direct === "partial_fit" || direct === "needs_review") return "maybe";
+  if (["skip", "avoid", "high_risk", "high risk", "poor_fit", "low_potential"].includes(direct)) return "skip";
 
   const decision = cleanText(result.decision || result.shouldApply?.decision || "").toLowerCase();
+  if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
+  if (decision.includes("needs review") || decision.includes("partial fit")) return "maybe";
+  if (decision.includes("low potential") || decision.includes("poor fit")) return "skip";
   if (isConditionalApplyDecision(decision)) return "maybe";
   if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
   if (decision.includes("apply")) return "apply";
@@ -1023,9 +1026,9 @@ function decisionExplanation(result, verdict) {
   const summary = cleanText(result.summary || result.shouldApply?.reasoning || "");
   if (summary) return summary.slice(0, 220);
   return {
-    apply: "This role looks worth prioritising because the fit and role-quality signals are strong enough to justify the application time.",
-    maybe: "This role may be worth applying to, but only after fixing the clearest blocker or confirming missing information.",
-    skip: "This role is unlikely to repay the application time unless new information changes the fit, safety, or seniority picture."
+    apply: "This role looks promising based on your profile and the available job information.",
+    maybe: "This role may be worth considering, but there are gaps or uncertainties to check before investing time.",
+    skip: "This role may not be the best use of application time unless you can address the main blocker."
   }[verdict] || "Use this scan to decide whether the role deserves a full application.";
 }
 
@@ -1033,9 +1036,9 @@ function recommendedNextStepFromResult(result, verdict) {
   const direct = cleanText(result.recommendedNextStep || result.nextStep || "");
   if (direct) return sentenceLimit(direct, 160);
   const blocker = biggestBlockerFromResult(result);
-  if (verdict === "apply") return "Apply now, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
-  if (verdict === "skip") return "Skip this role for now unless new information directly fixes the blocker.";
-  return `Do not start the full application yet. First resolve this blocker: ${sentenceLimit(blocker, 95)}`;
+  if (verdict === "apply") return "Prioritise this, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
+  if (verdict === "skip") return "Deprioritise this for now unless new information directly fixes the blocker.";
+  return `Check this before investing in the full application: ${sentenceLimit(blocker, 95)}`;
 }
 
 function normalizeConfidenceLevel(value) {
@@ -1091,10 +1094,10 @@ function improvementSuggestionsFromResult(result) {
 
 function timeWorthinessFromVerdict(verdict) {
   return {
-    apply: "Worth the time",
-    maybe: "Only worth it if you tailor properly",
-    skip: "Probably not worth the time"
-  }[verdict] || "Only worth it if you tailor properly";
+    apply: "Worth prioritising",
+    maybe: "Worth checking first",
+    skip: "Lower priority"
+  }[verdict] || "Worth checking first";
 }
 
 function estimatedTimeSavedFromVerdict(verdict) {
@@ -1115,7 +1118,7 @@ function estimatedTimeSavedFromVerdict(verdict) {
       range: "45-75 minutes",
       minutesLow: 45,
       minutesHigh: 75,
-      copy: "Time saved if you skip this application."
+      copy: "Time saved if you deprioritise this application."
     }
   }[verdict] || {
     range: "20-40 minutes",
@@ -1196,9 +1199,9 @@ function scoreLabel(value) {
 
 function applicationEffortLabel(verdict) {
   return {
-    apply: "Worth tailoring",
+    apply: "Worth prioritising",
     maybe: "Clarify first",
-    skip: "Avoid long form"
+    skip: "Lower priority"
   }[verdict] || "Clarify first";
 }
 
@@ -1249,24 +1252,25 @@ function sanitizeScoreRecord(record) {
 
 function decisionToVerdict(decision) {
   const cleanDecision = String(decision || "").trim().toLowerCase();
-  if (cleanDecision === "yes" || cleanDecision === "apply") return "apply";
-  if (cleanDecision === "no" || cleanDecision === "skip") return "skip";
+  if (cleanDecision === "yes" || cleanDecision === "apply" || cleanDecision === "strong_fit" || cleanDecision === "high_potential" || cleanDecision === "high potential") return "apply";
+  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "poor_fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
+  if (cleanDecision === "partial_fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
   return "maybe";
 }
 
 function verdictToDecision(verdict) {
   return {
-    apply: "Apply",
-    maybe: "Maybe",
-    skip: "Skip",
-    high_risk: "Skip"
-  }[verdict] || "Maybe";
+    apply: "High Potential",
+    maybe: "Needs Review",
+    skip: "Low Potential",
+    high_risk: "Low Potential"
+  }[verdict] || "Needs Review";
 }
 
 function analysisShape(scanType = "full") {
   const shape = {
     decisionVerdict: "apply | maybe | skip",
-    decisionLabel: "Apply | Maybe | Skip",
+    decisionLabel: "High Potential | Needs Review | Low Potential",
     verdictExplanation: "One short sentence explaining the decision.",
     recommendedNextStep: "One practical next action for the applicant.",
     overallVerdict: "apply | maybe | skip | high_risk",
@@ -1321,7 +1325,7 @@ function analysisShape(scanType = "full") {
     cvPositioningBullets: [],
     applicationAngle: "",
     shouldApply: {
-      decision: "Apply | Maybe | Skip",
+      decision: "High Potential | Needs Review | Low Potential",
       reasoning: "",
       confidence: "low | medium | high"
     },
@@ -1334,7 +1338,7 @@ function analysisShape(scanType = "full") {
       interviewRisks: [],
       negotiationQuestions: [],
       effortWorthiness: "low | medium | high",
-      decisionSummary: "Apply now | Apply only if X | Skip",
+      decisionSummary: "High Potential | Needs Review | Low Potential",
       whatWouldChangeRecommendation: [],
       positioningStrategy: [],
       doNotEmphasise: [],

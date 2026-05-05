@@ -12,7 +12,7 @@ This checklist is for small university/course-based private MVP tests. The goal 
 - User sees the pre-scan question: "Before seeing the result, would you apply to this job?"
 - User can submit Yes / Maybe / No before scan starts.
 - Scan completes without exposing API keys or secrets.
-- Result shows Apply / Maybe / Skip prominently.
+- Result shows High Potential / Needs Review / Low Potential prominently.
 - Result includes verdict explanation, top reasons, biggest blocker, how to improve fit, Graduate Fit Breakdown, time-worthiness, estimated time saved, and confidence.
 - User sees the post-result question: "After seeing this result, what will you do?"
 - User can submit usefulness score, trust score, most useful part, what felt wrong or missing, scan-again intent, willingness-to-pay intent, and optional ChatGPT comparison.
@@ -50,7 +50,7 @@ Junior Commercial Strategy Manager. Entry-level title, but description asks for 
 - Average trust score.
 - Percentage who would scan another job.
 - Percentage who would pay or maybe pay during application season.
-- Number of Skip verdicts and estimated hours saved.
+- Number of Low Potential verdicts and estimated hours saved.
 - Comments mentioning vague, wrong, missing, or generic output.
 - Whether students say it is more useful than asking ChatGPT manually.
 
@@ -60,7 +60,7 @@ Junior Commercial Strategy Manager. Entry-level title, but description asks for 
 - At least 50% get trust score 7/10 or higher.
 - At least 30% of scans change or clarify the user's application decision.
 - At least 40% say they would scan another job.
-- Several testers describe a concrete application they skipped, prioritised, or tailored because of the result.
+- Several testers describe a concrete application they deprioritised, prioritised, or tailored because of the result.
 
 ## Evidence That Should Trigger A Pivot
 
