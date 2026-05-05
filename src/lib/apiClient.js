@@ -1,0 +1,194 @@
+(function () {
+  const root = typeof window !== "undefined" ? window : self;
+  async function analyzeJob(job, profile, scanType, accessToken = "") {
+    const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
+    if (!backendUrl) {
+      return root.RoleCheckShared.createMockAnalysis(job, profile, scanType);
+    }
+
+    const payload = buildAnalysisPayload(job, profile, scanType);
+    const response = await fetch(`${backendUrl}/api/analyze-job`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {})
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(formatAnalysisError(data, response.status));
+      error.statusCode = response.status;
+      error.code = data.error || "ANALYSIS_API_FAILED";
+      error.details = data;
+      throw error;
+    }
+
+    const result = data.result || data;
+    if (data.usage && result && typeof result === "object") result.serverUsage = data.usage;
+    if (result && typeof result === "object") {
+      result.roleCheckMeta = {
+        cached: Boolean(data.cached),
+        creditsCharged: Number(data.credits_charged ?? 0),
+        cacheStored: data.cache_stored !== false,
+        scanResultId: data.scan_result_id || ""
+      };
+    }
+    return result;
+  }
+
+  async function getScanAllowance(backendUrl, accessToken = "") {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return null;
+
+    return authenticatedJsonFetch(`${baseUrl}/api/scan-allowance`, accessToken, "SCAN_ALLOWANCE_ERROR");
+  }
+
+  async function getAccountStatus(backendUrl, accessToken = "") {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return null;
+
+    return authenticatedJsonFetch(`${baseUrl}/api/account-status`, accessToken, "ACCOUNT_STATUS_ERROR");
+  }
+
+  async function getJobFitProfile(backendUrl, accessToken = "") {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return null;
+
+    return authenticatedJsonFetch(`${baseUrl}/api/job-fit-profile`, accessToken, "JOB_FIT_PROFILE_ERROR");
+  }
+
+  async function submitScanFeedback(backendUrl, accessToken = "", feedback = {}) {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) {
+      throw apiClientError("Log in before submitting scan feedback.", 401, "AUTHENTICATION_REQUIRED");
+    }
+
+    let response;
+    try {
+      response = await fetch(`${baseUrl}/api/scan-feedback`, {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${accessToken}`
+        },
+        body: JSON.stringify(feedback || {})
+      });
+    } catch (error) {
+      throw apiClientError("Backend unavailable. Check the backend URL in Settings.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+    }
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw apiClientError(data.message || "Could not save scan feedback.", response.status, data.error || "SCAN_FEEDBACK_ERROR", data);
+    }
+    return data;
+  }
+
+  async function authenticatedJsonFetch(url, accessToken, fallbackCode) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${accessToken}`
+        }
+      });
+    } catch (error) {
+      throw apiClientError("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleCheck dev server.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const code = data.error || (response.status === 401 ? "AUTHENTICATION_REQUIRED" : fallbackCode);
+      const message = data.message || data.error || (response.status === 401 ? "Please log in again." : `Backend responded with ${response.status}.`);
+      throw apiClientError(message, response.status, code, data);
+    }
+    return data;
+  }
+
+  function apiClientError(message, statusCode, code, details = {}) {
+    const error = new Error(message || "RoleCheck API request failed.");
+    error.statusCode = statusCode;
+    error.code = code || "ROLECHECK_API_ERROR";
+    error.details = details;
+    return error;
+  }
+
+  function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {
+    const jobDescription = root.RoleCheckShared.cleanText(job.description || job.rawText || [
+      job.title,
+      job.company,
+      job.location,
+      job.salaryRange,
+      job.contractType,
+      job.remoteSignal,
+      Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
+      Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
+    ].filter(Boolean).join("\n"));
+    const shouldSendCv = ["full", "full_cv", "deep"].includes(scanType);
+    const jobFitProfile = shouldSendCv ? normalizeJobFitProfile(profile.jobFitProfile || profile.job_fit_profile || null) : null;
+
+    return {
+      job_text: jobDescription,
+      cv_text: "",
+      job_fit_profile: jobFitProfile,
+      scan_type: scanType,
+      jobMetadata: {
+        title: root.RoleCheckShared.cleanText(job.title || ""),
+        company: root.RoleCheckShared.cleanText(job.company || ""),
+        location: root.RoleCheckShared.cleanText(job.location || ""),
+        salaryRange: root.RoleCheckShared.cleanText(job.salaryRange || ""),
+        contractType: root.RoleCheckShared.cleanText(job.contractType || ""),
+        remoteSignal: root.RoleCheckShared.cleanText(job.remoteSignal || ""),
+        sourceUrl: root.RoleCheckShared.cleanText(job.sourceUrl || job.applicationUrl || "")
+      },
+      preferences: {
+        targetSalary: root.RoleCheckShared.cleanText(profile.targetSalary || ""),
+        salaryCurrency: root.RoleCheckShared.cleanText(profile.salaryCurrency || "GBP"),
+        location: root.RoleCheckShared.cleanText(profile.location || ""),
+        maxCommuteMinutes: Number(profile.maxCommuteMinutes || 0),
+        remotePreference: root.RoleCheckShared.cleanText(profile.remotePreference || ""),
+        preferredContractType: root.RoleCheckShared.cleanText(profile.preferredContractType || ""),
+        currentSeniority: root.RoleCheckShared.cleanText(profile.currentSeniority || ""),
+        skills: Array.isArray(profile.skills) ? profile.skills.map(root.RoleCheckShared.cleanText).filter(Boolean) : [],
+        dealbreakers: Array.isArray(profile.dealbreakers) ? profile.dealbreakers.map(root.RoleCheckShared.cleanText).filter(Boolean) : [],
+        careerGoals: root.RoleCheckShared.cleanText(profile.careerGoals || "")
+      }
+    };
+  }
+
+  function normalizeJobFitProfile(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const profile = value.profile_json && typeof value.profile_json === "object" ? value.profile_json : value;
+    try {
+      if (JSON.stringify(profile).length > 24000) return null;
+    } catch {
+      return null;
+    }
+    return profile;
+  }
+
+  function formatAnalysisError(data, status) {
+    if (data?.error === "SCAN_LIMIT_REACHED") {
+      const allowed = data.creditsAllowed === null ? "unlimited" : data.creditsAllowed;
+      if (data.currentPlan === "free") {
+        return `Free allowance used (${data.creditsUsed ?? data.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
+      }
+      return `Not enough credits on ${data.currentPlan || "free"} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
+    }
+    if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
+    if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
+    if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
+    if (data?.error === "DEEP_SCAN_LIMIT_REACHED" || data?.error === "PRO_DEEP_LIMIT_REACHED") return data.message || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
+    if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
+    if (data?.error === "NO_JOB_TEXT") return data.message || "No usable job text was found for this scan.";
+    if (String(data?.error || "").startsWith("OPENAI_")) return data.message || "AI analysis failed. Try again shortly.";
+    if (status === 401) return "Log in to RoleCheck before running backend scans.";
+    return data?.message || data?.error || `Analysis API failed with ${status}`;
+  }
+
+  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback };
+})();

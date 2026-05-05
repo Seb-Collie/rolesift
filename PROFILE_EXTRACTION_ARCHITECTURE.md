@@ -1,0 +1,117 @@
+# RoleCheck Profile Extraction Architecture
+
+This document describes the approved privacy-conscious profile extraction architecture for private MVP testing. It is an engineering plan and privacy checklist, not final legal advice.
+
+## Current Implementation Status
+
+- `/api/profile/extract` is the profile extraction endpoint. `/api/extract-profile` remains a legacy alias.
+- The current checked-in extractor is server-side and model-backed when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
+- `/api/profile/save` saves the reviewed structured profile. `/api/job-fit-profile` remains a legacy load/save/delete route.
+- Raw CV text/files are processed in request memory and are not saved to `public.job_fit_profiles`.
+- `public.job_fit_profiles.raw_cv_stored` must remain `false`.
+
+## Model-Backed Architecture
+
+The implemented architecture is:
+
+1. User pastes CV/profile text or uploads a supported CV file.
+2. UI shows sensitive-data warnings and beta-test copy.
+3. User gives explicit processing consent.
+4. Backend authenticates the user.
+5. Backend validates file type/size, extracts plain text server-side, and normalises the text.
+6. Backend sends CV/profile text to OpenAI API server-side for structured profile extraction.
+7. Backend validates and sanitises the returned `JobFitProfile`.
+8. Frontend shows the structured profile for review and editing.
+9. User gives separate storage consent.
+10. Backend saves only the reviewed structured `JobFitProfile`.
+11. Raw CV text/files are discarded and must not be logged, stored, sent to analytics, or shown in admin dashboards.
+
+## Data Sent To OpenAI API
+
+When model-backed extraction is enabled, the request may include:
+
+- extracted CV/profile text submitted by the user;
+- minimal extraction instructions;
+- a strict JSON shape for the `JobFitProfile`.
+
+It must not include:
+
+- Supabase access tokens;
+- Stripe data;
+- service-role keys;
+- API keys;
+- admin emails;
+- analytics identifiers beyond what is strictly needed for the extraction request.
+
+## Data Stored By RoleCheck
+
+RoleCheck should store only the reviewed structured `JobFitProfile`, including fields such as:
+
+- education level;
+- degree/subject;
+- graduation year;
+- target roles;
+- target industries;
+- target locations;
+- work-authorisation summary where relevant;
+- experience summaries;
+- skills;
+- tools/platforms;
+- leadership, commercial, project, and certification examples;
+- role preferences;
+- seniority level;
+- profile completeness;
+- missing context;
+- extraction warnings.
+
+RoleCheck should also store consent records where migrations are applied:
+
+- `cv_processing_consent`;
+- `profile_storage_consent`;
+- consent version;
+- consent source;
+- timestamp.
+
+## Data Not Stored
+
+The profile extraction flow must not store:
+
+- original CV text;
+- uploaded CV files;
+- full home address;
+- phone number copied from the CV;
+- personal email copied from the CV;
+- references;
+- date of birth;
+- passport details;
+- National Insurance numbers;
+- banking details;
+- medical information;
+- disability information;
+- ethnicity, religion, political opinions, trade union membership, or other unnecessary special-category data.
+
+## Admin Dashboard Privacy
+
+Admin validation dashboards should focus on:
+
+- scan outcomes;
+- decision-before and decision-after metrics;
+- usefulness and trust scores;
+- willingness-to-pay signals;
+- repeat-scan intent;
+- tester comments;
+- aggregate validation metrics.
+
+They should not display raw CV/profile text. If profile context is useful, show only high-level derived fields such as profile completeness, target-role count, or skills count.
+
+## OpenAI Data-Use Note
+
+OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. RoleCheck should not opt in to model training for submitted CV/profile text before live testing.
+
+## Pre-Testing Checks
+
+- Confirm Vercel has `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and either `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL`.
+- Confirm `OPENAI_PROFILE_TIMEOUT_MS` and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` are set or acceptable defaults are being used.
+- Confirm the OpenAI account/project has not opted in to model training for submitted CV/profile text before live student testing.
+- Verify no raw CV/profile text appears in logs, analytics, admin dashboards, Supabase rows, extension storage, or browser local storage after save.
+- Re-run the manual profile extraction checklist in `PROFILE_SETUP_TESTING.md`.

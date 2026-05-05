@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Private RoleCheck Chrome extension setup instructions for approved testers.">
+    <title>RoleCheck Extension Setup</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="guide-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleCheck Extension Setup</strong>
+          <small>Private tester install</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="guide-shell">
+      <section class="guide-hero">
+        <span class="eyebrow">Private Chrome extension setup</span>
+        <h1>Set up RoleCheck as an approved tester.</h1>
+        <p>The extension overlays job-fit checks on supported job pages, reads selected job text, and connects to your RoleCheck account for authenticated scans. It is not yet publicly listed in the Chrome Web Store.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../preview/index.html">Try live preview</a>
+          <a class="button secondary light" href="dashboard.html">Return to dashboard</a>
+        </div>
+      </section>
+
+      <section class="guide-grid">
+        <article>
+          <span>1</span>
+          <h2>Current availability</h2>
+          <p>RoleCheck is currently available only for approved private MVP testing. Do not install it from third-party download sites or unofficial links.</p>
+        </article>
+        <article>
+          <span>2</span>
+          <h2>Install in developer mode</h2>
+          <p>For private testing, open <strong>chrome://extensions</strong>, enable Developer mode, choose <strong>Load unpacked</strong>, then select the approved RoleCheck extension folder supplied to you.</p>
+        </article>
+        <article>
+          <span>3</span>
+          <h2>Permissions explained</h2>
+          <p>Storage saves local settings. Active tab and scripting let RoleCheck open the overlay on the current job page. Host permissions allow supported job pages and the configured RoleCheck backend.</p>
+        </article>
+        <article>
+          <span>4</span>
+          <h2>Connect your account</h2>
+          <p>Log in on the RoleCheck site first. The extension can then recognise the same local account session on supported RoleCheck pages and read plan/credit status from the backend.</p>
+        </article>
+        <article>
+          <span>5</span>
+          <h2>Start scanning</h2>
+          <p>Open LinkedIn Jobs, Google Jobs, or select job text on a page, then use the extension popup or context menu to run Quick, Full + CV, or Deep scans.</p>
+        </article>
+        <article>
+          <span>6</span>
+          <h2>Next setup step</h2>
+          <p>Add profile preferences from setup so scans have better context. For CV-aware scans, create a reviewed structured job-fit profile on the website; the extension does not store full CV text by default.</p>
+          <a href="setup.html">Open profile setup</a>
+        </article>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleCheck</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+
+    <script src="supabase-client.js"></script>
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

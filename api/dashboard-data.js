@@ -1,0 +1,683 @@
+const {
+  getAuthenticatedUser,
+  getCreditAllowance,
+  getScanCreditCost
+} = require("./scan-access");
+const { getSupabasePublicConfig } = require("./supabase-auth");
+
+const MAX_HISTORY_ROWS = 50;
+const MAX_USAGE_ROWS = 1000;
+const MAX_VALIDATION_ROWS = 500;
+const SCAN_COMPLETED_EVENTS = new Set([
+  "scan_completed_quick",
+  "scan_completed_full",
+  "scan_completed_full_cv",
+  "scan_completed_deep"
+]);
+
+async function handleDashboardSummary(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "GET") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const context = await getDashboardContext(req);
+    const summary = await buildDashboardSummary(context);
+    sendJson(res, 200, summary);
+  } catch (error) {
+    sendJson(res, error.statusCode === 401 ? 401 : 500, {
+      ok: false,
+      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "DASHBOARD_SUMMARY_ERROR",
+      message: error.statusCode === 401 ? "Log in to view dashboard data." : "Could not load dashboard data."
+    });
+  }
+}
+
+async function handleScanHistory(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "GET") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const context = await getDashboardContext(req);
+    const limit = parseLimit(req.url);
+    const history = await readScanHistory(context.accessToken, context.user.id, limit);
+    sendJson(res, 200, {
+      ok: true,
+      history_available: history.available,
+      scans: history.scans
+    });
+  } catch (error) {
+    sendJson(res, error.statusCode === 401 ? 401 : 500, {
+      ok: false,
+      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_HISTORY_ERROR",
+      message: error.statusCode === 401 ? "Log in to view scan history." : "Could not load scan history."
+    });
+  }
+}
+
+async function getDashboardContext(req) {
+  const user = await getAuthenticatedUser(req);
+  return {
+    user,
+    accessToken: user.accessToken
+  };
+}
+
+async function buildDashboardSummary(context) {
+  const [allowance, profile, subscription, usageEvents, history, validationEvents, jobFitProfile] = await Promise.all([
+    getCreditAllowance(context.user, context.accessToken),
+    readProfile(context.accessToken, context.user.id),
+    readSubscription(context.accessToken, context.user.id),
+    readUsageEvents(context.accessToken, context.user.id),
+    readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS),
+    readValidationEvents(context.accessToken, context.user.id),
+    readJobFitProfile(context.accessToken, context.user.id)
+  ]);
+
+  const usageBreakdown = scanTypeBreakdownFromUsage(usageEvents);
+  const historyBreakdown = scanTypeBreakdownFromHistory(history.scans);
+  const scanTypeBreakdown = mergeBreakdowns(usageBreakdown, historyBreakdown);
+  const metrics = buildMetrics(usageEvents, history.scans, validationEvents);
+  const commonRiskFlags = commonFlags(history.scans);
+
+  return {
+    ok: true,
+    user: {
+      id: context.user.id,
+      display_name: cleanText(profile?.display_name || displayNameFromUser(context.user))
+    },
+    account: {
+      plan: allowance.currentPlan,
+      subscription_status: allowance.subscriptionStatus || subscription?.status || "none",
+      subscription_plan: subscription?.plan || allowance.currentPlan,
+      current_period_end: subscription?.current_period_end || null,
+      credits_remaining: allowance.creditsRemaining,
+      credit_allowance: allowance.creditsAllowed,
+      credit_window: allowance.creditWindow,
+      credits_used: allowance.creditsUsed,
+      allowed_scan_types: allowance.allowedScanTypes,
+      scan_costs: {
+        quick: getScanCreditCost("quick"),
+        full_cv: getScanCreditCost("full_cv"),
+        deep: getScanCreditCost("deep")
+      },
+      deep_scans_used: allowance.deepScansUsed,
+      deep_scans_allowed: allowance.deepScansAllowed,
+      deep_scans_remaining: allowance.deepScansRemaining,
+      email_confirmed: allowance.emailConfirmed
+    },
+    profile: {
+      display_name: cleanText(profile?.display_name || ""),
+      target_roles: cleanText(profile?.target_roles || ""),
+      target_salary: cleanNumber(profile?.target_salary),
+      location: cleanText(profile?.location || ""),
+      remote_preference: cleanText(profile?.remote_preference || ""),
+      contract_preference: cleanText(profile?.contract_preference || ""),
+      skills: cleanText(profile?.skills || ""),
+      dealbreakers: cleanText(profile?.dealbreakers || ""),
+      career_goals: cleanText(profile?.career_goals || ""),
+      plan: profile?.plan || "free",
+      created_at: profile?.created_at || null,
+      updated_at: profile?.updated_at || null
+    },
+    job_fit_profile: sanitizeJobFitProfileStatus(jobFitProfile),
+    metrics,
+    scan_type_breakdown: scanTypeBreakdown,
+    validation_metrics: validationMetrics(validationEvents),
+    recent_feedback: sanitizeRecentFeedback(validationEvents),
+    common_risk_flags: commonRiskFlags,
+    salary_realism_trend: scoreTrend(history.scans, "salaryRealism"),
+    cv_fit_average: averageScore(history.scans, "cvFit"),
+    recent_scans: history.scans.slice(0, 8),
+    history_available: history.available,
+    suggested_next_actions: suggestedActions(allowance, metrics, commonRiskFlags, history)
+  };
+}
+
+async function readProfile(accessToken, userId) {
+  try {
+    const rows = await supabaseRest(accessToken, `profiles?user_id=eq.${encodeValue(userId)}&select=id,user_id,plan,display_name,target_roles,target_salary,location,remote_preference,contract_preference,skills,dealbreakers,career_goals,created_at,updated_at&limit=1`);
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    if (isMissingProfilePreferenceColumn(error)) return readBasicProfile(accessToken, userId);
+    throw error;
+  }
+}
+
+async function readBasicProfile(accessToken, userId) {
+  const rows = await supabaseRest(accessToken, `profiles?user_id=eq.${encodeValue(userId)}&select=id,user_id,plan,created_at,updated_at&limit=1`);
+  return rows[0] || null;
+}
+
+async function readSubscription(accessToken, userId) {
+  try {
+    const rows = await supabaseRest(accessToken, `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end,created_at,updated_at&limit=1`);
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
+}
+
+async function readJobFitProfile(accessToken, userId) {
+  try {
+    const rows = await supabaseRest(
+      accessToken,
+      `job_fit_profiles?user_id=eq.${encodeValue(userId)}&select=id,profile_json,raw_cv_stored,updated_at,created_at&limit=1`
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
+}
+
+async function readUsageEvents(accessToken, userId) {
+  try {
+    return supabaseRest(accessToken, `usage_events?user_id=eq.${encodeValue(userId)}&select=event_type,created_at&order=created_at.desc&limit=${MAX_USAGE_ROWS}`);
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+async function readValidationEvents(accessToken, userId) {
+  try {
+    return supabaseRest(
+      accessToken,
+      `scan_validation_events?user_id=eq.${encodeValue(userId)}&select=scan_type,verdict,decision_before,decision_after,decision_changed,usefulness_score,trust_score,most_useful,wrong_vague_missing,scan_another,would_pay,used_chatgpt,chatgpt_comparison,estimated_minutes_saved,created_at&order=created_at.desc&limit=${MAX_VALIDATION_ROWS}`
+    );
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS) {
+  try {
+    const rows = await supabaseRest(
+      accessToken,
+      `scan_results?user_id=eq.${encodeValue(userId)}&select=id,scan_type,job_title,company,job_url,result_json,credits_charged,created_at,expires_at&order=created_at.desc&limit=${clampLimit(limit)}`
+    );
+    return {
+      available: true,
+      scans: rows.map(sanitizeScanResult).filter(Boolean)
+    };
+  } catch (error) {
+    if (isMissingTableError(error)) return { available: false, scans: [] };
+    throw error;
+  }
+}
+
+function sanitizeScanResult(row) {
+  if (!row || typeof row !== "object") return null;
+  const result = row.result_json && typeof row.result_json === "object" ? row.result_json : {};
+  const scores = result.scores && typeof result.scores === "object" ? result.scores : {};
+  const flags = sanitizeFlags(result.flags);
+  const creditsCharged = Number(row.credits_charged || 0);
+  const expiresAt = row.expires_at || null;
+  return {
+    id: cleanText(row.id),
+    scan_type: normalizePublicScanType(row.scan_type),
+    job_title: cleanText(row.job_title || "Untitled role"),
+    company: cleanText(row.company || "Unknown company"),
+    job_url: cleanText(row.job_url || ""),
+    created_at: row.created_at || null,
+    expires_at: expiresAt,
+    cache_status: creditsCharged === 0 ? "cached" : "fresh",
+    cached_reusable: expiresAt ? new Date(expiresAt).getTime() > Date.now() : false,
+    credits_charged: Math.max(0, creditsCharged),
+    verdict: cleanVerdict(result.decisionVerdict || result.overallVerdict),
+    decision_verdict: cleanDecisionVerdict(result.decisionVerdict || result.overallVerdict),
+    decision: cleanText(result.decision || ""),
+    overall_score: clampScore(result.overallScore ?? result.fitScore),
+    summary: cleanText(result.summary || ""),
+    time_worthiness: cleanText(result.timeWorthiness || ""),
+    estimated_time_saved: sanitizeTimeSaved(result.estimatedTimeSaved, result.decisionVerdict || result.overallVerdict),
+    scores: {
+      cvFit: clampScore(scores.cvFit),
+      salaryRealism: clampScore(scores.salaryRealism),
+      contractClarity: clampScore(scores.contractClarity),
+      scamRisk: clampScore(scores.scamRisk),
+      careerValue: clampScore(scores.careerValue),
+      commuteFlexibility: clampScore(scores.commuteFlexibility),
+      roleExpectationClarity: clampScore(scores.roleExpectationClarity)
+    },
+    top_reasons: arrayOfText(result.topReasons, 3),
+    risk_flags: flags
+  };
+}
+
+function buildMetrics(usageEvents, scans, validationEvents = []) {
+  const usageCompleted = usageEvents.filter((event) => SCAN_COMPLETED_EVENTS.has(event.event_type)).length;
+  const totalScans = Math.max(usageCompleted, scans.length);
+  const worthApplying = scans.filter((scan) => scan.decision_verdict === "apply").length;
+  const skipped = scans.filter((scan) => scan.decision_verdict === "skip").length;
+  const risky = scans.filter((scan) => scan.verdict === "high_risk" || scan.risk_flags.some((flag) => flag.severity === "high")).length;
+  const estimatedMinutesSaved = scans.reduce((sum, scan) => sum + estimatedMinutesFromScan(scan), 0);
+  const estimatedHoursSaved = Math.round((estimatedMinutesSaved / 60) * 10) / 10;
+  const applicationsPrioritised = scans.filter((scan) => ["apply", "maybe"].includes(scan.decision_verdict)).length;
+  return {
+    total_scans: totalScans,
+    worth_applying: worthApplying,
+    skipped,
+    risky,
+    estimated_minutes_saved: estimatedMinutesSaved,
+    estimated_hours_saved: estimatedHoursSaved,
+    strong_fit_jobs_found: worthApplying,
+    applications_prioritised: applicationsPrioritised,
+    applications_planned: null,
+    applications_completed: null,
+    history_scans: scans.length,
+    usage_events: usageEvents.length,
+    ...validationMetrics(validationEvents)
+  };
+}
+
+function validationMetrics(events) {
+  const completed = events.filter((event) => event.decision_after);
+  const feedback = events.filter((event) => Number.isFinite(Number(event.usefulness_score)) || Number.isFinite(Number(event.trust_score)));
+  const changed = completed.filter((event) => event.decision_changed === true).length;
+  const scanAnotherAnswered = events.filter((event) => event.scan_another);
+  const wouldPayAnswered = events.filter((event) => event.would_pay);
+  return {
+    validation_events: events.length,
+    decision_changed_count: changed,
+    decision_changed_percentage: percentage(changed, completed.length),
+    average_usefulness_score: averageNumber(feedback.map((event) => event.usefulness_score)),
+    average_trust_score: averageNumber(feedback.map((event) => event.trust_score)),
+    scan_another_yes_or_maybe_percentage: percentage(scanAnotherAnswered.filter((event) => event.scan_another === "yes" || event.scan_another === "maybe").length, scanAnotherAnswered.length),
+    would_pay_yes_or_maybe_percentage: percentage(wouldPayAnswered.filter((event) => event.would_pay === "yes" || event.would_pay === "maybe").length, wouldPayAnswered.length)
+  };
+}
+
+function sanitizeRecentFeedback(events) {
+  return events
+    .filter((event) => event.most_useful || event.wrong_vague_missing)
+    .slice(0, 6)
+    .map((event) => ({
+      verdict: cleanDecisionVerdict(event.verdict),
+      decision_before: cleanText(event.decision_before || ""),
+      decision_after: cleanText(event.decision_after || ""),
+      usefulness_score: clampFeedbackScore(event.usefulness_score),
+      trust_score: clampFeedbackScore(event.trust_score),
+      most_useful: cleanText(event.most_useful || ""),
+      wrong_vague_missing: cleanText(event.wrong_vague_missing || ""),
+      created_at: event.created_at || null
+    }));
+}
+
+function sanitizeJobFitProfileStatus(row) {
+  const profile = row?.profile_json && typeof row.profile_json === "object" ? row.profile_json : null;
+  if (!profile) {
+    return {
+      saved: false,
+      profile_completeness: "missing",
+      label: "Profile incomplete",
+      updated_at: null,
+      raw_cv_stored: false
+    };
+  }
+  const profileCompleteness = cleanText(profile.profile_completeness || "medium") || "medium";
+  const evidenceCount = [
+    profile.education_level,
+    profile.degree_subject,
+    Array.isArray(profile.skills) && profile.skills.length,
+    Array.isArray(profile.experience_summary) && profile.experience_summary.length,
+    Array.isArray(profile.target_roles) && profile.target_roles.length
+  ].filter(Boolean).length;
+  return {
+    saved: true,
+    profile_completeness: profileCompleteness,
+    label: profileCompleteness === "high" || evidenceCount >= 4 ? "Profile ready" : "Profile partially complete",
+    updated_at: row.updated_at || row.created_at || null,
+    raw_cv_stored: Boolean(row.raw_cv_stored),
+    skills_count: Array.isArray(profile.skills) ? profile.skills.length : 0,
+    target_roles_count: Array.isArray(profile.target_roles) ? profile.target_roles.length : 0
+  };
+}
+
+function percentage(numerator, denominator) {
+  if (!denominator) return null;
+  return Math.round((numerator / denominator) * 100);
+}
+
+function averageNumber(values) {
+  const numbers = values.map(Number).filter(Number.isFinite);
+  if (!numbers.length) return null;
+  return Math.round((numbers.reduce((sum, value) => sum + value, 0) / numbers.length) * 10) / 10;
+}
+
+function scanTypeBreakdownFromUsage(events) {
+  return events.reduce((counts, event) => {
+    if (event.event_type === "scan_completed_quick") counts.quick += 1;
+    if (event.event_type === "scan_completed_full" || event.event_type === "scan_completed_full_cv") counts.full_cv += 1;
+    if (event.event_type === "scan_completed_deep") counts.deep += 1;
+    return counts;
+  }, emptyBreakdown());
+}
+
+function scanTypeBreakdownFromHistory(scans) {
+  return scans.reduce((counts, scan) => {
+    if (scan.scan_type === "quick") counts.quick += 1;
+    else if (scan.scan_type === "deep") counts.deep += 1;
+    else counts.full_cv += 1;
+    return counts;
+  }, emptyBreakdown());
+}
+
+function mergeBreakdowns(primary, fallback) {
+  const primaryTotal = primary.quick + primary.full_cv + primary.deep;
+  return primaryTotal ? primary : fallback;
+}
+
+function emptyBreakdown() {
+  return { quick: 0, full_cv: 0, deep: 0 };
+}
+
+function commonFlags(scans) {
+  const counts = new Map();
+  scans.forEach((scan) => {
+    scan.risk_flags.forEach((flag) => {
+      const label = flag.title || flag.category;
+      if (!label) return;
+      const key = label.toLowerCase();
+      const current = counts.get(key) || { label, count: 0, severity: flag.severity || "medium" };
+      current.count += 1;
+      if (flag.severity === "high") current.severity = "high";
+      counts.set(key, current);
+    });
+  });
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+}
+
+function scoreTrend(scans, scoreKey) {
+  return scans
+    .slice(0, 8)
+    .reverse()
+    .map((scan) => scan.scores?.[scoreKey])
+    .filter((value) => Number.isFinite(value));
+}
+
+function averageScore(scans, scoreKey) {
+  const values = scans.map((scan) => scan.scores?.[scoreKey]).filter((value) => Number.isFinite(value));
+  if (!values.length) return null;
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+}
+
+function suggestedActions(allowance, metrics, flags, history) {
+  const actions = [];
+  if (!history.available) {
+    actions.push("Apply the scan_results migration so RoleCheck can show real scan history.");
+  }
+  if (!history.scans.length) {
+    actions.push("Run your first Quick scan from the extension to build real dashboard insights.");
+  }
+  if (allowance.currentPlan === "free" && allowance.creditsRemaining === 0) {
+    actions.push("Upgrade when your free scans are used to keep screening roles.");
+  }
+  if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
+    actions.push("Confirm your email before using free scans.");
+  }
+  if (flags.some((flag) => /salary|compensation/i.test(flag.label))) {
+    actions.push("Ask for the approved salary range before spending time on flagged applications.");
+  }
+  if (metrics.risky > 0) {
+    actions.push("Verify employer identity and official application routes for risky listings.");
+  }
+  if (averageScore(history.scans, "cvFit") !== null && averageScore(history.scans, "cvFit") < 65) {
+    actions.push("Update your CV positioning before applying to roles with repeated fit gaps.");
+  }
+  if (!actions.length) {
+    actions.push("Keep scanning roles before applying so your dashboard can spot patterns.");
+  }
+  return actions.slice(0, 5);
+}
+
+async function supabaseRest(accessToken, path) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  if (!accessToken) {
+    const error = new Error("Authentication required.");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: "GET",
+    headers: {
+      "apikey": config.anonKey,
+      "Authorization": `Bearer ${accessToken}`,
+      "Accept": "application/json",
+      "Content-Type": "application/json"
+    }
+  });
+  const text = await response.text();
+  const data = text ? parseJson(text) : null;
+  if (!response.ok) {
+    const error = new Error(safeDatabaseError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+  return Array.isArray(data) ? data : data ? [data] : [];
+}
+
+function parseLimit(urlValue) {
+  try {
+    const url = new URL(urlValue || "/", "http://rolecheck.local");
+    return clampLimit(url.searchParams.get("limit"));
+  } catch {
+    return MAX_HISTORY_ROWS;
+  }
+}
+
+function clampLimit(value) {
+  const limit = Number(value || MAX_HISTORY_ROWS);
+  if (!Number.isFinite(limit)) return MAX_HISTORY_ROWS;
+  return Math.max(1, Math.min(MAX_HISTORY_ROWS, Math.round(limit)));
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Database response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeDatabaseError(data) {
+  if (!data || typeof data !== "object") return "Database request failed.";
+  return data.message || data.hint || "Database request failed.";
+}
+
+function isMissingTableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache");
+}
+
+function isMissingProfilePreferenceColumn(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return message.includes("schema cache") &&
+    (
+      message.includes("display_name") ||
+      message.includes("target_roles") ||
+      message.includes("target_salary") ||
+      message.includes("remote_preference") ||
+      message.includes("career_goals")
+    );
+}
+
+function sanitizeFlags(flags) {
+  return Array.isArray(flags)
+    ? flags.slice(0, 8).map((flag) => ({
+        title: cleanText(flag?.title || ""),
+        category: cleanText(flag?.category || ""),
+        severity: cleanSeverity(flag?.severity),
+        detail: cleanText(flag?.detail || "")
+      })).filter((flag) => flag.title || flag.category)
+    : [];
+}
+
+function cleanSeverity(value) {
+  const severity = String(value || "medium").trim().toLowerCase();
+  return ["low", "medium", "high"].includes(severity) ? severity : "medium";
+}
+
+function cleanVerdict(value) {
+  const verdict = String(value || "maybe").trim().toLowerCase();
+  return ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
+}
+
+function cleanDecisionVerdict(value) {
+  const verdict = cleanVerdict(value);
+  if (verdict === "high_risk") return "skip";
+  return verdict;
+}
+
+function sanitizeTimeSaved(value, verdict) {
+  if (value && typeof value === "object") {
+    return {
+      range: cleanText(value.range || defaultTimeSavedRange(verdict)),
+      copy: cleanText(value.copy || defaultTimeSavedCopy(verdict))
+    };
+  }
+  return {
+    range: defaultTimeSavedRange(verdict),
+    copy: defaultTimeSavedCopy(verdict)
+  };
+}
+
+function estimatedMinutesFromScan(scan) {
+  const range = scan?.estimated_time_saved?.range || "";
+  const numbers = String(range).match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
+  if (numbers.length) return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
+  const verdict = cleanDecisionVerdict(scan?.decision_verdict || scan?.verdict);
+  if (verdict === "apply") return 8;
+  if (verdict === "skip") return 60;
+  return 30;
+}
+
+function defaultTimeSavedRange(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "0-15 minutes";
+  if (clean === "skip") return "45-75 minutes";
+  return "20-40 minutes";
+}
+
+function defaultTimeSavedCopy(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "Time saved by confirming this role is worth prioritising.";
+  if (clean === "skip") return "Time saved if you avoid this low-value application.";
+  return "Time saved by knowing what to fix before applying.";
+}
+
+function normalizePublicScanType(value) {
+  const scanType = String(value || "full").trim().toLowerCase();
+  if (scanType === "quick" || scanType === "deep") return scanType;
+  return "full_cv";
+}
+
+function arrayOfText(value, limit) {
+  return Array.isArray(value) ? value.map(cleanText).filter(Boolean).slice(0, limit) : [];
+}
+
+function cleanText(value) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+}
+
+function clampScore(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(0, Math.min(100, Math.round(number)));
+}
+
+function clampFeedbackScore(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(1, Math.min(10, Math.round(number)));
+}
+
+function cleanNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function displayNameFromUser(user) {
+  const metadata = user?.user_metadata || {};
+  return cleanText(metadata.display_name || metadata.full_name || metadata.name || "").slice(0, 80);
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
+}
+
+module.exports = {
+  handleDashboardSummary,
+  handleScanHistory
+};
