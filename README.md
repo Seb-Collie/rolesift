@@ -812,7 +812,7 @@ Expected response shape:
 - Recent successful scans can be reused from `public.scan_results` without charging again when the same user, scan tier, normalized job fingerprint, and CV fingerprint match inside the cache window.
 - Cached scan responses return `cached = true` and `credits_charged = 0`.
 - Scan result caching stores fingerprints, lightweight job labels, and result JSON only. It does not store raw job text or raw CV text.
-- Upgrading from Quick to Full + CV or Deep is currently treated as a new scan tier and charged at that tier's normal credit cost. Difference-only upgrade charging is deferred until the billing ledger has explicit charge adjustment records.
+- Upgrading from Quick Check to Profile Match or Application Strategy is currently treated as a new scan tier and charged at that tier's normal credit cost. The UI should show that full tier cost before the user confirms. Difference-only upgrade charging is deferred until the app has stable same-job upgrade session tracking and explicit billing ledger adjustment records.
 - Scan attempts are rate-limited in memory at 5 attempts per minute and 30 attempts per hour per authenticated user. This is a local MVP guard and resets when the Node server restarts.
 - Free users must confirm their email before using free scans.
 - Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.

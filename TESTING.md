@@ -24,6 +24,14 @@ This checklist is for small university/course-based private MVP tests. The goal 
 - Mobile/narrow layout remains usable.
 - User can scan another job.
 
+## Scan Tier Regression Checks
+
+- Scan result list sections must render both string arrays and object arrays without showing `[object Object]`.
+- Profile Match and Application Strategy result sections should display readable CV evidence, missing requirements, transferable strengths, gaps to address, screening risks, CV emphasis, and strategy steps when present.
+- Quick Check remains compact and does not show Profile Match or Application Strategy sections by default.
+- Upgrade CTAs must show the exact credit cost before the user confirms. Current behaviour charges the full selected tier cost for a new higher-tier scan; difference-only upgrade charging is a TODO until stable same-job upgrade session tracking and ledger adjustment records exist.
+- In the popup/overlay flow, answering the before-scan Yes / Maybe / No question must move the user to scan-level confirmation. It must not start the scan until the user explicitly clicks the scan confirmation button.
+
 ## Privacy Reminder For Testers
 
 Ask testers to use a redacted CV or a short profile summary. They should not paste national insurance numbers, passport details, home address, banking details, medical information, or anything they would not want processed by an AI system.

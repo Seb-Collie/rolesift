@@ -1104,8 +1104,51 @@
 
   function arrayOfText(value, limit = 6) {
     return Array.isArray(value)
-      ? value.map(cleanText).filter(Boolean).slice(0, limit)
+      ? value.map(formatResultItemText).filter(Boolean).slice(0, limit)
       : [];
+  }
+
+  function formatResultItemText(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return cleanText(value);
+    if (Array.isArray(value)) return value.map(formatResultItemText).filter(Boolean).join(", ");
+    if (typeof value !== "object") return cleanText(value);
+
+    const title = firstCleanText(value.point, value.title, value.risk, value.requirement, value.factor, value.name, value.text);
+    const detail = firstCleanText(value.why_it_matters, value.whyItMatters, value.reason, value.summary, value.detail, value.description);
+    const evidence = formatEvidenceText(value.evidence || value);
+    const meta = [
+      value.severity ? `Severity: ${cleanText(value.severity)}` : "",
+      value.confidence ? `Confidence: ${cleanText(value.confidence)}` : "",
+      value.source ? `Source: ${cleanText(value.source)}` : "",
+      evidence
+    ].filter(Boolean).join(". ");
+
+    const main = title && detail && title !== detail
+      ? `${title} - ${detail}`
+      : title || detail;
+    if (main && meta) return `${main}. ${meta}`;
+    if (main) return main;
+    if (meta) return meta;
+    return "";
+  }
+
+  function formatEvidenceText(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+    const profile = firstCleanText(value.profile, value.profileEvidence);
+    const job = firstCleanText(value.job, value.jobEvidence);
+    return [
+      profile ? `Profile: ${profile}` : "",
+      job ? `Job: ${job}` : ""
+    ].filter(Boolean).join(". ");
+  }
+
+  function firstCleanText(...values) {
+    for (const value of values) {
+      const text = cleanText(value);
+      if (text && text !== "[object Object]") return text;
+    }
+    return "";
   }
 
   function averageNumbers(values) {

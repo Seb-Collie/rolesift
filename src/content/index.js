@@ -118,8 +118,8 @@
         resetValidation();
         state.panelOpen = true;
         state.overlayState = "job_detected";
+        state.validation.feedbackStatus = "Choose a scan level, then confirm to start.";
         render();
-        runScan(state.scanType);
       }
       return;
     }
@@ -137,8 +137,11 @@
       detectJob();
       state.panelOpen = true;
       state.panelExpanded = message.type === "OPEN_OVERLAY_AND_START_SCAN" ? true : state.panelExpanded;
+      state.scanType = normalizeScanType(message.scanType || state.scanType);
+      state.validation.feedbackStatus = state.validation.decisionBefore
+        ? `Confirm ${scanDisplayLabel(state.scanType)} to start.`
+        : "Answer the before-scan question, then confirm the scan level.";
       render();
-      runScan(normalizeScanType(message.scanType || state.scanType));
       return;
     }
 
@@ -706,7 +709,7 @@
     const verdict = decisionVerdict(result);
     const score = Number(result.overallScore ?? result.fitScore);
     const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
-    const topSignals = (result.topReasons || Shared.buildTopReasons(result, verdict)).slice(0, 2);
+    const topSignals = normaliseResultList(result.topReasons || Shared.buildTopReasons(result, verdict), 2);
     const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
     return `
       <section class="rc-verdict rc-verdict-${verdict} rc-quick-verdict">
@@ -744,14 +747,14 @@
       quick: {
         scanType: "full",
         title: "Want a profile-aware comparison?",
-        body: "Run Profile Match to compare this role against your saved CV details and preferences.",
-        cta: "Run Profile Match"
+        body: "Profile Match compares this role against your saved CV details and preferences. This starts a new scan at the Profile Match tier.",
+        cta: `Select Profile Match - ${Shared.SCAN_COSTS.full} credits`
       },
       full: {
         scanType: "deep",
         title: "Want a serious application strategy?",
-        body: "Run Application Strategy for screening risks, time investment, and a practical apply-or-clarify plan.",
-        cta: "Run Application Strategy"
+        body: "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan. This starts a new scan at the Application Strategy tier.",
+        cta: `Select Application Strategy - ${Shared.SCAN_COSTS.deep} credits`
       }
     }[currentType];
     if (!upsell) return "";
@@ -790,7 +793,7 @@
   function renderDecision() {
     const result = state.result;
     const timeSaved = estimatedTimeSaved(result);
-    const improvements = result.howToImproveFit || Shared.buildHowToImproveFit(result, decisionVerdict(result), result.biggestBlocker);
+    const improvements = normaliseResultList(result.howToImproveFit || Shared.buildHowToImproveFit(result, decisionVerdict(result), result.biggestBlocker), 4);
     return `
       <section class="rc-section rc-decision-section">
         <div class="rc-value-grid">
@@ -819,7 +822,7 @@
         </div>
         <div class="rc-mini-card">
           <strong>How to improve fit</strong>
-          <ul>${improvements.slice(0, 4).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          <ul>${improvements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
         </div>
       </section>
     `;
@@ -884,13 +887,20 @@
     return `
       <div class="rc-tier-extra rc-screening-risks">
         <h3>Likely screening risks</h3>
-        ${risks.slice(0, 4).map((risk) => `
+        ${risks.slice(0, 4).map((risk) => {
+          const isObject = risk && typeof risk === "object" && !Array.isArray(risk);
+          const title = isObject ? firstResultText(risk.risk, risk.title, risk.point, risk.requirement) : formatResultItem(risk);
+          const detail = isObject ? firstResultText(risk.why_it_matters, risk.whyItMatters, risk.summary, risk.detail, risk.reason) : "";
+          const severity = isObject ? cleanResultText(risk.severity || "medium") : "medium";
+          const evidence = isObject ? riskEvidenceLabel(risk) : "";
+          return `
           <article>
-            <strong>${escapeHtml(risk.risk || risk.title || "Visible screening risk")}</strong>
-            <p>${escapeHtml(risk.why_it_matters || risk.whyItMatters || risk.summary || risk.detail || "This may need checking before investing application time.")}</p>
-            <span>${escapeHtml(risk.severity || "medium")} risk${riskEvidenceLabel(risk) ? ` · ${escapeHtml(riskEvidenceLabel(risk))}` : ""}</span>
+            <strong>${escapeHtml(title || "Visible screening risk")}</strong>
+            <p>${escapeHtml(detail || (isObject ? formatResultItem(risk) : "This may need checking before investing application time."))}</p>
+            <span>${escapeHtml(severity)} risk${evidence ? ` · ${escapeHtml(evidence)}` : ""}</span>
           </article>
-        `).join("")}
+        `;
+        }).join("")}
       </div>
     `;
   }
@@ -905,13 +915,18 @@
     return `
       <div class="rc-tier-extra rc-cv-emphasis">
         <h3>What to emphasise in your CV/application</h3>
-        ${points.slice(0, 5).map((item) => `
+        ${points.slice(0, 5).map((item) => {
+          const isObject = item && typeof item === "object" && !Array.isArray(item);
+          const title = isObject ? firstResultText(item.point, item.title, item.requirement) : formatResultItem(item);
+          const detail = isObject ? firstResultText(item.reason, item.summary, item.detail) : "";
+          return `
           <article>
-            <strong>${escapeHtml(item.point || item.title || "Evidence to emphasise")}</strong>
-            ${item.reason || item.summary ? `<p>${escapeHtml(item.reason || item.summary)}</p>` : ""}
-            <span>${escapeHtml(emphasisSourceLabel(item.source))}</span>
+            <strong>${escapeHtml(title || "Evidence to emphasise")}</strong>
+            ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
+            <span>${escapeHtml(emphasisSourceLabel(isObject ? item.source : ""))}</span>
           </article>
-        `).join("")}
+        `;
+        }).join("")}
       </div>
     `;
   }
@@ -920,8 +935,8 @@
     if (!isDeepScanResult()) return "";
     const strategy = state.result.applicationStrategyPlan || state.result.application_strategy;
     if (!strategy || typeof strategy !== "object") return "";
-    const steps = Array.isArray(strategy.steps) ? strategy.steps : [];
-    const questions = Array.isArray(strategy.recruiter_questions) ? strategy.recruiter_questions : Array.isArray(strategy.recruiterQuestions) ? strategy.recruiterQuestions : [];
+    const steps = normaliseResultList(strategy.steps, 5);
+    const questions = normaliseResultList(strategy.recruiter_questions || strategy.recruiterQuestions, 3);
     if (!strategy.summary && !steps.length && !questions.length) return "";
     return `
       <div class="rc-tier-extra rc-application-strategy">
@@ -930,12 +945,12 @@
           <strong>${escapeHtml(strategy.strategy_title || strategy.strategyTitle || strategyTitleLabel(strategy.strategy_label || strategy.strategyLabel))}</strong>
           ${strategy.summary ? `<p>${escapeHtml(strategy.summary)}</p>` : ""}
           ${strategy.recommended_time_investment || strategy.recommendedTimeInvestment ? `<span>${escapeHtml(strategy.recommended_time_investment || strategy.recommendedTimeInvestment)}</span>` : ""}
-          ${steps.length ? `<ul>${steps.slice(0, 5).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : ""}
+          ${steps.length ? `<ul>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : ""}
         </article>
         ${questions.length ? `
           <article>
             <strong>Questions to clarify</strong>
-            <ul>${questions.slice(0, 3).map((question) => `<li>${escapeHtml(question)}</li>`).join("")}</ul>
+            <ul>${questions.map((question) => `<li>${escapeHtml(question)}</li>`).join("")}</ul>
           </article>
         ` : ""}
       </div>
@@ -943,6 +958,7 @@
   }
 
   function riskEvidenceLabel(risk = {}) {
+    if (!risk || typeof risk !== "object" || Array.isArray(risk)) return "";
     const profile = risk.evidence?.profile || risk.profileEvidence;
     const job = risk.evidence?.job || risk.jobEvidence;
     if (profile && job) return "profile + job evidence";
@@ -1001,19 +1017,25 @@
     const items = state.result.graduateFitBreakdown || Shared.buildGraduateFitBreakdown(state.result, state.currentJob, state.profile, decisionVerdict(state.result));
     return `
       <div class="rc-fit-grid">
-        ${items.slice(0, 9).map((item) => `
+        ${items.slice(0, 9).map((item) => {
+          const isObject = item && typeof item === "object" && !Array.isArray(item);
+          const factor = isObject ? firstResultText(item.factor, item.label, item.name, item.title) : "Fit factor";
+          const status = isObject ? firstResultText(item.status, item.value, item.rating) : "Unknown";
+          const summary = isObject ? fitBreakdownSummary(item) : formatResultItem(item);
+          return `
           <article>
-            <span>${escapeHtml(item.factor || item.label || item.name)}</span>
-            <strong>${escapeHtml(item.status || item.value || item.rating || "Unknown")}</strong>
-            <small>${escapeHtml(fitBreakdownSummary(item))}</small>
+            <span>${escapeHtml(factor || "Fit factor")}</span>
+            <strong>${escapeHtml(status || "Unknown")}</strong>
+            <small>${escapeHtml(summary || "Not enough profile or job evidence was available to compare this factor.")}</small>
           </article>
-        `).join("")}
+        `;
+        }).join("")}
       </div>
     `;
   }
 
   function fitBreakdownSummary(item = {}) {
-    const detail = String(item.summary || item.detail || "").trim();
+    const detail = firstResultText(item.summary, item.detail, item.description) || formatResultItem(item);
     if (detail && !isGenericFitBreakdownDetail(detail)) return detail;
     return "Not enough profile or job evidence was available to compare this factor.";
   }
@@ -1037,19 +1059,19 @@
   }
 
   function renderTopReasons() {
-    const reasons = state.result.topReasons || [];
+    const reasons = normaliseResultList(state.result.topReasons, 3);
     if (!reasons.length) return "";
     return `
       <div class="rc-mini-card">
         <strong>Top reasons</strong>
-        <ul>${reasons.slice(0, 3).map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
+        <ul>${reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
       </div>
     `;
   }
 
   function renderFlags() {
     const flags = state.result.flags || [];
-    const missing = state.result.missingInformation || [];
+    const missing = normaliseResultList(state.result.missingInformation, 8);
     return `
       <section class="rc-section">
         <h3>Risk Flags</h3>
@@ -1067,14 +1089,16 @@
 
   function renderQuestions() {
     const notes = state.result.cvFitNotes || {};
+    const questions = normaliseResultList(state.result.questionsToAsk, 10);
+    const matchedSkills = normaliseResultList(notes.matchedSkills, 12);
     return `
       <section class="rc-section">
         <h3>Questions To Ask</h3>
-        <ul class="rc-list">${(state.result.questionsToAsk || []).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        <ul class="rc-list">${questions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
         <h3>CV Fit Notes</h3>
         <p class="rc-note">${escapeHtml(notes.seniorityAssessment || "")}</p>
         <p class="rc-note">${escapeHtml(notes.applicationAdvice || "")}</p>
-        ${notes.matchedSkills?.length ? `<div class="rc-tags">${notes.matchedSkills.map((skill) => `<span>${escapeHtml(skill)}</span>`).join("")}</div>` : ""}
+        ${matchedSkills.length ? `<div class="rc-tags">${matchedSkills.map((skill) => `<span>${escapeHtml(skill)}</span>`).join("")}</div>` : ""}
       </section>
     `;
   }
@@ -1114,12 +1138,15 @@
             <p>${escapeHtml(result.applicationAngle)}</p>
           </article>
         ` : ""}
-        ${groups.map(([title, items]) => Array.isArray(items) && items.length ? `
+        ${groups.map(([title, items]) => {
+          const list = normaliseResultList(items, 5);
+          return list.length ? `
           <article>
             <strong>${escapeHtml(title)}</strong>
-            <ul>${items.slice(0, 5).map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+            <ul>${list.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
-        ` : "").join("")}
+        ` : "";
+        }).join("")}
       </div>
     `;
   }
@@ -1167,8 +1194,7 @@
 
   function renderDeepDiveListArticle(title, items) {
     if (!Array.isArray(items) || !items.length) return "";
-    const listItems = items
-      .slice(0, 8)
+    const listItems = normaliseResultList(items, 8)
       .map((item) => `<li>${escapeHtml(item)}</li>`)
       .join("");
     return `
@@ -1188,18 +1214,18 @@
   }
 
   function formatScoreValue(value) {
-    if (Array.isArray(value)) return value.join(", ");
-    if (value && typeof value === "object") return Object.values(value).join(", ");
-    return String(value ?? "");
+    if (Array.isArray(value)) return normaliseResultList(value, 8).join(", ");
+    if (value && typeof value === "object") return formatResultItem(value);
+    return cleanResultText(value);
   }
 
   function renderPositiveSignals() {
-    const signals = state.result.positiveSignals || [];
+    const signals = normaliseResultList(state.result.positiveSignals, 5);
     if (!signals.length) return "";
     return `
       <div class="rc-positive">
         <h3>Positive Signals</h3>
-        ${signals.slice(0, 5).map((signal) => `<span>${escapeHtml(signal)}</span>`).join("")}
+        ${signals.map((signal) => `<span>${escapeHtml(signal)}</span>`).join("")}
       </div>
     `;
   }
@@ -1397,10 +1423,9 @@
         decisionBefore,
         scanType: state.scanType
       });
-      const pendingScanType = state.validation.pendingScanType;
       state.validation.pendingScanType = "";
+      state.validation.feedbackStatus = `Choose or confirm ${scanDisplayLabel(state.scanType)} to start.`;
       render();
-      if (pendingScanType) runScan(pendingScanType);
       return;
     }
 
@@ -1476,11 +1501,13 @@
       const nextScanType = normalizeScanType(target.dataset.upsellScanType || "");
       const fromScanType = state.resultScanType || state.scanType;
       state.scanType = nextScanType;
+      state.validation.pendingScanType = "";
+      state.validation.feedbackStatus = `Selected ${scanDisplayLabel(nextScanType)}. Confirm the scan below before credits are used.`;
       trackRoleCheckEvent("deeper_scan_cta_clicked", {
         fromScanType,
         toScanType: nextScanType
       });
-      startScanWithChecks(nextScanType, "upsell");
+      render();
       return;
     }
     if (action === "submit-feedback") {
@@ -1810,6 +1837,67 @@
 
   function capitalize(value) {
     return value.charAt(0).toUpperCase() + value.slice(1);
+  }
+
+  function normaliseResultList(value, limit = 8) {
+    const source = Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value];
+    return source
+      .map(formatResultItem)
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+
+  function formatResultItem(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return cleanResultText(value);
+    if (Array.isArray(value)) return value.map(formatResultItem).filter(Boolean).join(", ");
+    if (typeof value !== "object") return cleanResultText(value);
+
+    const title = firstResultText(value.point, value.title, value.risk, value.requirement, value.factor, value.name, value.text);
+    const detail = firstResultText(value.why_it_matters, value.whyItMatters, value.reason, value.summary, value.detail, value.description);
+    const evidence = formatEvidenceText(value.evidence || value);
+    const meta = [
+      value.severity ? `Severity: ${cleanResultText(value.severity)}` : "",
+      value.confidence ? `Confidence: ${cleanResultText(value.confidence)}` : "",
+      value.source ? `Source: ${cleanResultText(value.source)}` : "",
+      evidence
+    ].filter(Boolean).join(". ");
+    const main = title && detail && title !== detail
+      ? `${title} - ${detail}`
+      : title || detail;
+
+    if (main && meta) return `${main}. ${meta}`;
+    if (main) return main;
+    if (meta) return meta;
+    return "Evidence available but could not be displayed clearly.";
+  }
+
+  function formatEvidenceText(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+    const profile = firstResultText(value.profile, value.profileEvidence);
+    const job = firstResultText(value.job, value.jobEvidence);
+    return [
+      profile ? `Profile: ${profile}` : "",
+      job ? `Job: ${job}` : ""
+    ].filter(Boolean).join(". ");
+  }
+
+  function firstResultText(...values) {
+    for (const value of values) {
+      const text = cleanResultText(value);
+      if (text && text !== "[object Object]") return text;
+    }
+    return "";
+  }
+
+  function cleanResultText(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "object") return "";
+    return String(value)
+      .replace(/\u00a0/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
   }
 
   function escapeHtml(value) {
