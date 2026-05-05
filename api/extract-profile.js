@@ -21,6 +21,7 @@ const MIN_UPLOADED_CV_CHARS = 500;
 const MIN_PARTIAL_UPLOADED_CV_CHARS = 250;
 const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.";
 const CONSENT_VERSION = "2026-05-05";
+const PROFILE_EXTRACTION_ROUTE_VERSION = "pdf-extraction-debug-v3";
 
 async function handleExtractProfile(req, res) {
   setCorsHeaders(req, res);
@@ -33,7 +34,12 @@ async function handleExtractProfile(req, res) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
+    sendJson(res, 405, {
+      ok: false,
+      error: "METHOD_NOT_ALLOWED",
+      message: "Method not allowed.",
+      ...routeDebugPayload("method_rejected")
+    });
     return;
   }
 
@@ -45,7 +51,8 @@ async function handleExtractProfile(req, res) {
       sendJson(res, 400, {
         ok: false,
         error: "CV_PROCESSING_CONSENT_REQUIRED",
-        message: "Please confirm you understand how your CV/profile text will be processed before continuing."
+        message: "Please confirm you understand how your CV/profile text will be processed before continuing.",
+        ...routeDebugPayload("consent_required")
       });
       return;
     }
@@ -58,6 +65,7 @@ async function handleExtractProfile(req, res) {
         ok: false,
         error: "CV_FILE_UNREADABLE",
         message: "We could not read enough useful text from this CV. Please paste your CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.",
+        ...routeDebugPayload("pdf_quality_failed", input.diagnostics),
         extraction_text_quality: extractionTextQuality(input.diagnostics, cvCharacterCount),
         extraction_diagnostics: safeExtractionDiagnostics(input.diagnostics)
       });
@@ -74,7 +82,8 @@ async function handleExtractProfile(req, res) {
       sendJson(res, 400, {
         ok: false,
         error: input.upload ? "CV_FILE_UNREADABLE" : "CV_TEXT_REQUIRED",
-        message: input.upload ? "We could not read enough text from this CV. Please upload a simpler PDF/TXT version or paste your CV text manually." : "Paste at least a short redacted CV or profile summary before extracting."
+        message: input.upload ? "We could not read enough text from this CV. Please upload a simpler PDF/TXT version or paste your CV text manually." : "Paste at least a short redacted CV or profile summary before extracting.",
+        ...routeDebugPayload(input.upload ? "cv_text_too_short_after_extraction" : "pasted_text_too_short", input.diagnostics)
       });
       return;
     }
@@ -85,6 +94,7 @@ async function handleExtractProfile(req, res) {
       sendJson(res, 413, {
         ok: false,
         error: "CV_TEXT_TOO_LONG",
+        ...routeDebugPayload(input.upload ? "extracted_text_too_long" : "pasted_text_too_long", input.diagnostics),
         validationTarget: input.upload ? "extracted_text" : "pasted_text",
         extractedTextLength: cvCharacterCount,
         maxCharacters: MAX_EXTRACTION_INPUT_CHARS,
@@ -113,6 +123,7 @@ async function handleExtractProfile(req, res) {
     });
     sendJson(res, 200, {
       ok: true,
+      ...routeDebugPayload(input.upload ? `pdf_quality_${textQuality?.status || "unknown"}` : "pasted_text_extracted", input.diagnostics),
       profile: extracted.profile,
       warnings,
       quality: responseQuality(extracted.quality, cvCharacterCount),
@@ -132,6 +143,7 @@ async function handleExtractProfile(req, res) {
       ok: false,
       error: profileExtractionErrorCode(error, statusCode),
       message: profileExtractionErrorMessage(error, statusCode),
+      ...routeDebugPayload(error?.diagnostics ? "profile_extraction_error_with_diagnostics" : "profile_extraction_error", error?.diagnostics),
       ...(error?.diagnostics ? {
         extraction_text_quality: extractionTextQuality(error.diagnostics, error.diagnostics?.extractedTextLengthAfterCleaning || error.diagnostics?.normalisedLength || 0),
         extraction_diagnostics: safeExtractionDiagnostics(error.diagnostics)
@@ -153,13 +165,19 @@ async function handleExtractProfileDiagnostics(req, res) {
     sendJson(res, 404, {
       ok: false,
       error: "NOT_FOUND",
-      message: "Not found."
+      message: "Not found.",
+      ...routeDebugPayload("diagnostics_disabled")
     });
     return;
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
+    sendJson(res, 405, {
+      ok: false,
+      error: "METHOD_NOT_ALLOWED",
+      message: "Method not allowed.",
+      ...routeDebugPayload("diagnostics_method_rejected")
+    });
     return;
   }
 
@@ -169,7 +187,8 @@ async function handleExtractProfileDiagnostics(req, res) {
       sendJson(res, 400, {
         ok: false,
         error: "CV_FILE_REQUIRED",
-        message: "Upload a CV file to run extraction diagnostics."
+        message: "Upload a CV file to run extraction diagnostics.",
+        ...routeDebugPayload("diagnostics_file_required")
       });
       return;
     }
@@ -178,13 +197,23 @@ async function handleExtractProfileDiagnostics(req, res) {
     });
     sendJson(res, diagnostic.ok ? 200 : 400, {
       ok: diagnostic.ok,
+      ...routeDebugPayload(diagnostic.ok ? "diagnostics_complete" : "diagnostics_failed", {
+        parser: diagnostic.selectedParser,
+        readability: {
+          status: diagnostic.finalQualityStatus,
+          reason: diagnostic.finalFailureReason
+        },
+        parserAttempts: diagnostic.parserAttempts,
+        attemptedParsers: Array.from(new Set((diagnostic.parserAttempts || []).map((attempt) => attempt.parserName).filter(Boolean)))
+      }),
       diagnostic
     });
   } catch (error) {
     sendJson(res, allowedErrorStatus(error.statusCode), {
       ok: false,
       error: error.code || "CV_EXTRACTION_DIAGNOSTIC_ERROR",
-      message: error.message || "Could not run CV extraction diagnostics."
+      message: error.message || "Could not run CV extraction diagnostics.",
+      ...routeDebugPayload("diagnostics_error", error?.diagnostics)
     });
   }
 }
@@ -442,6 +471,51 @@ function safeExtractionDiagnostics(diagnostics = {}) {
     warningChecks: Array.isArray(readability.warningChecks) ? readability.warningChecks : [],
     finalReason: readability.finalReason || readability.reason || diagnostics?.parserError || ""
   };
+}
+
+function routeDebugPayload(stage = "unknown", diagnostics = {}, frontendErrorCode = "") {
+  const extractionDebug = extractionDebugSummary(diagnostics, stage, frontendErrorCode);
+  return {
+    routeVersion: PROFILE_EXTRACTION_ROUTE_VERSION,
+    debugStage: extractionDebug.debugStage,
+    frontendErrorCode: extractionDebug.frontendErrorCode,
+    debug_enabled: diagnosticsPreviewEnabled(),
+    extraction_debug: extractionDebug
+  };
+}
+
+function extractionDebugSummary(diagnostics = {}, stage = "unknown", frontendErrorCode = "") {
+  const safe = safeExtractionDiagnostics(diagnostics || {});
+  const attemptedParsers = Array.isArray(safe.attemptedParsers) ? safe.attemptedParsers : [];
+  const parserAttempts = Array.isArray(safe.parserAttempts) ? safe.parserAttempts : [];
+  return {
+    routeVersion: PROFILE_EXTRACTION_ROUTE_VERSION,
+    debugStage: stage,
+    parserAttemptsCount: parserAttempts.length || attemptedParsers.length,
+    attemptedParsers,
+    selectedParser: safe.selectedParser || null,
+    qualityStatus: safe.qualityStatus || null,
+    qualityScore: safe.qualityScore,
+    failureReason: safe.failureReason || safe.finalReason || "",
+    wordCount: safe.wordCount,
+    normalisedLength: safe.normalisedTextLength,
+    sectionHintsFound: safe.sectionHintsFound || [],
+    frontendErrorCode: frontendErrorCode || frontendErrorCodeForExtractionFailure(safe)
+  };
+}
+
+function frontendErrorCodeForExtractionFailure(diagnostics = {}) {
+  const status = String(diagnostics?.qualityStatus || "").toLowerCase();
+  const reason = String(diagnostics?.failureReason || diagnostics?.finalReason || "").toLowerCase();
+  const attemptsText = JSON.stringify(diagnostics?.parserAttempts || diagnostics?.attemptedParsers || []).toLowerCase();
+  if (/parser_unavailable|module|import|cannot find|not found/.test(attemptsText)) return "parser_unavailable";
+  if (status === "partial") return "partial_extraction";
+  if (/fragmented/.test(reason)) return "failed_fragmented";
+  if (/binary|corrupt|xml|base64/.test(reason)) return "failed_corrupt";
+  if (/too_little|unreadable|empty/.test(reason)) return "failed_unreadable";
+  if (status === "failed") return "failed_unreadable";
+  if (status === "good") return "good";
+  return "unknown";
 }
 
 function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount, extracted }) {

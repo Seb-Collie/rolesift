@@ -1424,6 +1424,7 @@
     renderJobFitProfileStatus(filePayload ? "Extracting factual CV details from uploaded CV..." : "Extracting factual CV details...");
     const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
     if (!isLatestExtractionRequest(state, requestId)) return;
+    renderCvExtractionDebugPanel(extracted);
     if (!extracted?.ok) {
       const extractionMessage = cvExtractionErrorMessage(extracted, file);
       renderCvExtractionFallbackActions(filePayload && extracted?.error === "CV_FILE_UNREADABLE");
@@ -1461,6 +1462,7 @@
     state.jobFitProfile = null;
     state.cvFacts = null;
     renderCvExtractionFallbackActions(false);
+    renderCvExtractionDebugPanel(null);
     const review = document.getElementById("jobFitProfileReview");
     if (review) review.hidden = true;
     const warningTarget = document.getElementById("jobFitProfileWarnings");
@@ -1475,6 +1477,7 @@
     state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
     state.jobFitProfile = null;
     state.cvFacts = null;
+    renderCvExtractionDebugPanel(null);
     const review = document.getElementById("jobFitProfileReview");
     if (review) review.hidden = true;
     const consent = document.getElementById("jobFitProfileConsent");
@@ -1568,6 +1571,61 @@
   function renderCvExtractionFallbackActions(show = false) {
     const target = document.querySelector("[data-cv-fallback-actions]");
     if (target) target.hidden = !show;
+  }
+
+  function renderCvExtractionDebugPanel(payload = null) {
+    let panel = document.getElementById("cvExtractionDebugPanel");
+    if (!payload || !shouldShowCvExtractionDebug(payload)) {
+      if (panel) panel.hidden = true;
+      return;
+    }
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "cvExtractionDebugPanel";
+      panel.className = "notice";
+      panel.setAttribute("aria-live", "polite");
+      panel.style.marginTop = "12px";
+      panel.style.fontSize = "12px";
+      panel.style.lineHeight = "1.5";
+      const anchor = document.getElementById("jobFitProfileStatus") || document.getElementById("cvUploadStatus");
+      anchor?.parentElement?.insertBefore(panel, anchor.nextSibling);
+    }
+    const debug = payload.extraction_debug || payload.extractionDebug || payload;
+    const row = (label, value) => `<div><strong>${escapeHtml(label)}:</strong> ${escapeHtml(formatCvDebugValue(value))}</div>`;
+    panel.hidden = false;
+    panel.innerHTML = [
+      "<strong>CV extraction diagnostics</strong>",
+      row("routeVersion", debug.routeVersion || payload.routeVersion),
+      row("debugStage", debug.debugStage || payload.debugStage),
+      row("parserAttemptsCount", debug.parserAttemptsCount),
+      row("attemptedParsers", debug.attemptedParsers),
+      row("selectedParser", debug.selectedParser),
+      row("qualityStatus", debug.qualityStatus),
+      row("qualityScore", debug.qualityScore),
+      row("failureReason", debug.failureReason),
+      row("wordCount", debug.wordCount),
+      row("normalisedLength", debug.normalisedLength),
+      row("sectionHintsFound", debug.sectionHintsFound),
+      row("final error code", debug.frontendErrorCode || payload.frontendErrorCode || payload.error)
+    ].join("");
+  }
+
+  function shouldShowCvExtractionDebug(payload = {}) {
+    if (!payload?.routeVersion && !payload?.extraction_debug?.routeVersion) return false;
+    if (payload.debug_enabled || payload.debugEnabled) return true;
+    try {
+      const params = new URLSearchParams(window.location.search || "");
+      if (params.get("debugCvExtraction") === "1") return true;
+      return localStorage.getItem("rolecheckDebugCvExtraction") === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  function formatCvDebugValue(value) {
+    if (Array.isArray(value)) return value.length ? value.join(", ") : "[]";
+    if (value === null || value === undefined || value === "") return "none";
+    return String(value);
   }
 
   function renderCvUploadState(file) {
