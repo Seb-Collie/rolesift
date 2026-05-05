@@ -3,8 +3,8 @@ const {
   assessJobFitProfileQuality,
   cleanProfileArray,
   profileCompleteness,
-  sanitiseUnsupportedProfileFields,
-  sanitizeJobFitProfile
+  sanitizeJobFitProfile,
+  validateProfileAgainstEvidence
 } = require("./job-fit-profile-utils");
 
 const DEFAULT_PROFILE_AI_TIMEOUT_MS = 30_000;
@@ -14,7 +14,7 @@ const DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS = 1_800;
 const MIN_PROFILE_AI_OUTPUT_TOKENS = 500;
 const MAX_PROFILE_AI_OUTPUT_TOKENS = 4_000;
 
-async function extractJobFitProfileWithAI(cvText = "") {
+async function extractJobFitProfileWithAI(cvText = "", options = {}) {
   assertProfileAIConfigured();
 
   const inputText = String(cvText || "").trim().slice(0, MAX_EXTRACTION_INPUT_CHARS);
@@ -22,7 +22,7 @@ async function extractJobFitProfileWithAI(cvText = "") {
   const timeout = setTimeout(() => controller.abort(), profileAITimeoutMs());
 
   try {
-    const response = await sendOpenAIProfileRequest(inputText, controller.signal);
+    const response = await sendOpenAIProfileRequest(inputText, controller.signal, options);
     if (!response.ok) {
       throw await openAIProfileHttpError(response);
     }
@@ -31,7 +31,7 @@ async function extractJobFitProfileWithAI(cvText = "") {
     ensureOpenAIProfileResponseComplete(data);
     const text = extractOpenAIProfileText(data);
     const parsed = parseProfileJson(text);
-    const profile = sanitizeProfileExtraction(parsed, inputText);
+    const profile = sanitizeProfileExtraction(parsed, inputText, options);
     const quality = assessJobFitProfileQuality(profile, {
       candidateName: candidateNameHint(inputText),
       extractedTextLength: inputText.length
@@ -80,7 +80,7 @@ function assertProfileAIConfigured() {
   }
 }
 
-async function sendOpenAIProfileRequest(cvText, signal) {
+async function sendOpenAIProfileRequest(cvText, signal, options = {}) {
   try {
     const model = openAIProfileModel();
     const textConfig = {
@@ -102,7 +102,7 @@ async function sendOpenAIProfileRequest(cvText, signal) {
         },
         {
           role: "user",
-          content: buildProfileExtractionPrompt(cvText)
+          content: buildProfileExtractionPrompt(cvText, options)
         }
       ]
     };
@@ -123,9 +123,11 @@ async function sendOpenAIProfileRequest(cvText, signal) {
   }
 }
 
-function buildProfileExtractionPrompt(cvText) {
+function buildProfileExtractionPrompt(cvText, options = {}) {
+  const extractionQuality = safeExtractionQualityForPrompt(options.extractionQuality);
   return JSON.stringify({
     task: "Extract a structured RoleCheck JobFitProfile from the submitted CV/profile text.",
+    extractionQuality,
     privacyRules: [
       "Exclude passport numbers, National Insurance numbers, full home addresses, phone numbers, email addresses, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, references, and anything else not needed for job-fit scanning.",
       "Never store or repeat raw CV paragraphs. Summarise career-relevant evidence only."
@@ -149,7 +151,10 @@ function buildProfileExtractionPrompt(cvText) {
       "Put society, sports, mentoring, volunteering, team, or committee evidence into leadership_examples where relevant.",
       "Put target roles only if stated or strongly inferable from repeated evidence.",
       "Add missing_context for important missing information such as target roles, preferred locations, work authorisation, graduation year, or evidence gaps.",
-      "Add extraction_warnings if the input looked messy, incomplete, low-quality, or appeared to include sensitive details that should be excluded."
+      "Add extraction_warnings if the input looked messy, incomplete, low-quality, or appeared to include sensitive details that should be excluded.",
+      extractionQuality.status === "partial"
+        ? "The backend marked the source CV text as partial. Be extra conservative: leave any unsupported exact field empty, avoid exact education/employer/location claims unless plainly present, and add extraction_warnings for uncertainty."
+        : "If the source text is incomplete or ambiguous, preserve uncertainty instead of guessing."
     ],
     requiredJsonShape: {
       education_level: "string",
@@ -177,10 +182,26 @@ function buildProfileExtractionPrompt(cvText) {
       seniority_level: "student | recent_graduate | entry_level | experienced | unknown",
       profile_completeness: "low | medium | high",
       missing_context: ["string"],
-      extraction_warnings: ["string"]
+      extraction_warnings: ["string"],
+      field_confidence: "Optional object in saved profile only; for this strict JSON response, express low confidence through extraction_warnings and missing_context."
     },
     cvProfileText: cvText
   });
+}
+
+function safeExtractionQualityForPrompt(quality = {}) {
+  const safeQuality = quality && typeof quality === "object" ? quality : {};
+  return {
+    status: ["good", "partial", "failed"].includes(String(safeQuality.status || "")) ? String(safeQuality.status) : "unknown",
+    qualityScore: Number.isFinite(Number(safeQuality.qualityScore)) ? Number(safeQuality.qualityScore) : null,
+    wordCount: Number.isFinite(Number(safeQuality.wordCount)) ? Number(safeQuality.wordCount) : null,
+    sectionHintsFound: Array.isArray(safeQuality.sectionHintsFound)
+      ? safeQuality.sectionHintsFound.map((item) => String(item).slice(0, 40)).slice(0, 12)
+      : [],
+    warnings: Array.isArray(safeQuality.warnings)
+      ? safeQuality.warnings.map((item) => String(item).slice(0, 160)).slice(0, 6)
+      : []
+  };
 }
 
 function jobFitProfileResponseFormat() {
@@ -340,7 +361,7 @@ function extractJsonCandidate(text) {
   return cleanText.slice(first, last + 1);
 }
 
-function sanitizeProfileExtraction(parsed, cvText) {
+function sanitizeProfileExtraction(parsed, cvText, options = {}) {
   const source = parsed?.profile && typeof parsed.profile === "object" ? parsed.profile : parsed;
   const profile = sanitizeJobFitProfile(source);
   const candidateName = candidateNameHint(cvText);
@@ -354,7 +375,7 @@ function sanitizeProfileExtraction(parsed, cvText) {
     warnings.push("Degree/subject looked like the candidate name and was left blank. Please add the actual degree subject if relevant.");
   }
   profile.extraction_warnings = cleanProfileArray(warnings);
-  const evidenceChecked = sanitiseUnsupportedProfileFields(profile, cvText);
+  const evidenceChecked = validateProfileAgainstEvidence(profile, cvText, options.extractionQuality || {});
   evidenceChecked.profile_completeness = profileCompleteness(evidenceChecked);
   return evidenceChecked;
 }

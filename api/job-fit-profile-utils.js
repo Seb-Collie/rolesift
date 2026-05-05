@@ -84,7 +84,8 @@ function sanitizeJobFitProfile(input = {}) {
     profile_completeness: oneOf(raw.profile_completeness, ["low", "medium", "high"], "medium"),
     missing_context: cleanProfileArray(raw.missing_context),
     extraction_warnings: cleanProfileArray(raw.extraction_warnings),
-    unsupported_fields_removed: cleanProfileArray(raw.unsupported_fields_removed)
+    unsupported_fields_removed: cleanProfileArray(raw.unsupported_fields_removed),
+    field_confidence: sanitizeFieldConfidence(raw.field_confidence)
   };
   assertProfileSize(profile);
   return profile;
@@ -124,7 +125,8 @@ function profileSummaryForPrompt(profile = {}) {
     profile_completeness: safe.profile_completeness,
     missing_context: safe.missing_context,
     extraction_warnings: safe.extraction_warnings,
-    unsupported_fields_removed: safe.unsupported_fields_removed
+    unsupported_fields_removed: safe.unsupported_fields_removed,
+    field_confidence: safe.field_confidence
   };
 }
 
@@ -183,6 +185,18 @@ function sanitizeRolePreferences(value = {}) {
     hybrid: Boolean(raw.hybrid),
     onsite: Boolean(raw.onsite)
   };
+}
+
+function sanitizeFieldConfidence(value = {}) {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const allowed = new Set(["low", "medium", "high"]);
+  const result = {};
+  for (const [key, confidence] of Object.entries(raw)) {
+    const cleanKey = String(key || "").replace(/[^\w.-]/g, "").slice(0, 80);
+    const cleanConfidence = String(confidence || "").trim().toLowerCase();
+    if (cleanKey && allowed.has(cleanConfidence)) result[cleanKey] = cleanConfidence;
+  }
+  return result;
 }
 
 function graduationYear(value) {
@@ -574,11 +588,29 @@ function sanitiseUnsupportedProfileFields(profile = {}, sourceText = "") {
     safe.work_authorisation_summary = "";
   }
 
+  safe.skills = filterUnsupportedSingleLetterItems(safe.skills, sourceText, "skills", removed);
+  safe.tools_platforms = filterUnsupportedSingleLetterItems(safe.tools_platforms, sourceText, "tools_platforms", removed);
+
   if (removed.length) {
     warnings.push("Some fields were left blank or removed because they were not clearly supported by the CV text. You can add them manually if accurate.");
   }
 
   safe.unsupported_fields_removed = cleanProfileArray(removed);
+  safe.extraction_warnings = cleanProfileArray(warnings);
+  safe.profile_completeness = profileCompleteness(safe);
+  return safe;
+}
+
+function validateProfileAgainstEvidence(profile = {}, sourceText = "", extractionMeta = {}) {
+  const safe = sanitiseUnsupportedProfileFields(profile, sourceText);
+  const warnings = cleanProfileArray(safe.extraction_warnings);
+  if (extractionMeta?.status === "partial") {
+    warnings.push("The source CV text was only partially readable, so unsupported fields were left blank and saved confidence should be treated cautiously.");
+    safe.field_confidence = {
+      ...(safe.field_confidence || {}),
+      source_text: "medium"
+    };
+  }
   safe.extraction_warnings = cleanProfileArray(warnings);
   safe.profile_completeness = profileCompleteness(safe);
   return safe;
@@ -628,6 +660,26 @@ function filterSupportedArrayField(values = [], sourceText = "", label = "field"
   return cleanProfileArray(supported);
 }
 
+function filterUnsupportedSingleLetterItems(values = [], sourceText = "", label = "field", removed = []) {
+  const supported = [];
+  for (const value of values || []) {
+    const item = String(value || "").trim();
+    if (item.length === 1 && !singleLetterSkillAppearsSupported(item, sourceText)) {
+      removed.push(`${label}: ${item}`);
+    } else {
+      supported.push(item);
+    }
+  }
+  return cleanProfileArray(supported, { allowSingleLetter: ["R", "C"] });
+}
+
+function singleLetterSkillAppearsSupported(value = "", sourceText = "") {
+  const letter = String(value || "").trim().toUpperCase();
+  if (!["R", "C"].includes(letter)) return false;
+  const source = String(sourceText || "");
+  return new RegExp(`(?:^|[^A-Za-z])${escapeRegExp(letter)}(?:[^A-Za-z]|$)`).test(source);
+}
+
 function oneOf(value, allowed, fallback) {
   const cleanValue = String(value || "").trim();
   return allowed.includes(cleanValue) ? cleanValue : fallback;
@@ -644,5 +696,6 @@ module.exports = {
   profileCompleteness,
   profileSummaryForPrompt,
   sanitiseUnsupportedProfileFields,
-  sanitizeJobFitProfile
+  sanitizeJobFitProfile,
+  validateProfileAgainstEvidence
 };

@@ -17,6 +17,7 @@ const {
 const MAX_BODY_BYTES = 8_000_000;
 const MIN_PASTED_CV_CHARS = 80;
 const MIN_UPLOADED_CV_CHARS = 500;
+const MIN_PARTIAL_UPLOADED_CV_CHARS = 250;
 const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile text will be sent to OpenAI API server-side to extract a structured job-fit profile.";
 const CONSENT_VERSION = "2026-05-05";
 
@@ -50,8 +51,24 @@ async function handleExtractProfile(req, res) {
     const input = await extractProfileInput(body);
     const cvText = normaliseCvText(input.text);
     const cvCharacterCount = getCvCharacterCount(cvText);
+    const textQuality = input.diagnostics?.readability || null;
+    if (input.upload && textQuality?.status === "failed") {
+      sendJson(res, 400, {
+        ok: false,
+        error: "CV_FILE_UNREADABLE",
+        message: "We could not read enough useful text from this CV. Please paste your CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.",
+        extraction_text_quality: extractionTextQuality(input.diagnostics, cvCharacterCount)
+      });
+      return;
+    }
     const minCharacters = input.upload ? MIN_UPLOADED_CV_CHARS : MIN_PASTED_CV_CHARS;
-    if (cvCharacterCount < minCharacters) {
+    const usablePartialUpload = Boolean(
+      input.upload &&
+      textQuality?.status !== "failed" &&
+      cvCharacterCount >= MIN_PARTIAL_UPLOADED_CV_CHARS &&
+      Number(textQuality?.qualityScore || 0) >= 30
+    );
+    if (cvCharacterCount < minCharacters && !usablePartialUpload) {
       sendJson(res, 400, {
         ok: false,
         error: input.upload ? "CV_FILE_UNREADABLE" : "CV_TEXT_REQUIRED",
@@ -74,7 +91,7 @@ async function handleExtractProfile(req, res) {
       return;
     }
 
-    const extracted = await extractProfileForRequest(cvText);
+    const extracted = await extractProfileForRequest(cvText, input.diagnostics);
     const warnings = [
       ...input.warnings,
       ...extracted.warnings
@@ -142,9 +159,11 @@ async function extractProfileInput(body) {
   };
 }
 
-async function extractProfileForRequest(cvText) {
+async function extractProfileForRequest(cvText, diagnostics = {}) {
   if (shouldUseProfileAI() && profileAIAvailable()) {
-    return extractJobFitProfileWithAI(cvText);
+    return extractJobFitProfileWithAI(cvText, {
+      extractionQuality: diagnostics?.readability || null
+    });
   }
 
   const extracted = extractJobFitProfile(cvText);
@@ -325,9 +344,13 @@ function extractionTextQuality(diagnostics = {}, extractedTextLength = 0) {
     status: readability.status || "unknown",
     reason: readability.reason || "",
     warnings: Array.isArray(readability.warnings) ? readability.warnings : [],
+    qualityScore: Number.isFinite(Number(readability.qualityScore)) ? Number(readability.qualityScore) : null,
     extractedTextLength: Number(extractedTextLength || diagnostics?.extractedTextLengthAfterCleaning || 0),
     wordCount: Number(readability.wordCount || readability.tokenCount || 0),
+    meaningfulLineCount: Number(readability.meaningfulLineCount || 0),
     cvSignalCount: Number(readability.cvSignalCount || 0),
+    sectionHintsFound: Array.isArray(readability.sectionHintsFound) ? readability.sectionHintsFound : [],
+    attemptedParsers: Array.isArray(diagnostics?.attemptedParsers) ? diagnostics.attemptedParsers : [],
     parser: diagnostics?.parser || null,
     parserMode: diagnostics?.parserMode || null,
     pages: diagnostics?.pages || null
@@ -347,12 +370,16 @@ function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount
     extractedTextLengthAfterCleaning: cvCharacterCount,
     extractedTextLengthBeforeCleaning: input.diagnostics?.extractedTextLengthBeforeCleaning ?? null,
     wordCount: readability.wordCount ?? readability.tokenCount ?? null,
+    qualityScore: readability.qualityScore ?? null,
     alphanumericRatio: readability.alphanumericRatio ?? null,
     alphabeticRatio: readability.alphabeticRatio ?? null,
     symbolRatio: readability.noiseRatio ?? null,
     controlCharacterRatio: readability.controlCharacterRatio ?? null,
     lineBreakCount: readability.lineBreakCount ?? null,
+    meaningfulLineCount: readability.meaningfulLineCount ?? null,
     cvSignalCount: readability.cvSignalCount ?? null,
+    sectionHintsFound: readability.sectionHintsFound || [],
+    attemptedParsers: input.diagnostics?.attemptedParsers || [],
     extractionTextQualityStatus: readability.status || null,
     extractionTextQualityReason: readability.reason || null,
     validationTarget: input.upload ? "extracted_text" : "pasted_text",
@@ -386,12 +413,16 @@ function maybeLogCvExtractionFailure({ body, error }) {
     extractedTextLengthBeforeCleaning: diagnostics.extractedTextLengthBeforeCleaning ?? null,
     extractedTextLengthAfterCleaning: diagnostics.extractedTextLengthAfterCleaning ?? null,
     wordCount: readability.wordCount ?? readability.tokenCount ?? null,
+    qualityScore: readability.qualityScore ?? null,
     alphanumericRatio: readability.alphanumericRatio ?? null,
     alphabeticRatio: readability.alphabeticRatio ?? null,
     symbolRatio: readability.noiseRatio ?? null,
     controlCharacterRatio: readability.controlCharacterRatio ?? null,
     lineBreakCount: readability.lineBreakCount ?? null,
+    meaningfulLineCount: readability.meaningfulLineCount ?? null,
     cvSignalCount: readability.cvSignalCount ?? null,
+    sectionHintsFound: readability.sectionHintsFound || [],
+    attemptedParsers: diagnostics.attemptedParsers || [],
     qualityStatus: readability.status || null,
     qualityReason: readability.reason || null,
     errorCode: error?.code || null

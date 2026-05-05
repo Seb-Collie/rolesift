@@ -1223,7 +1223,8 @@
       total: 5,
       saved: false,
       token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
-      data: {}
+      data: {},
+      extractionRequestId: 0
     };
 
     if (!state.token) {
@@ -1289,11 +1290,13 @@
     });
 
     setup.querySelector("#cvUploadFile")?.addEventListener("change", (event) => {
+      resetExtractedProfileState(state);
       renderCvExtractionFallbackActions(false);
       renderCvUploadState(event.target.files?.[0] || null);
     });
 
     setup.querySelector("[data-remove-cv-file]")?.addEventListener("click", () => {
+      resetExtractedProfileState(state);
       clearSelectedCvFile();
       renderCvExtractionFallbackActions(false);
       renderCvUploadStatus("File removed. You can choose another CV file or paste text instead.");
@@ -1304,7 +1307,7 @@
     });
 
     setup.querySelector("[data-cancel-job-fit-profile]")?.addEventListener("click", () => {
-      state.jobFitProfile = null;
+      resetExtractedProfileState(state);
       const review = document.getElementById("jobFitProfileReview");
       if (review) review.hidden = true;
       renderJobFitProfileStatus("Extraction cancelled. No extracted profile was saved.");
@@ -1312,12 +1315,10 @@
 
     setup.querySelectorAll("[data-retry-cv-paste]").forEach((button) => {
       button.addEventListener("click", () => {
-        state.jobFitProfile = null;
+        resetExtractedProfileState(state);
         clearSelectedCvFile();
         renderCvExtractionFallbackActions(false);
         renderCvUploadState(null);
-        const review = document.getElementById("jobFitProfileReview");
-        if (review) review.hidden = true;
         const cvField = setup.querySelector('[data-profile-field="cvText"]');
         cvField?.focus();
         renderJobFitProfileStatus("Paste your CV text, then extract again. No extracted profile was saved.");
@@ -1325,6 +1326,7 @@
     });
 
     setup.querySelector("[data-clear-local-cv]")?.addEventListener("click", () => {
+      resetExtractedProfileState(state);
       clearLocalCvDraft();
       const cvField = setup.querySelector('[data-profile-field="cvText"]');
       if (cvField) cvField.value = "";
@@ -1382,12 +1384,15 @@
     const file = document.getElementById("cvUploadFile")?.files?.[0] || null;
     const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
     let filePayload = null;
+    const requestId = startExtractionRequest(state);
     if (file) {
       try {
         renderCvExtractionFallbackActions(false);
         renderCvUploadStatus(isPdfUploadFile(file) ? `Reading PDF from ${file.name}...` : `Reading ${file.name}...`);
         filePayload = await buildCvFilePayload(file);
+        if (!isLatestExtractionRequest(state, requestId)) return;
       } catch (error) {
+        if (!isLatestExtractionRequest(state, requestId)) return;
         renderCvUploadStatus(error.message || "Could not read that CV file.", true);
         renderJobFitProfileStatus(error.message || "Could not read that CV file.", true);
         return;
@@ -1399,6 +1404,7 @@
     if (filePayload) renderCvUploadStatus(`Extracting profile from ${file.name}...`);
     renderJobFitProfileStatus(filePayload ? "Extracting structured job-fit profile from uploaded CV..." : "Extracting structured job-fit profile...");
     const extracted = await extractJobFitProfile(state.token, cvText, filePayload);
+    if (!isLatestExtractionRequest(state, requestId)) return;
     if (!extracted?.ok) {
       const extractionMessage = cvExtractionErrorMessage(extracted, file);
       renderCvExtractionFallbackActions(filePayload && extracted?.error === "CV_FILE_UNREADABLE");
@@ -1421,9 +1427,36 @@
     const partialText = extracted.extraction_text_quality?.status === "partial";
     renderJobFitProfileStatus(extracted.upload
       ? partialText
-        ? `We could only read part of this PDF. Profile extracted using ${engineLabel}; review carefully or paste your CV text manually for better accuracy.`
+        ? `We could only read part of this CV. Profile extracted using ${engineLabel}; review carefully or paste your CV text manually for better accuracy.`
         : `Profile extracted from uploaded CV using ${engineLabel}. Review and tick consent before saving.`
       : `Profile extracted using ${engineLabel}. Review and tick consent before saving.`);
+  }
+
+  function startExtractionRequest(state) {
+    state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
+    state.jobFitProfile = null;
+    renderCvExtractionFallbackActions(false);
+    const review = document.getElementById("jobFitProfileReview");
+    if (review) review.hidden = true;
+    const warningTarget = document.getElementById("jobFitProfileWarnings");
+    if (warningTarget) {
+      warningTarget.textContent = "";
+      warningTarget.classList.remove("error", "success");
+    }
+    return state.extractionRequestId;
+  }
+
+  function resetExtractedProfileState(state) {
+    state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
+    state.jobFitProfile = null;
+    const review = document.getElementById("jobFitProfileReview");
+    if (review) review.hidden = true;
+    const consent = document.getElementById("jobFitProfileConsent");
+    if (consent) consent.checked = false;
+  }
+
+  function isLatestExtractionRequest(state, requestId) {
+    return Number(state.extractionRequestId || 0) === Number(requestId);
   }
 
   async function buildCvFilePayload(file) {
