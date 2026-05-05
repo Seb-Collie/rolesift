@@ -734,13 +734,37 @@
       <div class="rc-fit-grid">
         ${items.slice(0, 9).map((item) => `
           <article>
-            <span>${escapeHtml(item.label)}</span>
-            <strong>${escapeHtml(item.value)}</strong>
-            ${item.detail ? `<small>${escapeHtml(item.detail)}</small>` : ""}
+            <span>${escapeHtml(item.factor || item.label || item.name)}</span>
+            <strong>${escapeHtml(item.status || item.value || item.rating || "Unknown")}</strong>
+            <small>${escapeHtml(fitBreakdownSummary(item))}</small>
           </article>
         `).join("")}
       </div>
     `;
+  }
+
+  function fitBreakdownSummary(item = {}) {
+    const detail = String(item.summary || item.detail || "").trim();
+    if (detail && !isGenericFitBreakdownDetail(detail)) return detail;
+    return "Not enough profile or job evidence was available to compare this factor.";
+  }
+
+  function isGenericFitBreakdownDetail(value = "") {
+    const text = String(value || "").toLowerCase();
+    return [
+      "visible skills and cv/profile evidence matched against the role",
+      "flags junior roles that read mid-level",
+      "whether this deserves a tailored application",
+      "a practical read on how hard this may be",
+      "checks whether the listing names",
+      "uses visible location, flexibility, visa",
+      "rolecheck only marks this when",
+      "whether coursework, projects, placements",
+      "does your profile show enough evidence",
+      "compare the user's",
+      "compare this profile",
+      "1-2 sentence comparison"
+    ].some((phrase) => text.includes(phrase));
   }
 
   function renderTopReasons() {

@@ -33,6 +33,11 @@ Rules:
 - For "full" scans, make CV fit and application positioning visibly more useful than quick scan.
 - For "deep" scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
 - Keep token use commercially realistic for a single model call; do not mention internal backend cost or profitability in the user-facing result.
+- For Graduate Fit Breakdown, do not define the factor. Compare the applicant profile against the job listing for that factor.
+- Each Graduate Fit Breakdown summary must mention profile-side evidence and job-side evidence where available.
+- If evidence is missing, say it is not visible or not evidenced. Do not invent degrees, skills, employers, years of experience, locations, right-to-work status, deadlines, salary, or application steps.
+- Good breakdown summary: "Your profile shows Excel, retail sales, and university projects, while the role asks for SQL, Python, and 1+ year analytics experience."
+- Bad breakdown summary: "Visible skills and CV/profile evidence matched against the role."
 
 Scan type: ${scanType}
 
@@ -68,6 +73,22 @@ Return this exact JSON structure:
     "seniorityAssessment": "",
     "applicationAdvice": ""
   },
+  "graduateFitBreakdown": [
+    {
+      "factor": "Experience fit",
+      "status": "Strong | Moderate | Weak | Unknown",
+      "summary": "1-2 sentence comparison of this profile's experience evidence against this job's experience requirements.",
+      "evidence": { "profile": [], "job": [] },
+      "confidence": "low | medium | high"
+    },
+    {
+      "factor": "Skills match",
+      "status": "Strong | Moderate | Weak | Unknown",
+      "summary": "1-2 sentence comparison of saved profile skills/tools against visible job skills.",
+      "evidence": { "profile": [], "job": [] },
+      "confidence": "low | medium | high"
+    }
+  ],
   "cvEvidence": [],
   "missingRequirements": [],
   "transferableStrengths": [],

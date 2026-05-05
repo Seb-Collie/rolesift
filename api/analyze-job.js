@@ -270,7 +270,7 @@ async function callOpenAIForAnalysis(input) {
     ensureOpenAIResponseComplete(data);
     const text = extractResponseText(data);
     const parsed = parseModelJson(text);
-    return normalizeAnalysisResult(parsed, "openai");
+    return normalizeAnalysisResult(parsed, "openai", input);
   } catch (error) {
     logOpenAIAnalysisFailure(input, error);
     throw error;
@@ -367,6 +367,7 @@ function buildProviderPrompt(input) {
     scanType: promptInput.scanType,
     tierInstructions: scanTierInstructions(promptInput.scanType),
     outputRules: outputRulesForScan(promptInput.scanType),
+    graduateFitBreakdownRules: graduateFitBreakdownRules(),
     jobDescription: promptInput.jobDescription,
     jobFitProfile: promptInput.jobFitProfile || null,
     cvText: promptInput.jobFitProfile ? "" : promptInput.cvText || "",
@@ -415,6 +416,7 @@ function scanTierInstructions(scanType = "full") {
       "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
       "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
       "Be detailed but compact. Prefer sharp bullets over paragraphs.",
+      "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
       "Use the deepDive fields for premium detail. Do not duplicate the same point across multiple arrays."
     ];
   }
@@ -423,7 +425,24 @@ function scanTierInstructions(scanType = "full") {
     "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, CV positioning bullets, tailored application angle, 5 recruiter/interview questions, decision reasoning, and confidence.",
     "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
     "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
+    "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
     "Do not produce the full Deep risk report unless scanType is deep."
+  ];
+}
+
+function graduateFitBreakdownRules() {
+  return [
+    "For every graduateFitBreakdown item, compare this specific applicant profile with this specific job listing.",
+    "Do not define the factor. The card body must answer: how does this user compare to this job on this factor?",
+    "Each summary/detail should mention at least one profile-side signal and one job-side signal where available.",
+    "Use phrases like 'Your profile shows ... while the role asks for ...' or 'The listing expects ... but your profile only evidences ...'.",
+    "If evidence is missing, say 'not visible' or 'not evidenced' rather than inventing details.",
+    "Do not invent degrees, exact skills, employers, years of experience, work authorisation, location, deadline, salary, or application process details.",
+    "If the deadline is not visible in the listing, say deadline not visible.",
+    "If location or right-to-work is missing from the profile, say that it is missing.",
+    "Keep each summary/detail to 1-2 short sentences.",
+    "Bad example: 'Visible skills and CV/profile evidence matched against the role.'",
+    "Good example: 'Your profile shows Excel, retail sales, and university projects, while the role asks for SQL, Python, and 1+ year analytics experience.'"
   ];
 }
 
@@ -894,10 +913,10 @@ function buildPlaceholderAnalysis(input, source) {
         "Clarify salary, contract type, and first-90-day expectations before tailoring a full application."
       ],
     } : null
-  }, source);
+  }, source, input);
 }
 
-function normalizeAnalysisResult(result, source) {
+function normalizeAnalysisResult(result, source, context = {}) {
   const safeResult = result && typeof result === "object" ? result : {};
   const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
   const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
@@ -934,7 +953,7 @@ function normalizeAnalysisResult(result, source) {
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
     timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
-    graduateFitBreakdown: graduateFitBreakdownFromResult(safeResult),
+    graduateFitBreakdown: graduateFitBreakdownFromResult(safeResult, context),
     positiveSignals: arrayOfText(safeResult.positiveSignals, 12),
     missingInformation: arrayOfText(safeResult.missingInformation, 12),
     questionsToAsk: arrayOfText(safeResult.questionsToAsk, 10),
@@ -1162,31 +1181,319 @@ function fallbackReasonsForVerdict(verdict) {
   ];
 }
 
-function graduateFitBreakdownFromResult(result) {
+function graduateFitBreakdownFromResult(result, context = {}) {
   const scores = result.scores || {};
   const existing = Array.isArray(result.graduateFitBreakdown) ? result.graduateFitBreakdown : [];
+  const verdict = decisionVerdictFromResult(result);
   if (existing.length) {
     return existing.slice(0, 9).map((item) => ({
-      label: cleanText(item.label),
-      value: cleanText(item.value),
-      detail: cleanText(item.detail || "")
+      label: cleanText(item.factor || item.label || item.name),
+      value: cleanText(item.status || item.value || item.rating),
+      detail: fitBreakdownSummary(item.factor || item.label || item.name, item.summary || item.detail || item.description, result, context),
+      summary: fitBreakdownSummary(item.factor || item.label || item.name, item.summary || item.detail || item.description, result, context),
+      evidence: sanitizeBreakdownEvidence(item.evidence),
+      confidence: oneOf(item.confidence, ["low", "medium", "high"], "")
     })).filter((item) => item.label && item.value);
   }
   return [
-    fitCriterion("Experience fit", scoreLabel(scores.cvFit), "Does your profile show enough evidence for the stated requirements?"),
-    fitCriterion("Degree / subject relevance", "Not specified", "Checks whether the listing names a subject, degree, or evidence route."),
-    fitCriterion("Skills match", scoreLabel(scores.cvFit), "Visible skills and CV/profile evidence matched against the role."),
-    fitCriterion("Seniority fit", scoreLabel(scores.cvFit), "Flags junior roles that read mid-level, or entry profiles facing senior expectations."),
-    fitCriterion("Application effort", applicationEffortLabel(decisionVerdictFromResult(result)), "Whether this deserves a tailored application or a quick recruiter question first."),
-    fitCriterion("Competitiveness", competitivenessLabel(scores, decisionVerdictFromResult(result)), "A practical read on how hard this may be for a student or graduate applicant."),
-    fitCriterion("Location / right-to-work", scoreLabel(scores.commuteFlexibility), "Uses visible location, flexibility, visa, and right-to-work signals where present."),
-    fitCriterion("Deadline urgency", "Not visible", "RoleCheck only marks this when the listing exposes a deadline signal."),
-    fitCriterion("Transferable fit", transferableFitLabel(result), "Whether coursework, projects, placements, societies, or part-time experience can bridge gaps.")
+    fitCriterion("Experience fit", scoreLabel(scores.cvFit), comparisonFallbackForFactor("Experience fit", result, context)),
+    fitCriterion("Degree / subject relevance", degreeRelevanceLabel(result, context), comparisonFallbackForFactor("Degree / subject relevance", result, context)),
+    fitCriterion("Skills match", scoreLabel(scores.cvFit), comparisonFallbackForFactor("Skills match", result, context)),
+    fitCriterion("Seniority fit", seniorityFitLabelFromContext(result, context), comparisonFallbackForFactor("Seniority fit", result, context)),
+    fitCriterion("Application effort", applicationEffortLabel(verdict), comparisonFallbackForFactor("Application effort", result, context)),
+    fitCriterion("Competitiveness", competitivenessLabel(scores, verdict), comparisonFallbackForFactor("Competitiveness", result, context)),
+    fitCriterion("Location / right-to-work", locationRightToWorkLabel(scores, context), comparisonFallbackForFactor("Location / right-to-work", result, context)),
+    fitCriterion("Deadline urgency", deadlineUrgencyLabel(context), comparisonFallbackForFactor("Deadline urgency", result, context)),
+    fitCriterion("Transferable fit", transferableFitLabel(result), comparisonFallbackForFactor("Transferable fit", result, context))
   ];
 }
 
 function fitCriterion(label, value, detail) {
-  return { label, value, detail };
+  return { label, value, detail, summary: detail };
+}
+
+function fitBreakdownSummary(label, value, result = {}, context = {}) {
+  const direct = sentenceLimit(cleanText(value || ""), 260);
+  if (direct && !isGenericFitBreakdownDetail(direct)) return direct;
+  return comparisonFallbackForFactor(label, result, context);
+}
+
+function isGenericFitBreakdownDetail(value) {
+  const text = cleanText(value).toLowerCase();
+  if (!text) return true;
+  return [
+    "visible skills and cv/profile evidence matched against the role",
+    "flags junior roles that read mid-level",
+    "whether this deserves a tailored application",
+    "a practical read on how hard this may be",
+    "checks whether the listing names",
+    "uses visible location, flexibility, visa",
+    "rolecheck only marks this when",
+    "whether coursework, projects, placements",
+    "does your profile show enough evidence",
+    "compare the user's",
+    "compare this profile",
+    "1-2 sentence comparison"
+  ].some((phrase) => text.includes(phrase));
+}
+
+function sanitizeBreakdownEvidence(value = {}) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return {
+    profile: arrayOfText(source.profile, 3),
+    job: arrayOfText(source.job, 3)
+  };
+}
+
+function comparisonFallbackForFactor(label, result = {}, context = {}) {
+  const factor = canonicalFitFactor(label);
+  const profile = profileSignalsFromContext(context);
+  const job = jobSignalsFromContext(context);
+  const matchedSkills = arrayOfText(result.cvFitNotes?.matchedSkills || result.matchedStrengths, 4);
+  const missingSkills = arrayOfText(result.cvFitNotes?.missingSkills || result.missingRequirements || result.cvGaps, 4);
+  const missing = arrayOfText(result.missingInformation, 3);
+  const transferable = arrayOfText(result.transferableStrengths, 3);
+  const blocker = biggestBlockerFromResult(result);
+
+  if (factor === "skills") {
+    if (matchedSkills.length && missingSkills.length) {
+      return `Your profile evidences ${humanList(matchedSkills, 3)}, while the role also asks for ${humanList(missingSkills, 3)}.`;
+    }
+    if (matchedSkills.length && job.skills.length) {
+      return `Your profile shows ${humanList(matchedSkills, 3)}, which supports visible role requirements such as ${humanList(job.skills, 3)}.`;
+    }
+    if (missingSkills.length) {
+      return `The role asks for ${humanList(missingSkills, 3)}, but those skills are not clearly evidenced in the saved profile.`;
+    }
+    if (profile.skills.length || job.skills.length) {
+      return `Your saved profile shows ${humanList(profile.skills, 3, "limited visible skills")}; the listing shows ${humanList(job.skills, 3, "no clear skill list")}.`;
+    }
+    return "Not enough saved profile or job evidence was available to compare skills clearly.";
+  }
+
+  if (factor === "experience") {
+    if (profile.experience.length && job.experience.length) {
+      return `Your profile shows ${humanList(profile.experience, 2)}, while the listing appears to expect ${humanList(job.experience, 2)}.`;
+    }
+    if (profile.experience.length) {
+      return `Your profile includes ${humanList(profile.experience, 2)}, but the listing does not make experience requirements very specific.`;
+    }
+    if (job.experience.length) {
+      return `The listing appears to expect ${humanList(job.experience, 2)}, but your saved profile has limited comparable experience evidence.`;
+    }
+    return "Experience fit is unclear because the listing or saved profile does not include enough comparable evidence.";
+  }
+
+  if (factor === "degree") {
+    if (profile.education && job.degree.length) {
+      return `The listing references ${humanList(job.degree, 2)}; your profile shows ${profile.education}.`;
+    }
+    if (profile.education) return `Your profile shows ${profile.education}, while the listing does not state a clear degree or subject requirement.`;
+    if (job.degree.length) return `The listing references ${humanList(job.degree, 2)}, but your saved profile does not include a clear degree or subject.`;
+    return "Degree relevance is not visible because neither the role nor saved profile gives enough degree-specific evidence.";
+  }
+
+  if (factor === "seniority") {
+    if (profile.seniority && job.seniority) return `Your profile appears ${profile.seniority}, while the listing reads as ${job.seniority}.`;
+    if (job.seniority) return `The listing reads as ${job.seniority}, but the saved profile does not show a clear seniority level.`;
+    if (profile.seniority) return `Your profile appears ${profile.seniority}; the listing does not show a clear seniority expectation.`;
+    return "Seniority fit is unclear because the saved profile and listing do not show enough level evidence.";
+  }
+
+  if (factor === "effort") {
+    if (missingSkills.length) return `A tailored application would need to address gaps such as ${humanList(missingSkills, 2)} before this looks efficient.`;
+    if (blocker) return `Application effort depends on resolving this main uncertainty: ${sentenceLimit(blocker, 120)}`;
+    return "The listing and profile do not expose enough specific blockers to judge application effort beyond the overall verdict.";
+  }
+
+  if (factor === "competitiveness") {
+    if (job.seniority || job.experience.length) {
+      return `Competitiveness is driven by visible expectations like ${humanList([job.seniority, ...job.experience].filter(Boolean), 2)} against your saved profile evidence.`;
+    }
+    if (missing.length) return `Competitiveness is unclear, but missing listing details such as ${humanList(missing, 2)} make this harder to judge.`;
+    return "Competitiveness is not clearly evidenced from the listing, so treat this as a practical uncertainty rather than a firm ranking.";
+  }
+
+  if (factor === "location") {
+    const profileLocation = humanList([profile.locations, profile.workAuthorisation].flat().filter(Boolean), 2, "");
+    const jobLocation = humanList([job.location, job.rightToWork].flat().filter(Boolean), 2, "");
+    if (profileLocation && jobLocation) return `Your profile shows ${profileLocation}, while the listing shows ${jobLocation}.`;
+    if (jobLocation) return `The listing shows ${jobLocation}, but your saved profile does not include matching location or right-to-work preferences.`;
+    if (profileLocation) return `Your profile shows ${profileLocation}, while the listing does not make location or right-to-work requirements clear.`;
+    return "Location and right-to-work fit are not visible because the saved profile or listing lacks enough information.";
+  }
+
+  if (factor === "deadline") {
+    if (job.deadline) return `The listing includes a deadline signal: ${job.deadline}. Check timing before investing in a tailored application.`;
+    return "Deadline urgency is not visible in the listing, so there is no deadline evidence to prioritise against.";
+  }
+
+  if (factor === "transferable") {
+    if (transferable.length && missingSkills.length) return `Your transferable evidence includes ${humanList(transferable, 2)}, which may help bridge gaps such as ${humanList(missingSkills, 2)}.`;
+    if (transferable.length) return `Your profile includes transferable evidence such as ${humanList(transferable, 2)}, which may support the role if framed clearly.`;
+    if (profile.projects.length) return `Your project evidence includes ${humanList(profile.projects, 2)}, but the scan needs clearer links to the role requirements.`;
+    return "Transferable fit needs more evidence from projects, coursework, placements, societies, or part-time work.";
+  }
+
+  return "Not enough profile or job evidence was available to compare this factor.";
+}
+
+function canonicalFitFactor(label) {
+  const text = cleanText(label).toLowerCase();
+  if (/skill/.test(text)) return "skills";
+  if (/experience/.test(text)) return "experience";
+  if (/degree|subject|education/.test(text)) return "degree";
+  if (/seniority|level/.test(text)) return "seniority";
+  if (/effort|application/.test(text)) return "effort";
+  if (/competitive|competition/.test(text)) return "competitiveness";
+  if (/location|right|work|visa|sponsor/.test(text)) return "location";
+  if (/deadline|urgency|closing/.test(text)) return "deadline";
+  if (/transferable|coursework|project/.test(text)) return "transferable";
+  return "unknown";
+}
+
+function profileSignalsFromContext(context = {}) {
+  const profile = context.jobFitProfile && typeof context.jobFitProfile === "object" ? context.jobFitProfile : {};
+  const facts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
+  const preferences = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
+  const education = cleanText([facts.degree_subject, facts.education_level].filter(Boolean).join(" / "));
+  return {
+    education,
+    skills: unique([...arrayOfText(facts.skills, 8), ...arrayOfText(facts.tools_platforms, 6)]),
+    experience: arrayOfText([...arrayOfText(facts.experience_summary, 4), ...arrayOfText(facts.commercial_experience, 4)], 4).map((item) => sentenceLimit(item, 90)),
+    projects: arrayOfText(facts.project_experience, 3).map((item) => sentenceLimit(item, 90)),
+    seniority: seniorityLabel(facts.seniority_level),
+    locations: arrayOfText(preferences.target_locations, 3),
+    workAuthorisation: cleanText(preferences.work_authorisation_summary)
+  };
+}
+
+function jobSignalsFromContext(context = {}) {
+  const metadata = context.jobMetadata || {};
+  const text = cleanText([
+    metadata.title,
+    metadata.company,
+    metadata.location,
+    metadata.salaryRange,
+    metadata.contractType,
+    metadata.remoteSignal,
+    context.jobDescription
+  ].filter(Boolean).join("\n"));
+  return {
+    skills: detectJobSkillSignals(text),
+    experience: detectJobExperienceSignals(text),
+    degree: detectJobDegreeSignals(text),
+    seniority: detectJobSenioritySignal(text),
+    location: cleanText(metadata.location || detectJobLocationSignal(text)),
+    rightToWork: detectRightToWorkSignal(text),
+    deadline: detectDeadlineSignal(text)
+  };
+}
+
+function detectJobSkillSignals(text = "") {
+  const terms = [
+    "excel", "sql", "python", "r", "tableau", "power bi", "salesforce", "hubspot", "crm",
+    "analytics", "data analysis", "financial modelling", "customer service", "sales",
+    "marketing", "communication", "presentation", "project management", "research",
+    "stakeholder management", "javascript", "typescript", "react"
+  ];
+  const lower = String(text || "").toLowerCase();
+  return terms.filter((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(lower)).slice(0, 6);
+}
+
+function detectJobExperienceSignals(text = "") {
+  const signals = [];
+  const clean = cleanText(text);
+  const years = clean.match(/\b\d+\+?\s*(?:years?|yrs?)\b[^.;\n]{0,60}/gi) || [];
+  signals.push(...years.map((item) => cleanText(item)));
+  if (/\bcommercial experience\b/i.test(clean)) signals.push("commercial experience");
+  if (/\bclient[- ]facing\b/i.test(clean)) signals.push("client-facing experience");
+  if (/\binternship|placement\b/i.test(clean)) signals.push("internship or placement experience");
+  return unique(signals).slice(0, 4);
+}
+
+function detectJobDegreeSignals(text = "") {
+  const signals = [];
+  const clean = cleanText(text);
+  const degreeMatches = clean.match(/\b(?:degree|bachelor'?s?|master'?s?|msc|ma|ba|bsc|stem|business|economics|engineering|computer science|marketing|finance|analytics)\b[^.;\n]{0,80}/gi) || [];
+  signals.push(...degreeMatches.map((item) => sentenceLimit(item, 90)));
+  return unique(signals).slice(0, 3);
+}
+
+function detectJobSenioritySignal(text = "") {
+  const lower = String(text || "").toLowerCase();
+  if (/\b(senior|lead|principal|manager)\b/.test(lower)) return "a senior or manager-level role";
+  if (/\b(2\+|3\+|4\+|5\+|\d+\s*years?)\b/.test(lower)) return "a role with explicit experience expectations";
+  if (/\bgraduate scheme|graduate role|entry[- ]level|junior|internship|placement\b/.test(lower)) return "student, graduate, or entry-level";
+  return "";
+}
+
+function detectJobLocationSignal(text = "") {
+  const match = cleanText(text).match(/\b(London|Manchester|Birmingham|Leeds|Bristol|Edinburgh|Glasgow|Cardiff|Remote|Hybrid|UK[- ]wide|United Kingdom)\b/i);
+  return match ? match[0] : "";
+}
+
+function detectRightToWorkSignal(text = "") {
+  const clean = cleanText(text);
+  if (/sponsorship/i.test(clean)) return "sponsorship mentioned";
+  if (/right to work|work authori[sz]ation|visa/i.test(clean)) return "right-to-work or visa requirement mentioned";
+  return "";
+}
+
+function detectDeadlineSignal(text = "") {
+  const match = cleanText(text).match(/\b(?:deadline|closing date|closes|apply by)[:\s-]*[^.;\n]{0,80}/i);
+  return match ? sentenceLimit(match[0], 100) : "";
+}
+
+function degreeRelevanceLabel(result = {}, context = {}) {
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if (profile.education && job.degree.length) return "Relevant if evidenced";
+  if (job.degree.length) return "Check evidence";
+  return "Not visible";
+}
+
+function seniorityFitLabelFromContext(result = {}, context = {}) {
+  const scores = result.scores || {};
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if (/senior|manager|explicit experience/.test(job.seniority) && /student|graduate|entry/i.test(profile.seniority)) return "Weak";
+  return scoreLabel(scores.cvFit);
+}
+
+function locationRightToWorkLabel(scores = {}, context = {}) {
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if ((job.location || job.rightToWork) && !(profile.locations.length || profile.workAuthorisation)) return "Not visible";
+  return scoreLabel(scores.commuteFlexibility);
+}
+
+function deadlineUrgencyLabel(context = {}) {
+  return jobSignalsFromContext(context).deadline ? "Check deadline" : "Not visible";
+}
+
+function humanList(items, limit = 3, fallback = "not visible") {
+  const values = arrayOfText(items, limit)
+    .map((item) => sentenceLimit(item, 80))
+    .filter(Boolean);
+  if (!values.length) return fallback;
+  if (values.length === 1) return values[0];
+  if (values.length === 2) return `${values[0]} and ${values[1]}`;
+  return `${values.slice(0, -1).join(", ")}, and ${values[values.length - 1]}`;
+}
+
+function seniorityLabel(value = "") {
+  return {
+    student: "student-level",
+    recent_graduate: "recent graduate-level",
+    entry_level: "entry-level",
+    experienced: "experienced",
+    unknown: ""
+  }[String(value || "").toLowerCase()] || cleanText(value);
+}
+
+function escapeRegExp(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function scoreLabel(value) {
@@ -1299,15 +1606,69 @@ function analysisShape(scanType = "full") {
       copy: ""
     },
     graduateFitBreakdown: [
-      { label: "Experience fit", value: "Strong | Okay | Weak", detail: "" },
-      { label: "Degree / subject relevance", value: "Strong | Okay | Weak | Not specified", detail: "" },
-      { label: "Skills match", value: "Strong | Okay | Weak", detail: "" },
-      { label: "Seniority fit", value: "Strong | Okay | Weak", detail: "" },
-      { label: "Application effort", value: "Worth tailoring | Clarify first | Avoid long form", detail: "" },
-      { label: "Competitiveness", value: "Manageable | Medium | High", detail: "" },
-      { label: "Location / right-to-work", value: "Strong | Okay | Weak | Check details", detail: "" },
-      { label: "Deadline urgency", value: "Urgent | Soon | Not visible", detail: "" },
-      { label: "Transferable fit", value: "Usable | Some evidence | Needs proof", detail: "" }
+      {
+        factor: "Experience fit",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare the user's saved experience evidence with the job's stated experience requirements. Do not define the factor.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Degree / subject relevance",
+        status: "Relevant | Related | Weak | Not visible",
+        summary: "Compare the user's education evidence with the job's stated degree or subject requirement. Do not invent degrees.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Skills match",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare saved profile skills/tools with skills visible in the job listing.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Seniority fit",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare the user's saved seniority/experience level with the listing's level expectations.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Application effort",
+        status: "Worth tailoring | Clarify first | Avoid long form",
+        summary: "Explain whether the user's evidence is strong enough for a tailored application or whether a quick clarification is wiser.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Competitiveness",
+        status: "Manageable | Medium | High | Unknown",
+        summary: "Compare visible job expectations with the user's profile strength to judge likely competitiveness.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Location / right-to-work",
+        status: "Strong | Moderate | Weak | Not visible",
+        summary: "Compare job location/right-to-work signals with saved profile preferences or authorisation. Say if missing.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Deadline urgency",
+        status: "Urgent | Soon | Not visible",
+        summary: "State whether the listing shows a deadline. Do not invent one.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Transferable fit",
+        status: "Usable | Some evidence | Needs proof",
+        summary: "Compare transferable profile evidence such as projects, coursework, societies, placements, or part-time work with gaps in the job.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      }
     ],
     positiveSignals: [],
     missingInformation: [],
