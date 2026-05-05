@@ -92,6 +92,7 @@ The MVP flow should not store:
 - Experience, project, commercial, and leadership fields should contain short evidence lines where the CV includes them.
 - If RoleCheck extracts limited but usable PDF text, the review screen should warn the user and suggest reviewing carefully or pasting CV text manually.
 - If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleCheck should stop before AI extraction and ask the user to paste CV text, upload TXT, try a simpler text-based PDF, or choose another file. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
+- Fragmented but readable PDF text should be reconstructed where possible and classified as `partial`, not failed, when it has enough real words, healthy alphabetic/alphanumeric ratios, CV-like section hints, or meaningful CV signal terms. The review screen should open with a warning instead of forcing paste/TXT fallback.
 - `DEBUG_CV_EXTRACTION=true` may be used locally to log safe extraction metadata and a short redacted preview. Do not enable this in production.
 - Development-only diagnostics are available at `POST /api/profile/extract-diagnostics` when `NODE_ENV !== "production"` and either `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. The endpoint returns safe parser metadata, quality scores, and failure reasons without raw CV text. A redacted 500-character preview is included only when `DEBUG_CV_EXTRACTION=true`.
 

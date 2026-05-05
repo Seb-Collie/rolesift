@@ -1541,7 +1541,7 @@
     if (payload?.error === "CV_FILE_UNREADABLE" && file && isPdfUploadFile(file)) {
       const diagnostics = payload.extraction_diagnostics || {};
       const attempts = Array.isArray(diagnostics.parserAttempts) ? diagnostics.parserAttempts : [];
-      const parserUnavailable = attempts.length > 0 && attempts.every((attempt) => /parser|module|import|unavailable/i.test(String(attempt.failureReason || "")) && !attempt.success);
+      const parserUnavailable = attempts.length > 0 && attempts.every((attempt) => /parser_unavailable|module|import|cannot find|not found/i.test(String(attempt.failureReason || "")) && !attempt.success);
       if (parserUnavailable) {
         return "RoleCheck could not start the PDF text parser on this backend. Try pasting your CV text manually for now.";
       }

@@ -693,6 +693,10 @@ function cleanExtractedText(value, options = {}) {
     .replace(/\u0000/g, "")
     .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\r/g, "\n")
+    .replace(/[ \t]*\n[ \t]*/g, "\n")
+    .split(/\n+/)
+    .map(reconstructFragmentedCvLine)
+    .join("\n")
     .replace(/[^\S\n]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -701,6 +705,61 @@ function cleanExtractedText(value, options = {}) {
     .map((line) => line.trim())
     .filter(isUsefulCvTextLine);
   return (options.dedupeAdjacent ? dedupeAdjacentLines(lines) : lines).join("\n").trim();
+}
+
+function reconstructFragmentedCvLine(line = "") {
+  const value = String(line || "").trim();
+  if (!value) return "";
+  return reconstructKnownFragmentedPhrases(value);
+}
+
+function reconstructKnownFragmentedPhrases(line = "") {
+  let value = String(line || "");
+  const phrases = [
+    "education",
+    "experience",
+    "employment",
+    "work experience",
+    "msc",
+    "bsc",
+    "ba",
+    "ma",
+    "mba",
+    "phd",
+    "skills",
+    "technical skills",
+    "projects",
+    "leadership",
+    "certifications",
+    "achievements",
+    "university",
+    "degree",
+    "profile",
+    "summary",
+    "volunteer",
+    "internship",
+    "management",
+    "marketing",
+    "analysis",
+    "research",
+    "coursework"
+  ];
+  for (const phrase of phrases) {
+    const pattern = new RegExp(`\\b${fragmentedPhrasePattern(phrase)}\\b`, "gi");
+    value = value.replace(pattern, phrase);
+  }
+  return value;
+}
+
+function fragmentedPhrasePattern(phrase = "") {
+  return String(phrase || "")
+    .split(/\s+/)
+    .map((word) => word.split("").map(escapeRegex).join("\\s*"))
+    .join("\\s+");
+}
+
+function escapeRegex(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function splitLongExtractedLine(line = "") {
@@ -796,15 +855,24 @@ function parserAttemptFromDiagnostics(diagnostics = {}) {
     rawTextLength: Number(diagnostics.rawLength || diagnostics.extractedTextLengthBeforeCleaning || 0),
     normalisedTextLength: Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0),
     wordCount: Number(readability.wordCount || readability.tokenCount || diagnostics.wordCount || 0),
+    uniqueWordCount: Number(readability.uniqueWordCount || 0),
     alphaRatio: ratioOrNull(readability.alphabeticRatio),
+    digitRatio: ratioOrNull(readability.digitRatio),
     alphanumericRatio: ratioOrNull(readability.alphanumericRatio),
     symbolRatio: ratioOrNull(readability.noiseRatio),
+    whitespaceRatio: ratioOrNull(readability.whitespaceRatio),
     controlCharacterRatio: ratioOrNull(readability.controlCharacterRatio),
-    lineCount: Number(readability.lineBreakCount || 0) + (Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0) > 0 ? 1 : 0),
+    lineCount: Number(readability.lineCount || readability.lineBreakCount || 0) || (Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0) > 0 ? 1 : 0),
+    averageLineLength: Number(readability.averageLineLength || 0),
+    singleCharacterLineCount: Number(readability.singleCharacterLineCount || 0),
+    repeatedCharacterScore: ratioOrNull(readability.repeatedCharacterScore || readability.repeatedJunkRatio),
     sectionHintsFound: Array.isArray(readability.sectionHintsFound) ? readability.sectionHintsFound : [],
     qualityScore: Number.isFinite(Number(readability.qualityScore ?? diagnostics.qualityScore)) ? Number(readability.qualityScore ?? diagnostics.qualityScore) : null,
     qualityStatus: status,
-    failureReason: diagnostics.parserError || readability.reason || ""
+    failureReason: diagnostics.parserError || readability.reason || "",
+    failedChecks: Array.isArray(readability.failedChecks) ? readability.failedChecks : [],
+    warningChecks: Array.isArray(readability.warningChecks) ? readability.warningChecks : [],
+    finalReason: readability.finalReason || readability.reason || diagnostics.parserError || ""
   };
 }
 
@@ -818,13 +886,20 @@ function assessExtractedTextReadability(text) {
   const tokenCount = tokens.length;
   const lines = value.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const lineBreakCount = (value.match(/\n/g) || []).length;
+  const whitespaceCount = (value.match(/\s/g) || []).length;
   const languageTagCount = (value.match(/\b[a-z]{2}-[A-Z]{2}\b/g) || []).length;
   const replacementCharCount = (value.match(/\uFFFD/g) || []).length;
   const oneOrTwoLetterTokens = tokens.filter((token) => /^[A-Za-z]{1,2}$/.test(token)).length;
   const meaningfulWords = tokens.filter(isMeaningfulExtractedWord).length;
   const meaningfulLineCount = lines.filter(isMeaningfulCvLineForQuality).length;
+  const uniqueWordCount = new Set(tokens.map((token) => token.toLowerCase().replace(/^[^\w]+|[^\w]+$/g, "")).filter((token) => token.length >= 3)).size;
+  const singleCharacterLineCount = lines.filter((line) => /^[A-Za-z]$/.test(line)).length;
+  const averageLineLength = lines.length
+    ? Math.round(lines.reduce((sum, line) => sum + line.length, 0) / lines.length)
+    : 0;
   const alnumCount = (value.match(/[A-Za-z0-9]/g) || []).length;
   const alphaCount = (value.match(/[A-Za-z]/g) || []).length;
+  const digitCount = (value.match(/[0-9]/g) || []).length;
   const controlCount = (value.match(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g) || []).length;
   const cvSignalCount = countCvSignalWords(value);
   const sectionHintsFound = detectCvSectionHints(value);
@@ -834,6 +909,8 @@ function assessExtractedTextReadability(text) {
   const languageTagRatio = tokenCount ? languageTagCount / tokenCount : 0;
   const alphanumericRatio = value.length ? alnumCount / value.length : 0;
   const alphabeticRatio = value.length ? alphaCount / value.length : 0;
+  const digitRatio = value.length ? digitCount / value.length : 0;
+  const whitespaceRatio = value.length ? whitespaceCount / value.length : 0;
   const controlCharacterRatio = value.length ? controlCount / value.length : 0;
   const qualityScore = calculateCvTextQualityScore({
     valueLength: value.length,
@@ -850,8 +927,25 @@ function assessExtractedTextReadability(text) {
     noise
   });
   const warnings = [];
+  const failedChecks = [];
+  const warningChecks = [];
   let status = "good";
   let reason = "";
+  const recoverableFragmentedText = hasRecoverableFragmentedText({
+    valueLength: value.length,
+    tokenCount,
+    meaningfulWords,
+    uniqueWordCount,
+    meaningfulLineCount,
+    cvSignalCount,
+    sectionHintCount: sectionHintsFound.length,
+    alphanumericRatio,
+    alphabeticRatio,
+    controlCharacterRatio,
+    shortTokenRatio,
+    noise,
+    qualityScore
+  });
 
   if (
     value.length < MIN_USEFUL_PDF_CHARS ||
@@ -860,41 +954,54 @@ function assessExtractedTextReadability(text) {
   ) {
     status = "failed";
     reason = "too_little_readable_text";
+    failedChecks.push("too_little_readable_text");
   } else if (
-    replacementCharCount > 20 ||
-    noise.xmlLikeCount > 12 ||
-    noise.noiseRatio > 0.45 ||
-    noise.repeatedJunkRatio > 0.22 ||
-    (noise.base64RunCount > 2 && meaningfulWordRatio < 0.35 && cvSignalCount < 2)
+    !recoverableFragmentedText &&
+    (
+      replacementCharCount > 20 ||
+      noise.xmlLikeCount > 12 ||
+      noise.noiseRatio > 0.45 ||
+      noise.repeatedJunkRatio > 0.22 ||
+      (noise.base64RunCount > 2 && meaningfulWordRatio < 0.35 && cvSignalCount < 2)
+    )
   ) {
     status = "failed";
     reason = "binary_or_corrupt_text";
-  } else if (meaningfulWordRatio < 0.12 && shortTokenRatio > 0.6) {
+    failedChecks.push("binary_or_corrupt_text");
+  } else if (!recoverableFragmentedText && meaningfulWordRatio < 0.12 && shortTokenRatio > 0.6) {
     status = "failed";
     reason = "fragmented_text_noise";
+    failedChecks.push("fragmented_text_noise");
   } else if (sectionHintsFound.length === 0 && cvSignalCount === 0 && meaningfulWords < 50 && tokenCount > 80) {
     status = "failed";
     reason = "metadata_or_non_cv_text";
-  } else if (qualityScore < 30) {
+    failedChecks.push("metadata_or_non_cv_text");
+  } else if (!recoverableFragmentedText && qualityScore < 30) {
     status = "failed";
     reason = "low_cv_text_quality";
+    failedChecks.push("low_cv_text_quality");
   }
 
   if (status !== "failed") {
     if (value.length < 900 || tokenCount < 140 || meaningfulWords < 80 || qualityScore < 58) {
       warnings.push("The extracted CV text is short or incomplete, so some fields may need editing.");
+      warningChecks.push("short_or_incomplete_text");
     }
-    if (shortTokenRatio > 0.34 || languageTagRatio > 0.015 || noise.noiseRatio > 0.16 || noise.base64RunCount > 2) {
+    if (shortTokenRatio > 0.34 || languageTagRatio > 0.015 || noise.noiseRatio > 0.16 || noise.repeatedJunkRatio > 0.12 || noise.base64RunCount > 2) {
       warnings.push("The extracted CV text looked partially fragmented. Review extracted fields carefully.");
+      warningChecks.push("partial_fragmentation");
     }
     if (sectionHintsFound.length < 2 && cvSignalCount < 2) {
       warnings.push("Few common CV sections were detected in the extracted CV text.");
+      warningChecks.push("few_cv_sections");
     }
     if (meaningfulWordRatio < 0.35) {
       warnings.push("The extracted CV text had a low useful-word ratio.");
+      warningChecks.push("low_meaningful_word_ratio");
     }
     if (meaningfulLineCount < 6 && tokenCount > 100) {
       warnings.push("The extracted CV text had few meaningful lines, which can happen with designed PDFs.");
+      warningChecks.push("few_meaningful_lines");
     }
     if (warnings.length) {
       status = "partial";
@@ -908,25 +1015,53 @@ function assessExtractedTextReadability(text) {
     warnings,
     tokenCount,
     wordCount: tokenCount,
+    uniqueWordCount,
     meaningfulWords,
     meaningfulLineCount,
     meaningfulWordRatio: Number(meaningfulWordRatio.toFixed(3)),
     alphanumericRatio: Number(alphanumericRatio.toFixed(3)),
     alphabeticRatio: Number(alphabeticRatio.toFixed(3)),
+    alphaRatio: Number(alphabeticRatio.toFixed(3)),
+    digitRatio: Number(digitRatio.toFixed(3)),
     shortTokenRatio: Number(shortTokenRatio.toFixed(3)),
     languageTagCount,
     languageTagRatio: Number(languageTagRatio.toFixed(3)),
     replacementCharCount,
     controlCharacterRatio: Number(controlCharacterRatio.toFixed(3)),
+    whitespaceRatio: Number(whitespaceRatio.toFixed(3)),
     lineBreakCount,
+    lineCount: lines.length,
+    averageLineLength,
+    singleCharacterLineCount,
     cvSignalCount,
     sectionHintsFound,
     qualityScore,
     noiseRatio: Number(noise.noiseRatio.toFixed(3)),
+    symbolRatio: Number(noise.noiseRatio.toFixed(3)),
     repeatedJunkRatio: Number(noise.repeatedJunkRatio.toFixed(3)),
+    repeatedCharacterScore: Number(noise.repeatedJunkRatio.toFixed(3)),
     xmlLikeCount: noise.xmlLikeCount,
-    base64RunCount: noise.base64RunCount
+    base64RunCount: noise.base64RunCount,
+    failedChecks,
+    warningChecks,
+    finalReason: reason
   };
+}
+
+function hasRecoverableFragmentedText(metrics = {}) {
+  const readableCharacters = metrics.alphanumericRatio >= 0.46 &&
+    metrics.alphabeticRatio >= 0.34 &&
+    Number(metrics.controlCharacterRatio || 0) < 0.03 &&
+    Number(metrics.noise?.noiseRatio || 0) < 0.28 &&
+    Number(metrics.noise?.base64RunCount || 0) <= 2 &&
+    Number(metrics.noise?.xmlLikeCount || 0) <= 8;
+  const usefulContent = metrics.meaningfulWords >= 40 ||
+    metrics.uniqueWordCount >= 35 ||
+    metrics.cvSignalCount >= 2 ||
+    metrics.sectionHintCount >= 1 ||
+    metrics.meaningfulLineCount >= 5;
+  const enoughText = metrics.tokenCount >= 80 || metrics.valueLength >= 700;
+  return Boolean(readableCharacters && usefulContent && enoughText && metrics.qualityScore >= 18);
 }
 
 function detectPdfExtractionNoise(text = "") {

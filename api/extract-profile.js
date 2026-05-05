@@ -423,13 +423,24 @@ function safeExtractionDiagnostics(diagnostics = {}) {
     rawTextLength: Number(diagnostics?.rawLength || diagnostics?.extractedTextLengthBeforeCleaning || 0),
     normalisedTextLength: Number(diagnostics?.normalisedLength || diagnostics?.extractedTextLengthAfterCleaning || 0),
     wordCount: Number(readability.wordCount || readability.tokenCount || diagnostics?.wordCount || 0),
+    uniqueWordCount: Number(readability.uniqueWordCount || 0),
     qualityScore: Number.isFinite(Number(readability.qualityScore ?? diagnostics?.qualityScore)) ? Number(readability.qualityScore ?? diagnostics?.qualityScore) : null,
     qualityStatus: readability.status || diagnostics?.qualityStatus || null,
     failureReason: readability.reason || diagnostics?.parserError || "",
     sectionHintsFound: Array.isArray(readability.sectionHintsFound) ? readability.sectionHintsFound : [],
+    alphaRatio: Number.isFinite(Number(readability.alphaRatio || readability.alphabeticRatio)) ? Number(readability.alphaRatio || readability.alphabeticRatio) : null,
     alphanumericRatio: Number.isFinite(Number(readability.alphanumericRatio)) ? Number(readability.alphanumericRatio) : null,
+    digitRatio: Number.isFinite(Number(readability.digitRatio)) ? Number(readability.digitRatio) : null,
     symbolRatio: Number.isFinite(Number(readability.noiseRatio)) ? Number(readability.noiseRatio) : null,
-    lineBreakCount: Number(readability.lineBreakCount || 0)
+    whitespaceRatio: Number.isFinite(Number(readability.whitespaceRatio)) ? Number(readability.whitespaceRatio) : null,
+    lineBreakCount: Number(readability.lineBreakCount || 0),
+    lineCount: Number(readability.lineCount || 0),
+    averageLineLength: Number(readability.averageLineLength || 0),
+    singleCharacterLineCount: Number(readability.singleCharacterLineCount || 0),
+    repeatedCharacterScore: Number.isFinite(Number(readability.repeatedCharacterScore || readability.repeatedJunkRatio)) ? Number(readability.repeatedCharacterScore || readability.repeatedJunkRatio) : null,
+    failedChecks: Array.isArray(readability.failedChecks) ? readability.failedChecks : [],
+    warningChecks: Array.isArray(readability.warningChecks) ? readability.warningChecks : [],
+    finalReason: readability.finalReason || readability.reason || diagnostics?.parserError || ""
   };
 }
 
