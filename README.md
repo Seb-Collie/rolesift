@@ -512,6 +512,8 @@ OPENAI_MAX_OUTPUT_DEEP_TOKENS=1600
 
 `OPENAI_TIMEOUT_MS` is the fallback request timeout. The scan-specific timeout variables override it by tier. Keep Vercel Hobby function duration at or below 60 seconds; the default Deep timeout is 50 seconds to leave time for response handling.
 
+OpenAI profile extraction uses the Responses API with structured `json_schema` output by default. It intentionally does not send optional reasoning or verbosity tuning fields; keep profile extraction tuning env vars unset in Vercel.
+
 Do not set any production/Vercel checkout or auth redirect URL to `localhost` or `127.0.0.1`.
 
 `SUPABASE_SERVICE_ROLE_KEY` is reserved for server-only webhook/cache/admin work and is not used by frontend or Chrome extension code.
@@ -775,7 +777,7 @@ Expected response shape:
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
 - Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. Optional tier-specific model variables `OPENAI_MODEL_QUICK`, `OPENAI_MODEL_FULL`, and `OPENAI_MODEL_DEEP` override `OPENAI_MODEL` for that scan tier. If the key/model config is missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
-- Profile extraction model calls are gated behind `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or fallback `OPENAI_MODEL`. Optional env vars are `OPENAI_PROFILE_TIMEOUT_MS` with fallback `OPENAI_TIMEOUT_MS` or `30000`, and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` with fallback `OPENAI_MAX_OUTPUT_TOKENS` or `1800`.
+- Profile extraction model calls are gated behind `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or fallback `OPENAI_MODEL`. Optional env vars are `OPENAI_PROFILE_TIMEOUT_MS` with fallback `OPENAI_TIMEOUT_MS` or `30000`, and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` with fallback `OPENAI_MAX_OUTPUT_TOKENS` or `1800`. The profile extractor requests structured `json_schema` output and does not send optional verbosity or reasoning settings.
 - OpenAI request timeouts are scan-tier specific. Defaults are Quick `20000ms`, Full + CV `35000ms`, Deep `50000ms`, and fallback `45000ms`. Optional env vars are `OPENAI_TIMEOUT_MS`, `OPENAI_TIMEOUT_QUICK_MS`, `OPENAI_TIMEOUT_FULL_MS`, and `OPENAI_TIMEOUT_DEEP_MS`.
 - OpenAI output is capped by scan tier to reduce timeout risk. Defaults are Quick `450`, Full + CV `1000`, Deep `1600`, and fallback `1200` output tokens. Optional env vars are `OPENAI_MAX_OUTPUT_TOKENS`, `OPENAI_MAX_OUTPUT_QUICK_TOKENS`, `OPENAI_MAX_OUTPUT_FULL_TOKENS`, and `OPENAI_MAX_OUTPUT_DEEP_TOKENS`.
 - OpenAI provider failures return safe non-secret error codes such as `OPENAI_AUTH_FAILED`, `OPENAI_MODEL_NOT_FOUND`, `OPENAI_RATE_LIMITED`, `OPENAI_TIMEOUT`, or `OPENAI_INVALID_JSON`.

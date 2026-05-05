@@ -112,6 +112,7 @@ OpenAI states that data submitted through its API is not used to train or improv
 
 - Confirm Vercel has `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and either `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL`.
 - Confirm `OPENAI_PROFILE_TIMEOUT_MS` and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` are set or acceptable defaults are being used.
+- Leave profile extraction tuning env vars unset. The backend defaults to structured `json_schema` output and intentionally does not send optional reasoning or verbosity settings for profile extraction.
 - Confirm the OpenAI account/project has not opted in to model training for submitted CV/profile text before live student testing.
 - Verify no raw CV/profile text appears in logs, analytics, admin dashboards, Supabase rows, extension storage, or browser local storage after save.
 - Re-run the manual profile extraction checklist in `PROFILE_SETUP_TESTING.md`.

@@ -83,13 +83,13 @@ function assertProfileAIConfigured() {
 async function sendOpenAIProfileRequest(cvText, signal) {
   try {
     const model = openAIProfileModel();
+    const textConfig = {
+      format: jobFitProfileResponseFormat()
+    };
     const requestBody = {
       model,
       max_output_tokens: profileAIMaxOutputTokens(),
-      text: {
-        format: { type: "json_object" },
-        verbosity: "low"
-      },
+      text: textConfig,
       input: [
         {
           role: "system",
@@ -106,9 +106,6 @@ async function sendOpenAIProfileRequest(cvText, signal) {
         }
       ]
     };
-    const reasoning = explicitReasoningConfigForModel(model);
-    if (reasoning) requestBody.reasoning = reasoning;
-
     return await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       signal,
@@ -184,6 +181,87 @@ function buildProfileExtractionPrompt(cvText) {
     },
     cvProfileText: cvText
   });
+}
+
+function jobFitProfileResponseFormat() {
+  return {
+    type: "json_schema",
+    name: "rolecheck_job_fit_profile",
+    strict: true,
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: [
+        "education_level",
+        "degree_subject",
+        "graduation_year",
+        "target_roles",
+        "target_industries",
+        "target_locations",
+        "work_authorisation_summary",
+        "experience_summary",
+        "skills",
+        "tools_platforms",
+        "leadership_examples",
+        "commercial_experience",
+        "project_experience",
+        "certifications",
+        "role_preferences",
+        "seniority_level",
+        "profile_completeness",
+        "missing_context",
+        "extraction_warnings",
+        "unsupported_fields_removed"
+      ],
+      properties: {
+        education_level: { type: "string" },
+        degree_subject: { type: "string" },
+        graduation_year: { type: "string" },
+        target_roles: profileStringArraySchema(),
+        target_industries: profileStringArraySchema(),
+        target_locations: profileStringArraySchema(),
+        work_authorisation_summary: { type: "string" },
+        experience_summary: profileStringArraySchema(),
+        skills: profileStringArraySchema(),
+        tools_platforms: profileStringArraySchema(),
+        leadership_examples: profileStringArraySchema(),
+        commercial_experience: profileStringArraySchema(),
+        project_experience: profileStringArraySchema(),
+        certifications: profileStringArraySchema(),
+        role_preferences: {
+          type: "object",
+          additionalProperties: false,
+          required: ["graduate_scheme", "internship", "entry_level", "remote", "hybrid", "onsite"],
+          properties: {
+            graduate_scheme: { type: "boolean" },
+            internship: { type: "boolean" },
+            entry_level: { type: "boolean" },
+            remote: { type: "boolean" },
+            hybrid: { type: "boolean" },
+            onsite: { type: "boolean" }
+          }
+        },
+        seniority_level: {
+          type: "string",
+          enum: ["student", "recent_graduate", "entry_level", "experienced", "unknown"]
+        },
+        profile_completeness: {
+          type: "string",
+          enum: ["low", "medium", "high"]
+        },
+        missing_context: profileStringArraySchema(),
+        extraction_warnings: profileStringArraySchema(),
+        unsupported_fields_removed: profileStringArraySchema()
+      }
+    }
+  };
+}
+
+function profileStringArraySchema() {
+  return {
+    type: "array",
+    items: { type: "string" }
+  };
 }
 
 async function openAIProfileHttpError(response) {
@@ -358,20 +436,6 @@ function profileAIMaxOutputTokens() {
     envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS)
   );
   return clampInteger(configured, MIN_PROFILE_AI_OUTPUT_TOKENS, MAX_PROFILE_AI_OUTPUT_TOKENS, DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS);
-}
-
-function explicitReasoningConfigForModel(model) {
-  const cleanModel = String(model || "").toLowerCase();
-  const supportsReasoningConfig = /^(gpt-5|o[0-9]|o\d|o-series)/.test(cleanModel);
-  if (!supportsReasoningConfig) return null;
-  const configured = normalizeReasoningEffort(process.env.OPENAI_PROFILE_REASONING_EFFORT || process.env.OPENAI_REASONING_EFFORT || "");
-  return configured ? { effort: configured } : null;
-}
-
-function normalizeReasoningEffort(value) {
-  const cleanValue = String(value || "").trim().toLowerCase();
-  if (["minimal", "low", "medium", "high"].includes(cleanValue)) return cleanValue;
-  return "";
 }
 
 function sanitizeProviderErrorType(value) {

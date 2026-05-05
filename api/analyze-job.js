@@ -282,13 +282,15 @@ async function callOpenAIForAnalysis(input) {
 async function sendOpenAIRequest(input, signal) {
   try {
     const model = openAIModelForScan(input.scanType);
+    const textConfig = {
+      format: { type: "json_object" }
+    };
+    const verbosity = verbosityForScan(input.scanType);
+    if (verbosity) textConfig.verbosity = verbosity;
     const requestBody = {
       model,
       max_output_tokens: maxOutputTokensForScan(input.scanType),
-      text: {
-        format: { type: "json_object" },
-        verbosity: verbosityForScan(input.scanType)
-      },
+      text: textConfig,
       input: [
         {
           role: "system",
@@ -486,9 +488,14 @@ function ensureOpenAIResponseComplete(data) {
 }
 
 function verbosityForScan(scanType = "full") {
-  const configured = String(process.env.OPENAI_VERBOSITY || "").trim().toLowerCase();
+  const scanEnvKey = {
+    quick: "OPENAI_VERBOSITY_QUICK",
+    full: "OPENAI_VERBOSITY_FULL",
+    deep: "OPENAI_VERBOSITY_DEEP"
+  }[normalizeScanType(scanType)];
+  const configured = String(process.env[scanEnvKey] || process.env.OPENAI_VERBOSITY || "").trim().toLowerCase();
   if (["low", "medium", "high"].includes(configured)) return configured;
-  return "low";
+  return "";
 }
 
 function explicitReasoningConfigForModel(model, scanType = "full") {
