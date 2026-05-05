@@ -11,7 +11,7 @@ const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/ad
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
 const { handleDashboardSummary, handleScanHistory } = require("./api/dashboard-data");
-const { handleExtractProfile } = require("./api/extract-profile");
+const { handleExtractProfile, handleExtractProfileDiagnostics } = require("./api/extract-profile");
 const { handleJobFitProfile } = require("./api/job-fit-profile");
 const { handleDeleteProfileData, handleDeleteScanHistory, handleExportData } = require("./api/privacy-controls");
 const { handleProfileSettings } = require("./api/profile-settings");
@@ -77,6 +77,11 @@ async function handleRequest(req, res) {
 
   if (url.pathname === "/api/extract-profile" || url.pathname === "/api/profile/extract") {
     await handleExtractProfile(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/profile/extract-diagnostics") {
+    await handleExtractProfileDiagnostics(req, res);
     return;
   }
 

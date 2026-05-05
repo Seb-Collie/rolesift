@@ -1539,6 +1539,18 @@
   function cvExtractionErrorMessage(payload = {}, file = null) {
     const message = payload?.message || "Could not extract job-fit profile.";
     if (payload?.error === "CV_FILE_UNREADABLE" && file && isPdfUploadFile(file)) {
+      const diagnostics = payload.extraction_diagnostics || {};
+      const attempts = Array.isArray(diagnostics.parserAttempts) ? diagnostics.parserAttempts : [];
+      const parserUnavailable = attempts.length > 0 && attempts.every((attempt) => /parser|module|import|unavailable/i.test(String(attempt.failureReason || "")) && !attempt.success);
+      if (parserUnavailable) {
+        return "RoleCheck could not start the PDF text parser on this backend. Try pasting your CV text manually for now.";
+      }
+      if (diagnostics.failureReason === "too_little_readable_text") {
+        return "Couldn’t read enough text from this PDF. It may be scanned, image-based, or exported in a way that hides text. Paste CV text manually, upload a TXT version, or choose another file.";
+      }
+      if (diagnostics.failureReason === "binary_or_corrupt_text" || diagnostics.failureReason === "fragmented_text_noise") {
+        return "This PDF produced fragmented or corrupted text. Paste CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.";
+      }
       return "Couldn’t read this PDF clearly. Some CV PDFs use layouts or encoding that make text hard to extract. Paste CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.";
     }
     if (payload?.error === "CV_TEXT_TOO_LONG") {

@@ -2,7 +2,8 @@ const { requireSupabaseUser } = require("./supabase-auth");
 const { recordConsent } = require("./supabase-db");
 const {
   MAX_CV_UPLOAD_BYTES,
-  extractTextFromCvFile
+  extractTextFromCvFile,
+  diagnoseCvFileExtraction
 } = require("./cv-file-text");
 const {
   MAX_EXTRACTION_INPUT_CHARS,
@@ -57,7 +58,8 @@ async function handleExtractProfile(req, res) {
         ok: false,
         error: "CV_FILE_UNREADABLE",
         message: "We could not read enough useful text from this CV. Please paste your CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.",
-        extraction_text_quality: extractionTextQuality(input.diagnostics, cvCharacterCount)
+        extraction_text_quality: extractionTextQuality(input.diagnostics, cvCharacterCount),
+        extraction_diagnostics: safeExtractionDiagnostics(input.diagnostics)
       });
       return;
     }
@@ -129,7 +131,60 @@ async function handleExtractProfile(req, res) {
     sendJson(res, statusCode, {
       ok: false,
       error: profileExtractionErrorCode(error, statusCode),
-      message: profileExtractionErrorMessage(error, statusCode)
+      message: profileExtractionErrorMessage(error, statusCode),
+      ...(error?.diagnostics ? {
+        extraction_text_quality: extractionTextQuality(error.diagnostics, error.diagnostics?.extractedTextLengthAfterCleaning || error.diagnostics?.normalisedLength || 0),
+        extraction_diagnostics: safeExtractionDiagnostics(error.diagnostics)
+      } : {})
+    });
+  }
+}
+
+async function handleExtractProfileDiagnostics(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (!diagnosticsEndpointEnabled()) {
+    sendJson(res, 404, {
+      ok: false,
+      error: "NOT_FOUND",
+      message: "Not found."
+    });
+    return;
+  }
+
+  if (req.method !== "POST") {
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const body = parseExtractionBody(req, await readRequestBody(req));
+    if (!body.file || typeof body.file !== "object" || Array.isArray(body.file)) {
+      sendJson(res, 400, {
+        ok: false,
+        error: "CV_FILE_REQUIRED",
+        message: "Upload a CV file to run extraction diagnostics."
+      });
+      return;
+    }
+    const diagnostic = await diagnoseCvFileExtraction(body.file, {
+      includePreview: diagnosticsPreviewEnabled()
+    });
+    sendJson(res, diagnostic.ok ? 200 : 400, {
+      ok: diagnostic.ok,
+      diagnostic
+    });
+  } catch (error) {
+    sendJson(res, allowedErrorStatus(error.statusCode), {
+      ok: false,
+      error: error.code || "CV_EXTRACTION_DIAGNOSTIC_ERROR",
+      message: error.message || "Could not run CV extraction diagnostics."
     });
   }
 }
@@ -357,6 +412,27 @@ function extractionTextQuality(diagnostics = {}, extractedTextLength = 0) {
   };
 }
 
+function safeExtractionDiagnostics(diagnostics = {}) {
+  const readability = diagnostics?.readability || {};
+  return {
+    selectedParser: diagnostics?.parser || null,
+    parserMode: diagnostics?.parserMode || null,
+    pages: diagnostics?.pages || null,
+    attemptedParsers: Array.isArray(diagnostics?.attemptedParsers) ? diagnostics.attemptedParsers : [],
+    parserAttempts: Array.isArray(diagnostics?.parserAttempts) ? diagnostics.parserAttempts : [],
+    rawTextLength: Number(diagnostics?.rawLength || diagnostics?.extractedTextLengthBeforeCleaning || 0),
+    normalisedTextLength: Number(diagnostics?.normalisedLength || diagnostics?.extractedTextLengthAfterCleaning || 0),
+    wordCount: Number(readability.wordCount || readability.tokenCount || diagnostics?.wordCount || 0),
+    qualityScore: Number.isFinite(Number(readability.qualityScore ?? diagnostics?.qualityScore)) ? Number(readability.qualityScore ?? diagnostics?.qualityScore) : null,
+    qualityStatus: readability.status || diagnostics?.qualityStatus || null,
+    failureReason: readability.reason || diagnostics?.parserError || "",
+    sectionHintsFound: Array.isArray(readability.sectionHintsFound) ? readability.sectionHintsFound : [],
+    alphanumericRatio: Number.isFinite(Number(readability.alphanumericRatio)) ? Number(readability.alphanumericRatio) : null,
+    symbolRatio: Number.isFinite(Number(readability.noiseRatio)) ? Number(readability.noiseRatio) : null,
+    lineBreakCount: Number(readability.lineBreakCount || 0)
+  };
+}
+
 function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount, extracted }) {
   const quality = extracted.quality || {};
   const readability = input.diagnostics?.readability || {};
@@ -429,6 +505,20 @@ function maybeLogCvExtractionFailure({ body, error }) {
   });
 }
 
+function diagnosticsEndpointEnabled() {
+  if (String(process.env.NODE_ENV || "").toLowerCase() === "production") return false;
+  return isTruthyEnv(process.env.ENABLE_CV_EXTRACTION_DIAGNOSTICS) || isTruthyEnv(process.env.DEBUG_CV_EXTRACTION);
+}
+
+function diagnosticsPreviewEnabled() {
+  return String(process.env.NODE_ENV || "").toLowerCase() !== "production" &&
+    isTruthyEnv(process.env.DEBUG_CV_EXTRACTION);
+}
+
+function isTruthyEnv(value) {
+  return ["true", "1", "yes", "on"].includes(String(value || "").trim().toLowerCase());
+}
+
 function redactedCvPreview(text) {
   return String(text || "")
     .slice(0, 500)
@@ -479,4 +569,7 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleExtractProfile };
+module.exports = {
+  handleExtractProfile,
+  handleExtractProfileDiagnostics
+};

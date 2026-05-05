@@ -7,6 +7,7 @@ This document describes the approved privacy-conscious profile extraction archit
 - `/api/profile/extract` is the profile extraction endpoint. `/api/extract-profile` remains a legacy alias.
 - The current checked-in extractor is server-side and model-backed when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
 - PDF CV uploads are parsed server-side in the Node API using a parser ladder: `pdf-parse` text modes, direct `pdfjs-dist` positioned text for designed PDFs where item positioning matters, and the older lightweight PDF stream parser only as a final fallback. The backend records attempted parsers as safe metadata, chooses the best readable output, classifies it as `good`, `partial`, or `failed`, and only sends readable cleaned text to AI profile extraction.
+- `/api/profile/extract-diagnostics` is a development-only diagnostic endpoint for PDF/CV parsing. It is unavailable in production and must only be enabled with `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. By default it returns parser attempts, lengths, ratios, section hints, quality scores, and failure reasons without raw CV text; `DEBUG_CV_EXTRACTION=true` may include a short redacted preview for local debugging only.
 - `/api/profile/save` saves the reviewed structured profile. `/api/job-fit-profile` remains a legacy load/save/delete route.
 - Raw CV text/files are processed in request memory and are not saved to `public.job_fit_profiles`.
 - `public.job_fit_profiles.raw_cv_stored` must remain `false`.
@@ -134,5 +135,6 @@ OpenAI states that data submitted through its API is not used to train or improv
 - Confirm `OPENAI_PROFILE_TIMEOUT_MS` and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` are set or acceptable defaults are being used.
 - Leave profile extraction tuning env vars unset. The backend defaults to structured `json_schema` output and intentionally does not send optional reasoning or verbosity settings for profile extraction.
 - Confirm the OpenAI account/project has not opted in to model training for submitted CV/profile text before live student testing.
+- Confirm `ENABLE_CV_EXTRACTION_DIAGNOSTICS` and `DEBUG_CV_EXTRACTION` are not enabled in production.
 - Verify no raw CV/profile text appears in logs, analytics, admin dashboards, Supabase rows, extension storage, or browser local storage after save.
 - Re-run the manual profile extraction checklist in `PROFILE_SETUP_TESTING.md`.

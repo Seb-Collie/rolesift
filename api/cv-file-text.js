@@ -3,6 +3,7 @@ const zlib = require("node:zlib");
 const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_CV_FILE_TYPES = [".pdf", ".docx", ".txt"];
 const MIN_USEFUL_PDF_CHARS = 250;
+const DEBUG_PREVIEW_CHARS = 500;
 let pdfParseModulePromise = null;
 let pdfJsModulePromise = null;
 
@@ -74,6 +75,42 @@ async function extractTextFromCvFile(file = {}) {
   throw cvUploadError("UNSUPPORTED_CV_FILE_TYPE", "Upload a PDF, DOCX, or TXT CV file.", 415);
 }
 
+async function diagnoseCvFileExtraction(file = {}, options = {}) {
+  const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
+  const mimeType = String(file.type || file.mime_type || file.mimeType || "").toLowerCase();
+  const buffer = decodeBase64File(file.data_base64 || file.base64 || file.content_base64 || file.data || "");
+  const safeFile = {
+    fileName,
+    mimeType,
+    fileSizeBytes: buffer.length || Number(file.size || file.size_bytes || file.fileSizeBytes || 0) || null
+  };
+
+  try {
+    const result = await extractTextFromCvFile(file);
+    return {
+      ...safeFile,
+      ok: true,
+      selectedParser: result.diagnostics?.parser || null,
+      finalQualityStatus: result.diagnostics?.readability?.status || result.diagnostics?.qualityStatus || "unknown",
+      finalFailureReason: result.diagnostics?.readability?.reason || "",
+      parserAttempts: parserAttemptsFromDiagnostics(result.diagnostics),
+      warnings: result.warnings || [],
+      redactedPreview: options.includePreview ? redactedCvPreview(result.text) : undefined
+    };
+  } catch (error) {
+    return {
+      ...safeFile,
+      ok: false,
+      error: error.code || "CV_EXTRACTION_DIAGNOSTIC_ERROR",
+      selectedParser: error.diagnostics?.parser || null,
+      finalQualityStatus: error.diagnostics?.readability?.status || error.diagnostics?.qualityStatus || "failed",
+      finalFailureReason: error.diagnostics?.readability?.reason || error.diagnostics?.parserError || error.message || "",
+      parserAttempts: parserAttemptsFromDiagnostics(error.diagnostics),
+      warnings: []
+    };
+  }
+}
+
 function validateFile(fileName, mimeType, buffer) {
   if (!fileName) throw cvUploadError("CV_FILE_NAME_REQUIRED", "Choose a CV file before extracting.", 400);
   if (!buffer.length) throw cvUploadError("CV_FILE_EMPTY", "The uploaded CV file was empty or unreadable.", 400);
@@ -107,6 +144,10 @@ async function extractTextFromPdf(buffer) {
 
   const fallbackParser = await extractTextFromPdfWithPdfJs(buffer);
   if (fallbackParser.text) candidates.push(fallbackParser);
+  const parserAttempts = [
+    ...parserAttemptsFromDiagnostics(primary.diagnostics),
+    ...parserAttemptsFromDiagnostics(fallbackParser.diagnostics)
+  ];
   const attemptedParsers = dedupeWarnings([
     ...(primary.diagnostics?.attemptedParsers || [primary.diagnostics?.parser].filter(Boolean)),
     ...(fallbackParser.diagnostics?.attemptedParsers || [fallbackParser.diagnostics?.parser].filter(Boolean))
@@ -118,7 +159,8 @@ async function extractTextFromPdf(buffer) {
       ...best,
       diagnostics: {
         ...best.diagnostics,
-        attemptedParsers
+        attemptedParsers,
+        parserAttempts
       },
       warnings: dedupeWarnings(best.warnings || [])
     });
@@ -131,6 +173,10 @@ async function extractTextFromPdf(buffer) {
       diagnostics: {
         ...fallback.diagnostics,
         attemptedParsers: dedupeWarnings([...attemptedParsers, fallback.diagnostics?.parser].filter(Boolean)),
+        parserAttempts: [
+          ...parserAttempts,
+          ...parserAttemptsFromDiagnostics(fallback.diagnostics)
+        ],
         primaryParser: primary.diagnostics || null,
         secondaryParser: fallbackParser.diagnostics || null
       },
@@ -149,6 +195,10 @@ async function extractTextFromPdf(buffer) {
         ...attemptedParsers,
         error.diagnostics?.parser || "rolecheck-lightweight-pdf-streams"
       ]),
+      parserAttempts: [
+        ...parserAttempts,
+        ...parserAttemptsFromDiagnostics(error.diagnostics)
+      ],
       primaryParser: primary.diagnostics || null,
       secondaryParser: fallbackParser.diagnostics || null,
       bestParserBeforeStreamFallback: best?.diagnostics || null
@@ -442,6 +492,7 @@ function validatePdfExtraction({ text, diagnostics, parser, warnings = [] }) {
 function classifyPdfParserError(error) {
   const name = String(error?.name || "");
   const message = String(error?.message || "");
+  if (/module|cannot find|not found|import|require/i.test(`${name} ${message}`)) return "parser_unavailable";
   if (/password/i.test(`${name} ${message}`)) return "password_protected";
   if (/invalid|format/i.test(`${name} ${message}`)) return "invalid_pdf";
   return "parser_error";
@@ -721,6 +772,46 @@ function extractionDiagnostics(rawText, cleanText, readability = null, extra = {
   };
 }
 
+function parserAttemptsFromDiagnostics(diagnostics = {}) {
+  if (!diagnostics) return [];
+  if (Array.isArray(diagnostics.parserAttempts) && diagnostics.parserAttempts.length) return diagnostics.parserAttempts;
+  const attempts = [];
+  if (diagnostics.primaryParser) attempts.push(...parserAttemptsFromDiagnostics(diagnostics.primaryParser));
+  if (diagnostics.secondaryParser) attempts.push(...parserAttemptsFromDiagnostics(diagnostics.secondaryParser));
+  if (diagnostics.bestParserBeforeStreamFallback) attempts.push(...parserAttemptsFromDiagnostics(diagnostics.bestParserBeforeStreamFallback));
+  if (diagnostics.parser || diagnostics.parserError || diagnostics.readability || diagnostics.rawLength != null) {
+    attempts.push(parserAttemptFromDiagnostics(diagnostics));
+  }
+  return attempts.filter(Boolean);
+}
+
+function parserAttemptFromDiagnostics(diagnostics = {}) {
+  const readability = diagnostics.readability || {};
+  const status = readability.status || diagnostics.qualityStatus || (diagnostics.parserError ? "failed" : "unknown");
+  return {
+    parserName: diagnostics.parser || "unknown",
+    parserMode: diagnostics.parserMode || null,
+    success: Boolean(!diagnostics.parserError && status !== "failed" && Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0) > 0),
+    pages: diagnostics.pages ?? null,
+    rawTextLength: Number(diagnostics.rawLength || diagnostics.extractedTextLengthBeforeCleaning || 0),
+    normalisedTextLength: Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0),
+    wordCount: Number(readability.wordCount || readability.tokenCount || diagnostics.wordCount || 0),
+    alphaRatio: ratioOrNull(readability.alphabeticRatio),
+    alphanumericRatio: ratioOrNull(readability.alphanumericRatio),
+    symbolRatio: ratioOrNull(readability.noiseRatio),
+    controlCharacterRatio: ratioOrNull(readability.controlCharacterRatio),
+    lineCount: Number(readability.lineBreakCount || 0) + (Number(diagnostics.normalisedLength || diagnostics.extractedTextLengthAfterCleaning || 0) > 0 ? 1 : 0),
+    sectionHintsFound: Array.isArray(readability.sectionHintsFound) ? readability.sectionHintsFound : [],
+    qualityScore: Number.isFinite(Number(readability.qualityScore ?? diagnostics.qualityScore)) ? Number(readability.qualityScore ?? diagnostics.qualityScore) : null,
+    qualityStatus: status,
+    failureReason: diagnostics.parserError || readability.reason || ""
+  };
+}
+
+function ratioOrNull(value) {
+  return Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
 function assessExtractedTextReadability(text) {
   const value = String(text || "");
   const tokens = value.split(/\s+/).filter(Boolean);
@@ -974,8 +1065,18 @@ function cvUploadError(code, message, statusCode = 400) {
   return error;
 }
 
+function redactedCvPreview(text) {
+  return String(text || "")
+    .slice(0, DEBUG_PREVIEW_CHARS)
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]")
+    .replace(/\b(?:\+?44\s?|0)(?:\d[\s-]?){9,11}\b/g, "[phone]")
+    .replace(/\b[A-CEGHJ-PR-TW-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b/gi, "[national-insurance]")
+    .replace(/\b\d{1,4}\s+[A-Za-z][A-Za-z\s]{3,}\s+(road|street|avenue|lane|drive|close|way|court|place|gardens)\b[^,\n;.]*/gi, "[address]");
+}
+
 module.exports = {
   MAX_CV_UPLOAD_BYTES,
   SUPPORTED_CV_FILE_TYPES,
-  extractTextFromCvFile
+  extractTextFromCvFile,
+  diagnoseCvFileExtraction
 };
