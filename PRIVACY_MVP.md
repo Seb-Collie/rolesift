@@ -5,8 +5,9 @@ This document describes the privacy posture for private MVP testing. It is a pro
 ## CV and Profile Handling
 
 - RoleCheck does not store the original CV text or CV file after extraction in the MVP flow.
-- Users can paste a redacted CV/short profile summary or upload a PDF/DOCX/TXT CV up to 5MB on `/site/setup.html`.
+- Users can paste a redacted CV/short profile summary or upload a PDF/DOCX/TXT CV up to 5MB on `/site/setup.html`. Paste or TXT is recommended for MVP accuracy; PDF upload is best-effort because some designed, encoded, scanned, or image-only PDFs cannot be read cleanly without OCR/direct file processing.
 - The backend extracts plain text in request memory, sends CV/profile text to OpenAI API server-side after processing consent when `ROLECHECK_USE_OPENAI_PROFILE=true`, and returns only CV-factual job-fit fields for review.
+- If local PDF text extraction fails, the backend must stop before AI extraction and return a safe fallback response. The frontend should show an inline paste-CV-text fallback so the user can complete setup without RoleCheck storing the failed PDF or corrupted extracted text.
 - Users must tick explicit processing consent before extraction.
 - Users must review the extracted profile and tick explicit storage consent before saving.
 - Saved profile data is limited to structured career-fit fields. The canonical MVP shape separates `cv_facts` such as education level, degree subject, skills, experience summary, tools/platforms, project examples, certifications, leadership examples, profile completeness, and missing CV context from `job_preferences` such as target roles, target industries, target locations, right-to-work summary, role type preferences, work style, availability, salary expectation, and additional preferences.

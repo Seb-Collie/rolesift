@@ -6,7 +6,8 @@ This document describes the approved privacy-conscious profile extraction archit
 
 - `/api/profile/extract` is the profile extraction endpoint. `/api/extract-profile` remains a legacy alias.
 - The current checked-in extractor is server-side and model-backed when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
-- PDF CV uploads are parsed server-side in the Node API using a parser ladder: `pdf-parse` text modes, direct `pdfjs-dist` positioned text for designed PDFs where item positioning matters, and the older lightweight PDF stream parser only as a final fallback. The backend records attempted parsers as safe metadata, reconstructs known fragmented CV headings/terms where possible, chooses the best readable output, classifies it as `good`, `partial`, or `failed`, and only sends readable cleaned text to AI profile extraction.
+- PDF CV uploads are best-effort for MVP testing. They are parsed server-side in the Node API using a parser ladder: `pdf-parse` text modes, direct `pdfjs-dist` positioned text for designed PDFs where item positioning matters, and the older lightweight PDF stream parser only as a final fallback. Some designed, encoded, scanned, or image-only PDFs will still fail local text extraction. When that happens, the frontend should immediately show the paste-CV-text fallback on the same setup screen.
+- Paste and TXT are the recommended inputs for highest MVP extraction reliability. TXT files usually extract more reliably than designed PDFs.
 - `/api/profile/extract-diagnostics` is a development-only diagnostic endpoint for PDF/CV parsing. It is unavailable in production and must only be enabled with `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. By default it returns parser attempts, lengths, ratios, section hints, quality scores, and failure reasons without raw CV text; `DEBUG_CV_EXTRACTION=true` may include a short redacted preview for local debugging only.
 - `/api/profile/save` saves the reviewed structured profile. `/api/job-fit-profile` remains a legacy load/save/delete route.
 - Raw CV text/files are processed in request memory and are not saved to `public.job_fit_profiles`.
@@ -21,7 +22,7 @@ The implemented architecture is:
 3. User gives explicit processing consent.
 4. Backend authenticates the user.
 5. Backend validates file type/size, extracts plain text server-side using the appropriate parser, and normalises the text.
-6. Backend quality-checks extracted text using a multi-signal score: length, word count, unique-word count, meaningful-line count, meaningful-word ratio, alphanumeric/symbol/control-character ratios, common CV section hints, line breaks, repeated junk, single-character fragmentation, and binary/XML/base64-noise indicators. `good` text proceeds; `partial` text proceeds with user-visible warnings; `failed` text stops before AI and asks the user to paste CV text, upload TXT, or try a simpler text-based PDF.
+6. Backend quality-checks extracted text using a multi-signal score: length, word count, unique-word count, meaningful-line count, meaningful-word ratio, alphanumeric/symbol/control-character ratios, common CV section hints, line breaks, repeated junk, single-character fragmentation, and binary/XML/base64-noise indicators. `good` text proceeds; `partial` text proceeds with user-visible warnings; `failed` text stops before AI and returns a safe fallback code such as `pdf_text_unreadable` or `pdf_text_fragmented` so the user can paste CV text immediately.
 7. Backend sends readable CV/profile text to OpenAI API server-side for structured profile extraction.
 8. Backend validates and sanitises the returned CV factual fields.
 9. Frontend shows the extracted CV facts for review and editing.
@@ -38,7 +39,7 @@ When model-backed extraction is enabled, the request may include:
 - minimal extraction instructions;
 - a strict JSON shape for the `JobFitProfile`.
 
-Direct PDF/file input to OpenAI is not enabled in the current MVP. If `ENABLE_OPENAI_PDF_FALLBACK` is considered later, privacy copy must be updated first because the raw PDF file/content may then be sent to OpenAI API server-side after consent.
+Direct PDF/file input to OpenAI is not enabled in the current MVP. Keep `ENABLE_OPENAI_PDF_FILE_FALLBACK=false` / `ENABLE_OPENAI_PDF_FALLBACK=false` until there has been a privacy-copy update, cost review, and evidence-validation review. If enabled later, it would send the PDF file/content to OpenAI API server-side after consent when local parsing fails.
 
 It must not include:
 

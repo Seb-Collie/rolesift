@@ -282,7 +282,8 @@
       roleExpectationClarity -= 22;
       flags.push(flag("medium", "expectations", "Broad role expectations", "The wording suggests the role may stretch beyond a clearly defined job scope."));
     }
-    if (textContainsAny(lower, ["responsibilities", "requirements"])) positives.push("Responsibilities and requirements are described.");
+    const hasClearRole = textContainsAny(lower, ["responsibilities", "requirements", "you will", "what you'll do"]);
+    if (hasClearRole) positives.push("Responsibilities and requirements are described.");
     else missing.push("Specific responsibilities");
 
     let careerValue = 68;
@@ -355,8 +356,27 @@
       missingSkills.length ? `Address gaps directly: ${missingSkills.slice(0, 3).join(", ")}.` : "Keep the CV focused on role outcomes rather than a generic skill list.",
       "Use one short application angle that connects your profile to the job's first-90-day needs."
     ]);
+    const screeningRisks = scanType === "quick" ? [] : buildScreeningRisks(job, profile, {
+      hasSalary,
+      hasClearContract,
+      matchedSkills,
+      missingSkills,
+      flags
+    });
+    const cvEmphasis = scanType === "quick" ? [] : buildCvEmphasis(job, profile, {
+      matchedSkills,
+      missingSkills,
+      hasClearRole
+    });
+    const applicationStrategyPlan = scanType === "deep" ? buildApplicationStrategyPlan(verdict, job, profile, {
+      scores,
+      missing,
+      missingSkills,
+      questions
+    }) : null;
 
     const result = {
+      scanType,
       overallVerdict: verdict,
       overallScore: clamp(average),
       confidence: job.description.length > 500 ? "medium" : "low",
@@ -378,6 +398,9 @@
       transferableStrengths: scanType === "quick" ? [] : matchedSkills.slice(0, 5),
       weaknessesToAddress: scanType === "quick" ? [] : unique([...missingSkills, ...missing]).slice(0, 8),
       cvPositioningBullets,
+      screeningRisks,
+      cvEmphasis,
+      applicationStrategyPlan,
       applicationAngle: scanType === "quick" ? "" : buildApplicationAdvice(verdict, scanType, scores, missingSkills),
       shouldApply: {
         decision: verdictLabelForMock(verdict),
@@ -438,6 +461,127 @@
     if (verdict === "high_risk") return "Do not share sensitive information until the employer identity and application path are verified.";
     if (verdict === "skip") return "Deprioritise this unless there is a specific strategic reason, such as a referral or unusually strong company interest.";
     return "Ask the listed questions first, then decide whether the application is worth the time.";
+  }
+
+  function buildScreeningRisks(job, profile, context) {
+    const risks = [];
+    if (context.missingSkills.length) {
+      risks.push({
+        risk: "Visible skill gap",
+        why_it_matters: `The listing appears to ask for ${context.missingSkills.slice(0, 3).join(", ")}, but those are not clearly evidenced in the saved profile.`,
+        severity: context.missingSkills.length >= 3 ? "high" : "medium",
+        evidence: {
+          profile: "Saved profile does not clearly evidence these skills",
+          job: context.missingSkills.slice(0, 3).join(", ")
+        }
+      });
+    }
+    if (!context.hasSalary) {
+      risks.push({
+        risk: "Salary is not visible",
+        why_it_matters: "Hidden salary makes it harder to judge whether a tailored application is worth the time.",
+        severity: "medium",
+        evidence: { profile: cleanText(profile.targetSalary ? `Target salary ${profile.targetSalary}` : ""), job: "No clear salary range detected" }
+      });
+    }
+    if (!context.hasClearContract) {
+      risks.push({
+        risk: "Contract type is unclear",
+        why_it_matters: "A vague contract signal can hide fixed-term, commission-heavy, or non-standard work arrangements.",
+        severity: "medium",
+        evidence: { profile: cleanText(profile.preferredContractType || ""), job: "No clear contract type detected" }
+      });
+    }
+    const highFlag = context.flags.find((item) => item.severity === "high");
+    if (highFlag) {
+      risks.push({
+        risk: highFlag.title,
+        why_it_matters: highFlag.detail,
+        severity: "high",
+        evidence: { profile: "", job: highFlag.category }
+      });
+    }
+    if (!risks.length) {
+      risks.push({
+        risk: "No major screening risks visible",
+        why_it_matters: "No clear profile-vs-job blocker was visible from the available saved profile and listing information.",
+        severity: "low",
+        evidence: { profile: "", job: "" }
+      });
+    }
+    return risks.slice(0, 4);
+  }
+
+  function buildCvEmphasis(job, profile, context) {
+    const points = [];
+    if (context.matchedSkills.length) {
+      points.push({
+        point: `Bring forward evidence around ${context.matchedSkills.slice(0, 3).join(", ")}`,
+        reason: "These are visible overlap points between the saved profile and the listing.",
+        source: "both"
+      });
+    }
+    if (context.hasClearRole) {
+      points.push({
+        point: "Use examples that map to the listed responsibilities",
+        reason: "The role gives enough responsibility detail to make a generic CV weaker than targeted evidence.",
+        source: "job"
+      });
+    }
+    if (profile.careerGoals) {
+      points.push({
+        point: "Connect the application to your stated career direction",
+        reason: "This helps make the role choice feel intentional rather than opportunistic.",
+        source: "profile"
+      });
+    }
+    if (context.missingSkills.length) {
+      points.push({
+        point: "Address missing requirements honestly",
+        reason: `If accurate, add evidence for ${context.missingSkills.slice(0, 2).join(" and ")}; otherwise avoid claiming them.`,
+        source: "both"
+      });
+    }
+    if (!points.length) {
+      points.push({
+        point: "Lead with measurable outcomes",
+        reason: "The scan did not find enough specific overlap, so concrete results will matter more than generic claims.",
+        source: "profile"
+      });
+    }
+    return points.slice(0, 5);
+  }
+
+  function buildApplicationStrategyPlan(verdict, job, profile, context) {
+    const hasHighRisk = context.scores.scamRisk < 55;
+    const strategyLabel = hasHighRisk
+      ? "clarify_first"
+      : verdict === "apply"
+        ? "light_tailor"
+        : verdict === "skip"
+          ? "deprioritise"
+          : "clarify_first";
+    return {
+      strategy_label: strategyLabel,
+      strategy_title: {
+        quick_apply: "Quick apply with light tailoring",
+        light_tailor: "Lightly tailor around the strongest overlap",
+        tailor_heavily: "Tailor heavily if this is a priority role",
+        clarify_first: "Clarify the main uncertainty first",
+        deprioritise: "Deprioritise unless the blocker changes"
+      }[strategyLabel],
+      summary: buildApplicationAdvice(verdict, "deep", context.scores, context.missingSkills),
+      recommended_time_investment: verdict === "apply"
+        ? "30-45 minutes if the role remains aligned."
+        : "10-15 minutes to clarify first; 45-60 minutes only if the answer improves.",
+      steps: unique([
+        context.missing.length ? `Clarify ${context.missing.slice(0, 2).join(" and ")} before tailoring heavily.` : "",
+        context.missingSkills.length ? `If applying, bridge ${context.missingSkills.slice(0, 2).join(" and ")} with honest evidence if you have it.` : "",
+        "Lead with the profile evidence that most directly matches the role requirements.",
+        "Stop if salary, contract type, seniority, or application route remains too vague."
+      ]).slice(0, 5),
+      recruiter_questions: unique(context.questions).slice(0, 3)
+    };
   }
 
   function buildDeepDive(job, profile, scores, context) {
@@ -524,6 +668,8 @@
 
   function enrichDecisionAnalysis(result, job = {}, profile = {}) {
     const safeResult = result && typeof result === "object" ? result : {};
+    const scanType = String(safeResult.scanType || "").toLowerCase();
+    const isQuick = scanType === "quick";
     const verdict = getDecisionVerdict(safeResult);
     const topReasons = buildTopReasons(safeResult, verdict);
     const biggestBlocker = getBiggestBlocker(safeResult, verdict);
@@ -540,7 +686,10 @@
       timeWorthiness: getTimeWorthiness(verdict),
       estimatedTimeSaved: getEstimatedTimeSaved(verdict),
       confidenceLevel,
-      graduateFitBreakdown: buildGraduateFitBreakdown(safeResult, job, profile, verdict)
+      screeningRisks: isQuick ? [] : Array.isArray(safeResult.screeningRisks) ? safeResult.screeningRisks : [],
+      cvEmphasis: isQuick ? [] : Array.isArray(safeResult.cvEmphasis) ? safeResult.cvEmphasis : [],
+      applicationStrategyPlan: scanType === "deep" ? safeResult.applicationStrategyPlan || null : null,
+      graduateFitBreakdown: isQuick ? [] : buildGraduateFitBreakdown(safeResult, job, profile, verdict)
     };
   }
 

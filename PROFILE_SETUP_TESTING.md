@@ -4,7 +4,7 @@ This checklist covers the private MVP profile setup flow. It is an engineering/t
 
 ## Supported Inputs
 
-- Paste a redacted CV/profile summary.
+- Paste a redacted CV/profile summary. This is the recommended MVP path for best extraction accuracy.
 - Upload a CV file:
   - PDF (`.pdf`)
   - DOCX (`.docx`)
@@ -13,7 +13,9 @@ This checklist covers the private MVP profile setup flow. It is an engineering/t
 
 File parsing happens server-side in `/api/profile/extract` (`/api/extract-profile` remains as a legacy alias). The raw file/text is held only for the request, converted into text for extraction, and is not saved to the user profile. The saved record is the reviewed structured `job_fit_profile` only via `/api/profile/save`.
 
-PDF uploads are extracted server-side with a parser ladder in the Node API: `pdf-parse` modes first, direct `pdfjs-dist` positioned-text fallback for some designed/FlowCV-style PDFs, then the older lightweight PDF stream parser only as a final fallback. RoleCheck records parser attempts as safe metadata, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed` using a multi-signal quality score. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and show a “paste text / export TXT / try a simpler PDF” fallback instead of showing a misleading extracted profile.
+PDF uploads are best-effort. They are extracted server-side with a parser ladder in the Node API: `pdf-parse` modes first, direct `pdfjs-dist` positioned-text fallback for some designed/FlowCV-style PDFs, then the older lightweight PDF stream parser only as a final fallback. RoleCheck records parser attempts as safe metadata, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed` using a multi-signal quality score. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and should show an inline paste-CV-text fallback panel on the same setup screen.
+
+TXT files usually extract more reliably than designed PDFs. If a PDF fails as fragmented, corrupted, scanned, image-only, or unreadable, the user should paste the CV text into the fallback panel and run the same backend extraction flow from pasted text.
 
 Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. In that mode `/api/profile/extract` sends CV/profile text to OpenAI API server-side after clear processing consent and returns only a structured `JobFitProfile`. If profile AI config is missing, the route can fall back to local extraction and returns `extraction_engine: "local"`. See `PROFILE_EXTRACTION_ARCHITECTURE.md`.
 
@@ -91,7 +93,7 @@ The MVP flow should not store:
 - Skills and tools should be meaningful values, not single-letter junk such as only `r`.
 - Experience, project, commercial, and leadership fields should contain short evidence lines where the CV includes them.
 - If RoleCheck extracts limited but usable PDF text, the review screen should warn the user and suggest reviewing carefully or pasting CV text manually.
-- If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleCheck should stop before AI extraction and ask the user to paste CV text, upload TXT, try a simpler text-based PDF, or choose another file. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
+- If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleCheck should stop before AI extraction and show the inline paste fallback panel with the title “This PDF could not be read clearly”, a large textarea, “Extract from pasted text”, and “Choose another file”. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
 - Fragmented but readable PDF text should be reconstructed where possible and classified as `partial`, not failed, when it has enough real words, healthy alphabetic/alphanumeric ratios, CV-like section hints, or meaningful CV signal terms. The review screen should open with a warning instead of forcing paste/TXT fallback.
 - `DEBUG_CV_EXTRACTION=true` may be used locally to log safe extraction metadata and a short redacted preview. Do not enable this in production.
 - Development-only diagnostics are available at `POST /api/profile/extract-diagnostics` when `NODE_ENV !== "production"` and either `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. The endpoint returns safe parser metadata, quality scores, and failure reasons without raw CV text. A redacted 500-character preview is included only when `DEBUG_CV_EXTRACTION=true`.
@@ -99,7 +101,7 @@ The MVP flow should not store:
 ## Known Limitations
 
 - PDF extraction uses the server-side `pdf-parse` library, a direct `pdfjs-dist` positioned-text fallback, and the older lightweight stream parser only as a final fallback. It may still fail on scanned/image-only PDFs, password-protected files, or unusually encoded layouts. Users should paste text or export as TXT if extraction fails.
-- Direct OpenAI PDF/file fallback is not enabled in this MVP. If it is added later, update privacy copy first because the uploaded PDF file/content may be sent to OpenAI API server-side after consent.
+- Direct OpenAI PDF/file fallback is not enabled in this MVP. Keep `ENABLE_OPENAI_PDF_FILE_FALLBACK=false` unless a later privacy, cost, and evidence-validation review approves sending the PDF file/content to OpenAI API server-side after consent.
 - DOCX extraction supports normal `.docx` files containing `word/document.xml`; unusual compression or corrupted files may be rejected.
 - No raw CV file storage is implemented by default.
 - Profile AI uses server-only OpenAI env vars; do not expose them to the frontend or extension.

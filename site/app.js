@@ -901,10 +901,10 @@
   function formatAllowedScanTypes(types = []) {
     if (!Array.isArray(types) || !types.length) return "--";
     const names = {
-      quick: "Quick",
-      full: "Full + CV",
-      full_cv: "Full + CV",
-      deep: "Deep"
+      quick: "Quick Check",
+      full: "Profile Match",
+      full_cv: "Profile Match",
+      deep: "Application Strategy"
     };
     return types.map((type) => names[String(type).toLowerCase()] || type).join(", ");
   }
@@ -1294,6 +1294,10 @@
       await handleExtractJobFitProfile(state);
     });
 
+    setup.querySelector("[data-extract-cv-paste]")?.addEventListener("click", async () => {
+      await handleExtractJobFitProfile(state, { forcePaste: true });
+    });
+
     setup.querySelector("[data-continue-preferences]")?.addEventListener("click", async () => {
       state.cvFacts = collectJobFitProfileReview();
       state.jobPreferences = collectJobPreferences();
@@ -1390,7 +1394,7 @@
     return false;
   }
 
-  async function handleExtractJobFitProfile(state) {
+  async function handleExtractJobFitProfile(state, options = {}) {
     if (!state.token) {
       renderJobFitProfileStatus("Log in before extracting a job-fit profile.", true);
       return;
@@ -1400,7 +1404,8 @@
       renderJobFitProfileStatus("Please confirm you understand how your CV/profile text will be processed before continuing.", true);
       return;
     }
-    const file = document.getElementById("cvUploadFile")?.files?.[0] || null;
+    const file = options.forcePaste ? null : document.getElementById("cvUploadFile")?.files?.[0] || null;
+    const selectedFile = document.getElementById("cvUploadFile")?.files?.[0] || null;
     const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
     let filePayload = null;
     const requestId = startExtractionRequest(state);
@@ -1417,7 +1422,9 @@
         return;
       }
     } else if (String(cvText).trim().length < 80) {
-      renderJobFitProfileStatus("Upload a CV file or paste a redacted CV/profile summary first.", true);
+      if (selectedFile && isPdfUploadFile(selectedFile)) renderCvExtractionFallbackActions(true);
+      renderJobFitProfileStatus("Paste at least a short redacted CV/profile summary before extracting.", true);
+      focusCvPasteField();
       return;
     }
     if (filePayload) renderCvUploadStatus(`Extracting profile from ${file.name}...`);
@@ -1427,7 +1434,8 @@
     renderCvExtractionDebugPanel(extracted);
     if (!extracted?.ok) {
       const extractionMessage = cvExtractionErrorMessage(extracted, file);
-      renderCvExtractionFallbackActions(filePayload && extracted?.error === "CV_FILE_UNREADABLE");
+      const showPasteFallback = shouldShowCvPasteFallback(extracted, file);
+      renderCvExtractionFallbackActions(showPasteFallback);
       if (filePayload) {
         renderCvUploadStatus(
           extractionMessage,
@@ -1435,6 +1443,7 @@
         );
       }
       renderJobFitProfileStatus(extractionMessage, true);
+      if (showPasteFallback) focusCvPasteField();
       return;
     }
     state.cvFacts = cvFactsFromProfile(extracted.profile || {});
@@ -1447,7 +1456,11 @@
     renderJobFitProfileReview(state.cvFacts, extracted.warnings || extracted.quality?.warnings || [], {
       lowQuality: Boolean(extracted.profile_quality?.lowQuality || extracted.quality?.status === "low" || extracted.extraction_text_quality?.status === "partial")
     });
-    if (extracted.upload) renderCvUploadStatus(`Extraction successful: ${extracted.upload.filename || file?.name || "CV file"} processed.`, false);
+    if (extracted.upload) {
+      renderCvUploadStatus(`Extraction successful: ${extracted.upload.filename || file?.name || "CV file"} processed.`, false);
+    } else if (options.forcePaste && selectedFile) {
+      renderCvUploadStatus(`Using pasted CV text instead of ${selectedFile.name}. The failed PDF was not saved.`, false);
+    }
     const engineLabel = extracted.extraction_engine === "openai" ? "AI extraction" : "local extraction";
     const partialText = extracted.extraction_text_quality?.status === "partial";
     renderJobFitProfileStatus(extracted.upload
@@ -1543,18 +1556,22 @@
     const message = payload?.message || "Could not extract job-fit profile.";
     if (payload?.error === "CV_FILE_UNREADABLE" && file && isPdfUploadFile(file)) {
       const diagnostics = payload.extraction_diagnostics || {};
+      const fileErrorCode = String(payload.errorCode || payload.cv_file_error_code || payload.frontendErrorCode || "");
       const attempts = Array.isArray(diagnostics.parserAttempts) ? diagnostics.parserAttempts : [];
       const parserUnavailable = attempts.length > 0 && attempts.every((attempt) => /parser_unavailable|module|import|cannot find|not found/i.test(String(attempt.failureReason || "")) && !attempt.success);
       if (parserUnavailable) {
-        return "RoleCheck could not start the PDF text parser on this backend. Try pasting your CV text manually for now.";
+        return "RoleCheck could not start the PDF text parser on this backend. Paste your CV text below for the most reliable extraction.";
+      }
+      if (fileErrorCode === "pdf_text_fragmented" || fileErrorCode === "pdf_text_unreadable") {
+        return "This PDF could not be read clearly. Paste your CV text below for the most reliable extraction.";
       }
       if (diagnostics.failureReason === "too_little_readable_text") {
-        return "Couldn’t read enough text from this PDF. It may be scanned, image-based, or exported in a way that hides text. Paste CV text manually, upload a TXT version, or choose another file.";
+        return "This PDF could not be read clearly. Paste your CV text below for the most reliable extraction.";
       }
       if (diagnostics.failureReason === "binary_or_corrupt_text" || diagnostics.failureReason === "fragmented_text_noise") {
-        return "This PDF produced fragmented or corrupted text. Paste CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.";
+        return "This PDF could not be read clearly. Paste your CV text below for the most reliable extraction.";
       }
-      return "Couldn’t read this PDF clearly. Some CV PDFs use layouts or encoding that make text hard to extract. Paste CV text manually, upload a TXT version, try a simpler text-based PDF, or choose another file.";
+      return "This PDF could not be read clearly. Paste your CV text below for the most reliable extraction.";
     }
     if (payload?.error === "CV_TEXT_TOO_LONG") {
       return message;
@@ -1568,9 +1585,25 @@
     return message;
   }
 
+  function shouldShowCvPasteFallback(payload = {}, file = null) {
+    if (!file || !isPdfUploadFile(file)) return false;
+    if (payload?.fallback === "paste_cv_text") return true;
+    if (payload?.error === "CV_FILE_UNREADABLE") return true;
+    const code = String(payload?.errorCode || payload?.cv_file_error_code || payload?.frontendErrorCode || "");
+    return ["pdf_text_unreadable", "pdf_text_fragmented", "failed_fragmented", "failed_corrupt", "failed_unreadable"].includes(code);
+  }
+
+  function focusCvPasteField() {
+    const field = document.querySelector('[data-profile-field="cvText"]');
+    if (!field) return;
+    field.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => field.focus(), 250);
+  }
+
   function renderCvExtractionFallbackActions(show = false) {
-    const target = document.querySelector("[data-cv-fallback-actions]");
-    if (target) target.hidden = !show;
+    document.querySelectorAll("[data-cv-fallback-actions]").forEach((target) => {
+      target.hidden = !show;
+    });
   }
 
   function renderCvExtractionDebugPanel(payload = null) {
@@ -3063,9 +3096,9 @@
   function renderScanBreakdown(breakdown = {}) {
     return `
       <div class="stack-list">
-        <div><span>Quick</span><b>${Number(breakdown.quick || 0)}</b></div>
-        <div><span>Full + CV</span><b>${Number(breakdown.full_cv || 0)}</b></div>
-        <div><span>Deep</span><b>${Number(breakdown.deep || 0)}</b></div>
+        <div><span>Quick Check</span><b>${Number(breakdown.quick || 0)}</b></div>
+        <div><span>Profile Match</span><b>${Number(breakdown.full_cv || 0)}</b></div>
+        <div><span>Application Strategy</span><b>${Number(breakdown.deep || 0)}</b></div>
       </div>
     `;
   }
@@ -3086,7 +3119,7 @@
     const ready = saved && String(status.profile_completeness || "").toLowerCase() === "high";
     const title = ready ? "Your job-fit profile is ready" : saved ? "Improve your job-fit profile" : "Complete your job-fit profile";
     const body = ready
-      ? "RoleCheck can use your saved structured profile for Full + CV and Deep scans. Keep it current as your CV changes."
+      ? "RoleCheck can use your saved structured profile for Profile Match and Application Strategy scans. Keep it current as your CV changes."
       : "Add your CV details and job preferences so scans can compare roles against your real evidence and application goals.";
     const meta = ready || saved
       ? `${escapeHtml(status.label || "Profile saved")}${status.updated_at ? ` · Updated ${escapeHtml(formatDate(status.updated_at))}` : ""}`
@@ -3145,7 +3178,7 @@
 
   function renderCvFitAverage(value) {
     if (!Number.isFinite(Number(value))) {
-      return `<p class="dashboard-note">CV fit average will appear after Full + CV or Deep scans.</p>`;
+      return `<p class="dashboard-note">CV fit average will appear after Profile Match or Application Strategy scans.</p>`;
     }
     const score = Math.max(0, Math.min(100, Number(value)));
     return `
@@ -3202,10 +3235,10 @@
 
   function scanTypeLabel(scanType) {
     return {
-      quick: "Quick",
-      full: "Full + CV",
-      full_cv: "Full + CV",
-      deep: "Deep"
+      quick: "Quick Check",
+      full: "Profile Match",
+      full_cv: "Profile Match",
+      deep: "Application Strategy"
     }[String(scanType || "").toLowerCase()] || "Scan";
   }
 

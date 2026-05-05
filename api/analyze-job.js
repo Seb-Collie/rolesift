@@ -99,7 +99,7 @@ async function handleAnalyzeJob(req, res) {
         cached: true,
         credits_charged: 0,
         scan_result_id: cachedScan.id,
-        result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache"),
+        result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input),
         usage: usageSnapshot(allowance, input.scanType)
       });
       return;
@@ -367,7 +367,7 @@ function buildProviderPrompt(input) {
     scanType: promptInput.scanType,
     tierInstructions: scanTierInstructions(promptInput.scanType),
     outputRules: outputRulesForScan(promptInput.scanType),
-    graduateFitBreakdownRules: graduateFitBreakdownRules(),
+    graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
     jobDescription: promptInput.jobDescription,
     jobFitProfile: promptInput.jobFitProfile || null,
     cvText: promptInput.jobFitProfile ? "" : promptInput.cvText || "",
@@ -403,30 +403,33 @@ function trimForPrompt(value, maxChars) {
 function scanTierInstructions(scanType = "full") {
   if (scanType === "quick") {
     return [
-      "Quick scan purpose: fast triage only.",
-      "Keep output concise: verdict, /100 score, top 3 reasons, major red flags, basic score breakdown, and 2-3 recruiter questions.",
-      "Do not write long explanations, CV tailoring, cover-note strategy, or deep risk report sections.",
-      "Set Full/Deep-only arrays to empty arrays when not useful."
+      "Quick Check purpose: fast triage only.",
+      "Answer only: verdict, one-line summary, top 2 signals, biggest blocker, suggested next action, /100 score, and confidence.",
+      "Do not include graduateFitBreakdown, screening_risks, cv_emphasis, recruiter questions, CV tailoring, competitiveness analysis, or application_strategy.",
+      "Use visible job information only. Do not require or refer to saved CV/profile evidence."
     ];
   }
   if (scanType === "deep") {
     return [
-      "Deep scan purpose: premium application and risk report in one model call.",
-      "Include everything in Full + CV, then add detailed red-flag/risk assessment, application strategy, negotiation questions, effort-worthiness, decision summary, and what would change the recommendation.",
+      "Application Strategy purpose: premium application strategy and risk report in one model call.",
+      "Include everything in Profile Match, then add a strategic application_strategy object with label, title, summary, time investment, steps, and useful recruiter questions.",
       "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
       "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
+      "Include likely screening risks that could cause the candidate to be deprioritised, but frame them as risks rather than certain rejection.",
+      "Include CV emphasis points that tell the user what existing evidence to bring forward for this role. Do not generate a cover letter.",
       "Be detailed but compact. Prefer sharp bullets over paragraphs.",
       "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
       "Use the deepDive fields for premium detail. Do not duplicate the same point across multiple arrays."
     ];
   }
   return [
-    "Full + CV scan purpose: apply/not-apply decision using the user's structured CV/profile evidence.",
-    "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, CV positioning bullets, tailored application angle, 5 recruiter/interview questions, decision reasoning, and confidence.",
+    "Profile Match purpose: apply/not-apply decision using the user's structured CV/profile evidence.",
+    "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
     "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
     "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
+    "Include 2-4 likely screening risks and 3-5 CV emphasis points. Each must be specific to this profile and job.",
     "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
-    "Do not produce the full Deep risk report unless scanType is deep."
+    "Do not produce application_strategy or the full Deep risk report unless scanType is deep."
   ];
 }
 
@@ -457,19 +460,19 @@ function outputRulesForScan(scanType = "full") {
   if (normalizedScanType === "quick") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 3; flags max 3; positiveSignals max 2; missingInformation max 2; questionsToAsk max 3; howToImproveFit max 2."
+      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; howToImproveFit max 1; questionsToAsk must be empty."
     };
   }
   if (normalizedScanType === "deep") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 3; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
+      listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
       hardCap: "The complete JSON must fit comfortably under the output token limit. Prioritize specific useful bullets over exhaustive coverage."
     };
   }
   return {
     ...baseRules,
-    listLimits: "topReasons max 3; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each."
+    listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each."
   };
 }
 
@@ -880,6 +883,54 @@ function buildPlaceholderAnalysis(input, source) {
 
   const average = Math.round(Object.values(scores).reduce((sum, value) => sum + value, 0) / Object.values(scores).length);
   const overallVerdict = hasSuspiciousSignals ? "high_risk" : average >= 74 ? "apply" : average < 52 ? "skip" : "maybe";
+  const screeningRisks = input.scanType === "quick" ? [] : [
+    !hasCv ? {
+      risk: "Limited saved profile evidence",
+      why_it_matters: "The scan cannot compare specific CV facts with the role until a structured profile is available.",
+      severity: "medium",
+      evidence: { profile: "No structured profile visible", job: "Role requirements need profile comparison" }
+    } : null,
+    !hasSalary ? {
+      risk: "Salary is not visible",
+      why_it_matters: "Hidden salary can make it harder to judge whether the application effort is worthwhile.",
+      severity: "medium",
+      evidence: { profile: "", job: "No clear salary range detected" }
+    } : null,
+    hasSuspiciousSignals ? {
+      risk: "Application route needs verification",
+      why_it_matters: "Suspicious contact or payment signals should be resolved before sharing personal details.",
+      severity: "high",
+      evidence: { profile: "", job: "Risk indicators detected in listing text" }
+    } : null
+  ].filter(Boolean);
+  const cvEmphasis = input.scanType === "quick" ? [] : [
+    hasCv ? {
+      point: "Lead with the strongest matched profile evidence",
+      reason: "The role should be assessed against proof already present in your structured profile, not generic claims.",
+      source: "both"
+    } : {
+      point: "Complete your structured profile before relying on CV-specific guidance",
+      reason: "Profile-aware tailoring needs saved education, experience, skills, and preferences.",
+      source: "profile"
+    },
+    hasClearRole ? {
+      point: "Mirror the clearest responsibility language from the job",
+      reason: "The listing gives enough role scope to align your examples with likely first-90-day needs.",
+      source: "job"
+    } : null
+  ].filter(Boolean);
+  const applicationStrategy = input.scanType === "deep" ? {
+    strategy_label: hasSuspiciousSignals ? "clarify_first" : overallVerdict === "apply" ? "light_tailor" : overallVerdict === "skip" ? "deprioritise" : "clarify_first",
+    strategy_title: hasSuspiciousSignals ? "Verify the route before investing time" : overallVerdict === "apply" ? "Lightly tailor around matched evidence" : overallVerdict === "skip" ? "Deprioritise unless the blocker changes" : "Clarify the missing details first",
+    summary: hasSuspiciousSignals ? "Resolve the risk signals before sharing personal details or spending time on a tailored application." : "Use the scan as a strategy guide, then tailor only around evidence you can honestly support.",
+    recommended_time_investment: overallVerdict === "apply" ? "30-45 minutes if the role remains aligned." : "10-15 minutes to clarify first; invest more only if the answer improves.",
+    steps: [
+      "Check the missing salary, contract, seniority, or application-route details before tailoring heavily.",
+      "If applying, lead with evidence that maps directly to the most visible job requirements.",
+      "Stop if the employer cannot confirm salary, contract type, or official application route."
+    ],
+    recruiter_questions: unique(questionsToAsk).slice(0, 3)
+  } : null;
 
   return normalizeAnalysisResult({
     overallVerdict,
@@ -891,6 +942,8 @@ function buildPlaceholderAnalysis(input, source) {
     positiveSignals,
     missingInformation,
     questionsToAsk: unique(questionsToAsk).slice(0, input.scanType === "deep" ? 8 : 4),
+    screening_risks: screeningRisks,
+    cv_emphasis: cvEmphasis,
     cvFitNotes: {
       matchedSkills: [],
       missingSkills: [],
@@ -912,16 +965,24 @@ function buildPlaceholderAnalysis(input, source) {
       applicationStrategy: [
         "Clarify salary, contract type, and first-90-day expectations before tailoring a full application."
       ],
-    } : null
+    } : null,
+    application_strategy: applicationStrategy
   }, source, input);
 }
 
 function normalizeAnalysisResult(result, source, context = {}) {
   const safeResult = result && typeof result === "object" ? result : {};
+  const normalizedScanType = normalizeScanType(context.scanType || safeResult.scanType || safeResult.roleCheckMeta?.scanType || "full");
   const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
   const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
   const scamSafety = clampNumber(safeResult.scores?.scamRisk ?? (100 - clampNumber(safeResult.riskScore, 0, 100, 50)), 0, 100, 50);
+  const applicationStrategySource = safeResult.application_strategy || safeResult.applicationStrategyPlan || (
+    safeResult.applicationStrategy && typeof safeResult.applicationStrategy === "object" && !Array.isArray(safeResult.applicationStrategy)
+      ? safeResult.applicationStrategy
+      : null
+  );
   return {
+    scanType: normalizedScanType,
     fitScore: overallScore,
     riskScore: clampNumber(safeResult.riskScore ?? (100 - scamSafety), 0, 100, 50),
     decision: verdictToDecision(overallVerdict),
@@ -953,7 +1014,9 @@ function normalizeAnalysisResult(result, source, context = {}) {
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
     timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
-    graduateFitBreakdown: graduateFitBreakdownFromResult(safeResult, context),
+    graduateFitBreakdown: normalizedScanType === "quick" ? [] : graduateFitBreakdownFromResult(safeResult, context),
+    screeningRisks: normalizedScanType === "quick" ? [] : normalizeScreeningRisks(safeResult.screening_risks || safeResult.screeningRisks),
+    cvEmphasis: normalizedScanType === "quick" ? [] : normalizeCvEmphasis(safeResult.cv_emphasis || safeResult.cvEmphasis),
     positiveSignals: arrayOfText(safeResult.positiveSignals, 12),
     missingInformation: arrayOfText(safeResult.missingInformation, 12),
     questionsToAsk: arrayOfText(safeResult.questionsToAsk, 10),
@@ -976,7 +1039,8 @@ function normalizeAnalysisResult(result, source, context = {}) {
     companyConcerns: arrayOfText(safeResult.companyConcerns, 12),
     hiddenDangers: arrayOfText(safeResult.hiddenDangers, 12),
     likelyApplicationProcess: arrayOfText(safeResult.likelyApplicationProcess, 12),
-    applicationStrategy: arrayOfText(safeResult.applicationStrategy, 12),
+    applicationStrategy: arrayOfText(Array.isArray(safeResult.applicationStrategy) ? safeResult.applicationStrategy : safeResult.application_strategy?.steps, 12),
+    applicationStrategyPlan: normalizedScanType === "deep" ? normalizeApplicationStrategyPlan(applicationStrategySource) : null,
     tailoredOutreachMessage: cleanText(safeResult.tailoredOutreachMessage || ""),
     interviewPrep: arrayOfText(safeResult.interviewPrep, 12),
     finalRecommendation: cleanText(safeResult.finalRecommendation || ""),
@@ -992,6 +1056,83 @@ function normalizeShouldApply(value, fallbackDecision, fallbackConfidence) {
     reasoning: cleanText(source.reasoning || ""),
     confidence: oneOf(source.confidence, ["low", "medium", "high"], oneOf(fallbackConfidence, ["low", "medium", "high"], "low"))
   };
+}
+
+function normalizeScreeningRisks(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" ? item : {};
+      const risk = cleanText(source.risk || source.title || source.name || "");
+      const why = cleanText(source.why_it_matters || source.whyItMatters || source.summary || source.detail || "");
+      if (!risk && !why) return null;
+      return {
+        risk: risk || "Visible screening risk",
+        why_it_matters: why || "This may need checking before investing application time.",
+        severity: normalizeRiskSeverity(source.severity),
+        evidence: {
+          profile: cleanText(source.evidence?.profile || source.profileEvidence || ""),
+          job: cleanText(source.evidence?.job || source.jobEvidence || "")
+        }
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+function normalizeCvEmphasis(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" ? item : {};
+      const point = cleanText(source.point || source.title || source.name || "");
+      const reason = cleanText(source.reason || source.why || source.summary || source.detail || "");
+      if (!point && !reason) return null;
+      return {
+        point: point || reason,
+        reason,
+        source: oneOf(cleanText(source.source).toLowerCase(), ["profile", "job", "both"], "both")
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+function normalizeApplicationStrategyPlan(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const strategyLabel = oneOf(cleanText(value.strategy_label || value.strategyLabel).toLowerCase(), [
+    "quick_apply",
+    "light_tailor",
+    "tailor_heavily",
+    "clarify_first",
+    "deprioritise"
+  ], "clarify_first");
+  const steps = arrayOfText(value.steps, 5);
+  const recruiterQuestions = arrayOfText(value.recruiter_questions || value.recruiterQuestions, 3);
+  const summary = cleanText(value.summary || "");
+  if (!summary && !steps.length && !recruiterQuestions.length) return null;
+  return {
+    strategy_label: strategyLabel,
+    strategy_title: cleanText(value.strategy_title || value.strategyTitle || "") || strategyTitleFromLabel(strategyLabel),
+    summary,
+    recommended_time_investment: cleanText(value.recommended_time_investment || value.recommendedTimeInvestment || ""),
+    steps,
+    recruiter_questions: recruiterQuestions
+  };
+}
+
+function normalizeRiskSeverity(value) {
+  return oneOf(cleanText(value).toLowerCase(), ["low", "medium", "high"], "medium");
+}
+
+function strategyTitleFromLabel(value) {
+  return {
+    quick_apply: "Quick apply with light tailoring",
+    light_tailor: "Lightly tailor before applying",
+    tailor_heavily: "Tailor heavily if this is a priority role",
+    clarify_first: "Clarify key uncertainty first",
+    deprioritise: "Deprioritise unless the main blocker changes"
+  }[value] || "Clarify key uncertainty first";
 }
 
 function normalizeDeepDive(value) {
@@ -1670,6 +1811,24 @@ function analysisShape(scanType = "full") {
         confidence: "low | medium | high"
       }
     ],
+    screening_risks: [
+      {
+        risk: "Specific risk that could cause screening/deprioritisation",
+        why_it_matters: "Why this matters for this user's profile against this job. Do not imply certain rejection.",
+        severity: "low | medium | high",
+        evidence: {
+          profile: "Short saved-profile signal, if available",
+          job: "Short job-listing signal, if available"
+        }
+      }
+    ],
+    cv_emphasis: [
+      {
+        point: "Existing profile evidence to emphasise for this role",
+        reason: "Why it matters for this job requirement",
+        source: "profile | job | both"
+      }
+    ],
     positiveSignals: [],
     missingInformation: [],
     questionsToAsk: [],
@@ -1690,6 +1849,14 @@ function analysisShape(scanType = "full") {
       reasoning: "",
       confidence: "low | medium | high"
     },
+    application_strategy: {
+      strategy_label: "quick_apply | light_tailor | tailor_heavily | clarify_first | deprioritise",
+      strategy_title: "Short strategy title",
+      summary: "One concise strategy summary specific to this profile and job",
+      recommended_time_investment: "e.g. 10-15 minutes to clarify first; 45-60 minutes if promising",
+      steps: [],
+      recruiter_questions: []
+    },
     deepDive: {
       expectationAudit: [],
       careerValueRead: [],
@@ -1708,6 +1875,11 @@ function analysisShape(scanType = "full") {
   };
   const normalizedScanType = normalizeScanType(scanType);
   if (normalizedScanType === "quick") {
+    delete shape.graduateFitBreakdown;
+    delete shape.screening_risks;
+    delete shape.cv_emphasis;
+    delete shape.questionsToAsk;
+    delete shape.cvFitNotes;
     delete shape.cvEvidence;
     delete shape.missingRequirements;
     delete shape.transferableStrengths;
@@ -1715,8 +1887,10 @@ function analysisShape(scanType = "full") {
     delete shape.cvPositioningBullets;
     delete shape.applicationAngle;
     delete shape.shouldApply;
+    delete shape.application_strategy;
     delete shape.deepDive;
   } else if (normalizedScanType === "full") {
+    delete shape.application_strategy;
     delete shape.deepDive;
   }
   return shape;

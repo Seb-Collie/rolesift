@@ -1494,6 +1494,48 @@ footer a:hover {
   cursor: pointer;
 }
 
+.cv-paste-panel {
+  border: 1px solid #d8e2ef;
+  border-radius: var(--radius-md);
+  background: #fff;
+  padding: 16px;
+  margin: 12px 0 16px;
+  box-shadow: var(--shadow-soft);
+}
+
+.cv-paste-panel .input-label {
+  margin-top: 0;
+}
+
+.cv-paste-panel .input-label span {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.cv-paste-panel textarea {
+  min-height: 220px;
+}
+
+.cv-pdf-fallback {
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-md);
+  background: #fff7f7;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.cv-pdf-fallback h2 {
+  margin: 0 0 6px;
+  color: #991b1b;
+  font-size: 18px;
+}
+
+.cv-pdf-fallback p {
+  margin: 0;
+  color: #475569;
+}
+
 .consent-panel {
   margin: 16px 0;
   border: 1px solid #bfdbfe;

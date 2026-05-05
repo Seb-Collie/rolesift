@@ -328,10 +328,10 @@ function formatPlanName(plan) {
 
 function formatScanTypes(types) {
   const labels = {
-    quick: "Quick",
-    full: "Full + CV",
-    full_cv: "Full + CV",
-    deep: "Deep"
+    quick: "Quick Check",
+    full: "Profile Match",
+    full_cv: "Profile Match",
+    deep: "Application Strategy"
   };
   return Array.isArray(types) && types.length
     ? types.map((type) => labels[String(type).toLowerCase()] || type).join(", ")

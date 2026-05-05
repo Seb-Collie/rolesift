@@ -54,17 +54,17 @@
 
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
-        <p>Upload a CV or paste a redacted profile summary. We’ll extract factual CV details first; job search preferences come in the next step.</p>
+        <p>Paste CV text for best accuracy, or upload a CV file if it contains readable text. We’ll extract factual CV details first; job search preferences come in the next step.</p>
         <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleCheck. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
           <strong>Choose a CV file or paste text below</strong>
-          <small>PDF, DOCX, or TXT. Max 5MB. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
+          <small>Paste CV text for best accuracy. PDF upload is best-effort where the file contains readable text; TXT files usually extract more reliably than designed PDFs. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
         </div>
         <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
           <div class="cv-upload-copy">
             <h2 id="cvUploadHeading">Upload CV</h2>
-            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. Text-based PDFs work best. If a PDF cannot be read clearly, upload TXT or paste the CV text.</p>
+            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. TXT files usually extract more reliably than designed PDFs. PDF upload is supported where the file contains readable text, but some designed or encoded PDFs may not extract cleanly.</p>
             <p class="dashboard-note">Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
           </div>
           <div class="cv-upload-actions">
@@ -73,13 +73,21 @@
             <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
           </div>
           <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected. You can paste text instead.</p>
-          <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
-            <button class="button secondary" type="button" data-retry-cv-paste>Paste CV text manually</button>
-            <button class="button secondary" type="button" data-trigger-cv-file>Upload TXT / choose another file</button>
-            <button class="button secondary light" type="button" data-trigger-cv-file>Try a simpler PDF</button>
-          </div>
         </section>
-        <textarea data-profile-field="cvText" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
+        <section class="cv-paste-panel" aria-labelledby="cvPasteHeading">
+          <div class="cv-pdf-fallback" data-cv-fallback-actions hidden>
+            <h2>This PDF could not be read clearly</h2>
+            <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
+          </div>
+          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy</span>
+            <textarea data-profile-field="cvText" rows="8" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
+          </label>
+          <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
+            <button class="button primary" type="button" data-extract-cv-paste>Extract from pasted text</button>
+            <button class="button secondary" type="button" data-trigger-cv-file>Choose another file</button>
+          </div>
+          <p class="dashboard-note">TXT files usually extract more reliably than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</p>
+        </section>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
           <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
           <p>To extract your CV details, RoleCheck will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleCheck does not store the original CV/profile text after extraction.</p>

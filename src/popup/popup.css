@@ -204,9 +204,29 @@ button:focus-visible {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 10px;
   text-align: left;
   animation: popup-fade-up .24s ease both;
   position: relative;
+}
+
+.actions button > span {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.actions strong {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.actions em {
+  color: #7b8799;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .actions button:nth-child(2) {
@@ -229,6 +249,10 @@ button:focus-visible {
 }
 
 .actions .primary small {
+  color: #cbd5e1;
+}
+
+.actions .primary em {
   color: #cbd5e1;
 }
 

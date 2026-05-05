@@ -15,9 +15,9 @@ Assess:
 8. Missing information
 9. Questions the applicant should ask before applying or interviewing
 10. Tier-specific value:
-   - Quick: fast triage only.
-   - Full + CV: CV evidence, missing requirements, positioning, and prioritisation reasoning.
-   - Deep: premium red-flag report, application strategy, negotiation questions, effort-worthiness, and what would change the recommendation.
+   - Quick Check: fast triage only.
+   - Profile Match: CV evidence, missing requirements, positioning, and prioritisation reasoning.
+   - Application Strategy: premium red-flag report, application strategy, negotiation questions, effort-worthiness, and what would change the recommendation.
 
 Rules:
 - Return strict JSON only.
@@ -30,8 +30,11 @@ Rules:
 - Reward clear salary, clear contract type, realistic responsibilities, transparent company identity, skill alignment, flexibility, and career progression.
 - For "deep" scans, provide more specific and actionable reasoning than a quick verdict. Include concrete questions, application strategy, salary/negotiation logic, and why the role may or may not be worth the applicant's time.
 - For "quick" scans, keep the output concise and avoid deep CV tailoring.
-- For "full" scans, make CV fit and application positioning visibly more useful than quick scan.
-- For "deep" scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
+- For "full" / Profile Match scans, make CV fit and application positioning visibly more useful than Quick Check.
+- For "deep" / Application Strategy scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
+- For "quick" scans, do not include screening_risks, cv_emphasis, graduateFitBreakdown, recruiter questions, or application_strategy.
+- For "full" scans, include likely screening risks and CV/application emphasis. Do not include application_strategy.
+- For "deep" scans, include likely screening risks, CV/application emphasis, and a practical application_strategy object.
 - Keep token use commercially realistic for a single model call; do not mention internal backend cost or profitability in the user-facing result.
 - For Graduate Fit Breakdown, do not define the factor. Compare the applicant profile against the job listing for that factor.
 - Each Graduate Fit Breakdown summary must mention profile-side evidence and job-side evidence where available.
@@ -89,6 +92,21 @@ Return this exact JSON structure:
       "confidence": "low | medium | high"
     }
   ],
+  "screening_risks": [
+    {
+      "risk": "specific screening risk",
+      "why_it_matters": "specific reason based on the saved profile and job listing",
+      "severity": "low | medium | high",
+      "evidence": { "profile": "", "job": "" }
+    }
+  ],
+  "cv_emphasis": [
+    {
+      "point": "existing profile evidence to emphasise",
+      "reason": "why it matters for this role",
+      "source": "profile | job | both"
+    }
+  ],
   "cvEvidence": [],
   "missingRequirements": [],
   "transferableStrengths": [],
@@ -99,6 +117,14 @@ Return this exact JSON structure:
     "decision": "High Potential | Needs Review | Low Potential",
     "reasoning": "",
     "confidence": "low | medium | high"
+  },
+  "application_strategy": {
+    "strategy_label": "quick_apply | light_tailor | tailor_heavily | clarify_first | deprioritise",
+    "strategy_title": "",
+    "summary": "",
+    "recommended_time_investment": "",
+    "steps": [],
+    "recruiter_questions": []
   },
   "deepDive": {
     "expectationAudit": [],
