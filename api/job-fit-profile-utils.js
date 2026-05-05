@@ -83,7 +83,8 @@ function sanitizeJobFitProfile(input = {}) {
     seniority_level: oneOf(raw.seniority_level, ["student", "recent_graduate", "entry_level", "experienced", "unknown"], "unknown"),
     profile_completeness: oneOf(raw.profile_completeness, ["low", "medium", "high"], "medium"),
     missing_context: cleanProfileArray(raw.missing_context),
-    extraction_warnings: cleanProfileArray(raw.extraction_warnings)
+    extraction_warnings: cleanProfileArray(raw.extraction_warnings),
+    unsupported_fields_removed: cleanProfileArray(raw.unsupported_fields_removed)
   };
   assertProfileSize(profile);
   return profile;
@@ -122,7 +123,8 @@ function profileSummaryForPrompt(profile = {}) {
     seniority_level: safe.seniority_level,
     profile_completeness: safe.profile_completeness,
     missing_context: safe.missing_context,
-    extraction_warnings: safe.extraction_warnings
+    extraction_warnings: safe.extraction_warnings,
+    unsupported_fields_removed: safe.unsupported_fields_removed
   };
 }
 
@@ -502,6 +504,9 @@ function assessJobFitProfileQuality(profile = {}, context = {}) {
   if (singleLetterJunk.length && (profile.skills || []).length + (profile.tools_platforms || []).length <= singleLetterJunk.length) {
     warnings.push("Skills/tools extraction looked too weak. Please review these fields or paste the CV text manually.");
   }
+  if (Array.isArray(profile.unsupported_fields_removed) && profile.unsupported_fields_removed.length) {
+    warnings.push("Some fields were left blank or removed because they were not clearly supported by the CV text. You can add them manually if accurate.");
+  }
   if (Number(context.extractedTextLength || 0) > 1000 && fieldsPopulatedCount + arraysPopulatedCount < 3) {
     warnings.push("We extracted very little useful information from this CV. You can still edit the profile below, but a simpler PDF/TXT file or pasted CV text may work better.");
   }
@@ -517,6 +522,112 @@ function assessJobFitProfileQuality(profile = {}, context = {}) {
   };
 }
 
+function normaliseForEvidenceCheck(text = "") {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/\bmaster'?s\b/g, "msc master")
+    .replace(/\bbachelor'?s\b/g, "bsc bachelor")
+    .replace(/[^a-z0-9+.#]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function fieldAppearsSupported(value = "", sourceText = "", options = {}) {
+  const cleanValue = normaliseForEvidenceCheck(value);
+  const cleanSource = normaliseForEvidenceCheck(sourceText);
+  if (!cleanValue) return false;
+  if (!cleanSource) return false;
+  if (cleanSource.includes(cleanValue)) return true;
+
+  const tokens = evidenceTokens(cleanValue, options);
+  if (!tokens.length) return false;
+  const matches = tokens.filter((token) => new RegExp(`\\b${escapeRegExp(token)}\\b`, "i").test(cleanSource));
+  const minRatio = Number(options.minRatio || 1);
+  return matches.length >= Math.ceil(tokens.length * minRatio);
+}
+
+function sanitiseUnsupportedProfileFields(profile = {}, sourceText = "") {
+  const safe = sanitizeJobFitProfile(profile);
+  const removed = cleanProfileArray(safe.unsupported_fields_removed);
+  const warnings = cleanProfileArray(safe.extraction_warnings);
+
+  if (safe.degree_subject && !fieldAppearsSupported(safe.degree_subject, sourceText, { ignoreDegreeWords: true })) {
+    removed.push(`degree_subject: ${safe.degree_subject}`);
+    safe.degree_subject = "";
+  }
+
+  if (safe.graduation_year && !fieldAppearsSupported(safe.graduation_year, sourceText)) {
+    removed.push(`graduation_year: ${safe.graduation_year}`);
+    safe.graduation_year = "";
+  }
+
+  if (safe.education_level && !educationLevelAppearsSupported(safe.education_level, sourceText)) {
+    removed.push(`education_level: ${safe.education_level}`);
+    safe.education_level = "";
+  }
+
+  safe.certifications = filterSupportedArrayField(safe.certifications, sourceText, "certifications", removed);
+  safe.target_locations = filterSupportedArrayField(safe.target_locations, sourceText, "target_locations", removed, { minRatio: 0.75 });
+
+  if (safe.work_authorisation_summary && !workAuthorisationAppearsSupported(safe.work_authorisation_summary, sourceText)) {
+    removed.push("work_authorisation_summary");
+    safe.work_authorisation_summary = "";
+  }
+
+  if (removed.length) {
+    warnings.push("Some fields were left blank or removed because they were not clearly supported by the CV text. You can add them manually if accurate.");
+  }
+
+  safe.unsupported_fields_removed = cleanProfileArray(removed);
+  safe.extraction_warnings = cleanProfileArray(warnings);
+  safe.profile_completeness = profileCompleteness(safe);
+  return safe;
+}
+
+function evidenceTokens(cleanValue = "", options = {}) {
+  const ignored = new Set([
+    "a", "an", "and", "as", "at", "by", "for", "from", "in", "into", "of", "on", "or", "the", "to", "with",
+    ...(options.ignoreDegreeWords ? [
+      "ba", "bsc", "beng", "llb", "ma", "msc", "mba", "phd", "bachelor", "master", "degree",
+      "undergraduate", "postgraduate", "science", "arts", "honours", "hons"
+    ] : [])
+  ]);
+  return Array.from(new Set(String(cleanValue || "")
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2 && !ignored.has(token))));
+}
+
+function educationLevelAppearsSupported(value = "", sourceText = "") {
+  const cleanValue = normaliseForEvidenceCheck(value);
+  const source = normaliseForEvidenceCheck(sourceText);
+  if (!cleanValue) return false;
+  if (/\b(doctorate|phd)\b/.test(cleanValue)) return /\b(phd|doctorate)\b/.test(source);
+  if (/\b(master|masters|msc|ma|mba|postgraduate)\b/.test(cleanValue)) return /\b(msc|ma|mba|master|masters|postgraduate)\b/.test(source);
+  if (/\b(undergraduate|bachelor|bsc|ba|beng|llb)\b/.test(cleanValue)) return /\b(bsc|ba|beng|llb|bachelor|undergraduate)\b/.test(source);
+  if (/\b(school|college|a level|sixth form)\b/.test(cleanValue)) return /\b(a level|college|school|sixth form)\b/.test(source);
+  return fieldAppearsSupported(value, sourceText, { minRatio: 0.75 });
+}
+
+function workAuthorisationAppearsSupported(value = "", sourceText = "") {
+  if (!value) return false;
+  const source = normaliseForEvidenceCheck(sourceText);
+  return /\b(right to work|visa|sponsor|sponsorship|citizen|eligible to work|authorisation|authorization)\b/.test(source) &&
+    fieldAppearsSupported(value, sourceText, { minRatio: 0.5 });
+}
+
+function filterSupportedArrayField(values = [], sourceText = "", label = "field", removed = [], options = {}) {
+  const supported = [];
+  for (const value of values || []) {
+    if (fieldAppearsSupported(value, sourceText, options)) {
+      supported.push(value);
+    } else {
+      removed.push(`${label}: ${value}`);
+    }
+  }
+  return cleanProfileArray(supported);
+}
+
 function oneOf(value, allowed, fallback) {
   const cleanValue = String(value || "").trim();
   return allowed.includes(cleanValue) ? cleanValue : fallback;
@@ -528,7 +639,10 @@ module.exports = {
   assertNoRawCvFields,
   cleanProfileArray,
   extractJobFitProfile,
+  fieldAppearsSupported,
+  normaliseForEvidenceCheck,
   profileCompleteness,
   profileSummaryForPrompt,
+  sanitiseUnsupportedProfileFields,
   sanitizeJobFitProfile
 };

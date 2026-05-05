@@ -1278,7 +1278,7 @@ footer a:hover {
 
 .setup-progress {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 12px;
   margin-bottom: 18px;
 }
@@ -1322,6 +1322,54 @@ footer a:hover {
 .setup-card p {
   color: var(--muted);
   line-height: 1.55;
+}
+
+.setup-complete-card {
+  display: grid;
+  gap: 16px;
+}
+
+.status-pill {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 12px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.status-pill.success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.feature-grid article {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  padding: 14px;
+}
+
+.feature-grid strong {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--ink);
+}
+
+.feature-grid p {
+  margin: 0;
+  font-size: 13px;
 }
 
 .setup-grid {
@@ -2513,9 +2561,14 @@ footer a:hover {
 
   .pricing-grid,
   .setup-progress,
+  .feature-grid,
   .metric-grid,
   .scan-type-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .feature-grid {
+    grid-template-columns: 1fr;
   }
 
   .scan-type-grid {

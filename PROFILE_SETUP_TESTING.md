@@ -67,15 +67,19 @@ The MVP flow should not store:
 14. Edit extracted profile fields before saving.
 15. Try saving without storage consent; confirm it is blocked.
 16. Tick storage consent and save; confirm only structured profile fields are saved.
-17. Run a Full + CV scan and confirm the extension/site uses `job_fit_profile`, not raw `cv_text`.
-18. Use Settings to delete the saved job-fit profile.
-19. Confirm admin validation views do not show raw CV text.
-20. With profile AI env vars configured, confirm the extraction response includes `extraction_engine: "openai"`.
-21. Temporarily disable profile AI in a local environment and confirm the route falls back safely to `extraction_engine: "local"` without storing raw CV text.
+17. Confirm the wizard moves to “Profile setup complete” and shows extension setup, dashboard, scan, and edit-profile actions.
+18. Run a Full + CV scan and confirm the extension/site uses `job_fit_profile`, not raw `cv_text`.
+19. Run Full + CV without a saved structured profile; confirm it says to complete the profile first.
+20. Use Settings to delete the saved job-fit profile.
+21. Confirm admin validation views do not show raw CV text.
+22. With profile AI env vars configured, confirm the extraction response includes `extraction_engine: "openai"`.
+23. Temporarily disable profile AI in a local environment and confirm the route falls back safely to `extraction_engine: "local"` without storing raw CV text.
 
 ## Extraction Quality Checks
 
 - Degree / subject should be an actual degree or subject line, not the candidate name.
+- Exact education, dates, certifications, locations, and work-authorisation fields should be evidence-based. Unsupported exact fields, such as a degree subject not present in the extracted text, should be blanked and listed in `unsupported_fields_removed`.
+- A CV that does not explicitly say `BSc Economics` must not save `BSc Economics`; the user can add missing education manually on the review screen if it is accurate.
 - Skills and tools should be meaningful values, not single-letter junk such as only `r`.
 - Experience, project, commercial, and leadership fields should contain short evidence lines where the CV includes them.
 - If RoleCheck extracts very little useful information, the review screen should warn the user and suggest uploading a simpler PDF/TXT file or pasting CV text manually.

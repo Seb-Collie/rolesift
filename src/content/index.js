@@ -581,6 +581,7 @@
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
+    if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleCheck profile before using Full + CV or Deep scans.";
     if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleCheck result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
     if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/CV or use Full + CV instead of Deep.";
     if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";

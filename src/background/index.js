@@ -499,10 +499,26 @@ function analysisFailureResponse(error, credits, cost) {
     ok: false,
     code: error.code || "ANALYSIS_API_FAILED",
     error: error.message || "Analysis failed.",
+    errorCategory: details.error_category || details.category || "",
+    providerStatus: details.providerStatus || null,
+    providerErrorType: details.providerErrorType || "",
+    helpText: analysisHelpText(error.code || details.error, details.error_category || details.category),
     loggedOut: error.statusCode === 401,
     credits,
     cost
   };
+}
+
+function analysisHelpText(code = "", category = "") {
+  const cleanCode = String(code || "");
+  const cleanCategory = String(category || "");
+  if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleCheck setup, save your structured job-fit profile, then run Full + CV again.";
+  if (cleanCategory === "payload_too_large") return "Use Quick scan, select only the job advert text, or paste a shorter job description.";
+  if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
+  if (cleanCategory === "authentication/config" || cleanCategory === "model_unavailable") return "This is a RoleCheck backend configuration issue, not your login or profile.";
+  if (cleanCategory === "invalid_request") return "Refresh the page or scan selected job text instead of the full page.";
+  if (cleanCategory === "safety_rejection") return "Try selecting only the job advert text and avoid unrelated page content.";
+  return "";
 }
 
 async function getProfile() {

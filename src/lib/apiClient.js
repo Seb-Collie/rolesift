@@ -185,6 +185,16 @@
     if (data?.error === "DEEP_SCAN_LIMIT_REACHED" || data?.error === "PRO_DEEP_LIMIT_REACHED") return data.message || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
     if (data?.error === "NO_JOB_TEXT") return data.message || "No usable job text was found for this scan.";
+    if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Full + CV or Deep scans.";
+    const category = String(data?.error_category || data?.category || "").toLowerCase();
+    if (category === "profile_required") return "Complete your profile before using Full + CV or Deep scans.";
+    if (category === "payload_too_large") return "This job page is too long to analyse. Try Quick scan or paste the job description manually.";
+    if (category === "rate_limit") return "AI analysis is temporarily busy. Try again shortly.";
+    if (category === "authentication/config") return "RoleCheck analysis is temporarily unavailable. Please try again later.";
+    if (category === "model_unavailable") return "RoleCheck analysis is temporarily unavailable. Please try again later.";
+    if (category === "timeout") return "The scan took too long. Try a shorter job description or CV.";
+    if (category === "safety_rejection") return "We could not analyse this job page safely. Try selected text from the job advert instead.";
+    if (category === "invalid_request") return "We could not analyse this job page. Try refreshing or using Quick scan.";
     if (String(data?.error || "").startsWith("OPENAI_")) return data.message || "AI analysis failed. Try again shortly.";
     if (status === 401) return "Log in to RoleCheck before running backend scans.";
     return data?.message || data?.error || `Analysis API failed with ${status}`;

@@ -1220,7 +1220,7 @@
 
     const state = {
       step: 1,
-      total: 4,
+      total: 5,
       saved: false,
       token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
       data: {}
@@ -1325,6 +1325,11 @@
       if (fileField) fileField.value = "";
       renderCvUploadState(null);
       renderJobFitProfileStatus("Pasted/uploaded CV input discarded from this browser. Saved structured profile remains available if you saved it.");
+    });
+
+    setup.querySelector("[data-edit-job-fit-profile]")?.addEventListener("click", () => {
+      state.step = 2;
+      renderSetupStep(state);
     });
   }
 
@@ -1491,9 +1496,19 @@
       return;
     }
     const profileJson = collectJobFitProfileReview();
+    const saveButton = document.querySelector("[data-save-job-fit-profile]");
+    const originalButtonText = saveButton?.textContent || "";
+    if (saveButton) {
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving profile...";
+    }
     renderJobFitProfileStatus("Saving structured job-fit profile...");
     const saved = await saveJobFitProfile(state.token, profileJson);
     if (!saved?.ok) {
+      if (saveButton) {
+        saveButton.disabled = false;
+        saveButton.textContent = originalButtonText || "Save extracted profile";
+      }
       renderJobFitProfileStatus(saved?.message || "Could not save job-fit profile.", true);
       return;
     }
@@ -1508,7 +1523,14 @@
     clearSelectedCvFile();
     renderCvUploadState(null);
     renderJobFitProfileReview(state.jobFitProfile, [], { saved: true });
+    if (saveButton) {
+      saveButton.disabled = false;
+      saveButton.textContent = originalButtonText || "Save extracted profile";
+    }
     renderJobFitProfileStatus("Structured job-fit profile saved. RoleCheck keeps the reviewed profile for future scans, not your original CV text.");
+    renderSetupStatus("Profile setup complete. Your structured profile is saved.", false);
+    state.step = state.total;
+    renderSetupStep(state);
   }
 
   function renderJobFitProfileReview(profile = {}, warnings = [], options = {}) {

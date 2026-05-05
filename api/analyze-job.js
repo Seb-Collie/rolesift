@@ -139,7 +139,8 @@ async function handleAnalyzeJob(req, res) {
     const payload = {
       ok: false,
       error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED"),
-      message: safeErrorMessage(error, status)
+      message: safeErrorMessage(error, status),
+      error_category: error.category || analysisErrorCategory(error.code, status, error.providerErrorType)
     };
     if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
     if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
@@ -270,6 +271,9 @@ async function callOpenAIForAnalysis(input) {
     const text = extractResponseText(data);
     const parsed = parseModelJson(text);
     return normalizeAnalysisResult(parsed, "openai");
+  } catch (error) {
+    logOpenAIAnalysisFailure(input, error);
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
@@ -296,7 +300,7 @@ async function sendOpenAIRequest(input, signal) {
         }
       ]
     };
-    const reasoning = reasoningConfigForModel(model, input.scanType);
+    const reasoning = explicitReasoningConfigForModel(model, input.scanType);
     if (reasoning) requestBody.reasoning = reasoning;
 
     return await fetch("https://api.openai.com/v1/responses", {
@@ -325,7 +329,13 @@ async function openAIHttpError(response) {
     ""
   );
   const code = classifyOpenAIStatus(response.status, providerErrorType);
-  return createOpenAIError(code, openAIStatusMessage(code, response.status), response.status, providerErrorType);
+  const requestId = sanitizeProviderErrorType(
+    response.headers?.get?.("x-request-id") ||
+    response.headers?.get?.("openai-request-id") ||
+    data?.request_id ||
+    ""
+  );
+  return createOpenAIError(code, openAIStatusMessage(code, response.status), response.status, providerErrorType, requestId);
 }
 
 async function readOpenAIJson(response) {
@@ -481,7 +491,7 @@ function verbosityForScan(scanType = "full") {
   return "low";
 }
 
-function reasoningConfigForModel(model, scanType = "full") {
+function explicitReasoningConfigForModel(model, scanType = "full") {
   const cleanModel = String(model || "").toLowerCase();
   const supportsReasoningConfig = /^(gpt-5|o[0-9]|o\d|o-series)/.test(cleanModel);
   if (!supportsReasoningConfig) return null;
@@ -498,15 +508,12 @@ function reasoningEffortForModel(model, scanType = "full") {
   const configured = normalizeReasoningEffort(
     process.env[scanEnvKey] || process.env.OPENAI_REASONING_EFFORT || ""
   );
-  if (configured) return configured;
-  if (String(model || "").startsWith("gpt-5.1")) return "none";
-  if (String(model || "").startsWith("gpt-5")) return "minimal";
-  return "low";
+  return configured || "";
 }
 
 function normalizeReasoningEffort(value) {
   const cleanValue = String(value || "").trim().toLowerCase();
-  if (["none", "minimal", "low", "medium", "high", "xhigh"].includes(cleanValue)) return cleanValue;
+  if (["minimal", "low", "medium", "high"].includes(cleanValue)) return cleanValue;
   return "";
 }
 
@@ -579,6 +586,13 @@ function validateAnalysisPayload(payload) {
     const error = new Error("Please confirm you understand how your CV/profile information will be processed before continuing.");
     error.statusCode = 400;
     error.code = "CV_PROCESSING_CONSENT_REQUIRED";
+    throw error;
+  }
+
+  if (scanType !== "quick" && !jobFitProfile && !cvText) {
+    const error = new Error("Complete your profile before using Full + CV or Deep scans.");
+    error.statusCode = 400;
+    error.code = "PROFILE_REQUIRED";
     throw error;
   }
 
@@ -1342,16 +1356,19 @@ function sendJson(res, statusCode, payload) {
 
 function safeErrorMessage(error, status) {
   if (SAFE_SERVER_ERROR_CODES.has(error.code)) return error.message;
+  if (status === 413) return "This job page is too long to analyse. Try Quick scan or paste a shorter job description manually.";
   if (status >= 500) return "Analysis service error.";
   return error.message;
 }
 
-function createOpenAIError(code, message, providerStatus, providerErrorType) {
+function createOpenAIError(code, message, providerStatus, providerErrorType, providerRequestId) {
   const error = new Error(message);
   error.statusCode = 502;
   error.code = code;
+  error.category = analysisErrorCategory(code, 502, providerErrorType);
   if (Number.isInteger(providerStatus)) error.providerStatus = providerStatus;
   if (providerErrorType) error.providerErrorType = providerErrorType;
+  if (providerRequestId) error.providerRequestId = providerRequestId;
   return error;
 }
 
@@ -1369,7 +1386,7 @@ function openAIStatusMessage(code, status) {
     OPENAI_AUTH_FAILED: "OpenAI rejected the server credentials or model access. Check OPENAI_API_KEY server-side.",
     OPENAI_MODEL_NOT_FOUND: "OpenAI could not find or access the configured OPENAI_MODEL.",
     OPENAI_RATE_LIMITED: "OpenAI rate-limited the backend request. Try again shortly.",
-    OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request.",
+    OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request. Check the configured model and scan request settings.",
     OPENAI_PROVIDER_UNAVAILABLE: "OpenAI returned a temporary provider error.",
     OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response.",
     OPENAI_OUTPUT_TRUNCATED: "OpenAI reached the scan output limit before returning complete RoleCheck JSON."
@@ -1378,6 +1395,38 @@ function openAIStatusMessage(code, status) {
 
 function timeoutUserMessage() {
   return "The scan took too long. Please try again with a shorter job description or CV.";
+}
+
+function analysisErrorCategory(code = "", status = 500, providerErrorType = "") {
+  const cleanCode = String(code || "");
+  const cleanProviderType = String(providerErrorType || "").toLowerCase();
+  if (cleanCode === "PROFILE_REQUIRED") return "profile_required";
+  if (status === 413 || cleanCode === "OPENAI_OUTPUT_TRUNCATED" || /context|length|max.*token|too_large|payload/.test(cleanProviderType)) return "payload_too_large";
+  if (cleanCode === "AI_BACKEND_NOT_CONFIGURED" || cleanCode === "OPENAI_AUTH_FAILED") return "authentication/config";
+  if (cleanCode === "OPENAI_RATE_LIMITED") return "rate_limit";
+  if (cleanCode === "OPENAI_MODEL_NOT_FOUND") return "model_unavailable";
+  if (cleanCode === "OPENAI_TIMEOUT") return "timeout";
+  if (/content|safety|policy|moderation|blocked/.test(cleanProviderType)) return "safety_rejection";
+  if (cleanCode === "OPENAI_REQUEST_REJECTED" || (status >= 400 && status < 500)) return "invalid_request";
+  if (cleanCode.startsWith("OPENAI_")) return "unknown";
+  return status >= 500 ? "unknown" : "invalid_request";
+}
+
+function logOpenAIAnalysisFailure(input = {}, error = {}) {
+  if (!String(error?.code || "").startsWith("OPENAI_") && error?.code !== "AI_BACKEND_NOT_CONFIGURED") return;
+  const diagnostic = {
+    scanType: normalizeScanType(input.scanType),
+    jobTextLength: String(input.jobDescription || "").length,
+    cvTextLength: String(input.cvText || "").length,
+    profilePresent: Boolean(input.jobFitProfile),
+    model: openAIModelForScan(input.scanType),
+    providerStatus: Number.isInteger(error.providerStatus) ? error.providerStatus : null,
+    providerErrorType: error.providerErrorType || "",
+    errorCode: error.code || "",
+    errorCategory: error.category || analysisErrorCategory(error.code, error.statusCode, error.providerErrorType),
+    providerRequestId: error.providerRequestId || ""
+  };
+  console.warn("RoleCheck OpenAI analysis failed", diagnostic);
 }
 
 function sanitizeProviderErrorType(value) {

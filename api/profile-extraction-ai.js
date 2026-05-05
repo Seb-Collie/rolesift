@@ -3,6 +3,7 @@ const {
   assessJobFitProfileQuality,
   cleanProfileArray,
   profileCompleteness,
+  sanitiseUnsupportedProfileFields,
   sanitizeJobFitProfile
 } = require("./job-fit-profile-utils");
 
@@ -134,10 +135,15 @@ function buildProfileExtractionPrompt(cvText) {
     ],
     extractionRules: [
       "Extract only information explicitly supported by the CV/profile text.",
+      "Only extract fields that are directly evidenced in the submitted text. Do not use account data, file names, previous conversations, or common student-profile assumptions.",
+      "Never infer exact degrees, degree subjects, institutions, employers, job titles, certifications, dates, locations, or work authorisation unless directly supported by the text.",
+      "If the text says MSc Management, return MSc Management. Do not add BSc Economics unless the submitted text explicitly says BSc Economics.",
+      "If education details are missing or ambiguous, leave the field empty or unknown and add the missing item to missing_context.",
       "Never put the candidate's name into degree_subject.",
       "Never put a candidate name into skills, tools_platforms, target_roles, target_industries, or target_locations.",
       "Never invent missing degrees, roles, skills, locations, employers, work authorisation, or certifications.",
       "Use empty strings, empty arrays, or 'unknown' where information is not available.",
+      "Preserve uncertainty: if something is implied but not explicit, put it in missing_context or extraction_warnings rather than as a confirmed profile field.",
       "Keep skills as useful skill phrases, not individual letters.",
       "Keep tools_platforms as software/tools/platforms only.",
       "Put universities/degrees into education fields.",
@@ -269,9 +275,10 @@ function sanitizeProfileExtraction(parsed, cvText) {
     profile.degree_subject = "";
     warnings.push("Degree/subject looked like the candidate name and was left blank. Please add the actual degree subject if relevant.");
   }
-  profile.profile_completeness = profileCompleteness(profile);
   profile.extraction_warnings = cleanProfileArray(warnings);
-  return profile;
+  const evidenceChecked = sanitiseUnsupportedProfileFields(profile, cvText);
+  evidenceChecked.profile_completeness = profileCompleteness(evidenceChecked);
+  return evidenceChecked;
 }
 
 function candidateNameHint(text = "") {

@@ -24,6 +24,7 @@
         <span data-step-indicator="2">2 <small>Insert CV</small></span>
         <span data-step-indicator="3">3 <small>Job Prefs</small></span>
         <span data-step-indicator="4">4 <small>Review</small></span>
+        <span data-step-indicator="5">5 <small>Complete</small></span>
       </div>
 
       <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile preferences...</p>
@@ -227,6 +228,28 @@
           <button class="button secondary" type="button" data-setup-back>Back</button>
           <button class="button secondary" type="button" data-setup-save>Save profile</button>
           <a class="button primary" href="download-extension.html">Extension setup</a>
+        </div>
+      </section>
+
+      <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
+        <span class="status-pill success">Profile ready</span>
+        <h1>Profile setup complete</h1>
+        <p>Your structured job-fit profile has been saved. RoleCheck can now compare jobs against your education, experience, skills, and target roles.</p>
+        <div class="feature-grid compact-grid">
+          <article>
+            <strong>Next: set up the Chrome extension</strong>
+            <p>Install the private-test extension, log in to RoleCheck, open a job page, then choose Quick, Full + CV, or Deep scan.</p>
+          </article>
+          <article>
+            <strong>What gets used in scans</strong>
+            <p>Full + CV and Deep scans use your saved structured job-fit profile, not the original CV text or uploaded file.</p>
+          </article>
+        </div>
+        <div class="setup-actions">
+          <a class="button primary" href="download-extension.html">Set up Chrome extension</a>
+          <a class="button secondary" href="dashboard.html">Go to dashboard</a>
+          <a class="button secondary" href="dashboard.html">Scan a job</a>
+          <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
         </div>
       </section>
     </main>
