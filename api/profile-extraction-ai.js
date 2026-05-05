@@ -105,7 +105,7 @@ async function sendOpenAIProfileRequest(cvText, signal) {
         }
       ]
     };
-    const reasoning = reasoningConfigForModel(model);
+    const reasoning = explicitReasoningConfigForModel(model);
     if (reasoning) requestBody.reasoning = reasoning;
 
     return await fetch("https://api.openai.com/v1/responses", {
@@ -314,7 +314,7 @@ function openAIProfileStatusMessage(code) {
     OPENAI_PROFILE_AUTH_FAILED: "OpenAI rejected the server credentials or profile extraction model access.",
     OPENAI_PROFILE_MODEL_NOT_FOUND: "OpenAI could not find or access the configured profile extraction model.",
     OPENAI_PROFILE_RATE_LIMITED: "OpenAI rate-limited the profile extraction request. Try again shortly.",
-    OPENAI_PROFILE_REQUEST_REJECTED: "OpenAI rejected the profile extraction request.",
+    OPENAI_PROFILE_REQUEST_REJECTED: "OpenAI rejected the profile extraction request. Check OPENAI_PROFILE_MODEL and remove unsupported profile extraction tuning env vars.",
     OPENAI_PROFILE_PROVIDER_UNAVAILABLE: "OpenAI profile extraction is temporarily unavailable.",
     OPENAI_PROFILE_BAD_RESPONSE: "OpenAI profile extraction failed before returning a usable response.",
     OPENAI_PROFILE_EMPTY_RESPONSE: "OpenAI returned an empty profile extraction response.",
@@ -353,20 +353,17 @@ function profileAIMaxOutputTokens() {
   return clampInteger(configured, MIN_PROFILE_AI_OUTPUT_TOKENS, MAX_PROFILE_AI_OUTPUT_TOKENS, DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS);
 }
 
-function reasoningConfigForModel(model) {
+function explicitReasoningConfigForModel(model) {
   const cleanModel = String(model || "").toLowerCase();
   const supportsReasoningConfig = /^(gpt-5|o[0-9]|o\d|o-series)/.test(cleanModel);
   if (!supportsReasoningConfig) return null;
   const configured = normalizeReasoningEffort(process.env.OPENAI_PROFILE_REASONING_EFFORT || process.env.OPENAI_REASONING_EFFORT || "");
-  if (configured) return { effort: configured };
-  if (cleanModel.startsWith("gpt-5.1")) return { effort: "none" };
-  if (cleanModel.startsWith("gpt-5")) return { effort: "minimal" };
-  return { effort: "low" };
+  return configured ? { effort: configured } : null;
 }
 
 function normalizeReasoningEffort(value) {
   const cleanValue = String(value || "").trim().toLowerCase();
-  if (["none", "minimal", "low", "medium", "high", "xhigh"].includes(cleanValue)) return cleanValue;
+  if (["minimal", "low", "medium", "high"].includes(cleanValue)) return cleanValue;
   return "";
 }
 
