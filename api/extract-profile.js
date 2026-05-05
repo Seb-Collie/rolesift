@@ -39,8 +39,9 @@ async function handleExtractProfile(req, res) {
       return;
     }
     const input = extractProfileInput(body);
-    const rawText = input.text;
-    if (rawText.length < 80) {
+    const cvText = normaliseCvText(input.text);
+    const cvCharacterCount = getCvCharacterCount(cvText);
+    if (cvCharacterCount < 80) {
       sendJson(res, 400, {
         ok: false,
         error: "CV_TEXT_REQUIRED",
@@ -48,16 +49,22 @@ async function handleExtractProfile(req, res) {
       });
       return;
     }
-    if (rawText.length > MAX_EXTRACTION_INPUT_CHARS) {
+    if (cvCharacterCount > MAX_EXTRACTION_INPUT_CHARS) {
+      const tooLongMessage = input.upload
+        ? `Your extracted CV/profile text is too long. Please shorten it or upload a shorter CV. Current extracted length: ${cvCharacterCount} characters. Maximum: ${MAX_EXTRACTION_INPUT_CHARS}.`
+        : `Your pasted CV/profile text is too long. Please shorten it before extracting. Current length: ${cvCharacterCount} characters. Maximum: ${MAX_EXTRACTION_INPUT_CHARS}.`;
       sendJson(res, 413, {
         ok: false,
         error: "CV_TEXT_TOO_LONG",
-        message: `CV/profile text must be ${MAX_EXTRACTION_INPUT_CHARS} characters or fewer.`
+        validationTarget: input.upload ? "extracted_text" : "pasted_text",
+        extractedTextLength: cvCharacterCount,
+        maxCharacters: MAX_EXTRACTION_INPUT_CHARS,
+        message: tooLongMessage
       });
       return;
     }
 
-    const extracted = extractJobFitProfile(rawText);
+    const extracted = extractJobFitProfile(cvText);
     const warnings = [
       ...input.warnings,
       ...extracted.warnings
@@ -162,11 +169,21 @@ function readRequestBody(req) {
 }
 
 function cleanText(value) {
+  return normaliseCvText(value);
+}
+
+function normaliseCvText(value) {
   return String(value ?? "")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\u00a0/g, " ")
     .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+function getCvCharacterCount(text) {
+  return String(text || "").length;
 }
 
 function cleanUploadFileName(value) {

@@ -73,11 +73,12 @@ function extractTextFromPdf(buffer) {
       }
     }
     const streamText = streamBuffer.toString("latin1");
+    if (!looksLikePdfTextStream(streamText)) continue;
     const extracted = extractPdfVisibleStrings(streamText);
     if (extracted) chunks.push(extracted);
   }
 
-  const text = cleanExtractedText(chunks.join("\n"));
+  const text = cleanExtractedText(chunks.join("\n"), { dedupeAdjacent: true });
   if (text.length < 80) {
     throw cvUploadError(
       "CV_FILE_UNREADABLE",
@@ -86,6 +87,10 @@ function extractTextFromPdf(buffer) {
     );
   }
   return text;
+}
+
+function looksLikePdfTextStream(text) {
+  return /\bBT\b/.test(text) && /(\bTj\b|\bTJ\b|["'])/.test(text);
 }
 
 function trimPdfStreamBytes(buffer) {
@@ -235,14 +240,41 @@ function findEndOfCentralDirectory(buffer) {
   return -1;
 }
 
-function cleanExtractedText(value) {
-  return String(value || "")
+function cleanExtractedText(value, options = {}) {
+  const lines = String(value || "")
     .replace(/\u0000/g, "")
+    .replace(/[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\r/g, "\n")
-    .replace(/[ \t]+/g, " ")
+    .replace(/[^\S\n]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(isUsefulCvTextLine);
+  return (options.dedupeAdjacent ? dedupeAdjacentLines(lines) : lines).join("\n").trim();
+}
+
+function isUsefulCvTextLine(line) {
+  if (!line || line.length < 2) return false;
+  if (line.length > 500) return false;
+  const compact = line.replace(/\s/g, "");
+  if (compact.length > 120 && !/\s/.test(line)) return false;
+  if (/[A-Za-z0-9+/=_-]{160,}/.test(compact)) return false;
+  const alnum = (line.match(/[A-Za-z0-9]/g) || []).length;
+  const letters = (line.match(/[A-Za-z]/g) || []).length;
+  const controls = (line.match(/[\u0000-\u001f\u007f]/g) || []).length;
+  if (controls / Math.max(line.length, 1) > 0.02) return false;
+  if (alnum / Math.max(line.length, 1) < 0.35) return false;
+  if (line.length > 30 && letters < 4) return false;
+  return true;
+}
+
+function dedupeAdjacentLines(lines) {
+  const result = [];
+  for (const line of lines) {
+    if (result[result.length - 1] !== line) result.push(line);
+  }
+  return result;
 }
 
 function cleanFileName(value) {
