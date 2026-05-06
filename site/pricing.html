@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleSift monthly credit plans for students and graduates applying to internships, graduate schemes, and entry-level jobs.">
+    <title>RoleSift Pricing</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="pricing-page">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleSift Pricing</strong>
+          <small>Plans · credits · checkout</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main>
+      <section class="pricing-hero landing-pricing-hero" data-animate>
+        <div>
+          <span class="eyebrow">Student-friendly subscriptions</span>
+          <h1>Choose the scan budget for your application season.</h1>
+          <p>Start with free Quick Checks, then upgrade when you are actively screening internships, graduate schemes, and entry-level roles. Checkout requires a RoleSift account so credits unlock server-side for the extension and web app.</p>
+        </div>
+        <div class="pricing-summary">
+          <strong>4 free Quick scans</strong>
+          <small>8 lifetime credits</small>
+          <span>Then monthly plans from £4.99</span>
+        </div>
+      </section>
+
+      <section class="section pricing-page-panel">
+        <div class="section-head">
+          <h2>Simple credits, clear scan depth</h2>
+          <p>Paid plans are billed monthly in GBP. Quick Check costs 2 credits, Profile Match costs 5 credits, and Application Strategy costs 10 credits. Starter is for regular decision checks; Pro and Sprint are for heavier application seasons. Preview scans stay free because they use fixed local analysis and do not call the backend model route.</p>
+        </div>
+        <div class="pricing-grid plan-grid" data-plan-cards></div>
+        <p class="price-note" data-checkout-status>Choose a paid plan to open Stripe Checkout. If you are not logged in, RoleSift will send you to login first.</p>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Built around time saved, not vanity matching.</h2>
+          <p>Every paid scan should help you decide whether to prioritise a role, check gaps first, or deprioritise a lower-potential listing before spending 30-90 minutes on it. A future application-season pass may be tested later, but current checkout stays on Starter, Pro, and Sprint subscriptions.</p>
+        </div>
+      </section>
+
+      <section class="section split">
+        <div class="section-head">
+          <h2>How plans unlock scans</h2>
+          <p>Stripe updates the backend subscription record after payment. RoleSift then updates your account plan and the extension reads your current weekly credit allowance from the server.</p>
+        </div>
+        <div class="steps">
+          <article>
+            <span>1</span>
+            <h3>Log in</h3>
+            <p>Checkout is blocked for anonymous users so plans always map back to a Supabase user.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>Pay with Stripe</h3>
+            <p>Starter, Pro, and Sprint use monthly recurring GBP sandbox prices.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>Refresh extension</h3>
+            <p>The popup and overlay show the current server-side plan and remaining weekly credits.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleSift</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+
+    <script src="supabase-client.js"></script>
+    <script src="site.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

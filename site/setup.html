@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Setup</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="setup-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleSift Setup</strong>
+          <small>Profile · CV · Preferences</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="setup-shell" data-profile-setup>
+      <div class="setup-progress">
+        <span class="active" data-step-indicator="1">1 <small>Profile</small></span>
+        <span data-step-indicator="2">2 <small>Insert CV</small></span>
+        <span data-step-indicator="3">3 <small>Job Prefs</small></span>
+        <span data-step-indicator="4">4 <small>Review</small></span>
+        <span data-step-indicator="5">5 <small>Complete</small></span>
+      </div>
+
+      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile...</p>
+
+      <section class="setup-card" data-setup-step="1">
+        <h1>Basic profile details</h1>
+        <p>Add the basics RoleSift uses to frame job-fit checks. These fields are optional, but they improve scan guidance.</p>
+        <div class="setup-grid">
+          <label class="input-label">Display name
+            <input data-profile-field="display_name" placeholder="Seb">
+          </label>
+          <label class="input-label">Location
+            <input data-profile-field="location" placeholder="London, UK">
+          </label>
+          <label class="input-label">Target salary
+            <input data-profile-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label class="input-label">Skills
+            <input data-profile-field="skills" placeholder="JavaScript, SQL, customer research, Excel">
+          </label>
+        </div>
+        <div class="setup-actions">
+          <a class="button secondary" href="dashboard.html">Back to dashboard</a>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="2" hidden>
+        <h1>Insert CV</h1>
+        <p>Paste CV text for best accuracy, or upload a CV file if it contains readable text. We’ll extract factual CV details first; job search preferences come in the next step.</p>
+        <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleSift. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
+        <div class="drop-zone">
+          <span>Insert CV</span>
+          <strong>Choose a CV file or paste text below</strong>
+          <small>Paste CV text for best accuracy. PDF upload is best-effort where the file contains readable text; TXT files usually extract more reliably than designed PDFs. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
+        </div>
+        <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
+          <div class="cv-upload-copy">
+            <h2 id="cvUploadHeading">Upload CV</h2>
+            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. TXT files usually extract more reliably than designed PDFs. PDF upload is supported where the file contains readable text, but some designed or encoded PDFs may not extract cleanly.</p>
+            <p class="dashboard-note">Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
+          </div>
+          <div class="cv-upload-actions">
+            <button class="button secondary cv-picker-button" type="button" data-trigger-cv-file>Choose CV file</button>
+            <input id="cvUploadFile" class="visually-hidden" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Choose CV file" aria-describedby="cvUploadHelp cvUploadStatus">
+            <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
+          </div>
+          <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected. You can paste text instead.</p>
+        </section>
+        <section class="cv-paste-panel" aria-labelledby="cvPasteHeading">
+          <div class="cv-pdf-fallback" data-cv-fallback-actions hidden>
+            <h2>This PDF could not be read clearly</h2>
+            <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
+          </div>
+          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy</span>
+            <textarea data-profile-field="cvText" rows="8" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
+          </label>
+          <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
+            <button class="button primary" type="button" data-extract-cv-paste>Extract from pasted text</button>
+            <button class="button secondary" type="button" data-trigger-cv-file>Choose another file</button>
+          </div>
+          <p class="dashboard-note">TXT files usually extract more reliably than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</p>
+        </section>
+        <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
+          <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
+          <p>To extract your CV details, RoleSift will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleSift does not store the original CV/profile text after extraction.</p>
+          <p class="dashboard-note">Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
+          <label class="input-label consent-check">
+            <input type="checkbox" id="cvProcessingConsent">
+            I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.
+          </label>
+        </section>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
+          <span id="jobFitProfileStatus" class="status-line">Extracted CV details will appear here for review before preferences.</span>
+        </div>
+        <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
+          <h2>Review extracted CV details</h2>
+          <p>We extracted factual details from your CV/profile text. Review and edit them before continuing. Job search preferences come next.</p>
+          <p class="dashboard-note">Some CV facts may be incomplete or inaccurate. Add preferences such as target roles, locations, and work style in the next step.</p>
+          <div id="jobFitProfileWarnings" class="status-line"></div>
+          <div class="setup-grid">
+            <label class="input-label">Education level
+              <input data-job-fit-field="education_level">
+            </label>
+            <label class="input-label">Degree / subject
+              <input data-job-fit-field="degree_subject">
+            </label>
+            <label class="input-label">Graduation year
+              <input data-job-fit-field="graduation_year">
+            </label>
+            <label class="input-label">Seniority level
+              <select data-job-fit-field="seniority_level">
+                <option value="unknown">Unknown</option>
+                <option value="student">Student</option>
+                <option value="recent_graduate">Recent graduate</option>
+                <option value="entry_level">Entry level</option>
+                <option value="experienced">Experienced</option>
+              </select>
+            </label>
+          </div>
+          <label class="input-label">Education summary
+            <textarea rows="2" data-job-fit-field="education_summary" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Skills
+            <textarea rows="3" data-job-fit-field="skills" placeholder="Comma-separated skills"></textarea>
+          </label>
+          <label class="input-label">Experience summary
+            <textarea rows="4" data-job-fit-field="experience_summary" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Tools / platforms
+            <textarea rows="3" data-job-fit-field="tools_platforms" placeholder="Comma-separated tools"></textarea>
+          </label>
+          <label class="input-label">Project experience
+            <textarea rows="3" data-job-fit-field="project_experience" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Commercial experience
+            <textarea rows="3" data-job-fit-field="commercial_experience" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Leadership examples
+            <textarea rows="3" data-job-fit-field="leadership_examples" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Certifications
+            <textarea rows="3" data-job-fit-field="certifications" placeholder="One point per line"></textarea>
+          </label>
+          <label class="input-label">Missing CV evidence
+            <textarea rows="3" data-job-fit-field="missing_cv_context" placeholder="One point per line"></textarea>
+          </label>
+          <div class="setup-actions">
+            <button class="button primary" type="button" data-continue-preferences>Continue to preferences</button>
+            <button class="button secondary" type="button" data-retry-cv-paste>Paste CV text instead</button>
+            <button class="button secondary" type="button" data-cancel-job-fit-profile>Cancel</button>
+            <button class="button secondary" type="button" data-clear-local-cv>Discard pasted/uploaded CV input</button>
+          </div>
+        </section>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="3" hidden>
+        <h1>Add job search preferences</h1>
+        <p>Your CV usually does not include everything RoleSift needs to judge whether a job is worth applying to. Add your target roles, locations, and preferences so scans are more useful.</p>
+        <div class="setup-grid">
+          <label class="input-label">Target roles
+            <input data-job-pref-field="target_roles" data-profile-field="target_roles" placeholder="Sales Development Representative, Consulting Analyst, Marketing Executive">
+          </label>
+          <label class="input-label">Target industries
+            <input data-job-pref-field="target_industries" placeholder="Technology, Consulting, Finance, Consumer goods">
+          </label>
+          <label class="input-label">Target locations
+            <input data-job-pref-field="target_locations" placeholder="London, Manchester, Remote, UK-wide">
+          </label>
+          <label class="input-label">Work authorisation
+            <select data-job-pref-field="work_authorisation_summary">
+              <option value="">Prefer not to say</option>
+              <option value="I can work in the UK">I can work in the UK</option>
+              <option value="I require sponsorship">I require sponsorship</option>
+              <option value="Unsure / depends on role">Unsure / depends on role</option>
+            </select>
+          </label>
+          <label class="input-label">Availability
+            <input data-job-pref-field="availability" placeholder="e.g. available from September 2026">
+          </label>
+          <label class="input-label">Salary expectation
+            <input data-job-pref-field="salary_expectation" placeholder="Optional, e.g. £28,000+">
+          </label>
+        </div>
+        <div class="check-grid">
+          <label><input type="checkbox" data-job-pref-role="graduate_scheme"> Graduate schemes</label>
+          <label><input type="checkbox" data-job-pref-role="internship"> Internships</label>
+          <label><input type="checkbox" data-job-pref-role="entry_level"> Entry-level roles</label>
+          <label><input type="checkbox" data-job-pref-role="placement"> Placements</label>
+          <label><input type="checkbox" data-job-pref-style="hybrid"> Hybrid</label>
+          <label><input type="checkbox" data-job-pref-style="remote"> Remote</label>
+          <label><input type="checkbox" data-job-pref-style="onsite"> On-site</label>
+        </div>
+        <label class="input-label">Anything else RoleSift should consider?
+          <textarea data-job-pref-field="additional_preferences" rows="4" placeholder="e.g. prefer client-facing roles, open to relocation, avoiding unpaid internships"></textarea>
+        </label>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-setup-next>Next</button>
+        </div>
+      </section>
+
+      <section class="setup-card" data-setup-step="4" hidden>
+        <h1>Confirm and complete profile</h1>
+        <p>Save your reviewed CV details and job search preferences. Profile Match and Application Strategy scans use this structured profile, not the original CV text.</p>
+        <div id="combinedProfileSummary" class="stack-list"></div>
+        <div class="check-grid">
+          <label><input type="checkbox" checked disabled> CV details reviewed.</label>
+          <label><input type="checkbox" checked disabled> Job preferences added or intentionally skipped.</label>
+          <label><input type="checkbox" checked disabled> Original CV text/file will not be saved.</label>
+        </div>
+        <section class="consent-panel" aria-labelledby="jobFitProfileStorageConsentHeading">
+          <h3 id="jobFitProfileStorageConsentHeading">Save structured profile</h3>
+          <p>RoleSift will save your reviewed CV details and job search preferences as your structured job-fit profile for future scans. You can delete it later.</p>
+          <label class="input-label consent-check">
+            <input type="checkbox" id="jobFitProfileConsent">
+            I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
+          </label>
+        </section>
+        <div class="setup-actions">
+          <button class="button secondary" type="button" data-setup-back>Back</button>
+          <button class="button primary" type="button" data-save-job-fit-profile>Finish profile setup</button>
+        </div>
+      </section>
+
+      <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
+        <span class="status-pill success">Profile ready</span>
+        <h1>Profile setup complete</h1>
+        <p>Your job-fit profile has been saved. RoleSift can now compare roles against your CV details and job search preferences.</p>
+        <div class="feature-grid compact-grid">
+          <article>
+            <strong>Next: set up the Chrome extension</strong>
+            <p>Install the beta extension, log in to RoleSift, open a job page, then choose Quick Check, Profile Match, or Application Strategy.</p>
+          </article>
+          <article>
+            <strong>What gets used in scans</strong>
+            <p>Profile Match and Application Strategy use your saved structured job-fit profile, not the original CV text or uploaded file.</p>
+          </article>
+        </div>
+        <div class="setup-actions">
+          <a class="button primary" href="download-extension.html">Set up Chrome extension</a>
+          <a class="button secondary" href="dashboard.html">Go to dashboard</a>
+          <a class="button secondary" href="dashboard.html">Scan a job</a>
+          <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
+        </div>
+      </section>
+    </main>
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

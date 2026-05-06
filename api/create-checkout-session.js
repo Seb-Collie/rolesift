@@ -1,0 +1,238 @@
+const Stripe = require("stripe");
+const { getAuthenticatedUser, getUserPlan, normalizePlan } = require("./scan-access");
+const { buildSiteUrl, isLocalUrl } = require("./base-url");
+
+const MAX_BODY_BYTES = 10_000;
+
+const PLAN_PRICE_ENV = {
+  starter: "STRIPE_STARTER_PRICE_ID",
+  pro: "STRIPE_PRO_PRICE_ID",
+  sprint: "STRIPE_SPRINT_PRICE_ID"
+};
+
+const PLAN_NAMES = {
+  starter: "Starter",
+  pro: "Pro",
+  sprint: "Sprint"
+};
+
+const PLAN_ORDER = {
+  free: 0,
+  starter: 1,
+  pro: 2,
+  sprint: 3
+};
+
+async function handleCreateCheckoutSession(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "POST") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const user = await getAuthenticatedUser(req);
+    const payload = parseJsonBody(await readRequestBody(req));
+    const plan = validatePlan(payload.plan);
+    const currentPlan = await getUserPlan(user.id, user.accessToken);
+    assertPlanCanCheckout(currentPlan, plan);
+    const priceId = getPlanPriceId(plan);
+    const stripe = getStripeClient();
+
+    const session = await stripe.checkout.sessions.create({
+      mode: "subscription",
+      line_items: [{ price: priceId, quantity: 1 }],
+      client_reference_id: user.id,
+      customer_email: user.email || undefined,
+      success_url: buildCheckoutReturnUrl(req, "success"),
+      cancel_url: buildCheckoutReturnUrl(req, "cancelled"),
+      metadata: {
+        supabase_user_id: user.id,
+        rolesift_plan: plan
+      },
+      subscription_data: {
+        metadata: {
+          supabase_user_id: user.id,
+          rolesift_plan: plan
+        }
+      }
+    });
+
+    sendJson(res, 200, {
+      ok: true,
+      url: session.url,
+      sessionId: session.id,
+      plan,
+      planName: PLAN_NAMES[plan],
+      currentPlan: normalizeCheckoutPlan(currentPlan)
+    });
+  } catch (error) {
+    const status = Number(error.statusCode || 500);
+    sendJson(res, status, {
+      ok: false,
+      error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : "CHECKOUT_SESSION_FAILED"),
+      message: status === 401 ? "Log in to choose a plan." : status >= 500 ? "Could not create checkout session." : error.message,
+      currentPlan: error.currentPlan,
+      requestedPlan: error.requestedPlan
+    });
+  }
+}
+
+function getStripeClient() {
+  if (!process.env.STRIPE_SECRET_KEY) {
+    const error = new Error("STRIPE_SECRET_KEY is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  return new Stripe(process.env.STRIPE_SECRET_KEY);
+}
+
+function buildCheckoutReturnUrl(req, status) {
+  const cleanStatus = status === "success" ? "success" : "cancelled";
+  const fallbackUrl = buildSiteUrl(req, `/site/pricing.html?checkout=${cleanStatus}`);
+  const override = status === "success"
+    ? getConfiguredReturnUrl("ROLESIFT_CHECKOUT_SUCCESS_URL", "ROLE" + "CHECK_CHECKOUT_SUCCESS_URL", "STRIPE_SUCCESS_URL")
+    : getConfiguredReturnUrl("ROLESIFT_CHECKOUT_CANCEL_URL", "ROLE" + "CHECK_CHECKOUT_CANCEL_URL", "STRIPE_CANCEL_URL");
+  if (override && !(isLocalUrl(override) && !isLocalUrl(fallbackUrl))) return override;
+  return fallbackUrl;
+}
+
+function getConfiguredReturnUrl(...envNames) {
+  for (const name of envNames) {
+    const normalized = normalizeAbsoluteReturnUrl(process.env[name]);
+    if (normalized) return normalized;
+  }
+  return "";
+}
+
+function normalizeAbsoluteReturnUrl(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+
+function getPlanPriceId(plan) {
+  const envName = PLAN_PRICE_ENV[plan];
+  const priceId = String(process.env[envName] || "").trim();
+  if (!priceId) {
+    const error = new Error(`${envName} is not configured.`);
+    error.statusCode = 503;
+    throw error;
+  }
+  return priceId;
+}
+
+function assertPlanCanCheckout(currentPlan, requestedPlan) {
+  const current = normalizeCheckoutPlan(currentPlan);
+  const requested = validatePlan(requestedPlan);
+  const currentRank = PLAN_ORDER[current];
+  const requestedRank = PLAN_ORDER[requested];
+
+  if (requestedRank === currentRank) {
+    throw checkoutPlanError("PLAN_ALREADY_ACTIVE", "You are already on this plan.", 409, current, requested);
+  }
+
+  if (requestedRank < currentRank) {
+    throw checkoutPlanError("LOWER_PLAN_CHECKOUT_BLOCKED", "You cannot checkout for a lower plan from here. Manage your subscription instead.", 400, current, requested);
+  }
+}
+
+function checkoutPlanError(code, message, statusCode, currentPlan, requestedPlan) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  error.currentPlan = currentPlan;
+  error.requestedPlan = requestedPlan;
+  return error;
+}
+
+function normalizeCheckoutPlan(plan) {
+  return normalizePlan(plan);
+}
+
+function validatePlan(value) {
+  const plan = String(value || "").trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(PLAN_PRICE_ENV, plan)) {
+    const error = new Error("plan must be one of: starter, pro, sprint.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return plan;
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        const error = new Error("Request body is too large.");
+        error.statusCode = 413;
+        reject(error);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function parseJsonBody(rawBody) {
+  try {
+    return rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    const error = new Error("Request body must be valid JSON.");
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
+}
+
+module.exports = { handleCreateCheckoutSession };

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Settings</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span><strong>RoleSift Settings</strong><small>Account · preferences · profile</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Account settings</span>
+          <h1>Manage your RoleSift preferences.</h1>
+          <p>These settings save to your authenticated RoleSift profile. CV text is not stored here.</p>
+        </div>
+        <a class="button secondary light" href="setup.html">CV/profile setup</a>
+      </section>
+
+      <section class="metric-grid compact" id="settingsAccountState">
+        <article><span>Loading</span><small>Account status</small></article>
+      </section>
+
+      <section class="dashboard-card wide">
+        <h2>Preferences</h2>
+        <form id="accountSettingsForm" class="plan-editor">
+          <label>Display name
+            <input data-settings-field="display_name" placeholder="Your preferred name">
+          </label>
+          <label>Target roles
+            <input data-settings-field="target_roles" placeholder="Graduate schemes, internships, data roles">
+          </label>
+          <label>Target salary
+            <input data-settings-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label>Location
+            <input data-settings-field="location" placeholder="London, UK">
+          </label>
+          <label>Remote preference
+            <select data-settings-field="remote_preference">
+              <option value="">Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="on-site">On-site</option>
+            </select>
+          </label>
+          <label>Contract preference
+            <select data-settings-field="contract_preference">
+              <option value="">Any</option>
+              <option value="full-time">Full-time</option>
+              <option value="internship">Internship</option>
+              <option value="fixed-term">Fixed-term</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </label>
+          <label>Skills
+            <input data-settings-field="skills" placeholder="JavaScript, SQL, research, Excel">
+          </label>
+          <label>Dealbreakers
+            <input data-settings-field="dealbreakers" placeholder="Commission-only, unpaid tasks, no salary range">
+          </label>
+          <label>Career goals
+            <input data-settings-field="career_goals" placeholder="Graduate training, analyst pathway, product experience">
+          </label>
+          <button type="submit">Save settings</button>
+        </form>
+        <p id="settingsSaveStatus" class="status-line">Loading saved settings...</p>
+        <div class="hero-actions">
+          <a class="button secondary light" href="pricing.html">Manage plan</a>
+          <a class="button secondary light" href="extension-options.html">Extension Options</a>
+          <a class="button secondary light" href="feedback.html">Give beta feedback</a>
+        </div>
+      </section>
+
+      <section class="dashboard-card wide privacy-controls">
+        <h2>Privacy controls</h2>
+        <p>Export or delete RoleSift data associated with your signed-in account. These actions do not delete your Supabase Auth user or Stripe subscription records.</p>
+        <div class="privacy-action-grid">
+          <article>
+            <h3>Export my data</h3>
+            <p>Download a JSON export of your own RoleSift rows visible through Supabase RLS.</p>
+            <button class="button secondary light" type="button" id="exportDataButton">Export my data</button>
+          </article>
+          <article>
+            <h3>Delete scan history</h3>
+            <p>Deletes saved scan results, historical scan rows, and usage events where your RLS policies allow deletion.</p>
+            <button class="button danger" type="button" id="deleteScanHistoryButton">Delete scan history</button>
+          </article>
+          <article>
+            <h3>Delete profile/preferences</h3>
+            <p>Clears saved preferences and deletes CV/consent rows. Your account, plan, and subscription are preserved.</p>
+            <button class="button danger" type="button" id="deleteProfileDataButton">Delete profile/preferences</button>
+          </article>
+          <article>
+            <h3>Delete saved structured profile</h3>
+            <p>This removes your saved structured job-fit profile from future scans. It does not delete feedback, aggregate validation metrics, account data, scans, or subscription records unless separately requested or supported.</p>
+            <button class="button danger" type="button" id="deleteJobFitProfileButton">Delete saved structured profile</button>
+          </article>
+        </div>
+        <p id="privacyControlStatus" class="status-line">Privacy controls are ready after login.</p>
+      </section>
+    </main>
+
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleSift cancellation and refund policy for subscription MVP testing.">
+    <title>RoleSift Refund and Cancellation Policy</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body>
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span><strong>Refunds and Cancellation</strong><small>Subscription policy</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main>
+      <section class="section">
+        <div class="section-head">
+          <span class="eyebrow">Billing policy</span>
+          <h1>Stripe subscription billing is still in sandbox mode.</h1>
+          <p>This policy is draft MVP copy. It must be reviewed before live payments are enabled and should be linked from checkout, pricing, and support pages.</p>
+        </div>
+        <div class="dashboard-grid">
+          <article class="dashboard-card"><h2>Cancellation</h2><p>Production users should be able to cancel through a billing portal or support route. Until that exists, do not claim self-serve cancellation is live.</p></article>
+          <article class="dashboard-card"><h2>Refunds</h2><p>Define refund eligibility, response timelines, and escalation before public billing. Test-mode checkout does not create live charges.</p></article>
+          <article class="dashboard-card"><h2>Plan access</h2><p>Plan access must be based on trusted server-side subscription state from Stripe webhook updates and Supabase account status.</p></article>
+          <article class="dashboard-card"><h2>Support</h2><p>Use the Contact page for MVP support routing until a monitored production inbox exists.</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleSift</strong>
+      <span>Privacy and legal</span>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/site.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Preview Sandbox</title>
+    <link rel="stylesheet" href="../site/site.css">
+    <link rel="stylesheet" href="preview.css">
+  </head>
+  <body class="preview-page">
+    <header class="top-nav">
+      <a class="brand" href="../site/index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleSift</strong>
+          <small>Live preview</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="preview-main">
+      <section class="preview-hero">
+        <div>
+          <span class="eyebrow">Chrome Extension preview</span>
+          <h1>Scan a job inside a wider live preview.</h1>
+          <p>Switch between mock listings, then use the RoleSift pill inside the bordered browser frame to run Quick, Full, or Deep scans. Preview scans use fixed local analyses, so they never spend credits or call an AI API.</p>
+        </div>
+        <div class="preview-actions">
+          <a class="button primary dark" href="../src/options/options.html">Open options</a>
+          <a class="button secondary light" href="../site/index.html">Back to site</a>
+        </div>
+      </section>
+
+      <section class="preview-board" aria-label="RoleSift live preview frame">
+        <div class="preview-copy">
+          <span>Live sandbox</span>
+          <strong>LinkedIn-style job surface</strong>
+          <p>Click a role in the left rail to change the listing. All data is mocked and local.</p>
+        </div>
+
+        <div class="preview-browser">
+          <div class="browser-bar">
+            <div class="browser-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="fake-url">linkedin.com/jobs/view/<span id="fakeSlug">senior-frontend-engineer-techflow-solutions</span></div>
+            <strong>RoleSift</strong>
+          </div>
+
+          <section class="linkedin-shell">
+            <nav class="linkedin-nav">
+              <div class="in-logo">in</div>
+              <div class="search">Search jobs, companies, people...</div>
+              <a>Home</a>
+              <a class="active">Jobs</a>
+              <a>Messaging</a>
+              <a>Notifications</a>
+            </nav>
+
+            <aside class="job-list">
+              <h2>Frontend Engineer</h2>
+              <p>London, UK · 1,847 results</p>
+              <div id="jobList"></div>
+            </aside>
+
+            <section class="job-detail">
+              <article class="job-card">
+                <div class="job-head">
+                  <div class="company-mark" id="companyMark">TF</div>
+                  <div>
+                    <h1 id="jobTitle">Senior Frontend Engineer</h1>
+                    <p class="company" id="companyName">TechFlow Solutions</p>
+                    <p class="muted" id="jobMeta">London, UK (Hybrid) · 2 days ago · 142 applicants</p>
+                  </div>
+                </div>
+
+                <div class="chips" id="jobChips"></div>
+
+                <div class="buttons">
+                  <button class="apply">Easy Apply</button>
+                  <button class="save">Save</button>
+                </div>
+
+                <h2>About the job</h2>
+                <div id="jobDescription" class="description"></div>
+              </article>
+            </section>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <script src="../site/supabase-client.js"></script>
+    <script src="../site/site.js"></script>
+    <script src="../site/app.js"></script>
+    <script src="../src/lib/shared.js"></script>
+    <script src="preview.js"></script>
+    <script src="../src/content/extractors/linkedinJobs.js"></script>
+    <script src="../src/content/extractors/googleJobs.js"></script>
+    <script src="../src/content/extractors/genericSelection.js"></script>
+    <script src="../src/content/index.js"></script>
+  </body>
+</html>

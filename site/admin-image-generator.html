@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>RoleSift Internal Image Generator</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="/site/login.html">
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>Internal Image Generator</strong>
+          <small>Admin-only asset helper</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-card wide">
+        <h1>Generate simple app assets</h1>
+        <p class="dashboard-note">Internal tool only. Prompts are sent to the RoleSift backend, which calls OpenAI server-side. Generated images are returned for preview and are not stored by RoleSift.</p>
+        <form id="imageGeneratorForm" class="profile-form">
+          <label>
+            Prompt
+            <textarea id="imagePrompt" rows="5" maxlength="1600" required placeholder="Simple 128x128 app icon concept for RoleSift: clean letter R mark, student job-fit scanner, navy and blue, flat vector style, plain background."></textarea>
+          </label>
+          <div class="profile-grid">
+            <label>
+              Size
+              <select id="imageSize">
+                <option value="1024x1024">1024 x 1024</option>
+                <option value="1024x1536">1024 x 1536</option>
+                <option value="1536x1024">1536 x 1024</option>
+                <option value="512x512">512 x 512</option>
+                <option value="256x256">256 x 256</option>
+              </select>
+            </label>
+            <label>
+              Format
+              <select id="imageFormat">
+                <option value="png">PNG</option>
+                <option value="jpeg">JPEG</option>
+                <option value="webp">WebP</option>
+              </select>
+            </label>
+          </div>
+          <div class="setup-actions">
+            <button class="button primary" type="submit">Generate image</button>
+            <a class="button secondary" href="/admin/validation">Back to admin</a>
+          </div>
+          <p id="imageGeneratorStatus" class="status-line" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="dashboard-card wide" id="imageGeneratorResult" hidden>
+        <h2>Preview</h2>
+        <p class="dashboard-note">Right-click and save if you want to keep this generated asset. RoleSift does not persist it.</p>
+        <img id="generatedImagePreview" alt="Generated RoleSift asset preview" style="max-width: min(100%, 520px); border: 1px solid #dbe4f0; border-radius: 16px; background: #f8fafc;">
+      </section>
+    </main>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script>
+      (function () {
+        const form = document.getElementById("imageGeneratorForm");
+        const status = document.getElementById("imageGeneratorStatus");
+        const result = document.getElementById("imageGeneratorResult");
+        const preview = document.getElementById("generatedImagePreview");
+
+        form?.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const button = form.querySelector("button[type='submit']");
+          const token = await window.RoleSiftAuth.getAccessToken();
+          if (!token) {
+            status.textContent = "Log in as an admin before generating images.";
+            return;
+          }
+
+          button.disabled = true;
+          button.textContent = "Generating...";
+          status.textContent = "Generating image server-side...";
+          result.hidden = true;
+          preview.removeAttribute("src");
+
+          try {
+            const response = await fetch("/api/generate-image", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+              },
+              body: JSON.stringify({
+                prompt: document.getElementById("imagePrompt").value,
+                size: document.getElementById("imageSize").value,
+                format: document.getElementById("imageFormat").value
+              })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) {
+              throw new Error(data.message || "Image generation failed.");
+            }
+            const image = data.image || {};
+            preview.src = image.data_url || image.url || "";
+            result.hidden = !preview.src;
+            status.textContent = `Generated ${data.size || ""} ${String(data.format || "").toUpperCase()} image with ${data.model || "the configured image model"}.`;
+          } catch (error) {
+            status.textContent = error.message || "Image generation failed.";
+          } finally {
+            button.disabled = false;
+            button.textContent = "Generate image";
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

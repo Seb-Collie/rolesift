@@ -1,0 +1,2290 @@
+const crypto = require("node:crypto");
+const { getSupabasePublicConfig } = require("./supabase-auth");
+const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
+
+const MAX_BODY_BYTES = 160_000;
+const MAX_JOB_DESCRIPTION_CHARS = 30_000;
+const MAX_CV_TEXT_CHARS = 45_000;
+const MAX_CACHE_TEXT_CHARS = 500;
+const SCAN_CACHE_DAYS = 30;
+const DEFAULT_OPENAI_TIMEOUT_MS = 45_000;
+const DEFAULT_OPENAI_TIMEOUTS_BY_SCAN = {
+  quick: 20_000,
+  full: 35_000,
+  deep: 50_000
+};
+const MIN_OPENAI_TIMEOUT_MS = 3_000;
+const MAX_OPENAI_TIMEOUT_MS = 55_000;
+const DEFAULT_MAX_OUTPUT_TOKENS = 1_200;
+const DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN = {
+  quick: 1_200,
+  full: 2_400,
+  deep: 4_000
+};
+const MIN_OPENAI_OUTPUT_TOKENS = 250;
+const MAX_OPENAI_OUTPUT_TOKENS = 6_000;
+const MAX_PROMPT_JOB_DESCRIPTION_CHARS = {
+  quick: 8_000,
+  full: 16_000,
+  deep: 22_000
+};
+const MAX_PROMPT_CV_TEXT_CHARS = {
+  quick: 0,
+  full: 18_000,
+  deep: 24_000
+};
+const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
+const SAFE_SERVER_ERROR_CODES = new Set([
+  "AI_BACKEND_NOT_CONFIGURED",
+  "OPENAI_AUTH_FAILED",
+  "OPENAI_MODEL_NOT_FOUND",
+  "OPENAI_RATE_LIMITED",
+  "OPENAI_REQUEST_REJECTED",
+  "OPENAI_PROVIDER_UNAVAILABLE",
+  "OPENAI_PROVIDER_ERROR",
+  "OPENAI_TIMEOUT",
+  "OPENAI_NETWORK_ERROR",
+  "OPENAI_BAD_RESPONSE",
+  "OPENAI_EMPTY_RESPONSE",
+  "OPENAI_INVALID_JSON",
+  "OPENAI_OUTPUT_TRUNCATED"
+]);
+const {
+  canRunScan,
+  checkScanRateLimit,
+  getCreditAllowance,
+  getAuthenticatedUser,
+  getScanCreditCost,
+  normalizeScanType,
+  recordSuccessfulScan
+} = require("./scan-access");
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+async function handleAnalyzeJob(req, res) {
+  setCorsHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if (req.method !== "POST") {
+    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    return;
+  }
+
+  try {
+    const user = await getAuthenticatedUser(req);
+    const rawBody = await readRequestBody(req);
+    const payload = parseJsonBody(rawBody);
+    const input = validateAnalysisPayload(payload);
+    const cacheKey = buildScanCacheKey(user.id, input);
+    const cachedScan = await findCachedScanResult(user.accessToken, user.id, cacheKey);
+    if (cachedScan) {
+      const allowance = await getCreditAllowance(user, user.accessToken);
+      sendJson(res, 200, {
+        ok: true,
+        cached: true,
+        credits_charged: 0,
+        scan_result_id: cachedScan.id,
+        result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input),
+        usage: usageSnapshot(allowance, input.scanType)
+      });
+      return;
+    }
+
+    const upgradeContext = await buildScanUpgradeContext(user.accessToken, user.id, cacheKey);
+    const allowance = await canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged);
+    if (!allowance.allowed) {
+      sendJson(res, scanBlockStatus(allowance), scanBlockPayload(allowance));
+      return;
+    }
+
+    const rateLimit = checkScanRateLimit(user.id);
+    if (!rateLimit.allowed) {
+      sendJson(res, 429, {
+        ok: false,
+        error: "RATE_LIMITED",
+        message: "Too many scan attempts. Please wait before trying again.",
+        retryAfterSeconds: rateLimit.retryAfterSeconds
+      });
+      return;
+    }
+
+    const result = attachScanBillingMetadata(await analyzeJobServerSide(input), input, upgradeContext);
+    await recordSuccessfulScan(
+      user.id,
+      user.accessToken,
+      null,
+      input.scanType,
+      upgradeContext.creditsCharged,
+      upgradeContext.applied ? "analyze-job-upgrade" : "analyze-job"
+    );
+    const storedScan = await storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged);
+    sendJson(res, 200, {
+      ok: true,
+      cached: false,
+      credits_charged: upgradeContext.creditsCharged,
+      upgrade: upgradeResponse(upgradeContext),
+      cache_stored: Boolean(storedScan),
+      scan_result_id: storedScan?.id || null,
+      result,
+      usage: usageAfterSuccessfulScan(allowance)
+    });
+  } catch (error) {
+    const status = Number(error.statusCode || 500);
+    const payload = {
+      ok: false,
+      error: error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED"),
+      message: safeErrorMessage(error, status),
+      error_category: error.category || analysisErrorCategory(error.code, status, error.providerErrorType)
+    };
+    if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
+    if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
+    sendJson(res, status, payload);
+  }
+}
+
+function scanBlockStatus(allowance) {
+  if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
+  if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
+  if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
+  if (allowance.reason === "PRO_DEEP_LIMIT_REACHED" || allowance.reason === "DEEP_SCAN_LIMIT_REACHED") return 403;
+  return 402;
+}
+
+function scanBlockPayload(allowance) {
+  return {
+    ok: false,
+    error: allowance.error || allowance.reason || "SCAN_LIMIT_REACHED",
+    message: allowance.message || "Scan is not available on your current plan.",
+    currentPlan: allowance.currentPlan,
+    emailConfirmed: allowance.emailConfirmed,
+    creditsUsed: allowance.creditsUsed,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsRemaining,
+    scanCreditCost: allowance.scanCreditCost,
+    scanType: allowance.scanType,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansRemaining,
+    scansUsed: allowance.scansUsed,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: scansRemaining(allowance),
+    upgradeUrl: "/site/pricing.html"
+  };
+}
+
+function usageAfterSuccessfulScan(allowance) {
+  return {
+    currentPlan: allowance.currentPlan,
+    creditsUsed: allowance.creditsUsed + allowance.scanCreditCost,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    scanCreditCost: allowance.scanCreditCost,
+    scanType: allowance.scanType,
+    emailConfirmed: allowance.emailConfirmed,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.scanType === "deep" ? allowance.deepScansUsed + 1 : allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansAllowed === null
+      ? null
+      : Math.max(0, allowance.deepScansAllowed - allowance.deepScansUsed - (allowance.scanType === "deep" ? 1 : 0)),
+    scansUsed: allowance.scansUsed + allowance.scanCreditCost,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    period: allowance.creditWindow
+  };
+}
+
+function usageSnapshot(allowance, scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  return {
+    currentPlan: allowance.currentPlan,
+    creditsUsed: allowance.creditsUsed,
+    creditsAllowed: allowance.creditsAllowed,
+    creditsRemaining: allowance.creditsRemaining,
+    scanCreditCost: 0,
+    requestedScanCreditCost: getScanCreditCost(normalizedScanType),
+    scanType: normalizedScanType,
+    emailConfirmed: allowance.emailConfirmed,
+    allowedScanTypes: allowance.allowedScanTypes,
+    deepScansUsed: allowance.deepScansUsed,
+    deepScansAllowed: allowance.deepScansAllowed,
+    deepScansRemaining: allowance.deepScansRemaining,
+    scansUsed: allowance.scansUsed,
+    scansAllowed: allowance.scansAllowed,
+    scansRemaining: allowance.scansRemaining,
+    period: allowance.creditWindow
+  };
+}
+
+function scansRemaining(allowance) {
+  if (allowance.creditsAllowed === null) return null;
+  return Math.max(0, allowance.creditsRemaining);
+}
+
+async function analyzeJobServerSide(input) {
+  assertOpenAIConfigured(input.scanType);
+
+  try {
+    return await callOpenAIForAnalysis(input);
+  } catch (error) {
+    if (error.code || error.statusCode) throw error;
+    throw createOpenAIError("OPENAI_PROVIDER_ERROR", "OpenAI analysis failed before returning a usable response.");
+  }
+}
+
+function assertOpenAIConfigured(scanType = "full") {
+  const useOpenAI = process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"];
+  if (useOpenAI !== "true") {
+    const error = new Error("AI analysis is disabled on this backend. Set ROLESIFT_USE_OPENAI=true server-side before running scans.");
+    error.statusCode = 503;
+    error.code = "AI_BACKEND_NOT_CONFIGURED";
+    throw error;
+  }
+
+  if (!process.env.OPENAI_API_KEY || !openAIModelForScan(scanType)) {
+    const error = new Error("AI backend is not configured. Set OPENAI_API_KEY and OPENAI_MODEL server-side before running scans.");
+    error.statusCode = 503;
+    error.code = "AI_BACKEND_NOT_CONFIGURED";
+    throw error;
+  }
+}
+
+async function callOpenAIForAnalysis(input) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), openAITimeoutMs(input.scanType));
+
+  try {
+    const response = await sendOpenAIRequest(input, controller.signal);
+
+    if (!response.ok) {
+      throw await openAIHttpError(response);
+    }
+
+    const data = await readOpenAIJson(response);
+    ensureOpenAIResponseComplete(data);
+    const text = extractResponseText(data);
+    const parsed = parseModelJson(text);
+    return normalizeAnalysisResult(parsed, "openai", input);
+  } catch (error) {
+    logOpenAIAnalysisFailure(input, error);
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function sendOpenAIRequest(input, signal) {
+  try {
+    const model = openAIModelForScan(input.scanType);
+    const textConfig = {
+      format: { type: "json_object" }
+    };
+    const verbosity = verbosityForScan(input.scanType);
+    if (verbosity) textConfig.verbosity = verbosity;
+    const requestBody = {
+      model,
+      max_output_tokens: maxOutputTokensForScan(input.scanType),
+      text: textConfig,
+      input: [
+        {
+          role: "system",
+          content: "You are RoleSift. Return one complete valid JSON object only. Do not include markdown, code fences, comments, or prose outside JSON. Do not log or repeat sensitive personal data unnecessarily."
+        },
+        {
+          role: "user",
+          content: buildProviderPrompt(input)
+        }
+      ]
+    };
+    const reasoning = explicitReasoningConfigForModel(model, input.scanType);
+    if (reasoning) requestBody.reasoning = reasoning;
+
+    return await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      signal,
+      headers: {
+        "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(requestBody)
+    });
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw createOpenAIError("OPENAI_TIMEOUT", timeoutUserMessage());
+    }
+    throw createOpenAIError("OPENAI_NETWORK_ERROR", "OpenAI analysis could not be reached from the backend.");
+  }
+}
+
+async function openAIHttpError(response) {
+  const data = await response.json().catch(() => null);
+  const providerErrorType = sanitizeProviderErrorType(
+    data?.error?.code ||
+    data?.error?.type ||
+    data?.type ||
+    ""
+  );
+  const code = classifyOpenAIStatus(response.status, providerErrorType);
+  const requestId = sanitizeProviderErrorType(
+    response.headers?.get?.("x-request-id") ||
+    response.headers?.get?.("openai-request-id") ||
+    data?.request_id ||
+    ""
+  );
+  return createOpenAIError(code, openAIStatusMessage(code, response.status), response.status, providerErrorType, requestId);
+}
+
+async function readOpenAIJson(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw createOpenAIError("OPENAI_TIMEOUT", timeoutUserMessage());
+    }
+    throw createOpenAIError("OPENAI_BAD_RESPONSE", "OpenAI returned a response the backend could not parse.");
+  }
+}
+
+function parseModelJson(text) {
+  const candidate = extractJsonCandidate(text);
+  try {
+    return JSON.parse(candidate);
+  } catch (error) {
+    throw createOpenAIError("OPENAI_INVALID_JSON", "OpenAI returned analysis text that was not valid RoleSift JSON.");
+  }
+}
+
+function buildProviderPrompt(input) {
+  const promptInput = promptSizedInput(input);
+  return JSON.stringify({
+    task: "Analyze this job posting for job quality and applicant fit.",
+    scanType: promptInput.scanType,
+    tierInstructions: scanTierInstructions(promptInput.scanType),
+    outputRules: outputRulesForScan(promptInput.scanType),
+    graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
+    jobDescription: promptInput.jobDescription,
+    jobFitProfile: promptInput.jobFitProfile || null,
+    cvText: promptInput.jobFitProfile ? "" : promptInput.cvText || "",
+    jobMetadata: promptInput.jobMetadata,
+    preferences: promptInput.preferences,
+    requiredJsonShape: analysisShape(promptInput.scanType)
+  });
+}
+
+function promptSizedInput(input) {
+  const scanType = normalizeScanType(input.scanType);
+  return {
+    ...input,
+    scanType,
+    jobDescription: trimForPrompt(input.jobDescription, MAX_PROMPT_JOB_DESCRIPTION_CHARS[scanType] || MAX_PROMPT_JOB_DESCRIPTION_CHARS.full),
+    jobFitProfile: scanType === "quick" || !input.jobFitProfile ? null : profileSummaryForPrompt(input.jobFitProfile),
+    cvText: scanType === "quick"
+      ? ""
+      : input.jobFitProfile
+        ? ""
+        : trimForPrompt(input.cvText || "", MAX_PROMPT_CV_TEXT_CHARS[scanType] || MAX_PROMPT_CV_TEXT_CHARS.full),
+    jobMetadata: input.jobMetadata,
+    preferences: input.preferences
+  };
+}
+
+function trimForPrompt(value, maxChars) {
+  const text = cleanText(value || "");
+  if (!maxChars || text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars)}\n\n[RoleSift note: input was trimmed to stay within the scan tier token budget.]`;
+}
+
+function scanTierInstructions(scanType = "full") {
+  if (scanType === "quick") {
+    return [
+      "Quick Check purpose: fast triage only.",
+      "Answer only: verdict, one-line summary, top 2 signals, biggest blocker, suggested next action, /100 score, and confidence.",
+      "Do not include graduateFitBreakdown, screening_risks, cv_emphasis, recruiter questions, CV tailoring, competitiveness analysis, or application_strategy.",
+      "Use visible job information only. Do not require or refer to saved CV/profile evidence."
+    ];
+  }
+  if (scanType === "deep") {
+    return [
+      "Application Strategy purpose: premium application strategy and risk report in one model call.",
+      "Include everything in Profile Match, then add a strategic application_strategy object with label, title, summary, time investment, steps, and useful recruiter questions.",
+      "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
+      "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
+      "Include likely screening risks that could cause the candidate to be deprioritised, but frame them as risks rather than certain rejection.",
+      "Include CV emphasis points that tell the user what existing evidence to bring forward for this role. Do not generate a cover letter.",
+      "Be detailed but compact. Prefer sharp bullets over paragraphs.",
+      "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
+      "Use the deepDive fields for premium detail. Do not duplicate the same point across multiple arrays."
+    ];
+  }
+  return [
+    "Profile Match purpose: apply/not-apply decision using the user's structured CV/profile evidence.",
+    "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
+    "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
+    "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
+    "Include 2-4 likely screening risks and 3-5 CV emphasis points. Each must be specific to this profile and job.",
+    "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
+    "Do not produce application_strategy or the full Deep risk report unless scanType is deep."
+  ];
+}
+
+function graduateFitBreakdownRules() {
+  return [
+    "For every graduateFitBreakdown item, compare this specific applicant profile with this specific job listing.",
+    "Do not define the factor. The card body must answer: how does this user compare to this job on this factor?",
+    "Each summary/detail should mention at least one profile-side signal and one job-side signal where available.",
+    "Use phrases like 'Your profile shows ... while the role asks for ...' or 'The listing expects ... but your profile only evidences ...'.",
+    "If evidence is missing, say 'not visible' or 'not evidenced' rather than inventing details.",
+    "Do not invent degrees, exact skills, employers, years of experience, work authorisation, location, deadline, salary, or application process details.",
+    "If the deadline is not visible in the listing, say deadline not visible.",
+    "If location or right-to-work is missing from the profile, say that it is missing.",
+    "Keep each summary/detail to 1-2 short sentences.",
+    "Bad example: 'Visible skills and CV/profile evidence matched against the role.'",
+    "Good example: 'Your profile shows Excel, retail sales, and university projects, while the role asks for SQL, Python, and 1+ year analytics experience.'"
+  ];
+}
+
+function outputRulesForScan(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const baseRules = {
+    strict: "Return one complete valid JSON object only. No markdown, no code fences, no prose before or after JSON.",
+    style: "Use short student-friendly phrases. Do not write paragraphs inside list items.",
+    optionalFields: "If evidence is weak or not visible, use an empty array or short 'Not visible' text rather than filling space.",
+    maxSentenceChars: normalizedScanType === "deep" ? 150 : 120
+  };
+  if (normalizedScanType === "quick") {
+    return {
+      ...baseRules,
+      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; howToImproveFit max 1; questionsToAsk must be empty."
+    };
+  }
+  if (normalizedScanType === "deep") {
+    return {
+      ...baseRules,
+      listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
+      hardCap: "The complete JSON must fit comfortably under the output token limit. Prioritize specific useful bullets over exhaustive coverage."
+    };
+  }
+  return {
+    ...baseRules,
+    listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each."
+  };
+}
+
+function extractResponseText(data) {
+  if (typeof data.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
+  const parts = [];
+  for (const item of data.output || []) {
+    for (const content of item.content || []) {
+      if (typeof content.text === "string") parts.push(content.text);
+    }
+  }
+  const text = parts.join("\n").trim();
+  if (!text) {
+    throw createOpenAIError("OPENAI_EMPTY_RESPONSE", "OpenAI returned an empty analysis response.");
+  }
+  return text;
+}
+
+function ensureOpenAIResponseComplete(data) {
+  const status = String(data?.status || "").toLowerCase();
+  const incompleteReason = String(data?.incomplete_details?.reason || "").toLowerCase();
+  const outputStatuses = Array.isArray(data?.output)
+    ? data.output.map((item) => String(item?.status || "").toLowerCase()).filter(Boolean)
+    : [];
+  if (
+    status === "incomplete" ||
+    outputStatuses.includes("incomplete") ||
+    incompleteReason.includes("max_output") ||
+    incompleteReason.includes("length")
+  ) {
+    throw createOpenAIError(
+      "OPENAI_OUTPUT_TRUNCATED",
+      "OpenAI reached the scan output limit before returning complete RoleSift JSON. Please try again with a shorter job description or CV."
+    );
+  }
+}
+
+function verbosityForScan(scanType = "full") {
+  const scanEnvKey = {
+    quick: "OPENAI_VERBOSITY_QUICK",
+    full: "OPENAI_VERBOSITY_FULL",
+    deep: "OPENAI_VERBOSITY_DEEP"
+  }[normalizeScanType(scanType)];
+  const configured = String(process.env[scanEnvKey] || process.env.OPENAI_VERBOSITY || "").trim().toLowerCase();
+  if (["low", "medium", "high"].includes(configured)) return configured;
+  return "";
+}
+
+function explicitReasoningConfigForModel(model, scanType = "full") {
+  const cleanModel = String(model || "").toLowerCase();
+  const supportsReasoningConfig = /^(gpt-5|o[0-9]|o\d|o-series)/.test(cleanModel);
+  if (!supportsReasoningConfig) return null;
+  const effort = reasoningEffortForModel(cleanModel, scanType);
+  return effort ? { effort } : null;
+}
+
+function reasoningEffortForModel(model, scanType = "full") {
+  const scanEnvKey = {
+    quick: "OPENAI_REASONING_EFFORT_QUICK",
+    full: "OPENAI_REASONING_EFFORT_FULL",
+    deep: "OPENAI_REASONING_EFFORT_DEEP"
+  }[normalizeScanType(scanType)];
+  const configured = normalizeReasoningEffort(
+    process.env[scanEnvKey] || process.env.OPENAI_REASONING_EFFORT || ""
+  );
+  return configured || "";
+}
+
+function normalizeReasoningEffort(value) {
+  const cleanValue = String(value || "").trim().toLowerCase();
+  if (["minimal", "low", "medium", "high"].includes(cleanValue)) return cleanValue;
+  return "";
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        const error = new Error("Request body is too large.");
+        error.statusCode = 413;
+        reject(error);
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function parseJsonBody(rawBody) {
+  try {
+    return rawBody ? JSON.parse(rawBody) : {};
+  } catch {
+    const error = new Error("Request body must be valid JSON.");
+    error.statusCode = 400;
+    throw error;
+  }
+}
+
+function validateAnalysisPayload(payload) {
+  const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
+  const rawScanType = cleanText(body.scan_type || body.scanType || "full").toLowerCase();
+  const scanType = normalizeScanType(rawScanType);
+  const jobDescription = cleanText(body.job_text || body.jobDescription || body.job?.description || body.job?.rawText || "");
+  const jobFitProfile = sanitizeIncomingJobFitProfile(body.job_fit_profile ?? body.jobFitProfile ?? body.profile?.jobFitProfile ?? null);
+  const cvText = jobFitProfile
+    ? ""
+    : cleanText(body.cv_text ?? body.cvText ?? body.profile?.cvText ?? "");
+
+  if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
+    const error = new Error("scan_type must be one of: quick, full_cv, full, or deep.");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  if (jobDescription.length < 40) {
+    const error = new Error("job_text must be at least 40 characters.");
+    error.statusCode = 400;
+    error.code = "NO_JOB_TEXT";
+    throw error;
+  }
+
+  if (jobDescription.length > MAX_JOB_DESCRIPTION_CHARS) {
+    const error = new Error(`job_text must be ${MAX_JOB_DESCRIPTION_CHARS} characters or fewer.`);
+    error.statusCode = 413;
+    throw error;
+  }
+
+  if (cvText && cvText.length > MAX_CV_TEXT_CHARS) {
+    const error = new Error(`cv_text must be ${MAX_CV_TEXT_CHARS} characters or fewer.`);
+    error.statusCode = 413;
+    throw error;
+  }
+
+  if (cvText && body.processing_consent !== true && body.processingConsent !== true) {
+    const error = new Error("Please confirm you understand how your CV/profile information will be processed before continuing.");
+    error.statusCode = 400;
+    error.code = "CV_PROCESSING_CONSENT_REQUIRED";
+    throw error;
+  }
+
+  if (scanType !== "quick" && !jobFitProfile && !cvText) {
+    const error = new Error("Complete your profile before using Full + CV or Deep scans.");
+    error.statusCode = 400;
+    error.code = "PROFILE_REQUIRED";
+    throw error;
+  }
+
+  return {
+    scanType,
+    scanCreditCost: getScanCreditCost(scanType),
+    jobDescription,
+    cvText,
+    jobFitProfile,
+    jobMetadata: sanitizeRecord(body.jobMetadata || {}),
+    preferences: sanitizeRecord(body.preferences || {})
+  };
+}
+
+function sanitizeIncomingJobFitProfile(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const profile = sanitizeJobFitProfile(value.profile_json || value.profileJson || value);
+  const serialized = JSON.stringify(profile);
+  return serialized === JSON.stringify(sanitizeJobFitProfile({})) ? null : profile;
+}
+
+function buildScanCacheKey(userId, input) {
+  const jobUrl = normalizeUrlForFingerprint(
+    input.jobMetadata?.sourceUrl ||
+    input.jobMetadata?.jobUrl ||
+    input.jobMetadata?.applicationUrl ||
+    ""
+  );
+  const jobTitle = normalizeFingerprintText(input.jobMetadata?.title || "");
+  const company = normalizeFingerprintText(input.jobMetadata?.company || "");
+  const jobTextHash = sha256(normalizeFingerprintText(input.jobDescription || ""));
+  const cvFingerprint = input.scanType === "quick"
+    ? "none"
+    : input.jobFitProfile
+      ? sha256(normalizeFingerprintText(JSON.stringify(input.jobFitProfile)))
+      : input.cvText
+        ? sha256(normalizeFingerprintText(input.cvText))
+        : "no_profile";
+
+  return {
+    scanType: normalizeScanType(input.scanType),
+    jobFingerprint: sha256([
+      userId,
+      jobUrl,
+      jobTitle,
+      company,
+      jobTextHash
+    ].join("|")),
+    cvFingerprint,
+    jobUrl: cleanCacheText(jobUrl),
+    jobTitle: cleanCacheText(input.jobMetadata?.title || ""),
+    company: cleanCacheText(input.jobMetadata?.company || "")
+  };
+}
+
+async function findCachedScanResult(accessToken, userId, cacheKey) {
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    scan_type: `eq.${cacheKey.scanType}`,
+    job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
+    cv_fingerprint: `eq.${cacheKey.cvFingerprint}`,
+    expires_at: `gt.${new Date().toISOString()}`,
+    select: "id,result_json,credits_charged,created_at,expires_at",
+    order: "created_at.desc",
+    limit: "1"
+  });
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
+    return rows[0] || null;
+  } catch (error) {
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+async function buildScanUpgradeContext(accessToken, userId, cacheKey) {
+  const targetScanType = normalizeScanType(cacheKey.scanType);
+  const targetTierCost = getScanCreditCost(targetScanType);
+  const previous = await findHighestCompletedScanForJob(accessToken, userId, cacheKey, targetScanType);
+  const previousTierCost = previous ? getScanCreditCost(previous.scanType) : 0;
+  const discount = Math.min(targetTierCost, Math.max(0, previousTierCost));
+  const creditsCharged = Math.max(0, targetTierCost - discount);
+
+  return {
+    applied: Boolean(previous && discount > 0 && creditsCharged < targetTierCost),
+    fromScanType: previous?.scanType || "",
+    fromScanResultId: previous?.id || "",
+    previousTierCost,
+    targetScanType,
+    targetTierCost,
+    upgradeCreditDiscount: discount,
+    creditsCharged
+  };
+}
+
+async function findHighestCompletedScanForJob(accessToken, userId, cacheKey, targetScanType) {
+  const targetCost = getScanCreditCost(targetScanType);
+  if (targetCost <= getScanCreditCost("quick")) return null;
+
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
+    expires_at: `gt.${new Date().toISOString()}`,
+    select: "id,scan_type,cv_fingerprint,credits_charged,created_at,expires_at",
+    order: "created_at.desc",
+    limit: "20"
+  });
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
+    const eligible = rows
+      .map((row) => ({
+        ...row,
+        scanType: normalizeScanType(row.scan_type),
+        tierCost: getScanCreditCost(normalizeScanType(row.scan_type))
+      }))
+      .filter((row) => row.tierCost > 0 && row.tierCost < targetCost)
+      .filter((row) => row.scanType === "quick" || row.cv_fingerprint === cacheKey.cvFingerprint)
+      .sort((a, b) => b.tierCost - a.tierCost || new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+    return eligible[0] || null;
+  } catch (error) {
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+function attachScanBillingMetadata(result, input, upgradeContext) {
+  const safeResult = result && typeof result === "object" ? result : {};
+  const legacyMeta = safeResult["role" + "CheckMeta"];
+  return {
+    ...safeResult,
+    roleSiftMeta: {
+      ...(legacyMeta && typeof legacyMeta === "object" ? legacyMeta : {}),
+      ...(safeResult.roleSiftMeta && typeof safeResult.roleSiftMeta === "object" ? safeResult.roleSiftMeta : {}),
+      scanType: normalizeScanType(input.scanType),
+      creditsCharged: upgradeContext.creditsCharged,
+      nominalCredits: upgradeContext.targetTierCost,
+      upgradeApplied: upgradeContext.applied,
+      upgradeFromScanType: upgradeContext.fromScanType,
+      upgradeFromScanResultId: upgradeContext.fromScanResultId,
+      upgradeCreditDiscount: upgradeContext.upgradeCreditDiscount
+    }
+  };
+}
+
+function upgradeResponse(upgradeContext) {
+  return {
+    applied: Boolean(upgradeContext.applied),
+    from_scan_type: upgradeContext.fromScanType || null,
+    from_scan_result_id: upgradeContext.fromScanResultId || null,
+    previous_tier_cost: upgradeContext.previousTierCost,
+    target_scan_type: upgradeContext.targetScanType,
+    target_tier_cost: upgradeContext.targetTierCost,
+    credit_discount: upgradeContext.upgradeCreditDiscount,
+    credits_charged: upgradeContext.creditsCharged
+  };
+}
+
+async function storeScanResult(accessToken, userId, result, cacheKey, creditsCharged) {
+  const payload = {
+    user_id: userId,
+    scan_type: cacheKey.scanType,
+    job_fingerprint: cacheKey.jobFingerprint,
+    job_url: cacheKey.jobUrl,
+    job_title: cacheKey.jobTitle,
+    company: cacheKey.company,
+    cv_fingerprint: cacheKey.cvFingerprint,
+    result_json: result,
+    credits_charged: Math.max(0, Number(creditsCharged || 0)),
+    expires_at: cacheExpiresAt()
+  };
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, "scan_results", {
+      method: "POST",
+      prefer: "return=representation",
+      serviceRole: true,
+      body: payload
+    });
+    return rows[0] || null;
+  } catch (error) {
+    if (error.statusCode === 409) {
+      return findCachedScanResult(accessToken, userId, cacheKey);
+    }
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+async function supabaseCacheRest(accessToken, path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured || !accessToken) {
+    const error = new Error("Scan result cache is not configured.");
+    error.statusCode = config.configured ? 401 : 503;
+    throw error;
+  }
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (options.serviceRole && !serviceRoleKey) {
+    const error = new Error("Scan result cache service role is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const bearerToken = options.serviceRole ? serviceRoleKey : accessToken;
+  const apiKey = options.serviceRole ? serviceRoleKey : config.anonKey;
+
+  const headers = {
+    "apikey": apiKey,
+    "Authorization": `Bearer ${bearerToken}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await response.text();
+  const data = text ? parseSupabaseJson(text) : null;
+  if (!response.ok) {
+    const error = new Error(safeSupabaseCacheError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+  if (Array.isArray(data)) return data;
+  return data ? [data] : [];
+}
+
+function parseSupabaseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Scan result cache response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeSupabaseCacheError(data) {
+  if (!data || typeof data !== "object") return "Scan result cache request failed.";
+  return data.message || data.hint || "Scan result cache request failed.";
+}
+
+function isCacheUnavailableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    error?.statusCode === 406 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache") ||
+    message.includes("scan result cache");
+}
+
+function cacheExpiresAt() {
+  return new Date(Date.now() + SCAN_CACHE_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function normalizeUrlForFingerprint(value) {
+  const rawValue = cleanText(value);
+  if (!rawValue) return "";
+  try {
+    const url = new URL(rawValue);
+    url.hash = "";
+    const removableParams = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "trk"];
+    removableParams.forEach((param) => url.searchParams.delete(param));
+    url.searchParams.sort();
+    return url.toString().replace(/\/$/, "").toLowerCase();
+  } catch {
+    return normalizeFingerprintText(rawValue);
+  }
+}
+
+function normalizeFingerprintText(value) {
+  return cleanText(value)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s:/?&=.+#-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function sha256(value) {
+  return crypto.createHash("sha256").update(String(value || "")).digest("hex");
+}
+
+function cleanCacheText(value) {
+  return cleanText(value).slice(0, MAX_CACHE_TEXT_CHARS);
+}
+
+function buildPlaceholderAnalysis(input, source) {
+  const text = `${input.jobDescription}\n${Object.values(input.jobMetadata || {}).join("\n")}`;
+  const lower = text.toLowerCase();
+  const hasSalary = /(?:£|gbp|salary|compensation)\s?[\d,]{2,}/i.test(text) || /competitive salary/i.test(text);
+  const hasContract = /(full[- ]time|part[- ]time|permanent|contract|freelance|fixed[- ]term)/i.test(text);
+  const hasCv = Boolean(input.jobFitProfile || input.cvText);
+  const hasFlexibility = /(remote|hybrid|flexible|work from home)/i.test(text);
+  const hasSuspiciousSignals = /(whatsapp|telegram|upfront fee|training fee|crypto|payment to apply|urgent hiring)/i.test(lower);
+  const hasClearRole = /(responsibilities|requirements|about the job|you will|what you'll do)/i.test(text);
+
+  const scores = {
+    cvFit: hasCv ? 68 : 50,
+    salaryRealism: hasSalary ? 72 : 42,
+    contractClarity: hasContract ? 76 : 46,
+    scamRisk: hasSuspiciousSignals ? 38 : 86,
+    careerValue: hasClearRole ? 66 : 52,
+    commuteFlexibility: hasFlexibility ? 78 : 56,
+    roleExpectationClarity: hasClearRole ? 72 : 50
+  };
+
+  const flags = [];
+  const missingInformation = [];
+  const questionsToAsk = [
+    "What does success look like in the first 90 days?",
+    "What is the approved salary range for this role?"
+  ];
+  const positiveSignals = [];
+
+  if (!hasSalary) {
+    flags.push(flag("medium", "salary", "Salary is missing or unclear", "Ask for the approved salary range before investing serious application time."));
+    missingInformation.push("Salary range");
+  } else {
+    positiveSignals.push("Salary information appears to be present.");
+  }
+
+  if (!hasContract) {
+    flags.push(flag("medium", "contract", "Contract type needs confirmation", "The listing should clearly state whether the role is permanent, fixed-term, contract, or freelance."));
+    missingInformation.push("Contract type");
+    questionsToAsk.push("Is this role permanent, fixed-term, contract, or freelance?");
+  } else {
+    positiveSignals.push("Contract language appears to be present.");
+  }
+
+  if (hasSuspiciousSignals) {
+    flags.push(flag("high", "scam", "Risk indicators detected", "Verify the employer identity and official application route before sharing personal details."));
+    questionsToAsk.push("Can you confirm the official company domain and application process?");
+  }
+
+  if (hasFlexibility) positiveSignals.push("Remote, hybrid, or flexible working is mentioned.");
+  if (!hasCv) missingInformation.push("CV/profile text for fit comparison");
+
+  const average = Math.round(Object.values(scores).reduce((sum, value) => sum + value, 0) / Object.values(scores).length);
+  const overallVerdict = hasSuspiciousSignals ? "high_risk" : average >= 74 ? "apply" : average < 52 ? "skip" : "maybe";
+  const screeningRisks = input.scanType === "quick" ? [] : [
+    !hasCv ? {
+      risk: "Limited saved profile evidence",
+      why_it_matters: "The scan cannot compare specific CV facts with the role until a structured profile is available.",
+      severity: "medium",
+      evidence: { profile: "No structured profile visible", job: "Role requirements need profile comparison" }
+    } : null,
+    !hasSalary ? {
+      risk: "Salary is not visible",
+      why_it_matters: "Hidden salary can make it harder to judge whether the application effort is worthwhile.",
+      severity: "medium",
+      evidence: { profile: "", job: "No clear salary range detected" }
+    } : null,
+    hasSuspiciousSignals ? {
+      risk: "Application route needs verification",
+      why_it_matters: "Suspicious contact or payment signals should be resolved before sharing personal details.",
+      severity: "high",
+      evidence: { profile: "", job: "Risk indicators detected in listing text" }
+    } : null
+  ].filter(Boolean);
+  const cvEmphasis = input.scanType === "quick" ? [] : [
+    hasCv ? {
+      point: "Lead with the strongest matched profile evidence",
+      reason: "The role should be assessed against proof already present in your structured profile, not generic claims.",
+      source: "both"
+    } : {
+      point: "Complete your structured profile before relying on CV-specific guidance",
+      reason: "Profile-aware tailoring needs saved education, experience, skills, and preferences.",
+      source: "profile"
+    },
+    hasClearRole ? {
+      point: "Mirror the clearest responsibility language from the job",
+      reason: "The listing gives enough role scope to align your examples with likely first-90-day needs.",
+      source: "job"
+    } : null
+  ].filter(Boolean);
+  const applicationStrategy = input.scanType === "deep" ? {
+    strategy_label: hasSuspiciousSignals ? "clarify_first" : overallVerdict === "apply" ? "light_tailor" : overallVerdict === "skip" ? "deprioritise" : "clarify_first",
+    strategy_title: hasSuspiciousSignals ? "Verify the route before investing time" : overallVerdict === "apply" ? "Lightly tailor around matched evidence" : overallVerdict === "skip" ? "Deprioritise unless the blocker changes" : "Clarify the missing details first",
+    summary: hasSuspiciousSignals ? "Resolve the risk signals before sharing personal details or spending time on a tailored application." : "Use the scan as a strategy guide, then tailor only around evidence you can honestly support.",
+    recommended_time_investment: overallVerdict === "apply" ? "30-45 minutes if the role remains aligned." : "10-15 minutes to clarify first; invest more only if the answer improves.",
+    steps: [
+      "Check the missing salary, contract, seniority, or application-route details before tailoring heavily.",
+      "If applying, lead with evidence that maps directly to the most visible job requirements.",
+      "Stop if the employer cannot confirm salary, contract type, or official application route."
+    ],
+    recruiter_questions: unique(questionsToAsk).slice(0, 3)
+  } : null;
+
+  return normalizeAnalysisResult({
+    overallVerdict,
+    overallScore: average,
+    confidence: "low",
+    summary: "Placeholder backend analysis returned safely. Wire ROLESIFT_USE_OPENAI, OPENAI_API_KEY, and OPENAI_MODEL server-side for model-backed analysis.",
+    scores,
+    flags,
+    positiveSignals,
+    missingInformation,
+    questionsToAsk: unique(questionsToAsk).slice(0, input.scanType === "deep" ? 8 : 4),
+    screening_risks: screeningRisks,
+    cv_emphasis: cvEmphasis,
+    cvFitNotes: {
+      matchedSkills: [],
+      missingSkills: [],
+      seniorityAssessment: hasCv ? "CV fit is estimated from provided structured profile evidence." : "CV fit is provisional because no profile evidence was supplied.",
+      applicationAdvice: overallVerdict === "high_risk"
+        ? "Verify the employer and route before applying."
+        : "Use this placeholder result for UI testing, then connect the server-side model route."
+    },
+    deepDive: input.scanType === "deep" ? {
+      expectationAudit: [
+        hasClearRole ? "The role contains some responsibility language." : "Role expectations need more detail before a confident application."
+      ],
+      careerValueRead: [
+        "Career value is estimated from listing clarity, flexibility, and apparent scope."
+      ],
+      riskReview: [
+        hasSuspiciousSignals ? "Risk indicators should be resolved first." : "No major risk indicators were detected by placeholder checks."
+      ],
+      applicationStrategy: [
+        "Clarify salary, contract type, and first-90-day expectations before tailoring a full application."
+      ],
+    } : null,
+    application_strategy: applicationStrategy
+  }, source, input);
+}
+
+function normalizeAnalysisResult(result, source, context = {}) {
+  const safeResult = result && typeof result === "object" ? result : {};
+  const legacyMeta = safeResult["role" + "CheckMeta"];
+  const normalizedScanType = normalizeScanType(context.scanType || safeResult.scanType || safeResult.roleSiftMeta?.scanType || legacyMeta?.scanType || "full");
+  const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
+  const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
+  const scamSafety = clampNumber(safeResult.scores?.scamRisk ?? (100 - clampNumber(safeResult.riskScore, 0, 100, 50)), 0, 100, 50);
+  const applicationStrategySource = safeResult.application_strategy || safeResult.applicationStrategyPlan || (
+    safeResult.applicationStrategy && typeof safeResult.applicationStrategy === "object" && !Array.isArray(safeResult.applicationStrategy)
+      ? safeResult.applicationStrategy
+      : null
+  );
+  return {
+    scanType: normalizedScanType,
+    fitScore: overallScore,
+    riskScore: clampNumber(safeResult.riskScore ?? (100 - scamSafety), 0, 100, 50),
+    decision: verdictToDecision(overallVerdict),
+    overallVerdict,
+    overallScore,
+    decisionVerdict: decisionVerdictFromResult(safeResult, overallVerdict, overallScore),
+    decisionLabel: verdictToDecision(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    verdictExplanation: decisionExplanation(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    recommendedNextStep: recommendedNextStepFromResult(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    confidence: oneOf(safeResult.confidence, ["low", "medium", "high"], "low"),
+    confidenceLevel: normalizeConfidenceLevel(safeResult.confidenceLevel || safeResult.confidence || safeResult.shouldApply?.confidence),
+    summary: cleanText(safeResult.summary || "Analysis completed."),
+    scores: {
+      cvFit: clampNumber(safeResult.scores?.cvFit, 0, 100, 50),
+      salaryRealism: clampNumber(safeResult.scores?.salaryRealism, 0, 100, 50),
+      contractClarity: clampNumber(safeResult.scores?.contractClarity, 0, 100, 50),
+      scamRisk: scamSafety,
+      careerValue: clampNumber(safeResult.scores?.careerValue, 0, 100, 50),
+      commuteFlexibility: clampNumber(safeResult.scores?.commuteFlexibility, 0, 100, 50),
+      roleExpectationClarity: clampNumber(safeResult.scores?.roleExpectationClarity, 0, 100, 50)
+    },
+    flags: Array.isArray(safeResult.flags) ? safeResult.flags.slice(0, 12) : [],
+    topReasons: topReasonsFromResult(safeResult, {
+      overallVerdict,
+      overallScore,
+      scamSafety
+    }),
+    biggestBlocker: biggestBlockerFromResult(safeResult),
+    howToImproveFit: improvementSuggestionsFromResult(safeResult),
+    timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    graduateFitBreakdown: normalizedScanType === "quick" ? [] : graduateFitBreakdownFromResult(safeResult, context),
+    screeningRisks: normalizedScanType === "quick" ? [] : normalizeScreeningRisks(safeResult.screening_risks || safeResult.screeningRisks),
+    cvEmphasis: normalizedScanType === "quick" ? [] : normalizeCvEmphasis(safeResult.cv_emphasis || safeResult.cvEmphasis),
+    positiveSignals: arrayOfText(safeResult.positiveSignals, 12),
+    missingInformation: arrayOfText(safeResult.missingInformation, 12),
+    questionsToAsk: arrayOfText(safeResult.questionsToAsk, 10),
+    cvFitNotes: {
+      matchedSkills: arrayOfText(safeResult.cvFitNotes?.matchedSkills, 10),
+      missingSkills: arrayOfText(safeResult.cvFitNotes?.missingSkills, 10),
+      seniorityAssessment: cleanText(safeResult.cvFitNotes?.seniorityAssessment || ""),
+      applicationAdvice: cleanText(safeResult.cvFitNotes?.applicationAdvice || "")
+    },
+    cvEvidence: arrayOfText(safeResult.cvEvidence, 10),
+    missingRequirements: arrayOfText(safeResult.missingRequirements, 10),
+    transferableStrengths: arrayOfText(safeResult.transferableStrengths, 10),
+    weaknessesToAddress: arrayOfText(safeResult.weaknessesToAddress, 10),
+    cvPositioningBullets: arrayOfText(safeResult.cvPositioningBullets, 8),
+    applicationAngle: cleanText(safeResult.applicationAngle || ""),
+    shouldApply: normalizeShouldApply(safeResult.shouldApply, verdictToDecision(overallVerdict), safeResult.confidence),
+    matchedStrengths: arrayOfText(safeResult.matchedStrengths, 12),
+    cvGaps: arrayOfText(safeResult.cvGaps, 12),
+    jobRedFlags: arrayOfText(safeResult.jobRedFlags, 12),
+    companyConcerns: arrayOfText(safeResult.companyConcerns, 12),
+    hiddenDangers: arrayOfText(safeResult.hiddenDangers, 12),
+    likelyApplicationProcess: arrayOfText(safeResult.likelyApplicationProcess, 12),
+    applicationStrategy: arrayOfText(Array.isArray(safeResult.applicationStrategy) ? safeResult.applicationStrategy : safeResult.application_strategy?.steps, 12),
+    applicationStrategyPlan: normalizedScanType === "deep" ? normalizeApplicationStrategyPlan(applicationStrategySource) : null,
+    tailoredOutreachMessage: cleanText(safeResult.tailoredOutreachMessage || ""),
+    interviewPrep: arrayOfText(safeResult.interviewPrep, 12),
+    finalRecommendation: cleanText(safeResult.finalRecommendation || ""),
+    deepDive: normalizeDeepDive(safeResult.deepDive),
+    analysisSource: source
+  };
+}
+
+function normalizeShouldApply(value, fallbackDecision, fallbackConfidence) {
+  const source = value && typeof value === "object" ? value : {};
+  return {
+    decision: verdictToDecision(decisionToVerdict(source.decision || fallbackDecision || "maybe")),
+    reasoning: cleanText(source.reasoning || ""),
+    confidence: oneOf(source.confidence, ["low", "medium", "high"], oneOf(fallbackConfidence, ["low", "medium", "high"], "low"))
+  };
+}
+
+function normalizeScreeningRisks(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" ? item : {};
+      const risk = cleanText(source.risk || source.title || source.name || "");
+      const why = cleanText(source.why_it_matters || source.whyItMatters || source.summary || source.detail || "");
+      if (!risk && !why) return null;
+      return {
+        risk: risk || "Visible screening risk",
+        why_it_matters: why || "This may need checking before investing application time.",
+        severity: normalizeRiskSeverity(source.severity),
+        evidence: {
+          profile: cleanText(source.evidence?.profile || source.profileEvidence || ""),
+          job: cleanText(source.evidence?.job || source.jobEvidence || "")
+        }
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+function normalizeCvEmphasis(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" ? item : {};
+      const point = cleanText(source.point || source.title || source.name || "");
+      const reason = cleanText(source.reason || source.why || source.summary || source.detail || "");
+      if (!point && !reason) return null;
+      return {
+        point: point || reason,
+        reason,
+        source: oneOf(cleanText(source.source).toLowerCase(), ["profile", "job", "both"], "both")
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+function normalizeApplicationStrategyPlan(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const strategyLabel = oneOf(cleanText(value.strategy_label || value.strategyLabel).toLowerCase(), [
+    "quick_apply",
+    "light_tailor",
+    "tailor_heavily",
+    "clarify_first",
+    "deprioritise"
+  ], "clarify_first");
+  const steps = arrayOfText(value.steps, 5);
+  const recruiterQuestions = arrayOfText(value.recruiter_questions || value.recruiterQuestions, 3);
+  const summary = cleanText(value.summary || "");
+  if (!summary && !steps.length && !recruiterQuestions.length) return null;
+  return {
+    strategy_label: strategyLabel,
+    strategy_title: cleanText(value.strategy_title || value.strategyTitle || "") || strategyTitleFromLabel(strategyLabel),
+    summary,
+    recommended_time_investment: cleanText(value.recommended_time_investment || value.recommendedTimeInvestment || ""),
+    steps,
+    recruiter_questions: recruiterQuestions
+  };
+}
+
+function normalizeRiskSeverity(value) {
+  return oneOf(cleanText(value).toLowerCase(), ["low", "medium", "high"], "medium");
+}
+
+function strategyTitleFromLabel(value) {
+  return {
+    quick_apply: "Quick apply with light tailoring",
+    light_tailor: "Lightly tailor before applying",
+    tailor_heavily: "Tailor heavily if this is a priority role",
+    clarify_first: "Clarify key uncertainty first",
+    deprioritise: "Deprioritise unless the main blocker changes"
+  }[value] || "Clarify key uncertainty first";
+}
+
+function normalizeDeepDive(value) {
+  if (!value || typeof value !== "object") return null;
+  return {
+    expectationAudit: arrayOfText(value.expectationAudit, 10),
+    careerValueRead: arrayOfText(value.careerValueRead, 10),
+    riskReview: arrayOfText(value.riskReview, 12),
+    applicationStrategy: arrayOfText(value.applicationStrategy, 12),
+    compensationRisks: arrayOfText(value.compensationRisks, 8),
+    interviewRisks: arrayOfText(value.interviewRisks, 8),
+    negotiationQuestions: arrayOfText(value.negotiationQuestions, 10),
+    effortWorthiness: cleanText(value.effortWorthiness || ""),
+    decisionSummary: cleanText(value.decisionSummary || ""),
+    whatWouldChangeRecommendation: arrayOfText(value.whatWouldChangeRecommendation, 8),
+    positioningStrategy: arrayOfText(value.positioningStrategy, 8),
+    doNotEmphasise: arrayOfText(value.doNotEmphasise, 8),
+    granularScores: sanitizeScoreRecord(value.granularScores || {})
+  };
+}
+
+function decisionVerdictFromResult(result, fallbackVerdict, fallbackScore) {
+  const direct = cleanText(result.decisionVerdict || result.overallVerdict || "").toLowerCase();
+  if (direct === "apply" || direct === "strong_fit" || direct === "high_potential") return "apply";
+  if (direct === "maybe" || direct === "partial_fit" || direct === "needs_review") return "maybe";
+  if (["skip", "avoid", "high_risk", "high risk", "poor_fit", "low_potential"].includes(direct)) return "skip";
+
+  const decision = cleanText(result.decision || result.shouldApply?.decision || "").toLowerCase();
+  if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
+  if (decision.includes("needs review") || decision.includes("partial fit")) return "maybe";
+  if (decision.includes("low potential") || decision.includes("poor fit")) return "skip";
+  if (isConditionalApplyDecision(decision)) return "maybe";
+  if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
+  if (decision.includes("apply")) return "apply";
+  if (decision.includes("maybe")) return "maybe";
+
+  if (fallbackVerdict === "high_risk") return "skip";
+  if (["apply", "maybe", "skip"].includes(fallbackVerdict)) return fallbackVerdict;
+  const score = Number(fallbackScore ?? result.overallScore ?? result.fitScore);
+  if (Number.isFinite(score)) {
+    if (score >= 75) return "apply";
+    if (score >= 50) return "maybe";
+    return "skip";
+  }
+  return "maybe";
+}
+
+function decisionExplanation(result, verdict) {
+  const direct = cleanText(result.verdictExplanation || "");
+  if (direct) return direct.slice(0, 220);
+  const summary = cleanText(result.summary || result.shouldApply?.reasoning || "");
+  if (summary) return summary.slice(0, 220);
+  return {
+    apply: "This role looks promising based on your profile and the available job information.",
+    maybe: "This role may be worth considering, but there are gaps or uncertainties to check before investing time.",
+    skip: "This role may not be the best use of application time unless you can address the main blocker."
+  }[verdict] || "Use this scan to decide whether the role deserves a full application.";
+}
+
+function recommendedNextStepFromResult(result, verdict) {
+  const direct = cleanText(result.recommendedNextStep || result.nextStep || "");
+  if (direct) return sentenceLimit(direct, 160);
+  const blocker = biggestBlockerFromResult(result);
+  if (verdict === "apply") return "Prioritise this, but tailor the first CV/profile evidence to the role rather than sending a generic version.";
+  if (verdict === "skip") return "Deprioritise this for now unless new information directly fixes the blocker.";
+  return `Check this before investing in the full application: ${sentenceLimit(blocker, 95)}`;
+}
+
+function normalizeConfidenceLevel(value) {
+  const cleanValue = cleanText(value).toLowerCase();
+  if (cleanValue === "high") return "High";
+  if (cleanValue === "low") return "Low";
+  return "Medium";
+}
+
+function topReasonsFromResult(result, context = {}) {
+  const verdict = decisionVerdictFromResult(result, context.overallVerdict, context.overallScore);
+  const existing = arrayOfText(result.topReasons, 3).map((reason) => sentenceLimit(reason, 130));
+  if (existing.length >= 3) return existing;
+  const scores = result.scores || {};
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  const positives = arrayOfText(result.positiveSignals, 4);
+  const reasons = [...existing];
+  if (Number(scores.cvFit) >= 70 || context.overallScore >= 75) reasons.push("Your profile appears to match the visible role requirements.");
+  if (Number(scores.cvFit) < 50) reasons.push("The CV-to-role fit looks weak for the time a tailored application would take.");
+  if (Number(scores.salaryRealism) < 55) reasons.push("Salary or compensation detail is too unclear for confident prioritisation.");
+  if (Number(scores.roleExpectationClarity) >= 70) reasons.push("The role expectations are clear enough to tailor a focused application.");
+  if (flags[0]?.title) reasons.push(cleanText(flags[0].title));
+  reasons.push(...positives);
+  return unique([...reasons, ...fallbackReasonsForVerdict(verdict)]).slice(0, 3);
+}
+
+function biggestBlockerFromResult(result) {
+  const direct = cleanText(result.biggestBlocker || "");
+  if (direct) return direct;
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  const highFlag = flags.find((flagItem) => flagItem?.severity === "high") || flags[0];
+  if (highFlag?.title || highFlag?.detail) return cleanText(`${highFlag.title || "Risk flag"}: ${highFlag.detail || "Check this before applying."}`);
+  const missing = arrayOfText(result.missingRequirements || result.cvGaps || result.missingInformation, 1);
+  if (missing[0]) return `Missing evidence or information: ${missing[0]}.`;
+  const lowest = lowestScore(result.scores || {});
+  if (lowest) return `${lowest.label} is the weakest signal in this scan.`;
+  return "No single blocker stands out, but the application still needs tailored evidence.";
+}
+
+function improvementSuggestionsFromResult(result) {
+  const direct = arrayOfText(result.howToImproveFit, 4);
+  if (direct.length) return direct;
+  const suggestions = [];
+  const positioning = arrayOfText(result.cvPositioningBullets, 3);
+  const gaps = arrayOfText(result.missingRequirements || result.cvGaps || result.weaknessesToAddress, 3);
+  const questions = arrayOfText(result.questionsToAsk, 2);
+  suggestions.push(...positioning);
+  if (gaps.length) suggestions.push(`Add or highlight evidence for: ${gaps.slice(0, 2).join(", ")}.`);
+  if (questions.length) suggestions.push(`Ask before applying: ${questions[0]}`);
+  if (!suggestions.length) suggestions.push("Clarify the biggest unknown first, then decide whether the role deserves a tailored application.");
+  return unique(suggestions).slice(0, 4);
+}
+
+function timeWorthinessFromVerdict(verdict) {
+  return {
+    apply: "Worth prioritising",
+    maybe: "Worth checking first",
+    skip: "Lower priority"
+  }[verdict] || "Worth checking first";
+}
+
+function estimatedTimeSavedFromVerdict(verdict) {
+  return {
+    apply: {
+      range: "0-15 minutes",
+      minutesLow: 0,
+      minutesHigh: 15,
+      copy: "Time saved by confirming this is worth prioritising."
+    },
+    maybe: {
+      range: "20-40 minutes",
+      minutesLow: 20,
+      minutesHigh: 40,
+      copy: "Time saved by clarifying what to fix before you tailor."
+    },
+    skip: {
+      range: "45-75 minutes",
+      minutesLow: 45,
+      minutesHigh: 75,
+      copy: "Time saved if you deprioritise this application."
+    }
+  }[verdict] || {
+    range: "20-40 minutes",
+    minutesLow: 20,
+    minutesHigh: 40,
+    copy: "Time saved by clarifying what to fix before you tailor."
+  };
+}
+
+function isConditionalApplyDecision(decision) {
+  return /(?:apply only if|only apply if|apply if|worth applying if|maybe apply)/i.test(decision);
+}
+
+function isNegativeApplyDecision(decision) {
+  if (/(?:not suitable|not a fit|not recommended|poor fit|low value)/i.test(decision)) return true;
+  return /(?:do not|don't|not worth|should not|shouldn't|not recommended|avoid|skip|no)\s+(?:\w+\s+){0,4}apply/i.test(decision) ||
+    /(?:do not|don't|should not|shouldn't)\s+(?:spend|waste|start)/i.test(decision);
+}
+
+function fallbackReasonsForVerdict(verdict) {
+  return {
+    apply: [
+      "The fit signal is strong enough to justify prioritising this role.",
+      "The visible listing quality looks clear enough to tailor against.",
+      "No single blocker outweighs the likely value of applying."
+    ],
+    maybe: [
+      "There is enough signal to investigate, but not enough for a blind long application.",
+      "One blocker should be clarified before tailoring.",
+      "A short recruiter question may save a full application."
+    ],
+    skip: [
+      "The likely application effort is higher than the visible fit.",
+      "The scan found fit, clarity, or risk signals that reduce application value.",
+      "Only revisit this role if new information improves the case."
+    ]
+  }[verdict] || [
+    "The role needs more evidence before it deserves a full application.",
+    "Clarify the biggest unknown before spending time applying.",
+    "Use this scan as a decision gate, not a generic match score."
+  ];
+}
+
+function graduateFitBreakdownFromResult(result, context = {}) {
+  const scores = result.scores || {};
+  const existing = Array.isArray(result.graduateFitBreakdown) ? result.graduateFitBreakdown : [];
+  const verdict = decisionVerdictFromResult(result);
+  if (existing.length) {
+    return existing.slice(0, 9).map((item) => ({
+      label: cleanText(item.factor || item.label || item.name),
+      value: cleanText(item.status || item.value || item.rating),
+      detail: fitBreakdownSummary(item.factor || item.label || item.name, item.summary || item.detail || item.description, result, context),
+      summary: fitBreakdownSummary(item.factor || item.label || item.name, item.summary || item.detail || item.description, result, context),
+      evidence: sanitizeBreakdownEvidence(item.evidence),
+      confidence: oneOf(item.confidence, ["low", "medium", "high"], "")
+    })).filter((item) => item.label && item.value);
+  }
+  return [
+    fitCriterion("Experience fit", scoreLabel(scores.cvFit), comparisonFallbackForFactor("Experience fit", result, context)),
+    fitCriterion("Degree / subject relevance", degreeRelevanceLabel(result, context), comparisonFallbackForFactor("Degree / subject relevance", result, context)),
+    fitCriterion("Skills match", scoreLabel(scores.cvFit), comparisonFallbackForFactor("Skills match", result, context)),
+    fitCriterion("Seniority fit", seniorityFitLabelFromContext(result, context), comparisonFallbackForFactor("Seniority fit", result, context)),
+    fitCriterion("Application effort", applicationEffortLabel(verdict), comparisonFallbackForFactor("Application effort", result, context)),
+    fitCriterion("Competitiveness", competitivenessLabel(scores, verdict), comparisonFallbackForFactor("Competitiveness", result, context)),
+    fitCriterion("Location / right-to-work", locationRightToWorkLabel(scores, context), comparisonFallbackForFactor("Location / right-to-work", result, context)),
+    fitCriterion("Deadline urgency", deadlineUrgencyLabel(context), comparisonFallbackForFactor("Deadline urgency", result, context)),
+    fitCriterion("Transferable fit", transferableFitLabel(result), comparisonFallbackForFactor("Transferable fit", result, context))
+  ];
+}
+
+function fitCriterion(label, value, detail) {
+  return { label, value, detail, summary: detail };
+}
+
+function fitBreakdownSummary(label, value, result = {}, context = {}) {
+  const direct = sentenceLimit(cleanText(value || ""), 260);
+  if (direct && !isGenericFitBreakdownDetail(direct)) return direct;
+  return comparisonFallbackForFactor(label, result, context);
+}
+
+function isGenericFitBreakdownDetail(value) {
+  const text = cleanText(value).toLowerCase();
+  if (!text) return true;
+  return [
+    "visible skills and cv/profile evidence matched against the role",
+    "flags junior roles that read mid-level",
+    "whether this deserves a tailored application",
+    "a practical read on how hard this may be",
+    "checks whether the listing names",
+    "uses visible location, flexibility, visa",
+    "rolesift only marks this when",
+    "whether coursework, projects, placements",
+    "does your profile show enough evidence",
+    "compare the user's",
+    "compare this profile",
+    "1-2 sentence comparison"
+  ].some((phrase) => text.includes(phrase));
+}
+
+function sanitizeBreakdownEvidence(value = {}) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return {
+    profile: arrayOfText(source.profile, 3),
+    job: arrayOfText(source.job, 3)
+  };
+}
+
+function comparisonFallbackForFactor(label, result = {}, context = {}) {
+  const factor = canonicalFitFactor(label);
+  const profile = profileSignalsFromContext(context);
+  const job = jobSignalsFromContext(context);
+  const matchedSkills = arrayOfText(result.cvFitNotes?.matchedSkills || result.matchedStrengths, 4);
+  const missingSkills = arrayOfText(result.cvFitNotes?.missingSkills || result.missingRequirements || result.cvGaps, 4);
+  const missing = arrayOfText(result.missingInformation, 3);
+  const transferable = arrayOfText(result.transferableStrengths, 3);
+  const blocker = biggestBlockerFromResult(result);
+
+  if (factor === "skills") {
+    if (matchedSkills.length && missingSkills.length) {
+      return `Your profile evidences ${humanList(matchedSkills, 3)}, while the role also asks for ${humanList(missingSkills, 3)}.`;
+    }
+    if (matchedSkills.length && job.skills.length) {
+      return `Your profile shows ${humanList(matchedSkills, 3)}, which supports visible role requirements such as ${humanList(job.skills, 3)}.`;
+    }
+    if (missingSkills.length) {
+      return `The role asks for ${humanList(missingSkills, 3)}, but those skills are not clearly evidenced in the saved profile.`;
+    }
+    if (profile.skills.length || job.skills.length) {
+      return `Your saved profile shows ${humanList(profile.skills, 3, "limited visible skills")}; the listing shows ${humanList(job.skills, 3, "no clear skill list")}.`;
+    }
+    return "Not enough saved profile or job evidence was available to compare skills clearly.";
+  }
+
+  if (factor === "experience") {
+    if (profile.experience.length && job.experience.length) {
+      return `Your profile shows ${humanList(profile.experience, 2)}, while the listing appears to expect ${humanList(job.experience, 2)}.`;
+    }
+    if (profile.experience.length) {
+      return `Your profile includes ${humanList(profile.experience, 2)}, but the listing does not make experience requirements very specific.`;
+    }
+    if (job.experience.length) {
+      return `The listing appears to expect ${humanList(job.experience, 2)}, but your saved profile has limited comparable experience evidence.`;
+    }
+    return "Experience fit is unclear because the listing or saved profile does not include enough comparable evidence.";
+  }
+
+  if (factor === "degree") {
+    if (profile.education && job.degree.length) {
+      return `The listing references ${humanList(job.degree, 2)}; your profile shows ${profile.education}.`;
+    }
+    if (profile.education) return `Your profile shows ${profile.education}, while the listing does not state a clear degree or subject requirement.`;
+    if (job.degree.length) return `The listing references ${humanList(job.degree, 2)}, but your saved profile does not include a clear degree or subject.`;
+    return "Degree relevance is not visible because neither the role nor saved profile gives enough degree-specific evidence.";
+  }
+
+  if (factor === "seniority") {
+    if (profile.seniority && job.seniority) return `Your profile appears ${profile.seniority}, while the listing reads as ${job.seniority}.`;
+    if (job.seniority) return `The listing reads as ${job.seniority}, but the saved profile does not show a clear seniority level.`;
+    if (profile.seniority) return `Your profile appears ${profile.seniority}; the listing does not show a clear seniority expectation.`;
+    return "Seniority fit is unclear because the saved profile and listing do not show enough level evidence.";
+  }
+
+  if (factor === "effort") {
+    if (missingSkills.length) return `A tailored application would need to address gaps such as ${humanList(missingSkills, 2)} before this looks efficient.`;
+    if (blocker) return `Application effort depends on resolving this main uncertainty: ${sentenceLimit(blocker, 120)}`;
+    return "The listing and profile do not expose enough specific blockers to judge application effort beyond the overall verdict.";
+  }
+
+  if (factor === "competitiveness") {
+    if (job.seniority || job.experience.length) {
+      return `Competitiveness is driven by visible expectations like ${humanList([job.seniority, ...job.experience].filter(Boolean), 2)} against your saved profile evidence.`;
+    }
+    if (missing.length) return `Competitiveness is unclear, but missing listing details such as ${humanList(missing, 2)} make this harder to judge.`;
+    return "Competitiveness is not clearly evidenced from the listing, so treat this as a practical uncertainty rather than a firm ranking.";
+  }
+
+  if (factor === "location") {
+    const profileLocation = humanList([profile.locations, profile.workAuthorisation].flat().filter(Boolean), 2, "");
+    const jobLocation = humanList([job.location, job.rightToWork].flat().filter(Boolean), 2, "");
+    if (profileLocation && jobLocation) return `Your profile shows ${profileLocation}, while the listing shows ${jobLocation}.`;
+    if (jobLocation) return `The listing shows ${jobLocation}, but your saved profile does not include matching location or right-to-work preferences.`;
+    if (profileLocation) return `Your profile shows ${profileLocation}, while the listing does not make location or right-to-work requirements clear.`;
+    return "Location and right-to-work fit are not visible because the saved profile or listing lacks enough information.";
+  }
+
+  if (factor === "deadline") {
+    if (job.deadline) return `The listing includes a deadline signal: ${job.deadline}. Check timing before investing in a tailored application.`;
+    return "Deadline urgency is not visible in the listing, so there is no deadline evidence to prioritise against.";
+  }
+
+  if (factor === "transferable") {
+    if (transferable.length && missingSkills.length) return `Your transferable evidence includes ${humanList(transferable, 2)}, which may help bridge gaps such as ${humanList(missingSkills, 2)}.`;
+    if (transferable.length) return `Your profile includes transferable evidence such as ${humanList(transferable, 2)}, which may support the role if framed clearly.`;
+    if (profile.projects.length) return `Your project evidence includes ${humanList(profile.projects, 2)}, but the scan needs clearer links to the role requirements.`;
+    return "Transferable fit needs more evidence from projects, coursework, placements, societies, or part-time work.";
+  }
+
+  return "Not enough profile or job evidence was available to compare this factor.";
+}
+
+function canonicalFitFactor(label) {
+  const text = cleanText(label).toLowerCase();
+  if (/skill/.test(text)) return "skills";
+  if (/experience/.test(text)) return "experience";
+  if (/degree|subject|education/.test(text)) return "degree";
+  if (/seniority|level/.test(text)) return "seniority";
+  if (/effort|application/.test(text)) return "effort";
+  if (/competitive|competition/.test(text)) return "competitiveness";
+  if (/location|right|work|visa|sponsor/.test(text)) return "location";
+  if (/deadline|urgency|closing/.test(text)) return "deadline";
+  if (/transferable|coursework|project/.test(text)) return "transferable";
+  return "unknown";
+}
+
+function profileSignalsFromContext(context = {}) {
+  const profile = context.jobFitProfile && typeof context.jobFitProfile === "object" ? context.jobFitProfile : {};
+  const facts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
+  const preferences = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
+  const education = cleanText([facts.degree_subject, facts.education_level].filter(Boolean).join(" / "));
+  return {
+    education,
+    skills: unique([...arrayOfText(facts.skills, 8), ...arrayOfText(facts.tools_platforms, 6)]),
+    experience: arrayOfText([...arrayOfText(facts.experience_summary, 4), ...arrayOfText(facts.commercial_experience, 4)], 4).map((item) => sentenceLimit(item, 90)),
+    projects: arrayOfText(facts.project_experience, 3).map((item) => sentenceLimit(item, 90)),
+    seniority: seniorityLabel(facts.seniority_level),
+    locations: arrayOfText(preferences.target_locations, 3),
+    workAuthorisation: cleanText(preferences.work_authorisation_summary)
+  };
+}
+
+function jobSignalsFromContext(context = {}) {
+  const metadata = context.jobMetadata || {};
+  const text = cleanText([
+    metadata.title,
+    metadata.company,
+    metadata.location,
+    metadata.salaryRange,
+    metadata.contractType,
+    metadata.remoteSignal,
+    context.jobDescription
+  ].filter(Boolean).join("\n"));
+  return {
+    skills: detectJobSkillSignals(text),
+    experience: detectJobExperienceSignals(text),
+    degree: detectJobDegreeSignals(text),
+    seniority: detectJobSenioritySignal(text),
+    location: cleanText(metadata.location || detectJobLocationSignal(text)),
+    rightToWork: detectRightToWorkSignal(text),
+    deadline: detectDeadlineSignal(text)
+  };
+}
+
+function detectJobSkillSignals(text = "") {
+  const terms = [
+    "excel", "sql", "python", "r", "tableau", "power bi", "salesforce", "hubspot", "crm",
+    "analytics", "data analysis", "financial modelling", "customer service", "sales",
+    "marketing", "communication", "presentation", "project management", "research",
+    "stakeholder management", "javascript", "typescript", "react"
+  ];
+  const lower = String(text || "").toLowerCase();
+  return terms.filter((term) => new RegExp(`\\b${escapeRegExp(term)}\\b`, "i").test(lower)).slice(0, 6);
+}
+
+function detectJobExperienceSignals(text = "") {
+  const signals = [];
+  const clean = cleanText(text);
+  const years = clean.match(/\b\d+\+?\s*(?:years?|yrs?)\b[^.;\n]{0,60}/gi) || [];
+  signals.push(...years.map((item) => cleanText(item)));
+  if (/\bcommercial experience\b/i.test(clean)) signals.push("commercial experience");
+  if (/\bclient[- ]facing\b/i.test(clean)) signals.push("client-facing experience");
+  if (/\binternship|placement\b/i.test(clean)) signals.push("internship or placement experience");
+  return unique(signals).slice(0, 4);
+}
+
+function detectJobDegreeSignals(text = "") {
+  const signals = [];
+  const clean = cleanText(text);
+  const degreeMatches = clean.match(/\b(?:degree|bachelor'?s?|master'?s?|msc|ma|ba|bsc|stem|business|economics|engineering|computer science|marketing|finance|analytics)\b[^.;\n]{0,80}/gi) || [];
+  signals.push(...degreeMatches.map((item) => sentenceLimit(item, 90)));
+  return unique(signals).slice(0, 3);
+}
+
+function detectJobSenioritySignal(text = "") {
+  const lower = String(text || "").toLowerCase();
+  if (/\b(senior|lead|principal|manager)\b/.test(lower)) return "a senior or manager-level role";
+  if (/\b(2\+|3\+|4\+|5\+|\d+\s*years?)\b/.test(lower)) return "a role with explicit experience expectations";
+  if (/\bgraduate scheme|graduate role|entry[- ]level|junior|internship|placement\b/.test(lower)) return "student, graduate, or entry-level";
+  return "";
+}
+
+function detectJobLocationSignal(text = "") {
+  const match = cleanText(text).match(/\b(London|Manchester|Birmingham|Leeds|Bristol|Edinburgh|Glasgow|Cardiff|Remote|Hybrid|UK[- ]wide|United Kingdom)\b/i);
+  return match ? match[0] : "";
+}
+
+function detectRightToWorkSignal(text = "") {
+  const clean = cleanText(text);
+  if (/sponsorship/i.test(clean)) return "sponsorship mentioned";
+  if (/right to work|work authori[sz]ation|visa/i.test(clean)) return "right-to-work or visa requirement mentioned";
+  return "";
+}
+
+function detectDeadlineSignal(text = "") {
+  const match = cleanText(text).match(/\b(?:deadline|closing date|closes|apply by)[:\s-]*[^.;\n]{0,80}/i);
+  return match ? sentenceLimit(match[0], 100) : "";
+}
+
+function degreeRelevanceLabel(result = {}, context = {}) {
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if (profile.education && job.degree.length) return "Relevant if evidenced";
+  if (job.degree.length) return "Check evidence";
+  return "Not visible";
+}
+
+function seniorityFitLabelFromContext(result = {}, context = {}) {
+  const scores = result.scores || {};
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if (/senior|manager|explicit experience/.test(job.seniority) && /student|graduate|entry/i.test(profile.seniority)) return "Weak";
+  return scoreLabel(scores.cvFit);
+}
+
+function locationRightToWorkLabel(scores = {}, context = {}) {
+  const job = jobSignalsFromContext(context);
+  const profile = profileSignalsFromContext(context);
+  if ((job.location || job.rightToWork) && !(profile.locations.length || profile.workAuthorisation)) return "Not visible";
+  return scoreLabel(scores.commuteFlexibility);
+}
+
+function deadlineUrgencyLabel(context = {}) {
+  return jobSignalsFromContext(context).deadline ? "Check deadline" : "Not visible";
+}
+
+function humanList(items, limit = 3, fallback = "not visible") {
+  const values = arrayOfText(items, limit)
+    .map((item) => sentenceLimit(item, 80))
+    .filter(Boolean);
+  if (!values.length) return fallback;
+  if (values.length === 1) return values[0];
+  if (values.length === 2) return `${values[0]} and ${values[1]}`;
+  return `${values.slice(0, -1).join(", ")}, and ${values[values.length - 1]}`;
+}
+
+function seniorityLabel(value = "") {
+  return {
+    student: "student-level",
+    recent_graduate: "recent graduate-level",
+    entry_level: "entry-level",
+    experienced: "experienced",
+    unknown: ""
+  }[String(value || "").toLowerCase()] || cleanText(value);
+}
+
+function escapeRegExp(value = "") {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function scoreLabel(value) {
+  const score = Number(value);
+  if (!Number.isFinite(score)) return "Unknown";
+  if (score >= 75) return "Strong";
+  if (score >= 50) return "Okay";
+  return "Weak";
+}
+
+function applicationEffortLabel(verdict) {
+  return {
+    apply: "Worth prioritising",
+    maybe: "Clarify first",
+    skip: "Lower priority"
+  }[verdict] || "Clarify first";
+}
+
+function competitivenessLabel(scores, verdict) {
+  const blended = averageNumbers([scores.cvFit, scores.careerValue, scores.roleExpectationClarity]);
+  if (verdict === "apply" && blended >= 70) return "Manageable";
+  if (verdict === "skip" || blended < 50) return "High";
+  return "Medium";
+}
+
+function transferableFitLabel(result) {
+  if (arrayOfText(result.transferableStrengths, 1).length) return "Usable";
+  if (arrayOfText(result.cvFitNotes?.matchedSkills || result.matchedStrengths, 1).length) return "Some evidence";
+  return "Needs proof";
+}
+
+function lowestScore(scores) {
+  const labels = {
+    cvFit: "CV fit",
+    salaryRealism: "Salary realism",
+    contractClarity: "Contract clarity",
+    scamRisk: "Safety",
+    careerValue: "Career value",
+    commuteFlexibility: "Location/flexibility",
+    roleExpectationClarity: "Role clarity"
+  };
+  return Object.entries(labels)
+    .map(([key, label]) => ({ key, label, value: Number(scores[key]) }))
+    .filter((item) => Number.isFinite(item.value))
+    .sort((a, b) => a.value - b.value)[0] || null;
+}
+
+function averageNumbers(values) {
+  const cleanValues = values.map(Number).filter(Number.isFinite);
+  if (!cleanValues.length) return 0;
+  return cleanValues.reduce((sum, value) => sum + value, 0) / cleanValues.length;
+}
+
+function sanitizeScoreRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return {};
+  return Object.fromEntries(
+    Object.entries(record)
+      .slice(0, 12)
+      .map(([key, value]) => [cleanText(key).slice(0, 40), clampNumber(value, 0, 100, 50)])
+      .filter(([key]) => Boolean(key))
+  );
+}
+
+function decisionToVerdict(decision) {
+  const cleanDecision = String(decision || "").trim().toLowerCase();
+  if (cleanDecision === "yes" || cleanDecision === "apply" || cleanDecision === "strong_fit" || cleanDecision === "high_potential" || cleanDecision === "high potential") return "apply";
+  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "poor_fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
+  if (cleanDecision === "partial_fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
+  return "maybe";
+}
+
+function verdictToDecision(verdict) {
+  return {
+    apply: "High Potential",
+    maybe: "Needs Review",
+    skip: "Low Potential",
+    high_risk: "Low Potential"
+  }[verdict] || "Needs Review";
+}
+
+function analysisShape(scanType = "full") {
+  const shape = {
+    decisionVerdict: "apply | maybe | skip",
+    decisionLabel: "High Potential | Needs Review | Low Potential",
+    verdictExplanation: "One short sentence explaining the decision.",
+    recommendedNextStep: "One practical next action for the applicant.",
+    overallVerdict: "apply | maybe | skip | high_risk",
+    overallScore: 0,
+    confidence: "low | medium | high",
+    confidenceLevel: "High | Medium | Low",
+    summary: "",
+    scores: {
+      cvFit: 0,
+      salaryRealism: 0,
+      contractClarity: 0,
+      scamRisk: 0,
+      careerValue: 0,
+      commuteFlexibility: 0,
+      roleExpectationClarity: 0
+    },
+    flags: [],
+    topReasons: [],
+    biggestBlocker: "",
+    howToImproveFit: [],
+    timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
+    estimatedTimeSaved: {
+      range: "45-75 minutes",
+      minutesLow: 45,
+      minutesHigh: 75,
+      copy: ""
+    },
+    graduateFitBreakdown: [
+      {
+        factor: "Experience fit",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare the user's saved experience evidence with the job's stated experience requirements. Do not define the factor.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Degree / subject relevance",
+        status: "Relevant | Related | Weak | Not visible",
+        summary: "Compare the user's education evidence with the job's stated degree or subject requirement. Do not invent degrees.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Skills match",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare saved profile skills/tools with skills visible in the job listing.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Seniority fit",
+        status: "Strong | Moderate | Weak | Unknown",
+        summary: "Compare the user's saved seniority/experience level with the listing's level expectations.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Application effort",
+        status: "Worth tailoring | Clarify first | Avoid long form",
+        summary: "Explain whether the user's evidence is strong enough for a tailored application or whether a quick clarification is wiser.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Competitiveness",
+        status: "Manageable | Medium | High | Unknown",
+        summary: "Compare visible job expectations with the user's profile strength to judge likely competitiveness.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Location / right-to-work",
+        status: "Strong | Moderate | Weak | Not visible",
+        summary: "Compare job location/right-to-work signals with saved profile preferences or authorisation. Say if missing.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Deadline urgency",
+        status: "Urgent | Soon | Not visible",
+        summary: "State whether the listing shows a deadline. Do not invent one.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Transferable fit",
+        status: "Usable | Some evidence | Needs proof",
+        summary: "Compare transferable profile evidence such as projects, coursework, societies, placements, or part-time work with gaps in the job.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      }
+    ],
+    screening_risks: [
+      {
+        risk: "Specific risk that could cause screening/deprioritisation",
+        why_it_matters: "Why this matters for this user's profile against this job. Do not imply certain rejection.",
+        severity: "low | medium | high",
+        evidence: {
+          profile: "Short saved-profile signal, if available",
+          job: "Short job-listing signal, if available"
+        }
+      }
+    ],
+    cv_emphasis: [
+      {
+        point: "Existing profile evidence to emphasise for this role",
+        reason: "Why it matters for this job requirement",
+        source: "profile | job | both"
+      }
+    ],
+    positiveSignals: [],
+    missingInformation: [],
+    questionsToAsk: [],
+    cvFitNotes: {
+      matchedSkills: [],
+      missingSkills: [],
+      seniorityAssessment: "",
+      applicationAdvice: ""
+    },
+    cvEvidence: [],
+    missingRequirements: [],
+    transferableStrengths: [],
+    weaknessesToAddress: [],
+    cvPositioningBullets: [],
+    applicationAngle: "",
+    shouldApply: {
+      decision: "High Potential | Needs Review | Low Potential",
+      reasoning: "",
+      confidence: "low | medium | high"
+    },
+    application_strategy: {
+      strategy_label: "quick_apply | light_tailor | tailor_heavily | clarify_first | deprioritise",
+      strategy_title: "Short strategy title",
+      summary: "One concise strategy summary specific to this profile and job",
+      recommended_time_investment: "e.g. 10-15 minutes to clarify first; 45-60 minutes if promising",
+      steps: [],
+      recruiter_questions: []
+    },
+    deepDive: {
+      expectationAudit: [],
+      careerValueRead: [],
+      riskReview: [],
+      applicationStrategy: [],
+      compensationRisks: [],
+      interviewRisks: [],
+      negotiationQuestions: [],
+      effortWorthiness: "low | medium | high",
+      decisionSummary: "High Potential | Needs Review | Low Potential",
+      whatWouldChangeRecommendation: [],
+      positioningStrategy: [],
+      doNotEmphasise: [],
+      granularScores: {}
+    }
+  };
+  const normalizedScanType = normalizeScanType(scanType);
+  if (normalizedScanType === "quick") {
+    delete shape.graduateFitBreakdown;
+    delete shape.screening_risks;
+    delete shape.cv_emphasis;
+    delete shape.questionsToAsk;
+    delete shape.cvFitNotes;
+    delete shape.cvEvidence;
+    delete shape.missingRequirements;
+    delete shape.transferableStrengths;
+    delete shape.weaknessesToAddress;
+    delete shape.cvPositioningBullets;
+    delete shape.applicationAngle;
+    delete shape.shouldApply;
+    delete shape.application_strategy;
+    delete shape.deepDive;
+  } else if (normalizedScanType === "full") {
+    delete shape.application_strategy;
+    delete shape.deepDive;
+  }
+  return shape;
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(payload));
+}
+
+function safeErrorMessage(error, status) {
+  if (SAFE_SERVER_ERROR_CODES.has(error.code)) return error.message;
+  if (status === 413) return "This job page is too long to analyse. Try Quick scan or paste a shorter job description manually.";
+  if (status >= 500) return "Analysis service error.";
+  return error.message;
+}
+
+function createOpenAIError(code, message, providerStatus, providerErrorType, providerRequestId) {
+  const error = new Error(message);
+  error.statusCode = 502;
+  error.code = code;
+  error.category = analysisErrorCategory(code, 502, providerErrorType);
+  if (Number.isInteger(providerStatus)) error.providerStatus = providerStatus;
+  if (providerErrorType) error.providerErrorType = providerErrorType;
+  if (providerRequestId) error.providerRequestId = providerRequestId;
+  return error;
+}
+
+function classifyOpenAIStatus(status, providerErrorType = "") {
+  if (status === 401 || status === 403) return "OPENAI_AUTH_FAILED";
+  if (status === 404 || providerErrorType === "model_not_found") return "OPENAI_MODEL_NOT_FOUND";
+  if (status === 429) return "OPENAI_RATE_LIMITED";
+  if (status >= 500) return "OPENAI_PROVIDER_UNAVAILABLE";
+  if (status >= 400) return "OPENAI_REQUEST_REJECTED";
+  return "OPENAI_PROVIDER_ERROR";
+}
+
+function openAIStatusMessage(code, status) {
+  return {
+    OPENAI_AUTH_FAILED: "OpenAI rejected the server credentials or model access. Check OPENAI_API_KEY server-side.",
+    OPENAI_MODEL_NOT_FOUND: "OpenAI could not find or access the configured OPENAI_MODEL.",
+    OPENAI_RATE_LIMITED: "OpenAI rate-limited the backend request. Try again shortly.",
+    OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request. Check the configured model and scan request settings.",
+    OPENAI_PROVIDER_UNAVAILABLE: "OpenAI returned a temporary provider error.",
+    OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response.",
+    OPENAI_OUTPUT_TRUNCATED: "OpenAI reached the scan output limit before returning complete RoleSift JSON."
+  }[code] || `OpenAI request failed with provider status ${status}.`;
+}
+
+function timeoutUserMessage() {
+  return "The scan took too long. Please try again with a shorter job description or CV.";
+}
+
+function analysisErrorCategory(code = "", status = 500, providerErrorType = "") {
+  const cleanCode = String(code || "");
+  const cleanProviderType = String(providerErrorType || "").toLowerCase();
+  if (cleanCode === "PROFILE_REQUIRED") return "profile_required";
+  if (status === 413 || cleanCode === "OPENAI_OUTPUT_TRUNCATED" || /context|length|max.*token|too_large|payload/.test(cleanProviderType)) return "payload_too_large";
+  if (cleanCode === "AI_BACKEND_NOT_CONFIGURED" || cleanCode === "OPENAI_AUTH_FAILED") return "authentication/config";
+  if (cleanCode === "OPENAI_RATE_LIMITED") return "rate_limit";
+  if (cleanCode === "OPENAI_MODEL_NOT_FOUND") return "model_unavailable";
+  if (cleanCode === "OPENAI_TIMEOUT") return "timeout";
+  if (/content|safety|policy|moderation|blocked/.test(cleanProviderType)) return "safety_rejection";
+  if (cleanCode === "OPENAI_REQUEST_REJECTED" || (status >= 400 && status < 500)) return "invalid_request";
+  if (cleanCode.startsWith("OPENAI_")) return "unknown";
+  return status >= 500 ? "unknown" : "invalid_request";
+}
+
+function logOpenAIAnalysisFailure(input = {}, error = {}) {
+  if (!String(error?.code || "").startsWith("OPENAI_") && error?.code !== "AI_BACKEND_NOT_CONFIGURED") return;
+  const diagnostic = {
+    scanType: normalizeScanType(input.scanType),
+    jobTextLength: String(input.jobDescription || "").length,
+    cvTextLength: String(input.cvText || "").length,
+    profilePresent: Boolean(input.jobFitProfile),
+    model: openAIModelForScan(input.scanType),
+    providerStatus: Number.isInteger(error.providerStatus) ? error.providerStatus : null,
+    providerErrorType: error.providerErrorType || "",
+    errorCode: error.code || "",
+    errorCategory: error.category || analysisErrorCategory(error.code, error.statusCode, error.providerErrorType),
+    providerRequestId: error.providerRequestId || ""
+  };
+  console.warn("RoleSift OpenAI analysis failed", diagnostic);
+}
+
+function sanitizeProviderErrorType(value) {
+  const cleanValue = String(value || "").trim();
+  return /^[a-zA-Z0-9_.-]{1,80}$/.test(cleanValue) ? cleanValue : "";
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("aborted");
+}
+
+function openAITimeoutMs(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const envKey = {
+    quick: "OPENAI_TIMEOUT_QUICK_MS",
+    full: "OPENAI_TIMEOUT_FULL_MS",
+    deep: "OPENAI_TIMEOUT_DEEP_MS"
+  }[normalizedScanType];
+  const tierDefault = DEFAULT_OPENAI_TIMEOUTS_BY_SCAN[normalizedScanType] || DEFAULT_OPENAI_TIMEOUT_MS;
+  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_TIMEOUT_MS, tierDefault));
+  return clampInteger(configured, MIN_OPENAI_TIMEOUT_MS, MAX_OPENAI_TIMEOUT_MS, tierDefault);
+}
+
+function openAIModelForScan(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const specificModel = {
+    quick: process.env.OPENAI_MODEL_QUICK,
+    full: process.env.OPENAI_MODEL_FULL,
+    deep: process.env.OPENAI_MODEL_DEEP
+  }[normalizedScanType];
+  return String(specificModel || process.env.OPENAI_MODEL || "").trim();
+}
+
+function maxOutputTokensForScan(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const envKey = {
+    quick: "OPENAI_MAX_OUTPUT_QUICK_TOKENS",
+    full: "OPENAI_MAX_OUTPUT_FULL_TOKENS",
+    deep: "OPENAI_MAX_OUTPUT_DEEP_TOKENS"
+  }[normalizedScanType];
+  const tierDefault = DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN[normalizedScanType] || DEFAULT_MAX_OUTPUT_TOKENS;
+  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, tierDefault));
+  return clampInteger(configured, MIN_OPENAI_OUTPUT_TOKENS, MAX_OPENAI_OUTPUT_TOKENS, tierDefault);
+}
+
+function envNumber(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+function clampInteger(value, min, max, fallback) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(numeric)));
+}
+
+function extractJsonCandidate(text) {
+  const cleanTextValue = cleanText(text);
+  const fenced = cleanTextValue.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenced) return fenced[1].trim();
+  const balancedJson = extractBalancedJsonObject(cleanTextValue);
+  if (balancedJson) return balancedJson;
+  const firstBrace = cleanTextValue.indexOf("{");
+  const lastBrace = cleanTextValue.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    return cleanTextValue.slice(firstBrace, lastBrace + 1).trim();
+  }
+  return cleanTextValue;
+}
+
+function extractBalancedJsonObject(text) {
+  const source = String(text || "");
+  let start = -1;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (start === -1) {
+      if (char === "{") {
+        start = index;
+        depth = 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === "\"") {
+      inString = true;
+      continue;
+    }
+    if (char === "{") depth += 1;
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) return source.slice(start, index + 1).trim();
+    }
+  }
+
+  return "";
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sanitizeRecord(record) {
+  if (!record || typeof record !== "object" || Array.isArray(record)) return {};
+  return Object.fromEntries(
+    Object.entries(record)
+      .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value) || Array.isArray(value))
+      .map(([key, value]) => [key, Array.isArray(value) ? value.map(cleanText).filter(Boolean).slice(0, 30) : cleanText(value)])
+  );
+}
+
+function cleanText(value) {
+  return String(value ?? "")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function clampNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(number)));
+}
+
+function oneOf(value, allowed, fallback) {
+  return allowed.includes(value) ? value : fallback;
+}
+
+function arrayOfText(value, limit) {
+  return Array.isArray(value) ? value.map(formatResultItemText).filter(Boolean).slice(0, limit) : [];
+}
+
+function formatResultItemText(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return cleanText(value);
+  if (Array.isArray(value)) return value.map(formatResultItemText).filter(Boolean).join(", ");
+  if (typeof value !== "object") return cleanText(value);
+
+  const title = firstCleanText(value.point, value.title, value.risk, value.requirement, value.factor, value.name, value.text);
+  const detail = firstCleanText(value.why_it_matters, value.whyItMatters, value.reason, value.summary, value.detail, value.description);
+  const evidence = formatEvidenceText(value.evidence || value);
+  const meta = [
+    value.severity ? `Severity: ${cleanText(value.severity)}` : "",
+    value.confidence ? `Confidence: ${cleanText(value.confidence)}` : "",
+    value.source ? `Source: ${cleanText(value.source)}` : "",
+    evidence
+  ].filter(Boolean).join(". ");
+
+  const main = title && detail && title !== detail
+    ? `${title} - ${detail}`
+    : title || detail;
+  if (main && meta) return `${main}. ${meta}`;
+  if (main) return main;
+  if (meta) return meta;
+  return "";
+}
+
+function formatEvidenceText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const profile = firstCleanText(value.profile, value.profileEvidence);
+  const job = firstCleanText(value.job, value.jobEvidence);
+  return [
+    profile ? `Profile: ${profile}` : "",
+    job ? `Job: ${job}` : ""
+  ].filter(Boolean).join(". ");
+}
+
+function firstCleanText(...values) {
+  for (const value of values) {
+    const text = cleanText(value);
+    if (text && text !== "[object Object]") return text;
+  }
+  return "";
+}
+
+function sentenceLimit(value, maxLength) {
+  const text = cleanText(value);
+  if (!maxLength || text.length <= maxLength) return text;
+  return `${text.slice(0, maxLength - 1).trim()}...`;
+}
+
+function unique(values) {
+  return Array.from(new Set(values.filter(Boolean)));
+}
+
+function flag(severity, category, title, detail) {
+  return { severity, category, title, detail };
+}
+
+module.exports = {
+  handleAnalyzeJob,
+  validateAnalysisPayload,
+  buildPlaceholderAnalysis,
+  normalizeAnalysisResult,
+  setCorsHeaders
+};
