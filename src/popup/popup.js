@@ -156,7 +156,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   } else if (hasSomeInsufficientScans) {
     authStatusEl.textContent = "Some scans need a higher plan or more credits.";
   } else {
-    authStatusEl.textContent = "Authenticated scans enabled.";
+    authStatusEl.textContent = "";
   }
 
   loginButton.hidden = !requiresLogin;

@@ -42,9 +42,9 @@ body {
 }
 
 .popup {
-  width: 408px;
+  width: 420px;
   max-width: 100vw;
-  padding: 10px;
+  padding: 9px;
   animation: popup-fade-up .22s ease both;
 }
 
@@ -53,8 +53,8 @@ body {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  margin-bottom: 8px;
-  padding: 10px 12px;
+  margin-bottom: 7px;
+  padding: 9px 11px;
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 18px;
   background:
@@ -133,7 +133,7 @@ p {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr);
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 7px;
 }
 
 .account-card {
@@ -260,19 +260,21 @@ button:focus-visible {
 
 .actions {
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 7px;
 }
 
 .actions button {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: stretch;
+  justify-items: stretch;
+  gap: 7px;
   text-align: left;
   animation: popup-fade-up .24s ease both;
   position: relative;
-  min-height: 56px;
-  padding: 9px 10px;
+  min-height: 78px;
+  padding: 8px;
   border-radius: 15px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(248, 250, 252, .96));
@@ -282,20 +284,21 @@ button:focus-visible {
 .actions button > span {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  align-content: start;
+  gap: 4px;
 }
 
 .actions strong {
-  font-size: 13px;
+  font-size: 12px;
   line-height: 1.2;
 }
 
 .actions em {
   color: #66758b;
-  font-size: 11px;
+  font-size: 10px;
   font-style: normal;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .actions button:nth-child(2) {
@@ -307,13 +310,13 @@ button:focus-visible {
 }
 
 .actions small {
-  flex: 0 0 auto;
+  justify-self: start;
   border-radius: 999px;
   background: #eef3f8;
   color: #66758b;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 900;
-  padding: 5px 7px;
+  padding: 5px 6px;
   text-align: right;
 }
 
@@ -337,7 +340,7 @@ button:focus-visible {
 
 .ghost {
   width: 100%;
-  margin-top: 8px;
+  margin-top: 7px;
   border-color: #111827;
   background: #111827;
   color: #fff;
@@ -383,14 +386,17 @@ button:focus-visible {
   border: 0;
   background: transparent;
   box-shadow: none;
-  margin: 0 0 6px;
+  margin: 0 0 5px;
 }
 
 .page-note {
-  margin: 0 0 7px;
+  margin: 0 0 6px;
   color: #66758b;
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .page-note strong {
@@ -401,7 +407,7 @@ button:focus-visible {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 6px;
-  margin-top: 7px;
+  margin-top: 6px;
 }
 
 .secondary-actions button {
@@ -418,7 +424,7 @@ button:focus-visible {
 }
 
 .trust-line {
-  margin-top: 7px;
+  margin-top: 6px;
   color: #66758b;
   font-size: 10px;
   font-weight: 800;
@@ -474,7 +480,7 @@ button:focus-visible {
 
 .status {
   min-height: 0;
-  margin-top: 7px;
+  margin-top: 6px;
   border: 1px solid #dfe7f1;
   border-radius: 14px;
   background: rgba(255, 255, 255, .9);
@@ -511,6 +517,14 @@ button:focus-visible {
 @media (max-width: 360px) {
   .summary-grid {
     grid-template-columns: 1fr;
+  }
+
+  .actions {
+    grid-template-columns: 1fr;
+  }
+
+  .actions button {
+    min-height: 54px;
   }
 
   .account-card span {
