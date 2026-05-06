@@ -555,10 +555,9 @@ async function adoptBackendUrlFromSite(backendUrl) {
 
 async function syncProfileContextFromSite(profileContext, backendUrl) {
   const profile = await adoptBackendUrlFromSite(backendUrl);
-  const hasCvText = Object.prototype.hasOwnProperty.call(profileContext, "cvText");
   const hasJobFitProfile = Boolean(profileContext.jobFitProfile && typeof profileContext.jobFitProfile === "object");
   const shouldClearCvText = Boolean(profileContext.clearCvText);
-  if (!hasCvText && !hasJobFitProfile && !shouldClearCvText) return profile;
+  if (!hasJobFitProfile && !shouldClearCvText) return profile;
   const nextProfile = {
     ...profile,
     ...(hasJobFitProfile
@@ -568,8 +567,8 @@ async function syncProfileContextFromSite(profileContext, backendUrl) {
         cvText: ""
       }
       : {
-        cvText: hasCvText ? String(profileContext.cvText || "").slice(0, 45000) : "",
-        cvSyncedFromSiteAt: hasCvText ? profileContext.cvUpdatedAt || new Date().toISOString() : ""
+        cvText: "",
+        cvSyncedFromSiteAt: ""
       })
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
@@ -668,6 +667,7 @@ function sanitizeProfileForSave(profile) {
   const suppliedMode = Object.prototype.hasOwnProperty.call(profile || {}, "backendUrlMode")
     ? profile.backendUrlMode
     : "";
+  nextProfile.cvText = "";
   nextProfile.backendUrl = cleanBackendUrl(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "");
   nextProfile.backendUrlMode = backendUrlModeFor(nextProfile.backendUrl, suppliedMode);
   return nextProfile;

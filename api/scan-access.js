@@ -283,16 +283,20 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
     return recordLegacySuccessfulScan(userId, accessToken, scanId, normalizedScanType, creditCost);
   }
 
-  const rows = await supabaseRest(accessToken, "usage_events", {
-    method: "POST",
-    prefer: "return=representation",
-    body: {
-      user_id: userId,
-      event_type: `scan_completed_${normalizedScanType}`,
-      scan_id: null
-    }
-  });
-  return rows[0] || { credit_ledger_recorded: true };
+  try {
+    const rows = await supabaseRest(accessToken, "usage_events", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        user_id: userId,
+        event_type: `scan_completed_${normalizedScanType}`,
+        scan_id: null
+      }
+    });
+    return rows[0] || { credit_ledger_recorded: true };
+  } catch {
+    return { credit_ledger_recorded: true, usage_event_recorded: false };
+  }
 }
 
 async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalizedScanType, creditCost) {
