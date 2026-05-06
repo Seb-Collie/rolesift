@@ -7,6 +7,8 @@ const statusEl = document.getElementById("status");
 const authStatusEl = document.getElementById("authStatus");
 const loginButton = document.getElementById("loginButton");
 const pricingButton = document.getElementById("pricingButton");
+const dashboardButton = document.getElementById("dashboardButton");
+const editProfileButton = document.getElementById("editProfileButton");
 
 const DEFAULT_APP_URL = RoleSiftShared.PRODUCTION_APP_URL || "https://rolesift.com";
 
@@ -56,6 +58,8 @@ async function init() {
 
   loginButton.addEventListener("click", openLoginPage);
   pricingButton.addEventListener("click", openPricingPage);
+  dashboardButton.addEventListener("click", openDashboardPage);
+  editProfileButton.addEventListener("click", openProfilePage);
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => handleScanClick(button.dataset.scan));
@@ -514,6 +518,14 @@ function openPricingPage() {
   const baseUrl = appBaseUrl();
   const hasConfiguredBackend = Boolean(currentProfile?.backendUrl);
   chrome.tabs.create({ url: hasConfiguredBackend ? `${baseUrl}/site/pricing.html` : `${baseUrl}/site/index.html#pricing` });
+}
+
+function openDashboardPage() {
+  chrome.tabs.create({ url: `${appBaseUrl()}/site/dashboard.html` });
+}
+
+function openProfilePage() {
+  chrome.tabs.create({ url: `${appBaseUrl()}/site/setup.html` });
 }
 
 function appBaseUrl() {

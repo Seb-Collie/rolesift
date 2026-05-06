@@ -39,7 +39,8 @@
         upgradeApplied: Boolean(data.upgrade?.applied),
         upgradeFromScanType: data.upgrade?.from_scan_type || "",
         upgradeCreditDiscount: Number(data.upgrade?.credit_discount ?? 0),
-        nominalCredits: Number(data.upgrade?.target_tier_cost ?? result.roleSiftMeta?.nominalCredits ?? legacyMeta?.nominalCredits ?? 0)
+        nominalCredits: Number(data.upgrade?.target_tier_cost ?? result.roleSiftMeta?.nominalCredits ?? legacyMeta?.nominalCredits ?? 0),
+        debugTiming: data.debugTiming && typeof data.debugTiming === "object" ? data.debugTiming : null
       };
     }
     return result;

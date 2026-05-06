@@ -28,7 +28,10 @@ body {
   margin: 0;
   color: #172033;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: linear-gradient(180deg, #fbfcff 0, #eef3f8 100%);
+  background:
+    radial-gradient(circle at 16% -8%, rgba(52, 101, 232, .12), transparent 34%),
+    radial-gradient(circle at 90% 2%, rgba(15, 159, 143, .11), transparent 32%),
+    linear-gradient(180deg, #fbfcff 0, #eef3f8 100%);
 }
 
 .page {
@@ -42,6 +45,13 @@ body {
   align-items: center;
   gap: 12px;
   margin-bottom: 22px;
+  padding: 20px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(84, 184, 131, .22), transparent 34%),
+    linear-gradient(135deg, #111827 0, #172033 58%, #22314a 100%);
+  box-shadow: 0 22px 54px rgba(15, 23, 42, .16);
   animation: options-fade-up .28s ease both;
 }
 
@@ -51,9 +61,10 @@ body {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background: #111827;
-  color: #fff;
-  font-weight: 900;
+  background: rgba(255, 255, 255, .98);
+  color: #111827;
+  font-weight: 950;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, .18);
 }
 
 h1,
@@ -64,6 +75,7 @@ p {
 
 h1 {
   font-size: 24px;
+  color: #fff;
 }
 
 h2 {
@@ -84,10 +96,14 @@ h3 {
   line-height: 1.5;
 }
 
+.settings-header p {
+  color: #cbd5e1;
+}
+
 section {
   background: #fff;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  border-radius: 20px;
   padding: 20px;
   margin-bottom: 14px;
   box-shadow: 0 12px 30px rgba(15, 23, 42, .06);

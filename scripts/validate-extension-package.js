@@ -1,0 +1,125 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const rootDir = path.resolve(__dirname, "..");
+const extensionDir = path.resolve(rootDir, process.argv[2] || ".");
+const manifestPath = path.join(extensionDir, "manifest.json");
+
+const failures = [];
+
+if (!fs.existsSync(manifestPath)) {
+  fail("manifest.json", "Missing extension manifest");
+} else {
+  const manifest = readJson(manifestPath);
+  if (manifest) validateManifest(manifest);
+}
+
+if (failures.length) {
+  console.error("Extension package validation failed:");
+  for (const failure of failures) {
+    console.error(`- ${failure}`);
+  }
+  process.exit(1);
+}
+
+console.log(`Extension package references validated for ${path.relative(rootDir, extensionDir) || "."}`);
+
+function validateManifest(manifest) {
+  validateExistingPath(manifest.action?.default_popup, "action.default_popup");
+  validateExistingPath(manifest.browser_action?.default_popup, "browser_action.default_popup");
+  validateExistingPath(manifest.options_page, "options_page");
+  validateExistingPath(manifest.options_ui?.page, "options_ui.page");
+  validateExistingPath(manifest.background?.service_worker, "background.service_worker");
+
+  for (const [size, iconPath] of Object.entries(manifest.icons || {})) {
+    validateExistingPath(iconPath, `icons.${size}`);
+  }
+
+  for (const [size, iconPath] of Object.entries(manifest.action?.default_icon || {})) {
+    validateExistingPath(iconPath, `action.default_icon.${size}`);
+  }
+
+  for (const [index, script] of (manifest.content_scripts || []).entries()) {
+    for (const [jsIndex, jsPath] of (script.js || []).entries()) {
+      validateExistingPath(jsPath, `content_scripts[${index}].js[${jsIndex}]`);
+    }
+    for (const [cssIndex, cssPath] of (script.css || []).entries()) {
+      validateExistingPath(cssPath, `content_scripts[${index}].css[${cssIndex}]`);
+    }
+  }
+
+  for (const [index, resourceGroup] of (manifest.web_accessible_resources || []).entries()) {
+    for (const [resourceIndex, resourcePath] of (resourceGroup.resources || []).entries()) {
+      if (containsGlob(resourcePath)) continue;
+      validateExistingPath(resourcePath, `web_accessible_resources[${index}].resources[${resourceIndex}]`);
+    }
+  }
+
+  const htmlPaths = [
+    manifest.action?.default_popup,
+    manifest.browser_action?.default_popup,
+    manifest.options_page,
+    manifest.options_ui?.page
+  ].filter(Boolean);
+  for (const htmlPath of htmlPaths) validateHtmlAssetReferences(htmlPath);
+}
+
+function validateHtmlAssetReferences(htmlPath) {
+  const absoluteHtmlPath = path.join(extensionDir, htmlPath);
+  if (!fs.existsSync(absoluteHtmlPath)) return;
+  const html = fs.readFileSync(absoluteHtmlPath, "utf8");
+  const baseDir = path.dirname(absoluteHtmlPath);
+  const attrPattern = /\b(?:src|href)=["']([^"']+)["']/gi;
+  let match;
+  while ((match = attrPattern.exec(html))) {
+    const assetPath = match[1].trim();
+    if (shouldSkipAsset(assetPath)) continue;
+    const resolved = path.resolve(baseDir, assetPath);
+    if (!resolved.startsWith(extensionDir)) {
+      fail(htmlPath, `Asset reference escapes extension package: ${assetPath}`);
+      continue;
+    }
+    if (!fs.existsSync(resolved)) {
+      fail(htmlPath, `Missing referenced asset: ${assetPath}`);
+    }
+  }
+}
+
+function validateExistingPath(relativePath, label) {
+  if (!relativePath) return;
+  if (path.isAbsolute(relativePath)) {
+    fail(label, `Must be extension-relative, not absolute: ${relativePath}`);
+    return;
+  }
+  if (!fs.existsSync(path.join(extensionDir, relativePath))) {
+    fail(label, `Missing file: ${relativePath}`);
+  }
+}
+
+function readJson(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch (error) {
+    fail(path.relative(extensionDir, filePath), `Invalid JSON: ${error.message}`);
+    return null;
+  }
+}
+
+function fail(label, message) {
+  failures.push(`${label}: ${message}`);
+}
+
+function containsGlob(value) {
+  return /[*?[\]{}]/.test(String(value || ""));
+}
+
+function shouldSkipAsset(value) {
+  const cleanValue = String(value || "");
+  return !cleanValue ||
+    cleanValue.startsWith("#") ||
+    cleanValue.startsWith("http://") ||
+    cleanValue.startsWith("https://") ||
+    cleanValue.startsWith("mailto:") ||
+    cleanValue.startsWith("data:") ||
+    cleanValue.startsWith("chrome://");
+}

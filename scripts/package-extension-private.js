@@ -4,10 +4,12 @@ const { spawnSync } = require("node:child_process");
 
 const rootDir = path.resolve(__dirname, "..");
 const buildScript = path.join(rootDir, "scripts", "build-extension-private.js");
+const validateScript = path.join(rootDir, "scripts", "validate-extension-package.js");
 const extensionDir = path.join(rootDir, "dist", "rolesift-private-test");
 const zipPath = path.join(rootDir, "dist", "rolesift-private-test.zip");
 
 runNode(buildScript);
+runNode(validateScript, [path.relative(rootDir, extensionDir)]);
 assertPackageSafe(extensionDir);
 
 fs.rmSync(zipPath, { force: true });
@@ -25,8 +27,8 @@ if (result.status !== 0) {
 
 console.log(`Chrome Web Store beta package created at ${path.relative(rootDir, zipPath)}`);
 
-function runNode(scriptPath) {
-  const result = spawnSync(process.execPath, [scriptPath], {
+function runNode(scriptPath, args = []) {
+  const result = spawnSync(process.execPath, [scriptPath, ...args], {
     cwd: rootDir,
     stdio: "inherit"
   });

@@ -75,9 +75,8 @@ async function handleMessage(message) {
   if (!message || !message.type) return { ok: false, error: "Missing message type" };
 
   if (message.type === "GET_BOOTSTRAP") {
-    const [profile, credits] = await Promise.all([getProfile(), getCredits()]);
+    const [profile, credits, auth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
     const backendState = await loadBackendAccountState(profile.backendUrl);
-    const auth = await Auth.getAuthState();
     return {
       ok: true,
       profile,
@@ -354,13 +353,15 @@ async function authenticateExtension(message, authMethod) {
 }
 
 async function scanJob(job, scanType, profileOverride) {
+  const scanStartedAt = Date.now();
+  const timing = {};
   if (!job) return { ok: false, error: "No job provided" };
 
-  const [storedProfile, credits, cache] = await Promise.all([
+  const [storedProfile, credits, cache] = await timedBackgroundStage(timing, "localLoadMs", () => Promise.all([
     getProfile(),
     getCredits(),
     getCache()
-  ]);
+  ]));
   const profile = { ...storedProfile, ...(profileOverride || {}) };
   const jobHash = Shared.computeJobHash(job);
   const cacheKey = `${jobHash}:${scanType}`;
@@ -374,7 +375,9 @@ async function scanJob(job, scanType, profileOverride) {
       ok: false,
       error: `Not enough credits. ${scanType} scan needs ${cost} credits.`,
       credits,
-      cost
+      cost,
+      elapsedMs: elapsedSince(scanStartedAt),
+      timing: scanTimingPayload(timing, null, usesBackend)
     };
   }
 
@@ -384,21 +387,23 @@ async function scanJob(job, scanType, profileOverride) {
   } else {
     let accessToken = "";
     if (usesBackend) {
-      accessToken = await Auth.getAccessToken(profile.backendUrl);
+      accessToken = await timedBackgroundStage(timing, "authTokenMs", () => Auth.getAccessToken(profile.backendUrl));
       if (!accessToken) {
         return {
           ok: false,
           error: "Log in to RoleSift before running backend scans.",
           loggedOut: true,
           credits,
-          cost
+          cost,
+          elapsedMs: elapsedSince(scanStartedAt),
+          timing: scanTimingPayload(timing, null, usesBackend)
         };
       }
     }
     try {
       if (usesBackend && !profile.jobFitProfile && ["full", "full_cv", "deep"].includes(scanType)) {
         try {
-          const savedProfile = await ApiClient.getJobFitProfile(profile.backendUrl, accessToken);
+          const savedProfile = await timedBackgroundStage(timing, "profileFetchMs", () => ApiClient.getJobFitProfile(profile.backendUrl, accessToken));
           if (savedProfile?.ok && savedProfile.profile?.profile_json) {
             profile.jobFitProfile = savedProfile.profile.profile_json;
             profile.cvText = "";
@@ -408,9 +413,13 @@ async function scanJob(job, scanType, profileOverride) {
           // Scans can still run with one-off context if provided; profile loading is a privacy-friendly enhancement.
         }
       }
-      result = await ApiClient.analyzeJob(job, profile, scanType, accessToken);
+      result = await timedBackgroundStage(timing, "backendRequestMs", () => ApiClient.analyzeJob(job, profile, scanType, accessToken));
     } catch (error) {
-      return analysisFailureResponse(error, credits, cost);
+      return {
+        ...analysisFailureResponse(error, credits, cost),
+        elapsedMs: elapsedSince(scanStartedAt),
+        timing: scanTimingPayload(timing, error?.details?.debugTiming || null, usesBackend)
+      };
     }
   }
   const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
@@ -438,7 +447,7 @@ async function scanJob(job, scanType, profileOverride) {
   const storageUpdate = usesBackend
     ? { [STORAGE_KEYS.cache]: nextCache }
     : { [STORAGE_KEYS.credits]: nextCredits, [STORAGE_KEYS.cache]: nextCache };
-  await chrome.storage.local.set(storageUpdate);
+  await timedBackgroundStage(timing, "storageWriteMs", () => chrome.storage.local.set(storageUpdate));
 
   return {
     ok: true,
@@ -450,8 +459,40 @@ async function scanJob(job, scanType, profileOverride) {
     serverUsage: result?.serverUsage || null,
     backendScan: usesBackend,
     isRescan: usesBackend ? backendCached : isSameScanCached,
-    elapsedMs: 900 + Math.floor(Math.random() * 1400)
+    elapsedMs: elapsedSince(scanStartedAt),
+    timing: scanTimingPayload(timing, result?.roleSiftMeta?.debugTiming || null, usesBackend)
   };
+}
+
+async function timedBackgroundStage(timing, key, action) {
+  const startedAt = Date.now();
+  try {
+    return await action();
+  } finally {
+    if (timing && key) timing[key] = elapsedSince(startedAt);
+  }
+}
+
+function elapsedSince(startedAt) {
+  return Math.max(0, Math.round(Date.now() - startedAt));
+}
+
+function scanTimingPayload(timing = {}, backendDebugTiming = null, usesBackend = false) {
+  return {
+    totalLocalMs: numericTiming(timing.localLoadMs) + numericTiming(timing.authTokenMs) + numericTiming(timing.profileFetchMs) + numericTiming(timing.backendRequestMs) + numericTiming(timing.storageWriteMs),
+    localLoadMs: numericTiming(timing.localLoadMs),
+    authTokenMs: numericTiming(timing.authTokenMs),
+    profileFetchMs: numericTiming(timing.profileFetchMs),
+    backendRequestMs: numericTiming(timing.backendRequestMs),
+    storageWriteMs: numericTiming(timing.storageWriteMs),
+    backendScan: Boolean(usesBackend),
+    backendDebugTiming: backendDebugTiming && typeof backendDebugTiming === "object" ? backendDebugTiming : null
+  };
+}
+
+function numericTiming(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? Math.max(0, Math.round(numeric)) : 0;
 }
 
 function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached) {

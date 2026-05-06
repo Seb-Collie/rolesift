@@ -67,12 +67,13 @@ function setCorsHeaders(req, res) {
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-RoleSift-Debug-Token");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
 async function handleAnalyzeJob(req, res) {
   setCorsHeaders(req, res);
+  const timing = createScanTimingContext();
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -86,29 +87,30 @@ async function handleAnalyzeJob(req, res) {
   }
 
   try {
-    const user = await getAuthenticatedUser(req);
-    const rawBody = await readRequestBody(req);
-    const payload = parseJsonBody(rawBody);
-    const input = validateAnalysisPayload(payload);
+    const user = await timedStage(timing, "authMs", () => getAuthenticatedUser(req));
+    const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
+    const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
+    const input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
+    setTimingMeta(timing, "scanType", input.scanType);
     const cacheKey = buildScanCacheKey(user.id, input);
-    const cachedScan = await findCachedScanResult(user.accessToken, user.id, cacheKey);
+    const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
-      const allowance = await getCreditAllowance(user, user.accessToken);
-      sendJson(res, 200, {
+      const allowance = await timedStage(timing, "allowanceMs", () => getCreditAllowance(user, user.accessToken));
+      sendJson(res, 200, withDebugTiming(req, timing, {
         ok: true,
         cached: true,
         credits_charged: 0,
         scan_result_id: cachedScan.id,
         result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input),
         usage: usageSnapshot(allowance, input.scanType)
-      });
+      }, { cacheHit: true, scanType: input.scanType }));
       return;
     }
 
-    const upgradeContext = await buildScanUpgradeContext(user.accessToken, user.id, cacheKey);
-    const allowance = await canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged);
+    const upgradeContext = await timedStage(timing, "upgradeLookupMs", () => buildScanUpgradeContext(user.accessToken, user.id, cacheKey));
+    const allowance = await timedStage(timing, "creditCheckMs", () => canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged));
     if (!allowance.allowed) {
-      sendJson(res, scanBlockStatus(allowance), scanBlockPayload(allowance));
+      sendJson(res, scanBlockStatus(allowance), withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType }));
       return;
     }
 
@@ -123,17 +125,17 @@ async function handleAnalyzeJob(req, res) {
       return;
     }
 
-    const result = attachScanBillingMetadata(await analyzeJobServerSide(input), input, upgradeContext);
-    await recordSuccessfulScan(
+    const result = attachScanBillingMetadata(await analyzeJobServerSide(input, timing), input, upgradeContext);
+    await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
       user.id,
       user.accessToken,
       null,
       input.scanType,
       upgradeContext.creditsCharged,
       upgradeContext.applied ? "analyze-job-upgrade" : "analyze-job"
-    );
-    const storedScan = await storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged);
-    sendJson(res, 200, {
+    ));
+    const storedScan = await timedStage(timing, "saveMs", () => storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged));
+    sendJson(res, 200, withDebugTiming(req, timing, {
       ok: true,
       cached: false,
       credits_charged: upgradeContext.creditsCharged,
@@ -142,7 +144,7 @@ async function handleAnalyzeJob(req, res) {
       scan_result_id: storedScan?.id || null,
       result,
       usage: usageAfterSuccessfulScan(allowance)
-    });
+    }, { cacheHit: false, scanType: input.scanType }));
   } catch (error) {
     const status = Number(error.statusCode || 500);
     const payload = {
@@ -153,7 +155,7 @@ async function handleAnalyzeJob(req, res) {
     };
     if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
     if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
-    sendJson(res, status, payload);
+    sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false }));
   }
 }
 
@@ -237,11 +239,111 @@ function scansRemaining(allowance) {
   return Math.max(0, allowance.creditsRemaining);
 }
 
-async function analyzeJobServerSide(input) {
+function createScanTimingContext() {
+  return {
+    startedAt: Date.now(),
+    stages: {},
+    meta: {}
+  };
+}
+
+function timedSyncStage(timing, key, action) {
+  const startedAt = Date.now();
+  try {
+    return action();
+  } finally {
+    setTimingStage(timing, key, Date.now() - startedAt);
+  }
+}
+
+async function timedStage(timing, key, action) {
+  const startedAt = Date.now();
+  try {
+    return await action();
+  } finally {
+    setTimingStage(timing, key, Date.now() - startedAt);
+  }
+}
+
+function setTimingStage(timing, key, value) {
+  if (!timing || !key) return;
+  timing.stages[key] = roundTimingMs(value);
+}
+
+function setTimingMeta(timing, key, value) {
+  if (!timing || !key) return;
+  timing.meta[key] = value;
+}
+
+function withDebugTiming(req, timing, payload, context = {}) {
+  const debugTiming = debugTimingPayload(req, timing, context);
+  if (!debugTiming) return payload;
+  return { ...payload, debugTiming };
+}
+
+function debugTimingPayload(req, timing, context = {}) {
+  if (!shouldIncludeDebugTiming(req) || !timing) return null;
+  const meta = timing.meta || {};
+  return {
+    totalMs: roundTimingMs(Date.now() - timing.startedAt),
+    authMs: numericTiming(timing.stages.authMs),
+    bodyReadMs: numericTiming(timing.stages.bodyReadMs),
+    bodyParseMs: numericTiming(timing.stages.bodyParseMs),
+    validateMs: numericTiming(timing.stages.validateMs),
+    cacheLookupMs: numericTiming(timing.stages.cacheLookupMs),
+    allowanceMs: numericTiming(timing.stages.allowanceMs),
+    upgradeLookupMs: numericTiming(timing.stages.upgradeLookupMs),
+    creditCheckMs: numericTiming(timing.stages.creditCheckMs),
+    promptBuildMs: numericTiming(timing.stages.promptBuildMs),
+    openAiMs: numericTiming(timing.stages.openAiMs),
+    openAiReadMs: numericTiming(timing.stages.openAiReadMs),
+    responseExtractMs: numericTiming(timing.stages.responseExtractMs),
+    parseMs: numericTiming(timing.stages.parseMs),
+    resultNormalizeMs: numericTiming(timing.stages.resultNormalizeMs),
+    creditRecordMs: numericTiming(timing.stages.creditRecordMs),
+    saveMs: numericTiming(timing.stages.saveMs),
+    scanType: normalizeScanType(context.scanType || meta.scanType || "full"),
+    cacheHit: Boolean(context.cacheHit),
+    model: safeDebugString(meta.model),
+    maxOutputTokens: numericTiming(meta.maxOutputTokens),
+    promptApproxChars: numericTiming(meta.promptApproxChars),
+    responseApproxChars: numericTiming(meta.responseApproxChars),
+    responseTextApproxChars: numericTiming(meta.responseTextApproxChars)
+  };
+}
+
+function shouldIncludeDebugTiming(req) {
+  if (!truthy(process.env.ROLESIFT_DEBUG_TIMING)) return false;
+  if (process.env.NODE_ENV !== "production") return true;
+  const token = String(process.env.ROLESIFT_DEBUG_TIMING_TOKEN || "").trim();
+  if (!token) return false;
+  return String(req?.headers?.["x-rolesift-debug-token"] || "").trim() === token;
+}
+
+function truthy(value) {
+  return ["1", "true", "yes", "on"].includes(String(value || "").trim().toLowerCase());
+}
+
+function numericTiming(value) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? roundTimingMs(numeric) : 0;
+}
+
+function roundTimingMs(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 0;
+  return Math.max(0, Math.round(numeric));
+}
+
+function safeDebugString(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_.:/-]/g, "").slice(0, 120);
+}
+
+async function analyzeJobServerSide(input, timing) {
   assertOpenAIConfigured(input.scanType);
 
   try {
-    return await callOpenAIForAnalysis(input);
+    return await callOpenAIForAnalysis(input, timing);
   } catch (error) {
     if (error.code || error.statusCode) throw error;
     throw createOpenAIError("OPENAI_PROVIDER_ERROR", "OpenAI analysis failed before returning a usable response.");
@@ -265,22 +367,24 @@ function assertOpenAIConfigured(scanType = "full") {
   }
 }
 
-async function callOpenAIForAnalysis(input) {
+async function callOpenAIForAnalysis(input, timing) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), openAITimeoutMs(input.scanType));
 
   try {
-    const response = await sendOpenAIRequest(input, controller.signal);
+    const response = await sendOpenAIRequest(input, controller.signal, timing);
 
     if (!response.ok) {
       throw await openAIHttpError(response);
     }
 
-    const data = await readOpenAIJson(response);
+    const data = await timedStage(timing, "openAiReadMs", () => readOpenAIJson(response));
+    setTimingMeta(timing, "responseApproxChars", JSON.stringify(data || {}).length);
     ensureOpenAIResponseComplete(data);
-    const text = extractResponseText(data);
-    const parsed = parseModelJson(text);
-    return normalizeAnalysisResult(parsed, "openai", input);
+    const text = timedSyncStage(timing, "responseExtractMs", () => extractResponseText(data));
+    setTimingMeta(timing, "responseTextApproxChars", text.length);
+    const parsed = timedSyncStage(timing, "parseMs", () => parseModelJson(text));
+    return timedSyncStage(timing, "resultNormalizeMs", () => normalizeAnalysisResult(parsed, "openai", input));
   } catch (error) {
     logOpenAIAnalysisFailure(input, error);
     throw error;
@@ -289,9 +393,14 @@ async function callOpenAIForAnalysis(input) {
   }
 }
 
-async function sendOpenAIRequest(input, signal) {
+async function sendOpenAIRequest(input, signal, timing) {
   try {
     const model = openAIModelForScan(input.scanType);
+    const maxOutputTokens = maxOutputTokensForScan(input.scanType);
+    const prompt = timedSyncStage(timing, "promptBuildMs", () => buildProviderPrompt(input));
+    setTimingMeta(timing, "model", model);
+    setTimingMeta(timing, "maxOutputTokens", maxOutputTokens);
+    setTimingMeta(timing, "promptApproxChars", prompt.length);
     const textConfig = {
       format: { type: "json_object" }
     };
@@ -299,7 +408,7 @@ async function sendOpenAIRequest(input, signal) {
     if (verbosity) textConfig.verbosity = verbosity;
     const requestBody = {
       model,
-      max_output_tokens: maxOutputTokensForScan(input.scanType),
+      max_output_tokens: maxOutputTokens,
       text: textConfig,
       input: [
         {
@@ -308,14 +417,14 @@ async function sendOpenAIRequest(input, signal) {
         },
         {
           role: "user",
-          content: buildProviderPrompt(input)
+          content: prompt
         }
       ]
     };
     const reasoning = explicitReasoningConfigForModel(model, input.scanType);
     if (reasoning) requestBody.reasoning = reasoning;
 
-    return await fetch("https://api.openai.com/v1/responses", {
+    return await timedStage(timing, "openAiMs", () => fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       signal,
       headers: {
@@ -323,7 +432,7 @@ async function sendOpenAIRequest(input, signal) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify(requestBody)
-    });
+    }));
   } catch (error) {
     if (isAbortError(error)) {
       throw createOpenAIError("OPENAI_TIMEOUT", timeoutUserMessage());
@@ -1970,20 +2079,22 @@ function analysisShape(scanType = "full") {
   };
   const normalizedScanType = normalizeScanType(scanType);
   if (normalizedScanType === "quick") {
-    delete shape.graduateFitBreakdown;
-    delete shape.screening_risks;
-    delete shape.cv_emphasis;
-    delete shape.questionsToAsk;
-    delete shape.cvFitNotes;
-    delete shape.cvEvidence;
-    delete shape.missingRequirements;
-    delete shape.transferableStrengths;
-    delete shape.weaknessesToAddress;
-    delete shape.cvPositioningBullets;
-    delete shape.applicationAngle;
-    delete shape.shouldApply;
-    delete shape.application_strategy;
-    delete shape.deepDive;
+    return {
+      decisionVerdict: "apply | maybe | skip",
+      decisionLabel: "High Potential | Needs Review | Low Potential",
+      verdictExplanation: "One short sentence explaining why this role is or is not worth a closer look.",
+      recommendedNextStep: "One practical next action.",
+      overallVerdict: "apply | maybe | skip | high_risk",
+      overallScore: 0,
+      confidence: "low | medium | high",
+      confidenceLevel: "High | Medium | Low",
+      summary: "One concise triage summary.",
+      topReasons: ["Maximum 2 short signals from the job listing."],
+      biggestBlocker: "The biggest visible blocker or 'Not visible'.",
+      positiveSignals: ["Maximum 2 short positive signals."],
+      missingInformation: ["Maximum 1 missing detail to check."],
+      timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time"
+    };
   } else if (normalizedScanType === "full") {
     delete shape.application_strategy;
     delete shape.deepDive;
@@ -2083,21 +2194,21 @@ function isAbortError(error) {
 function openAITimeoutMs(scanType = "full") {
   const normalizedScanType = normalizeScanType(scanType);
   const envKey = {
-    quick: "OPENAI_TIMEOUT_QUICK_MS",
-    full: "OPENAI_TIMEOUT_FULL_MS",
-    deep: "OPENAI_TIMEOUT_DEEP_MS"
+    quick: ["OPENAI_SCAN_TIMEOUT_QUICK_MS", "OPENAI_TIMEOUT_QUICK_MS"],
+    full: ["OPENAI_SCAN_TIMEOUT_FULL_MS", "OPENAI_TIMEOUT_FULL_MS"],
+    deep: ["OPENAI_SCAN_TIMEOUT_DEEP_MS", "OPENAI_TIMEOUT_DEEP_MS"]
   }[normalizedScanType];
   const tierDefault = DEFAULT_OPENAI_TIMEOUTS_BY_SCAN[normalizedScanType] || DEFAULT_OPENAI_TIMEOUT_MS;
-  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_TIMEOUT_MS, tierDefault));
+  const configured = envNumber(firstConfiguredEnv(envKey), envNumber(process.env.OPENAI_TIMEOUT_MS, tierDefault));
   return clampInteger(configured, MIN_OPENAI_TIMEOUT_MS, MAX_OPENAI_TIMEOUT_MS, tierDefault);
 }
 
 function openAIModelForScan(scanType = "full") {
   const normalizedScanType = normalizeScanType(scanType);
   const specificModel = {
-    quick: process.env.OPENAI_MODEL_QUICK,
-    full: process.env.OPENAI_MODEL_FULL,
-    deep: process.env.OPENAI_MODEL_DEEP
+    quick: firstConfiguredEnv(["OPENAI_SCAN_MODEL_QUICK", "OPENAI_MODEL_QUICK"]),
+    full: firstConfiguredEnv(["OPENAI_SCAN_MODEL_FULL", "OPENAI_MODEL_FULL"]),
+    deep: firstConfiguredEnv(["OPENAI_SCAN_MODEL_DEEP", "OPENAI_MODEL_DEEP"])
   }[normalizedScanType];
   return String(specificModel || process.env.OPENAI_MODEL || "").trim();
 }
@@ -2105,16 +2216,26 @@ function openAIModelForScan(scanType = "full") {
 function maxOutputTokensForScan(scanType = "full") {
   const normalizedScanType = normalizeScanType(scanType);
   const envKey = {
-    quick: "OPENAI_MAX_OUTPUT_QUICK_TOKENS",
-    full: "OPENAI_MAX_OUTPUT_FULL_TOKENS",
-    deep: "OPENAI_MAX_OUTPUT_DEEP_TOKENS"
+    quick: ["OPENAI_SCAN_MAX_OUTPUT_TOKENS_QUICK", "OPENAI_MAX_OUTPUT_QUICK_TOKENS"],
+    full: ["OPENAI_SCAN_MAX_OUTPUT_TOKENS_FULL", "OPENAI_MAX_OUTPUT_FULL_TOKENS"],
+    deep: ["OPENAI_SCAN_MAX_OUTPUT_TOKENS_DEEP", "OPENAI_MAX_OUTPUT_DEEP_TOKENS"]
   }[normalizedScanType];
   const tierDefault = DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN[normalizedScanType] || DEFAULT_MAX_OUTPUT_TOKENS;
-  const configured = envNumber(process.env[envKey], envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, tierDefault));
+  const configured = envNumber(firstConfiguredEnv(envKey), envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, tierDefault));
   return clampInteger(configured, MIN_OPENAI_OUTPUT_TOKENS, MAX_OPENAI_OUTPUT_TOKENS, tierDefault);
 }
 
+function firstConfiguredEnv(keys) {
+  const list = Array.isArray(keys) ? keys : [keys];
+  for (const key of list) {
+    const value = process.env[key];
+    if (String(value || "").trim()) return value;
+  }
+  return "";
+}
+
 function envNumber(value, fallback) {
+  if (String(value ?? "").trim() === "") return fallback;
   const numeric = Number(value);
   return Number.isFinite(numeric) ? numeric : fallback;
 }
