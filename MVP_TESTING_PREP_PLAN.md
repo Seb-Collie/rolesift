@@ -436,4 +436,8 @@ Complete these in order:
 5. Verify dashboard validation metrics.
 6. Verify extension connection.
 7. Prepare course leader message.
-8. Prepare student tester me
+8. Prepare student tester message.
+9. Prepare backup feedback form.
+10. Check university IP/student project policy.
+11. Recruit 3-5 initial testers.
+12. Only then recruit the wider 20-30 student group.

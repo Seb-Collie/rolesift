@@ -625,4 +625,41 @@ function publicScanCreditCosts() {
   };
 }
 
-func
+function publicAllowedScanTypes(scanTypes) {
+  return scanTypes.map((scanType) => scanType === "full" ? "full_cv" : scanType);
+}
+
+function addLegacyAllowanceAliases(allowance) {
+  return {
+    ...allowance,
+    scansUsed: allowance.creditsUsed,
+    scansAllowed: allowance.creditsAllowed,
+    scansRemaining: allowance.creditsRemaining
+  };
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+module.exports = {
+  PLAN_LIMITS,
+  PLAN_SCAN_RULES,
+  SCAN_CREDIT_COSTS,
+  ACTIVE_SUBSCRIPTION_STATUSES,
+  getAuthenticatedUser,
+  getUserPlan,
+  getUserSubscription,
+  getCreditUsage,
+  getDeepScanUsage,
+  getCreditAllowance,
+  canRunScan,
+  recordSuccessfulScan,
+  getCurrentMonthWindow,
+  getCurrentWeekWindow,
+  checkScanRateLimit,
+  normalizePlan,
+  normalizeScanType,
+  getScanCreditCost,
+  isScanTypeAllowedForPlan
+};

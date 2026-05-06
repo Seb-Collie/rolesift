@@ -53,4 +53,48 @@ This checklist is for small university/course-based private MVP tests. The goal 
 - Confirm popup mode cards show Quick Check, Profile Match, and Application Strategy with 2/5/10 credit costs.
 - Confirm unsupported pages show a useful selected-text or normal-job-page fallback.
 
-## Privacy Remi
+## Privacy Reminder For Testers
+
+Ask testers to use a redacted CV or a short profile summary. They should not paste national insurance numbers, passport details, home address, banking details, medical information, or anything they would not want processed by an AI system.
+
+## Sample Job Descriptions
+
+### Strong-Fit Graduate Role
+
+Graduate Product Analyst, early-career role. You will support user research, analyse product usage data, prepare weekly insight reports, and work with product managers on experiments. Requirements: degree or equivalent experience, strong Excel or SQL basics, clear writing, curiosity about users, internship or project experience useful but not required. Salary listed. Hybrid location listed. Training provided.
+
+### Maybe-Fit Role
+
+Junior Marketing Operations Associate. Responsibilities include CRM updates, campaign reporting, stakeholder coordination, landing page checks, and weekly performance summaries. Requirements mention one year of experience preferred, strong Excel, attention to detail, comfort with ambiguity, and occasional office travel. Salary range missing. Application asks for CV and short task.
+
+### Poor-Fit "Junior" Role
+
+Junior Commercial Strategy Manager. Entry-level title, but description asks for three to five years of B2B SaaS experience, ownership of enterprise revenue targets, advanced Salesforce administration, paid trial project, and immediate client leadership. Salary not disclosed. Company details are vague and recruiter contact uses a personal email address.
+
+## Metrics To Review After 10-25 Testers
+
+- Scan completion rate.
+- Percentage of scans with decision change.
+- Average usefulness score.
+- Average trust score.
+- Percentage who would scan another job.
+- Percentage who would pay or maybe pay during application season.
+- Number of Low Potential verdicts and estimated hours saved.
+- Comments mentioning vague, wrong, missing, or generic output.
+- Whether students say it is more useful than asking ChatGPT manually.
+
+## Minimum Evidence To Continue
+
+- At least 60% of completed scans get usefulness score 7/10 or higher.
+- At least 50% get trust score 7/10 or higher.
+- At least 30% of scans change or clarify the user's application decision.
+- At least 40% say they would scan another job.
+- Several testers describe a concrete application they deprioritised, prioritised, or tailored because of the result.
+
+## Evidence That Should Trigger A Pivot
+
+- Users say the result feels generic or similar to ChatGPT.
+- Users do not change decisions.
+- Users do not scan more than one job.
+- Users do not trust the verdict.
+- Users want cover letters, job tracking, or auto-apply more than the decision layer.

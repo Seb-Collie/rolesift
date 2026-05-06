@@ -425,4 +425,37 @@ function profileAITimeoutMs() {
 function profileAIMaxOutputTokens() {
   const configured = envNumber(
     process.env.OPENAI_PROFILE_MAX_OUTPUT_TOKENS,
-    env
+    envNumber(process.env.OPENAI_MAX_OUTPUT_TOKENS, DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS)
+  );
+  return clampInteger(configured, MIN_PROFILE_AI_OUTPUT_TOKENS, MAX_PROFILE_AI_OUTPUT_TOKENS, DEFAULT_PROFILE_AI_MAX_OUTPUT_TOKENS);
+}
+
+function sanitizeProviderErrorType(value) {
+  const cleanValue = String(value || "").trim();
+  return /^[a-zA-Z0-9_.-]{1,80}$/.test(cleanValue) ? cleanValue : "";
+}
+
+function profileTimeoutMessage() {
+  return "Profile extraction took too long. Please try again with a shorter CV/profile summary.";
+}
+
+function envNumber(value, fallback) {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : fallback;
+}
+
+function clampInteger(value, min, max, fallback) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(numeric)));
+}
+
+function isAbortError(error) {
+  return error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("aborted");
+}
+
+module.exports = {
+  extractJobFitProfileWithAI,
+  profileAIAvailable,
+  shouldUseProfileAI
+};

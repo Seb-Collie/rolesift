@@ -275,4 +275,42 @@ function loadWithFallbackParser(envPath) {
     if (trimmed.startsWith("export ")) trimmed = trimmed.slice(7).trim();
     const separatorIndex = trimmed.indexOf("=");
     if (separatorIndex === -1) continue;
-    const key = trimmed.slice(0, separato
+    const key = trimmed.slice(0, separatorIndex).trim();
+    const rawValue = trimmed.slice(separatorIndex + 1).trim();
+    if (!key || process.env[key]) continue;
+    process.env[key] = unquoteEnvValue(rawValue);
+  }
+}
+
+function unquoteEnvValue(value) {
+  if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}
+
+function logStartupEnvStatus() {
+  const supabaseConfig = getSupabasePublicConfig();
+  const status = {
+    envLocalPresent: fs.existsSync(path.join(ROOT_DIR, ".env.local")),
+    required: {
+      NEXT_PUBLIC_SUPABASE_URL: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: Boolean(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
+    },
+    supabasePublicConfigValid: supabaseConfig.configured,
+    supabasePublicConfigIssue: supabaseConfig.configured ? "" : supabaseConfig.configError,
+    supabasePublicConfigWarning: supabaseConfig.configWarning || "",
+    optionalServerOnly: {
+      SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      ROLECHECK_USE_OPENAI: process.env.ROLECHECK_USE_OPENAI === "true",
+      OPENAI_API_KEY: Boolean(process.env.OPENAI_API_KEY),
+      OPENAI_MODEL: Boolean(process.env.OPENAI_MODEL),
+      OPENAI_MODEL_QUICK: Boolean(process.env.OPENAI_MODEL_QUICK),
+      OPENAI_MODEL_FULL: Boolean(process.env.OPENAI_MODEL_FULL),
+      OPENAI_MODEL_DEEP: Boolean(process.env.OPENAI_MODEL_DEEP)
+    }
+  };
+  console.log(`RoleCheck env status ${JSON.stringify(status)}`);
+}
+
+module.exports = handleRequest;

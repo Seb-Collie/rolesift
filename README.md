@@ -929,4 +929,177 @@ Test D, plan source:
 
 Test E, rate limit:
 
-1. Trigger more than
+1. Trigger more than 5 authenticated scan attempts within one minute.
+2. Confirm the response has `error = "RATE_LIMITED"`.
+3. Confirm rate-limited attempts do not create `scan_credit_events` or `usage_events` rows.
+
+Test F, preview sandbox:
+
+1. Open `/preview/index.html` while logged out.
+2. Run Quick, Full, and Deep scans repeatedly.
+3. Confirm the overlay says preview/no credits and no `scan_credit_events` or `usage_events` rows are created.
+
+Test G, paid scan-type rules:
+
+1. Set a user to an active Starter subscription and confirm Deep returns `SCAN_TYPE_NOT_ALLOWED`.
+2. Set a user to an active Pro subscription and run two Deep scans successfully.
+3. Run a third Pro Deep scan in the same week and confirm `PRO_DEEP_LIMIT_REACHED`.
+4. Set a user to an active Sprint subscription and confirm Deep is allowed while credits remain.
+
+## Privacy Note
+
+Structured profile data may be cached in `chrome.storage.local` for extension use. The website setup flow no longer copies raw CV drafts into extension storage by default; it syncs the reviewed structured `job_fit_profile` when available, including `cv_facts` and `job_preferences`. Users must confirm CV/profile processing consent before extraction and profile-storage consent before saving the structured profile. If no backend URL is configured, scans are mocked locally. If a backend URL is configured, job data and the structured profile fields needed for the chosen scan may be sent to that backend.
+
+Backend helper code rejects raw CV/job-description storage in `api/supabase-db.js`; encrypted fields are required for legacy `cvs` and `job_scans` writes. `/api/analyze-job` may receive one-off CV text only when no saved structured profile exists and `processing_consent` is true, but it does not persist raw CV text or raw job descriptions.
+
+See `PRIVACY_MVP.md` for the current private-test privacy checklist.
+
+Future production CV storage should be a separate consent-backed migration, for example:
+
+- `user_id uuid references auth.users(id) on delete cascade`
+- `encrypted_cv_text text not null`
+- `consent_given_at timestamptz not null`
+- `updated_at timestamptz default now()`
+- `deletion_requested_at timestamptz`
+
+TODO before production: add encrypted storage, a retention schedule, and audit logging before storing CV text beyond transient scan processing.
+
+## Credits And Extension Entitlements
+
+Authenticated backend scans read plan and credit state from the RoleCheck backend. The extension settings page displays that account status, but it does not let users change plan or credit balances from local storage.
+
+Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and immutable `public.scan_credit_events` when the migration is applied.
+
+Current backend scan plans are:
+
+- Free: email confirmation required, Quick only, 8 lifetime credits, equal to 4 free Quick scans.
+- Starter: Quick and Full + CV, 20 credits weekly.
+- Pro: Quick, Full + CV, Deep, 50 credits weekly, max 2 Deep scans weekly.
+- Sprint: Quick, Full + CV, Deep, 100 credits weekly.
+
+Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
+
+- Quick scan: `$0.0038`.
+- Full + CV scan: `$0.0099`.
+- Deep scan: `$0.0203`.
+- Average weighted scan mix: about `$0.0084` per scan before SaaS overhead.
+
+Doubling raw API cost produces prices that are too low for support, payment fees, storage, product maintenance, and margin, so the prototype uses a 4x+ SaaS floor and rounds to student-friendly subscription prices.
+
+## Extension QA Checklist
+
+Before MVP testing, reload the unpacked extension and verify these states:
+
+1. Logged out: popup says `Not signed in`, hides email, disables scans, and opens the login page.
+2. Logged in: open the RoleCheck site while signed in, then open the popup and confirm it shows display name or `Signed in`, real plan, credits, and scan costs.
+3. Backend unavailable: set an invalid backend URL in Extension Options and confirm the popup says account status is unavailable without showing a fake Free plan.
+4. Free no credits: use or simulate a Free account with no remaining lifetime credits and confirm scans are blocked with a pricing CTA.
+5. Paid plan: confirm Starter/Pro/Sprint account status enables only the scan types allowed by the backend.
+6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
+
+Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
+
+## Private Tester Extension Package
+
+Use the development `manifest.json` for local work because it includes localhost host permissions. Do not upload that manifest to Chrome Web Store review.
+
+For private tester packaging, build the production-safe extension folder:
+
+```bash
+npm run build:extension:private
+```
+
+For a Chrome Web Store beta upload ZIP, run:
+
+```bash
+npm run package:extension:private
+```
+
+This creates:
+
+```text
+dist/rolecheck-private-test/
+dist/rolecheck-private-test.zip
+```
+
+The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps only:
+
+- `https://rolecheck-five.vercel.app/*`
+- `https://www.linkedin.com/jobs/*`
+- `https://www.google.com/search*`
+- `https://www.google.co.uk/search*`
+
+The packaged extension still defaults to the deployed RoleCheck backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173`, open Extension Options and click `Use production backend`; current builds also migrate stale localhost defaults back to production unless local dev was explicitly selected.
+
+Private tester install guide:
+
+1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store beta ZIP.
+2. Open Chrome and go to `chrome://extensions`.
+3. Turn on `Developer mode`.
+4. Click `Load unpacked`.
+5. Select `dist/rolecheck-private-test`.
+6. Open [RoleCheck](https://rolecheck-five.vercel.app/site/login.html), log in, then open the extension popup.
+7. Confirm the popup says `Signed in` or shows the display name, never the email address.
+8. Confirm account status loads real plan and credits from `/api/account-status`.
+9. Test on a supported LinkedIn Jobs or Google Jobs page.
+10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolecheck-five.vercel.app`, and click `Test backend connection`.
+
+Private tester QA states:
+
+- Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleCheck login page.
+- Backend unavailable: popup shows `Account status unavailable`, plan `Unavailable`, credits `-- / --`, and a Settings CTA. It must not show a fake Free plan.
+- No credits: popup shows `No credits remaining` or `Not enough credits for this scan` and links to pricing.
+- Paid plan: Starter/Pro/Sprint plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
+- Cached scan: scanning the same job with the same scan type should show the cached/no-charge notice in the overlay when the backend returns `cached: true`.
+
+## Chrome Web Store Draft Checklist
+
+Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
+
+- Single purpose: "RoleCheck reviews job listings and helps signed-in users decide whether a role is worth applying to."
+- Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
+- Terms URL: `/site/terms.html`.
+- Contact/support URL: `/site/contact-support.html`.
+- Refund/cancellation URL: `/site/cancellation-refund.html`.
+- Security/trust URL: `/site/trust-security.html`.
+- Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.
+- Icons: provide all Chrome Web Store required icon/promo sizes before submission.
+- Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
+- Permission justifications:
+  - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleCheck APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
+  - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
+  - `scripting`: injects the RoleCheck overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
+  - `contextMenus`: adds a selected-text scan shortcut so users can scan visible job text they choose.
+  - `https://www.linkedin.com/jobs/*`: reads visible job listing text on LinkedIn Jobs pages after user action.
+  - `https://www.google.com/search*` and `https://www.google.co.uk/search*`: reads visible Google/Google Jobs listing text after user action.
+  - `https://rolecheck-five.vercel.app/*`: syncs the signed-in RoleCheck web session to the extension and calls authenticated account/scan APIs.
+
+Before submission, replace `https://rolecheck-five.vercel.app` with the final production domain if you move off the Vercel preview domain, then update `src/lib/shared.js`, `manifest.json`, `src/content/siteAuthBridge.js`, `ROLECHECK_ALLOWED_ORIGINS`, and Supabase redirect URLs together.
+
+## Next Production Steps
+
+- When moving from `https://rolecheck-five.vercel.app` to a custom production domain, update `PRODUCTION_APP_URL` in `src/lib/shared.js`, add the exact domain to `manifest.json` `host_permissions`, and add the same exact origin to the `siteAuthBridge` content-script `matches`. Avoid broad host permissions unless Chrome Web Store review requires a different architecture.
+
+## Google Safe Browsing Review Checklist
+
+Before requesting a Safe Browsing or Search Console review:
+
+1. Verify the property in Google Search Console for the exact production origin.
+2. Open Search Console -> Security Issues and Manual Actions, then record the exact warning category.
+3. Confirm these routes return 200 on the deployed HTTPS domain:
+   - `/site/privacy-policy.html`
+   - `/site/terms.html`
+   - `/site/contact-support.html`
+   - `/site/cancellation-refund.html`
+   - `/site/trust-security.html`
+   - `/site/download-extension.html`
+4. Confirm login, signup, pricing, and extension setup pages include RoleCheck branding and legal/support links.
+5. Confirm public pages do not expose developer credentials, internal pricing assumptions, or public admin dashboards.
+6. Confirm extension wording says private tester/developer-mode setup until the Chrome Web Store listing is approved.
+7. Confirm no deployed public page links to `localhost`, `127.0.0.1`, or a broken legal route.
+8. Confirm no secrets, API keys, service-role keys, Stripe secrets, or reviewer/test tokens are present in screenshots, docs, client JavaScript, or HTML.
+9. Only request review after the fixes are deployed. Requesting review before the warning cause is fixed can delay resolution.
+- Complete billing-portal subscription management and production account hardening.
+- Privacy, terms, refund/cancellation, contact, security, and extension download/help pages now exist as MVP draft pages; have them legally reviewed before public launch.
+- Replace mock salary heuristics with a real salary benchmark source.
+- Run Chrome Web Store permission review with narrow host permissions once the unpacked extension is stable.

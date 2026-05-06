@@ -484,4 +484,121 @@ function sanitizeJson(value) {
   return value;
 }
 
-fun
+function sanitizeJobFitProfileRow(row) {
+  if (!row || typeof row !== "object") return null;
+  return {
+    id: row.id || null,
+    user_id: row.user_id || null,
+    profile_json: sanitizeJobFitProfile(row.profile_json || {}),
+    source: cleanJobFitProfileSource(row.source || "cv_extraction"),
+    raw_cv_stored: false,
+    consent_given_at: row.consent_given_at || null,
+    created_at: row.created_at || null,
+    updated_at: row.updated_at || null
+  };
+}
+
+function cleanJobFitProfileSource(value) {
+  const source = cleanOptionalText(value, 40);
+  return source === "manual" ? "manual" : "cv_extraction";
+}
+
+function sanitizeProfileSettings(profile) {
+  const safe = profile && typeof profile === "object" ? profile : {};
+  return {
+    display_name: cleanOptionalText(safe.display_name, 80),
+    target_roles: cleanOptionalText(safe.target_roles, MAX_LONG_TEXT_CHARS),
+    target_salary: cleanOptionalInteger(safe.target_salary),
+    location: cleanOptionalText(safe.location, MAX_TEXT_CHARS),
+    remote_preference: cleanOptionalText(safe.remote_preference, MAX_TEXT_CHARS),
+    contract_preference: cleanOptionalText(safe.contract_preference, MAX_TEXT_CHARS),
+    skills: cleanOptionalText(safe.skills, MAX_LONG_TEXT_CHARS),
+    dealbreakers: cleanOptionalText(safe.dealbreakers, MAX_LONG_TEXT_CHARS),
+    career_goals: cleanOptionalText(safe.career_goals, MAX_LONG_TEXT_CHARS),
+    updated_at: safe.updated_at || null
+  };
+}
+
+function sanitizeProfileSettingsInput(input) {
+  const payload = {
+    display_name: cleanOptionalText(input.display_name ?? input.displayName, 80),
+    target_roles: cleanOptionalText(input.target_roles ?? input.targetRoles, MAX_LONG_TEXT_CHARS),
+    target_salary: cleanOptionalInteger(input.target_salary ?? input.targetSalary),
+    location: cleanOptionalText(input.location, MAX_TEXT_CHARS),
+    remote_preference: cleanOptionalText(input.remote_preference ?? input.remotePreference, MAX_TEXT_CHARS),
+    contract_preference: cleanOptionalText(input.contract_preference ?? input.contractPreference, MAX_TEXT_CHARS),
+    skills: cleanOptionalText(input.skills, MAX_LONG_TEXT_CHARS),
+    dealbreakers: cleanOptionalText(input.dealbreakers, MAX_LONG_TEXT_CHARS),
+    career_goals: cleanOptionalText(input.career_goals ?? input.careerGoals, MAX_LONG_TEXT_CHARS)
+  };
+
+  rejectRawSensitiveFields(input, ["cvText", "rawCvText", "plainCvText", "cv_text", "raw_cv_text"]);
+  return payload;
+}
+
+function emptyProfileSettingsPayload() {
+  return {
+    display_name: "",
+    target_roles: "",
+    target_salary: null,
+    location: "",
+    remote_preference: "",
+    contract_preference: "",
+    skills: "",
+    dealbreakers: "",
+    career_goals: ""
+  };
+}
+
+function cleanOptionalInteger(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const number = Number.parseInt(value, 10);
+  if (!Number.isFinite(number) || number < 0 || number > 1_000_000) {
+    const error = new Error("target_salary must be a positive whole number.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return number;
+}
+
+function requiredId(value, fieldName) {
+  const text = cleanRequiredText(value, fieldName, MAX_TEXT_CHARS);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(text)) {
+    const error = new Error(`${fieldName} must be a valid UUID.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return text;
+}
+
+function clampInteger(value, min, max) {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return min;
+  return Math.max(min, Math.min(max, parsed));
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+module.exports = {
+  getUserProfile,
+  createUserProfileIfMissing,
+  getProfileSettings,
+  saveProfileSettings,
+  saveCv,
+  getUserCv,
+  deleteCv,
+  saveJobScan,
+  listJobScans,
+  deleteJobScan,
+  recordUsageEvent,
+  getSubscription,
+  getJobFitProfile,
+  saveJobFitProfile,
+  deleteJobFitProfile,
+  recordConsent,
+  exportUserData,
+  deleteScanHistory,
+  deleteProfileData
+};

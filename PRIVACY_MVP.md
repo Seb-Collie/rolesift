@@ -55,4 +55,34 @@ If users paste sensitive details, RoleCheck excludes them from the structured pr
 
 ## Scan Flow
 
-- Ful
+- Full + CV and Deep scans should use the saved structured `job_fit_profile` where available.
+- If no saved structured profile exists, one-off raw CV/profile context can still be sent for a scan only with `processing_consent: true`, and it must not be persisted by RoleCheck unless the user has explicitly consented to saving a structured profile.
+- `/api/analyze-job` receives `job_fit_profile` and avoids storing raw CV text or raw job descriptions in scan result cache rows.
+
+## AI Profile Extraction Data Flow
+
+1. User pastes or uploads CV/profile information.
+2. User gives processing consent.
+3. Backend authenticates the user and extracts/normalises text server-side.
+4. Backend sends CV/profile text to OpenAI API server-side for profile extraction.
+5. OpenAI returns structured extraction output.
+6. Backend validates and sanitises the extracted CV facts.
+7. Frontend shows CV facts review/edit UI.
+8. User manually adds job search preferences that are usually not in a CV.
+9. User gives storage consent.
+10. Backend saves only the reviewed structured `JobFitProfile`, combining `cv_facts` and `job_preferences`.
+11. Raw CV text/file is discarded and must not be stored, logged, sent to analytics, or shown in admin dashboards.
+
+## Admin and Analytics
+
+- Admin validation dashboards must not show raw CV text.
+- Admin dashboards may show high-level non-sensitive fields only when necessary, such as CV facts completeness, preferences completeness, target roles count, or skills count.
+- Raw CV/profile text must not be sent to analytics.
+- Raw CV/profile text must not be printed to console logs or included in error messages.
+
+## Remaining Privacy Work Before Wider Launch
+
+- Final legal review of privacy policy, terms, cookie policy, and processor wording.
+- Decide whether saved CV storage is needed at all. If it is, implement a separate explicit consent, encryption, retention, export, and deletion flow.
+- Add automated tests for extraction redaction and RLS ownership.
+- Review OpenAI data-processing configuration and retention terms before public launch, and confirm RoleCheck has not opted in to model training for submitted CV/profile text before live student testing.
