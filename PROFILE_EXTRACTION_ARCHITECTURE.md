@@ -1,11 +1,11 @@
-# RoleCheck Profile Extraction Architecture
+# RoleSift Profile Extraction Architecture
 
 This document describes the approved privacy-conscious profile extraction architecture for private MVP testing. It is an engineering plan and privacy checklist, not final legal advice.
 
 ## Current Implementation Status
 
 - `/api/profile/extract` is the profile extraction endpoint. `/api/extract-profile` remains a legacy alias.
-- The current checked-in extractor is server-side and model-backed when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
+- The current checked-in extractor is server-side and model-backed when `ROLESIFT_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. It falls back to the local/heuristic extractor when profile AI is disabled or missing configuration.
 - PDF CV uploads are best-effort for MVP testing. They are parsed server-side in the Node API using a parser ladder: `pdf-parse` text modes, direct `pdfjs-dist` positioned text for designed PDFs where item positioning matters, and the older lightweight PDF stream parser only as a final fallback. Some designed, encoded, scanned, or image-only PDFs will still fail local text extraction. When that happens, the frontend should immediately show the paste-CV-text fallback on the same setup screen.
 - Paste and TXT are the recommended inputs for highest MVP extraction reliability. TXT files usually extract more reliably than designed PDFs.
 - `/api/profile/extract-diagnostics` is a development-only diagnostic endpoint for PDF/CV parsing. It is unavailable in production and must only be enabled with `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. By default it returns parser attempts, lengths, ratios, section hints, quality scores, and failure reasons without raw CV text; `DEBUG_CV_EXTRACTION=true` may include a short redacted preview for local debugging only.
@@ -50,9 +50,9 @@ It must not include:
 - admin emails;
 - analytics identifiers beyond what is strictly needed for the extraction request.
 
-## Data Stored By RoleCheck
+## Data Stored By RoleSift
 
-RoleCheck should store only the reviewed structured `JobFitProfile`. The current MVP shape is logically split into:
+RoleSift should store only the reviewed structured `JobFitProfile`. The current MVP shape is logically split into:
 
 - `cv_facts`: evidence-based details extracted from the CV/profile text;
 - `job_preferences`: user-entered preferences collected after CV extraction.
@@ -86,7 +86,7 @@ RoleCheck should store only the reviewed structured `JobFitProfile`. The current
 
 For backward compatibility, the saved JSON may still expose flat aliases for older scan and dashboard code while the canonical structure moves toward `cv_facts` and `job_preferences`.
 
-RoleCheck should also store consent records where migrations are applied:
+RoleSift should also store consent records where migrations are applied:
 
 - `cv_processing_consent`;
 - `profile_storage_consent`;
@@ -128,11 +128,11 @@ They should not display raw CV/profile text. If profile context is useful, show 
 
 ## OpenAI Data-Use Note
 
-OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. RoleCheck should not opt in to model training for submitted CV/profile text before live testing.
+OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. RoleSift should not opt in to model training for submitted CV/profile text before live testing.
 
 ## Pre-Testing Checks
 
-- Confirm Vercel has `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and either `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL`.
+- Confirm Vercel has `ROLESIFT_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and either `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL`.
 - Confirm `OPENAI_PROFILE_TIMEOUT_MS` and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` are set or acceptable defaults are being used.
 - Leave profile extraction tuning env vars unset. The backend defaults to structured `json_schema` output and intentionally does not send optional reasoning or verbosity settings for profile extraction.
 - Confirm the OpenAI account/project has not opted in to model training for submitted CV/profile text before live student testing.

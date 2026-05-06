@@ -98,7 +98,7 @@ Clear responsibilities, known employer, and salary range are provided, though fl
 
 let currentIndex = 0;
 
-window.RoleCheckPreview = {
+window.RoleSiftPreview = {
   getCurrentJob() {
     return previewJobs[currentIndex];
   }
@@ -127,7 +127,7 @@ function renderList() {
     button.addEventListener("click", () => {
       currentIndex = Number(button.dataset.index);
       renderPreview();
-      window.dispatchEvent(new CustomEvent("rolecheck-preview-job-change"));
+      window.dispatchEvent(new CustomEvent("rolesift-preview-job-change"));
     });
   });
 }

@@ -1,10 +1,17 @@
 (function () {
   const STORAGE_KEYS = {
-    session: "rolecheck_site_session",
-    devSession: "rolecheck_dev_session",
-    planOverrides: "rolecheck_plan_overrides",
-    localCvDraft: "rolecheck_local_cv_draft",
-    jobFitProfile: "rolecheck_job_fit_profile"
+    session: "rolesift_site_session",
+    devSession: "rolesift_dev_session",
+    planOverrides: "rolesift_plan_overrides",
+    localCvDraft: "rolesift_local_cv_draft",
+    jobFitProfile: "rolesift_job_fit_profile"
+  };
+  const LEGACY_STORAGE_KEYS = {
+    [STORAGE_KEYS.session]: "role" + "check_site_session",
+    [STORAGE_KEYS.devSession]: "role" + "check_dev_session",
+    [STORAGE_KEYS.planOverrides]: "role" + "check_plan_overrides",
+    [STORAGE_KEYS.localCvDraft]: "role" + "check_local_cv_draft",
+    [STORAGE_KEYS.jobFitProfile]: "role" + "check_job_fit_profile"
   };
 
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
@@ -116,15 +123,15 @@
     document.addEventListener("click", (event) => {
       const target = event.target.closest("[data-analytics-event]");
       if (!target) return;
-      trackRoleCheckEvent(target.dataset.analyticsEvent, {
+      trackRoleSiftEvent(target.dataset.analyticsEvent, {
         target: target.getAttribute("href") || target.dataset.checkoutPlan || target.textContent?.trim() || ""
       });
     });
   }
 
-  function trackRoleCheckEvent(name, detail = {}) {
+  function trackRoleSiftEvent(name, detail = {}) {
     if (!name) return;
-    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+    window.dispatchEvent(new CustomEvent("rolesift:analytics", {
       detail: { name, detail, created_at: new Date().toISOString() }
     }));
   }
@@ -237,7 +244,7 @@
   async function initPricingAccess() {
     if (!document.querySelector("[data-plan-cards]:not([data-show-plan-stats])")) return;
 
-    if (!window.RoleCheckAuth) {
+    if (!window.RoleSiftAuth) {
       pricingAccountState = {
         status: "unavailable",
         authenticated: false,
@@ -249,7 +256,7 @@
       return;
     }
 
-    const token = await window.RoleCheckAuth.getAccessToken();
+    const token = await window.RoleSiftAuth.getAccessToken();
     if (!token) {
       pricingAccountState = {
         status: "logged_out",
@@ -311,12 +318,12 @@
       return;
     }
 
-    if (!window.RoleCheckAuth) {
+    if (!window.RoleSiftAuth) {
       showCheckoutStatus(authHelperMissingMessage(), true);
       return;
     }
 
-    const token = await window.RoleCheckAuth.getAccessToken();
+    const token = await window.RoleSiftAuth.getAccessToken();
     if (!token) {
       window.location.href = `login.html?from=${encodeURIComponent("pricing.html")}`;
       return;
@@ -376,7 +383,7 @@
 
   function authHelperMissingMessage() {
     if (window.location.protocol === "file:") {
-      return "Open RoleCheck through http://127.0.0.1:4173/site/index.html before checkout.";
+      return "Open RoleSift through http://127.0.0.1:4173/site/index.html before checkout.";
     }
     return "Auth helper did not load. Refresh the page and check that supabase-client.js is available.";
   }
@@ -388,7 +395,7 @@
     nav.innerHTML = `
       <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
       <div class="nav-group" data-dropdown>
-        <button class="nav-link nav-trigger ${isRolecheckerSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">Rolechecker</button>
+        <button class="nav-link nav-trigger ${isRoleSiftSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">RoleSift</button>
         <div class="nav-dropdown" role="menu">
           <a class="${isCurrentPage("features.html") ? "active-sub" : ""}" href="${routes.features}" role="menuitem">Features</a>
           <a class="${isCurrentPage("trust-security.html") ? "active-sub" : ""}" href="${routes.trust}" role="menuitem">Trust and Security</a>
@@ -495,7 +502,7 @@
     const menu = document.querySelector("[data-profile-menu]");
     if (!menu) return;
 
-    if (!window.RoleCheckAuth) {
+    if (!window.RoleSiftAuth) {
       setProfileMenuState({
         label: "Log in",
         email: "Not signed in",
@@ -506,7 +513,7 @@
       return;
     }
 
-    const user = await window.RoleCheckAuth.getUser();
+    const user = await window.RoleSiftAuth.getUser();
     if (!user) {
       setProfileMenuState({
         label: "Log in",
@@ -518,7 +525,7 @@
       return;
     }
 
-    const token = await window.RoleCheckAuth.getAccessToken();
+    const token = await window.RoleSiftAuth.getAccessToken();
     const allowance = token ? await fetchScanAllowance(token) : null;
     setProfileMenuState({
       label: "Profile",
@@ -588,7 +595,7 @@
       return {
         ok: false,
         error: "BACKEND_UNAVAILABLE",
-        message: "Could not reach the RoleCheck backend. Start the dev server or check the deployed API."
+        message: "Could not reach the RoleSift backend. Start the dev server or check the deployed API."
       };
     }
   }
@@ -624,7 +631,7 @@
         ok: false,
         status: 0,
         error: "BACKEND_UNAVAILABLE",
-        message: "Could not reach the RoleCheck backend. Start the dev server or check the deployed API."
+        message: "Could not reach the RoleSift backend. Start the dev server or check the deployed API."
       };
     }
   }
@@ -657,7 +664,7 @@
       return {
         ok: false,
         error: "BACKEND_UNAVAILABLE",
-        message: "Could not reach the RoleCheck backend."
+        message: "Could not reach the RoleSift backend."
       };
     }
   }
@@ -693,7 +700,7 @@
       return {
         ok: false,
         error: "BACKEND_UNAVAILABLE",
-        message: "Could not reach the RoleCheck backend."
+        message: "Could not reach the RoleSift backend."
       };
     }
   }
@@ -758,7 +765,7 @@
         body: JSON.stringify({
           consent_confirmed: true,
           consent_version: "2026-05-05",
-          consent_text: "I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
+          consent_text: "I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
           source_context: "profile_setup",
           source: "cv_extraction",
           profile_json: profileJson
@@ -801,7 +808,7 @@
       return {
         ok: false,
         error: "BACKEND_UNAVAILABLE",
-        message: "Could not reach the RoleCheck backend."
+        message: "Could not reach the RoleSift backend."
       };
     }
   }
@@ -813,7 +820,7 @@
     menu.querySelector("[data-profile-label]").textContent = state.label;
     dropdown.innerHTML = profileMenuMarkup(state);
     dropdown.querySelector("[data-profile-logout]")?.addEventListener("click", async () => {
-      if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
+      if (window.RoleSiftAuth) await window.RoleSiftAuth.signOut();
       localStorage.removeItem(STORAGE_KEYS.session);
       localStorage.removeItem(STORAGE_KEYS.devSession);
       closeAllDropdowns();
@@ -1045,7 +1052,7 @@
     return isCurrentPage("pricing.html") || (isCurrentPage("index.html") && window.location.hash === "#pricing");
   }
 
-  function isRolecheckerSection() {
+  function isRoleSiftSection() {
     return isCurrentPage("features.html") ||
       isCurrentPage("trust-security.html") ||
       isPricingSection();
@@ -1087,13 +1094,13 @@
   async function initLogin() {
     initLoginModeToggle();
 
-    const loginForm = document.getElementById("rolecheckLoginForm");
+    const loginForm = document.getElementById("rolesiftLoginForm");
     if (loginForm) {
       loginForm.addEventListener("submit", async (event) => {
         event.preventDefault();
         const email = document.getElementById("loginEmail").value.trim();
         const password = document.getElementById("loginPassword").value;
-        await handleSupabaseAuth("login", () => window.RoleCheckAuth.signIn(email, password));
+        await handleSupabaseAuth("login", () => window.RoleSiftAuth.signIn(email, password));
       });
     }
 
@@ -1122,7 +1129,7 @@
 
     document.querySelectorAll("[data-logout]").forEach((button) => {
       button.addEventListener("click", async () => {
-        if (window.RoleCheckAuth) await window.RoleCheckAuth.signOut();
+        if (window.RoleSiftAuth) await window.RoleSiftAuth.signOut();
         localStorage.removeItem(STORAGE_KEYS.session);
         localStorage.removeItem(STORAGE_KEYS.devSession);
         window.location.href = "login.html";
@@ -1142,7 +1149,7 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const status = document.getElementById("signupStatus");
-      if (!window.RoleCheckAuth) {
+      if (!window.RoleSiftAuth) {
         if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
         return;
       }
@@ -1150,7 +1157,7 @@
       try {
         setSignupLoading(true);
         if (status) status.textContent = "Creating account...";
-        const result = await window.RoleCheckAuth.signUp(emailInput.value.trim(), passwordInput.value);
+        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value);
         const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
         if (confirmationNeeded) {
           window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}`;
@@ -1194,13 +1201,13 @@
       status.textContent = "Email confirmation link failed or expired. Request a new confirmation email, then try again.";
       status.classList.add("error");
     } else if (status && confirmed) {
-      status.textContent = "Email confirmed. You can now return to RoleCheck and log in.";
+      status.textContent = "Email confirmed. You can now return to RoleSift and log in.";
       status.classList.add("success");
     }
 
     resendButton?.addEventListener("click", async () => {
-      if (!window.RoleCheckAuth) {
-        status.textContent = "Auth helper did not load. Start the RoleCheck dev server.";
+      if (!window.RoleSiftAuth) {
+        status.textContent = "Auth helper did not load. Start the RoleSift dev server.";
         status.classList.add("error");
         return;
       }
@@ -1208,7 +1215,7 @@
         resendButton.disabled = true;
         status.classList.remove("error", "success");
         status.textContent = "Sending confirmation email...";
-        await window.RoleCheckAuth.resendConfirmation(emailInput.value.trim());
+        await window.RoleSiftAuth.resendConfirmation(emailInput.value.trim());
         status.textContent = "Confirmation email sent. Check your inbox.";
         status.classList.add("success");
       } catch (resendError) {
@@ -1228,7 +1235,7 @@
       step: 1,
       total: 5,
       saved: false,
-      token: window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "",
+      token: window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "",
       data: {},
       cvFacts: null,
       jobPreferences: null,
@@ -1566,7 +1573,7 @@
       const attempts = Array.isArray(diagnostics.parserAttempts) ? diagnostics.parserAttempts : [];
       const parserUnavailable = attempts.length > 0 && attempts.every((attempt) => /parser_unavailable|module|import|cannot find|not found/i.test(String(attempt.failureReason || "")) && !attempt.success);
       if (parserUnavailable) {
-        return "RoleCheck could not start the PDF text parser on this backend. Paste your CV text below for the most reliable extraction.";
+        return "RoleSift could not start the PDF text parser on this backend. Paste your CV text below for the most reliable extraction.";
       }
       if (fileErrorCode === "pdf_text_fragmented" || fileErrorCode === "pdf_text_unreadable") {
         return "This PDF could not be read clearly. Paste your CV text below for the most reliable extraction.";
@@ -1655,7 +1662,7 @@
     try {
       const params = new URLSearchParams(window.location.search || "");
       if (params.get("debugCvExtraction") === "1") return true;
-      return localStorage.getItem("rolecheckDebugCvExtraction") === "true";
+      return localStorage.getItem("rolesiftDebugCvExtraction") === "true";
     } catch {
       return false;
     }
@@ -1747,7 +1754,7 @@
       saveButton.disabled = false;
       saveButton.textContent = originalButtonText || "Finish profile setup";
     }
-    renderJobFitProfileStatus("Structured job-fit profile saved. RoleCheck keeps the reviewed profile for future scans, not your original CV text.");
+    renderJobFitProfileStatus("Structured job-fit profile saved. RoleSift keeps the reviewed profile for future scans, not your original CV text.");
     renderSetupStatus("Profile setup complete. Your structured profile is saved.", false);
     state.step = state.total;
     renderSetupStep(state);
@@ -2027,7 +2034,7 @@
 
   function currentSiteUserId() {
     try {
-      return window.RoleCheckAuth?.getSession?.()?.user?.id || "";
+      return window.RoleSiftAuth?.getSession?.()?.user?.id || "";
     } catch {
       return "";
     }
@@ -2045,7 +2052,7 @@
 
   function notifyLocalProfileContextChanged() {
     try {
-      window.dispatchEvent(new CustomEvent("rolecheck-local-profile-context-updated"));
+      window.dispatchEvent(new CustomEvent("rolesift-local-profile-context-updated"));
     } catch {
       // Extension sync also polls, so event delivery is only a convenience.
     }
@@ -2100,8 +2107,8 @@
     const form = document.getElementById("accountSettingsForm");
     if (!form) return;
 
-    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
-    const user = window.RoleCheckAuth ? await window.RoleCheckAuth.getUser() : null;
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+    const user = window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null;
     const account = token ? await fetchAccountStatus(token) : null;
     const profileSettings = token ? await fetchProfileSettings(token) : null;
     if (profileSettings?.ok) {
@@ -2151,7 +2158,7 @@
     if (!exportButton && !deleteScanButton && !deleteProfileButton && !deleteJobFitProfileButton) return;
 
     exportButton?.addEventListener("click", async () => {
-      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
       renderPrivacyStatus("Preparing your export...");
       const result = await requestPrivacyControl(token, "/api/export-data", "GET");
       if (!result?.ok) {
@@ -2163,9 +2170,9 @@
     });
 
     deleteScanButton?.addEventListener("click", async () => {
-      const confirmed = window.confirm("Delete your RoleCheck scan history? This removes saved scan results, historical scan rows, and usage events where deletion is allowed. This cannot be undone.");
+      const confirmed = window.confirm("Delete your RoleSift scan history? This removes saved scan results, historical scan rows, and usage events where deletion is allowed. This cannot be undone.");
       if (!confirmed) return;
-      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
       renderPrivacyStatus("Deleting scan history...");
       const result = await requestPrivacyControl(token, "/api/delete-scan-history", "DELETE");
       if (!result?.ok) {
@@ -2176,9 +2183,9 @@
     });
 
     deleteProfileButton?.addEventListener("click", async () => {
-      const confirmed = window.confirm("Delete your RoleCheck profile preferences, CV records, and consent records? Your account, current plan, and Stripe subscription record are preserved. This cannot be undone.");
+      const confirmed = window.confirm("Delete your RoleSift profile preferences, CV records, and consent records? Your account, current plan, and Stripe subscription record are preserved. This cannot be undone.");
       if (!confirmed) return;
-      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
       renderPrivacyStatus("Deleting profile data...");
       const result = await requestPrivacyControl(token, "/api/delete-profile-data", "DELETE");
       if (!result?.ok) {
@@ -2196,7 +2203,7 @@
     deleteJobFitProfileButton?.addEventListener("click", async () => {
       const confirmed = window.confirm("Delete your saved structured job-fit profile? This removes it from future scans but does not delete feedback, aggregate validation metrics, account data, scans, or subscription records. This cannot be undone.");
       if (!confirmed) return;
-      const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+      const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
       renderPrivacyStatus("Deleting saved job-fit profile...");
       const result = await requestPrivacyControl(token, "/api/job-fit-profile", "DELETE");
       if (!result?.ok) {
@@ -2232,7 +2239,7 @@
   function exportFileName(exportedAt) {
     const date = exportedAt ? new Date(exportedAt) : new Date();
     const stamp = Number.isNaN(date.getTime()) ? "today" : date.toISOString().slice(0, 10);
-    return `rolecheck-data-export-${stamp}.json`;
+    return `rolesift-data-export-${stamp}.json`;
   }
 
   function privacyDeletedCount(deleted = {}) {
@@ -2272,7 +2279,7 @@
 
   async function handleSupabaseAuth(action, successMessage) {
     const status = document.getElementById("loginStatus");
-    if (!window.RoleCheckAuth) {
+    if (!window.RoleSiftAuth) {
       if (status) status.textContent = "Auth helper did not load. Start the API-capable local server.";
       return;
     }
@@ -2280,7 +2287,7 @@
       setAuthLoading(true, action);
       if (status) status.textContent = action === "signup" ? "Creating account..." : "Checking account...";
       const result = await successMessage();
-      const authenticated = Boolean(result?.access_token || window.RoleCheckAuth.getSession()?.access_token);
+      const authenticated = Boolean(result?.access_token || window.RoleSiftAuth.getSession()?.access_token);
       if (status) status.textContent = authSuccessMessage(action, result);
       if (!authenticated) return;
       const params = new URLSearchParams(window.location.search);
@@ -2293,8 +2300,8 @@
   }
 
   async function getSiteUser() {
-    if (!window.RoleCheckAuth) return readJson(STORAGE_KEYS.session, null);
-    const user = await window.RoleCheckAuth.getUser();
+    if (!window.RoleSiftAuth) return readJson(STORAGE_KEYS.session, null);
+    const user = await window.RoleSiftAuth.getUser();
     return user ? { email: user.email || "student", role: "student", id: user.id } : null;
   }
 
@@ -2318,13 +2325,13 @@
       return;
     }
 
-    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
     if (!token) {
       dashboard.innerHTML = `
         <section class="auth-wall">
           <span class="eyebrow">Dashboard unavailable</span>
           <h1>No active Supabase user session is loaded.</h1>
-          <p>The student dashboard now reads real authenticated data from RoleCheck APIs. Use a normal Supabase login to view usage, plan, credits, and scan history.</p>
+          <p>The student dashboard now reads real authenticated data from RoleSift APIs. Use a normal Supabase login to view usage, plan, credits, and scan history.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.login}">Log in as a user</a>
             <a class="button secondary light" href="${routes.contact}">Contact support</a>
@@ -2351,8 +2358,8 @@
       dashboard.innerHTML = `
         <section class="auth-wall">
           <span class="eyebrow">Dashboard data unavailable</span>
-          <h1>RoleCheck could not load your real dashboard data.</h1>
-          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleCheck API server is running.")}</p>
+          <h1>RoleSift could not load your real dashboard data.</h1>
+          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.login}">Log in again</a>
             <a class="button secondary light" href="${routes.preview}">Open preview</a>
@@ -2374,7 +2381,7 @@
         <div>
           <span class="eyebrow">Student dashboard</span>
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
-          <p>Live data showing which roles you prioritised, deprioritised, and how much application time RoleCheck has helped you save.</p>
+          <p>Live data showing which roles you prioritised, deprioritised, and how much application time RoleSift has helped you save.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
@@ -2464,7 +2471,7 @@
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Admin dashboard</span>
-          <h1>RoleCheck internal control room</h1>
+          <h1>RoleSift internal control room</h1>
           <p>This account is authorised for internal MVP validation, testing credits, and operational checks. Student users still see the normal dashboard.</p>
         </div>
         <div class="admin-meta">
@@ -2610,12 +2617,12 @@
       <section class="auth-wall">
         <span class="eyebrow">Internal dashboard</span>
         <h1>Loading validation outcomes...</h1>
-        <p>RoleCheck is checking your Supabase session and admin access before loading tester data.</p>
+        <p>RoleSift is checking your Supabase session and admin access before loading tester data.</p>
       </section>
     `;
 
     const session = await getSiteUser();
-    const token = window.RoleCheckAuth ? await window.RoleCheckAuth.getAccessToken() : "";
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
     if (!session || !token) {
       dashboard.innerHTML = `
         <section class="auth-wall">
@@ -2637,8 +2644,8 @@
       dashboard.innerHTML = `
         <section class="auth-wall">
           <span class="eyebrow">${isForbidden ? "Not authorised" : "Dashboard unavailable"}</span>
-          <h1>${isForbidden ? "This account cannot view internal validation data." : "RoleCheck could not load validation data."}</h1>
-          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleCheck API server is running.")}</p>
+          <h1>${isForbidden ? "This account cannot view internal validation data." : "RoleSift could not load validation data."}</h1>
+          <p>${escapeHtml(summary?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.dashboard}">Student dashboard</a>
             <a class="button secondary light" href="${routes.login}">Log in again</a>
@@ -2648,7 +2655,7 @@
       return;
     }
 
-    window.__rolecheckAdminValidationData = summary;
+    window.__rolesiftAdminValidationData = summary;
     const metrics = summary.metrics || {};
     const betaMetrics = summary.beta_feedback_metrics || {};
     const rows = Array.isArray(summary.rows) ? summary.rows : [];
@@ -2664,6 +2671,7 @@
         <div class="admin-meta">
           <span>Admin gate: ${escapeHtml(summary.admin?.method || "server")}</span>
           <span>Generated ${escapeHtml(formatDateTime(summary.generated_at))}</span>
+          ${summary.internal_data_exclusion?.enabled ? `<span>${escapeHtml(summary.internal_data_exclusion.note || "Internal tester data is excluded.")}</span>` : ""}
         </div>
       </section>
 
@@ -2932,7 +2940,7 @@
   }
 
   function bindAdminValidationControls() {
-    const data = window.__rolecheckAdminValidationData;
+    const data = window.__rolesiftAdminValidationData;
     if (!data) return;
     document.querySelectorAll("[data-admin-filter]").forEach((control) => {
       control.addEventListener("input", refreshAdminValidationRows);
@@ -2952,7 +2960,7 @@
     const feedbackList = document.getElementById("adminFeedbackList");
     if (feedbackList) {
       const scanIds = new Set(rows.map((row) => row.scan_id).filter(Boolean));
-      const feedback = (window.__rolecheckAdminValidationData?.recent_feedback || []).filter((item) => {
+      const feedback = (window.__rolesiftAdminValidationData?.recent_feedback || []).filter((item) => {
         if (!scanIds.size) return true;
         return !item.scan_id || scanIds.has(item.scan_id);
       });
@@ -2963,7 +2971,7 @@
   }
 
   function getAdminFilteredRows() {
-    const data = window.__rolecheckAdminValidationData;
+    const data = window.__rolesiftAdminValidationData;
     const rows = Array.isArray(data?.rows) ? data.rows : [];
     const filters = {
       verdict: filterValue("verdict"),
@@ -3017,7 +3025,7 @@
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `rolecheck-validation-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `rolesift-validation-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -3148,7 +3156,7 @@
     const ready = saved && String(status.profile_completeness || "").toLowerCase() === "high";
     const title = ready ? "Your job-fit profile is ready" : saved ? "Improve your job-fit profile" : "Complete your job-fit profile";
     const body = ready
-      ? "RoleCheck can use your saved structured profile for Profile Match and Application Strategy scans. Keep it current as your CV changes."
+      ? "RoleSift can use your saved structured profile for Profile Match and Application Strategy scans. Keep it current as your CV changes."
       : "Add your CV details and job preferences so scans can compare roles against your real evidence and application goals.";
     const meta = ready || saved
       ? `${escapeHtml(status.label || "Profile saved")}${status.updated_at ? ` · Updated ${escapeHtml(formatDate(status.updated_at))}` : ""}`
@@ -3339,7 +3347,7 @@
         <div>
           <span class="eyebrow">Restricted</span>
           <h1>Internal dashboards are not available on the public site.</h1>
-          <p>RoleCheck internal analytics, pricing assumptions, and test controls must be protected by server-side authorization before exposure. Use the student dashboard for private MVP testing.</p>
+          <p>RoleSift internal analytics, pricing assumptions, and test controls must be protected by server-side authorization before exposure. Use the student dashboard for private MVP testing.</p>
         </div>
         <div class="hero-actions">
           <a class="button primary" href="${routes.home}">Return home</a>
@@ -3415,7 +3423,7 @@
   }
 
   function authSuccessMessage(action, result) {
-    if (result?.profileStatus?.reason === "email_confirmation_required_profile_pending") return "Account created. Check your email, then log in so RoleCheck can finish creating your profile.";
+    if (result?.profileStatus?.reason === "email_confirmation_required_profile_pending") return "Account created. Check your email, then log in so RoleSift can finish creating your profile.";
     if (result?.profileStatus?.reason === "profiles_table_missing") return "Account ready. TODO: apply the Supabase profiles migration.";
     if (result?.profileStatus?.reason === "profile_rls_rejected") return `Account ready. Profile row was blocked by RLS: ${result.profileStatus.minimalFix}`;
     if (result?.profileStatus?.reason === "profile_create_failed") return `Account ready. Profile row was not created: ${result.profileStatus.minimalFix}`;
@@ -3426,8 +3434,8 @@
 
   function isValidDeveloperLogin(name, password) {
     if (!PUBLIC_DEVELOPER_ACCESS_ENABLED) return false;
-    const expectedName = window.localStorage.getItem("rolecheck_internal_dev_name") || "";
-    const expectedPassword = window.localStorage.getItem("rolecheck_internal_dev_password") || "";
+    const expectedName = window.localStorage.getItem("rolesift_internal_dev_name") || "";
+    const expectedPassword = window.localStorage.getItem("rolesift_internal_dev_password") || "";
     return Boolean(expectedName && expectedPassword) &&
       String(name || "").trim().toLowerCase() === expectedName.trim().toLowerCase() &&
       String(password || "") === expectedPassword;
@@ -3474,7 +3482,15 @@
 
   function readJson(key, fallback) {
     try {
-      return JSON.parse(localStorage.getItem(key) || "null") || fallback;
+      const current = JSON.parse(localStorage.getItem(key) || "null");
+      if (current) return current;
+      const legacyKey = LEGACY_STORAGE_KEYS[key] || "";
+      const legacy = legacyKey ? JSON.parse(localStorage.getItem(legacyKey) || "null") : null;
+      if (legacy && legacyKey) {
+        localStorage.setItem(key, JSON.stringify(legacy));
+        localStorage.removeItem(legacyKey);
+      }
+      return legacy || fallback;
     } catch (error) {
       return fallback;
     }

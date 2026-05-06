@@ -8,7 +8,7 @@ const authStatusEl = document.getElementById("authStatus");
 const loginButton = document.getElementById("loginButton");
 const pricingButton = document.getElementById("pricingButton");
 
-const DEFAULT_APP_URL = RoleCheckShared.PRODUCTION_APP_URL || "https://rolecheck-five.vercel.app";
+const DEFAULT_APP_URL = RoleSiftShared.PRODUCTION_APP_URL || "https://rolecheck-five.vercel.app";
 
 let currentProfile = null;
 let currentAuth = null;
@@ -40,10 +40,10 @@ async function init() {
       renderCredits(currentAuth, currentAccountStatus, backendAvailable);
       renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
     } else {
-      renderUnavailableState(bootstrap?.error || "Could not load RoleCheck status.");
+      renderUnavailableState(bootstrap?.error || "Could not load RoleSift status.");
     }
   } catch (error) {
-    renderUnavailableState("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleCheck dev server.");
+    renderUnavailableState("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleSift dev server.");
   }
 
   document.getElementById("optionsButton").addEventListener("click", () => {
@@ -188,7 +188,7 @@ function handleScanClick(scanType) {
         state: "error",
         code: "AUTHENTICATION_REQUIRED",
         message: "Log in to scan this job.",
-        helpText: "Open RoleCheck login, then return to this job page."
+        helpText: "Open RoleSift login, then return to this job page."
       }
     });
     openLoginPage();
@@ -278,7 +278,7 @@ function scanBlockInfo(scanType, accountStatus) {
     return {
       code: "EMAIL_CONFIRMATION_REQUIRED",
       message: "Please confirm your email before using free scans.",
-      helpText: "Open the confirmation email from Supabase, then return to RoleCheck.",
+      helpText: "Open the confirmation email from Supabase, then return to RoleSift.",
       showPricing: false
     };
   }
@@ -345,9 +345,9 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
 function backendUnavailableMessage() {
   const backendUrl = appBaseUrl();
   if (isLocalBackendUrl(backendUrl)) {
-    return `Using local backend URL at ${backendUrl}. Open Settings to switch to production, or start the local RoleCheck dev server.`;
+    return `Using local backend URL at ${backendUrl}. Open Settings to switch to production, or start the local RoleSift dev server.`;
   }
-  return `Backend unavailable at ${backendUrl}. Check the backend URL in Settings. For local development, start the RoleCheck dev server.`;
+  return `Backend unavailable at ${backendUrl}. Check the backend URL in Settings. For local development, start the RoleSift dev server.`;
 }
 
 function accountStatusErrorMessage() {
@@ -364,9 +364,9 @@ function setPlanBadge(label, state) {
 }
 
 function scanCost(scanType, accountStatus) {
-  const costs = accountStatus?.scan_costs || currentAllowance?.scanCreditCosts || RoleCheckShared.SCAN_COSTS;
-  if (scanType === "full") return Number(costs.full_cv ?? costs.full ?? RoleCheckShared.SCAN_COSTS.full);
-  return Number(costs[scanType] ?? RoleCheckShared.SCAN_COSTS[scanType] ?? RoleCheckShared.SCAN_COSTS.full);
+  const costs = accountStatus?.scan_costs || currentAllowance?.scanCreditCosts || RoleSiftShared.SCAN_COSTS;
+  if (scanType === "full") return Number(costs.full_cv ?? costs.full ?? RoleSiftShared.SCAN_COSTS.full);
+  return Number(costs[scanType] ?? RoleSiftShared.SCAN_COSTS[scanType] ?? RoleSiftShared.SCAN_COSTS.full);
 }
 
 function normalizeScanType(scanType) {
@@ -427,7 +427,7 @@ function allowanceFromAccountStatus(accountStatus) {
     creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),
     creditWindow: creditWindowFromAccountStatus(accountStatus),
     subscriptionStatus: accountStatus.subscription_status || "none",
-    scanCreditCosts: accountStatus.scan_costs || RoleCheckShared.SCAN_COSTS,
+    scanCreditCosts: accountStatus.scan_costs || RoleSiftShared.SCAN_COSTS,
       allowedScanTypes: accountStatus.allowed_scan_types || [],
     emailConfirmed: accountStatus.email_confirmed !== false,
     requiresConfirmedEmail: Boolean(accountStatus.requires_confirmed_email),

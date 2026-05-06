@@ -5,25 +5,23 @@ const examples = [
     verdict: "High Potential",
     score: 84,
     tone: "fit",
-    summary: "Worth prioritising. Salary is visible, tools are realistic, and the role gives clear evidence to tailor your CV.",
-    timeSaved: "0-15 min saved by confirming priority",
-    scores: { "CV Match": 86, Salary: 81, Safety: 95, "Career Value": 83, Clarity: 75 },
-    flags: ["Ask how much training is structured versus self-led"],
-    positives: ["Salary listed", "Hybrid days specified", "SQL and Excel match the profile"],
-    questions: ["What does the analyst training pathway look like?", "How many graduates are hired into the team?"]
+    summary: "Looks worth a closer look based on the visible job information and saved profile signals.",
+    blocker: "SQL is requested but not clearly evidenced yet.",
+    timeSaved: "Worth 30-45 minutes if the SQL gap can be addressed",
+    nextAction: "Prioritise, then tailor around reporting, retail, and project evidence.",
+    signals: ["Salary listed", "Hybrid pattern clear", "Excel/reporting evidence helps"]
   },
   {
     title: "Entry-Level Marketing Executive",
     company: "Confidential Agency · Remote",
     verdict: "Needs Review",
-    score: 32,
+    score: 58,
     tone: "caution",
-    summary: "Worth considering only if you verify pay and employer identity first. The listing looks like a mass-hiring funnel.",
-    timeSaved: "20-40 min saved by clarifying blockers",
-    scores: { "CV Match": 64, Salary: 10, Safety: 26, "Career Value": 39, Clarity: 25 },
-    flags: ["No salary listed", "Employer identity is unclear", "Possible commission-only wording"],
-    positives: [],
-    questions: ["What is the guaranteed base salary?", "Can you share the official company domain?", "Is this role employee or self-employed?"]
+    summary: "Could be relevant, but pay, employer identity, and commission wording need checking first.",
+    blocker: "No clear salary or official company domain visible.",
+    timeSaved: "Check blockers before spending 45 minutes applying",
+    nextAction: "Ask for base salary and employee status before tailoring.",
+    signals: ["Remote role", "Marketing interest fits", "Risk details are missing"]
   },
   {
     title: "Junior Product Designer",
@@ -31,12 +29,11 @@ const examples = [
     verdict: "Low Potential",
     score: 45,
     tone: "miss",
-    summary: "Likely lower priority for now. Junior title, but the requirements read closer to mid-level.",
-    timeSaved: "45-75 min saved if deprioritised",
-    scores: { "CV Match": 46, Salary: 55, Safety: 88, "Career Value": 58, Clarity: 64 },
-    flags: ["Asks for 3+ shipped products", "No remote flexibility", "Portfolio task likely before interview"],
-    positives: ["Salary band shown", "Responsibilities are mostly clear"],
-    questions: ["Is the 3+ products requirement flexible for graduates?", "How long is the design task expected to take?"]
+    summary: "May not be the best use of application time unless the seniority requirement is flexible.",
+    blocker: "The listing asks for 3+ shipped products despite the junior title.",
+    timeSaved: "45-75 minutes saved if deprioritised",
+    nextAction: "Clarify whether graduates are considered before starting a design task.",
+    signals: ["Salary band shown", "Responsibilities clear", "Seniority likely too high"]
   }
 ];
 
@@ -59,43 +56,30 @@ function renderExample(example) {
   return `
     <article class="example-card">
       <div class="example-bar">
-        <span>RoleCheck</span>
-        <span>1 scan</span>
+        <span>${escapeHtml(example.verdict)}</span>
+        <span>${example.score}/100</span>
       </div>
       <div class="example-body">
         <h3>${escapeHtml(example.title)}</h3>
         <p>${escapeHtml(example.company)}</p>
         <div class="verdict-box ${example.tone === "fit" ? "" : example.tone}">
           <div>
-            <strong>${escapeHtml(example.verdict)}</strong>
+            <strong>Verdict</strong>
             <p>${escapeHtml(example.summary)}</p>
             <small>${escapeHtml(example.timeSaved)}</small>
           </div>
           <b>${example.score}<small>/100</small></b>
         </div>
-        ${Object.entries(example.scores).map(([label, value]) => `
-          <div class="score-row">
-            <span>${escapeHtml(label)}</span>
-            <i><span style="width:${value}%; background:${barColor(value)}"></span></i>
-            <b>${value}</b>
-          </div>
-        `).join("")}
-        <div class="flag-list">
-          ${example.flags.map((flag) => `<span>${example.tone === "fit" ? "Note" : "Flag"}: ${escapeHtml(flag)}</span>`).join("")}
-          ${example.positives.map((positive) => `<span>Positive: ${escapeHtml(positive)}</span>`).join("")}
+        <div class="result-summary-list">
+          <div><span>Biggest blocker</span><p>${escapeHtml(example.blocker)}</p></div>
+          <div><span>Suggested next action</span><p>${escapeHtml(example.nextAction)}</p></div>
         </div>
-        <div class="question-list">
-          ${example.questions.map((question) => `<span>Ask: ${escapeHtml(question)}</span>`).join("")}
+        <div class="flag-list">
+          ${example.signals.map((signal) => `<span>${escapeHtml(signal)}</span>`).join("")}
         </div>
       </div>
     </article>
   `;
-}
-
-function barColor(value) {
-  if (value >= 78) return "#54b883";
-  if (value >= 55) return "#f4c64f";
-  return "#ef6b6b";
 }
 
 function escapeHtml(value) {
@@ -105,4 +89,22 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+const animatedItems = document.querySelectorAll("[data-animate]");
+if (animatedItems.length) {
+  document.documentElement.classList.add("motion-ready");
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.16 });
+    animatedItems.forEach((item) => observer.observe(item));
+  } else {
+    animatedItems.forEach((item) => item.classList.add("is-visible"));
+  }
 }

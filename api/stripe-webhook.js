@@ -48,7 +48,7 @@ async function handleStripeEvent(event) {
 
 async function handleCheckoutSessionCompleted(session) {
   const userId = cleanUserId(session.metadata?.supabase_user_id || session.client_reference_id);
-  const plan = normalizePlan(session.metadata?.rolecheck_plan);
+  const plan = normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
   if (!userId || !plan || !session.subscription) return;
 
   const subscription = await getStripeClient().subscriptions.retrieve(session.subscription);
@@ -57,7 +57,7 @@ async function handleCheckoutSessionCompleted(session) {
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = normalizePlan(subscription.metadata?.rolecheck_plan);
+  const plan = normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
   if (!userId || !plan) return;
   await upsertSubscriptionForUser(userId, plan, subscription);
 }

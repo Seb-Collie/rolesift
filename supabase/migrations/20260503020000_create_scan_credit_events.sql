@@ -1,4 +1,4 @@
--- RoleCheck immutable scan credit ledger.
+-- RoleSift immutable scan credit ledger.
 --
 -- This table separates privacy-deletable scan history from the billing/allowance
 -- ledger used to enforce weekly/lifetime credits. Do not store raw CV text or
@@ -15,7 +15,7 @@ create table if not exists public.scan_credit_events (
   created_at timestamptz not null default now()
 );
 
-comment on table public.scan_credit_events is 'Immutable per-user RoleCheck credit ledger used for scan allowance enforcement. Keep separate from deletable scan history.';
+comment on table public.scan_credit_events is 'Immutable per-user RoleSift credit ledger used for scan allowance enforcement. Keep separate from deletable scan history.';
 comment on column public.scan_credit_events.credits_delta is 'Negative values spend credits. Zero-value scan_completed rows support scan-count caps such as Pro Deep scans.';
 comment on column public.scan_credit_events.scan_result_id is 'Optional link to cached scan result metadata. No raw job text or raw CV text is stored.';
 

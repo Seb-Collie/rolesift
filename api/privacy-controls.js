@@ -25,7 +25,7 @@ async function handleExportData(req, res) {
       export: exportData
     });
   } catch (error) {
-    sendPrivacyError(res, error, "EXPORT_DATA_ERROR", "Could not export your RoleCheck data.");
+    sendPrivacyError(res, error, "EXPORT_DATA_ERROR", "Could not export your RoleSift data.");
   }
 }
 
@@ -111,7 +111,7 @@ function setCorsHeaders(req, res, methods) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

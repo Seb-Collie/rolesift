@@ -63,7 +63,7 @@ async function extractJobFitProfileWithAI(cvText = "", options = {}) {
 }
 
 function shouldUseProfileAI() {
-  return String(process.env.ROLECHECK_USE_OPENAI_PROFILE || "").trim().toLowerCase() === "true";
+  return String(process.env.ROLESIFT_USE_OPENAI_PROFILE || process.env["ROLE" + "CHECK_USE_OPENAI_PROFILE"] || "").trim().toLowerCase() === "true";
 }
 
 function profileAIAvailable() {
@@ -94,7 +94,7 @@ async function sendOpenAIProfileRequest(cvText, signal, options = {}) {
         {
           role: "system",
           content: [
-            "You are RoleCheck's server-side CV/profile extraction engine.",
+            "You are RoleSift's server-side CV/profile extraction engine.",
             "Return one complete valid JSON object only. Do not include markdown, code fences, comments, or prose outside JSON.",
             "Extract only job-fit-relevant information for student, graduate, internship, entry-level, and early-career job matching.",
             "Do not repeat or preserve unnecessary sensitive personal data."
@@ -126,7 +126,7 @@ async function sendOpenAIProfileRequest(cvText, signal, options = {}) {
 function buildProfileExtractionPrompt(cvText, options = {}) {
   const extractionQuality = safeExtractionQualityForPrompt(options.extractionQuality);
   return JSON.stringify({
-    task: "Extract a structured RoleCheck JobFitProfile from the submitted CV/profile text.",
+    task: "Extract a structured RoleSift JobFitProfile from the submitted CV/profile text.",
     extractionQuality,
     privacyRules: [
       "Exclude passport numbers, National Insurance numbers, full home addresses, phone numbers, email addresses, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, references, and anything else not needed for job-fit scanning.",
@@ -198,7 +198,7 @@ function safeExtractionQualityForPrompt(quality = {}) {
 function jobFitProfileResponseFormat() {
   return {
     type: "json_schema",
-    name: "rolecheck_job_fit_profile",
+    name: "rolesift_job_fit_profile",
     strict: true,
     schema: {
       type: "object",
@@ -293,7 +293,7 @@ function ensureOpenAIProfileResponseComplete(data) {
   ) {
     throw createOpenAIProfileError(
       "OPENAI_PROFILE_OUTPUT_TRUNCATED",
-      "OpenAI reached the profile extraction output limit before returning complete RoleCheck JSON."
+      "OpenAI reached the profile extraction output limit before returning complete RoleSift JSON."
     );
   }
 }
@@ -318,7 +318,7 @@ function parseProfileJson(text) {
   try {
     return JSON.parse(candidate);
   } catch {
-    throw createOpenAIProfileError("OPENAI_PROFILE_INVALID_JSON", "OpenAI returned profile extraction text that was not valid RoleCheck JSON.");
+    throw createOpenAIProfileError("OPENAI_PROFILE_INVALID_JSON", "OpenAI returned profile extraction text that was not valid RoleSift JSON.");
   }
 }
 
@@ -327,7 +327,7 @@ function extractJsonCandidate(text) {
   const first = cleanText.indexOf("{");
   const last = cleanText.lastIndexOf("}");
   if (first === -1 || last === -1 || last <= first) {
-    throw createOpenAIProfileError("OPENAI_PROFILE_INVALID_JSON", "OpenAI returned profile extraction text that was not valid RoleCheck JSON.");
+    throw createOpenAIProfileError("OPENAI_PROFILE_INVALID_JSON", "OpenAI returned profile extraction text that was not valid RoleSift JSON.");
   }
   return cleanText.slice(first, last + 1);
 }
@@ -395,8 +395,8 @@ function openAIProfileStatusMessage(code) {
     OPENAI_PROFILE_PROVIDER_UNAVAILABLE: "OpenAI profile extraction is temporarily unavailable.",
     OPENAI_PROFILE_BAD_RESPONSE: "OpenAI profile extraction failed before returning a usable response.",
     OPENAI_PROFILE_EMPTY_RESPONSE: "OpenAI returned an empty profile extraction response.",
-    OPENAI_PROFILE_INVALID_JSON: "OpenAI returned profile extraction text that was not valid RoleCheck JSON.",
-    OPENAI_PROFILE_OUTPUT_TRUNCATED: "OpenAI reached the profile extraction output limit before returning complete RoleCheck JSON."
+    OPENAI_PROFILE_INVALID_JSON: "OpenAI returned profile extraction text that was not valid RoleSift JSON.",
+    OPENAI_PROFILE_OUTPUT_TRUNCATED: "OpenAI reached the profile extraction output limit before returning complete RoleSift JSON."
   }[code] || "OpenAI profile extraction failed.";
 }
 

@@ -1,6 +1,6 @@
-# RoleCheck - AI Job-Fit Review
+# RoleSift - AI Job-Fit Review
 
-RoleCheck is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-check-pro.base44.app/`. It injects a compact overlay into job pages and reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit.
+RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It injects a compact overlay into job pages and reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit.
 
 This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately.
 
@@ -35,7 +35,7 @@ This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS 
 ## File Structure
 
 ```text
-rolecheck-extension/
+rolesift-extension/
   manifest.json
   server.js
   stripe-webhook-server.mjs
@@ -105,7 +105,7 @@ rolecheck-extension/
 
 ## MVP Validation Test Loop
 
-RoleCheck's immediate private-test question is: do students change their application decision after using the scanner?
+RoleSift's immediate private-test question is: do students change their application decision after using the scanner?
 
 For each test scan, the overlay now asks:
 
@@ -135,7 +135,7 @@ http://127.0.0.1:4173/admin/validation
 On Vercel it is available at:
 
 ```text
-https://your-rolecheck-domain.example/admin/validation
+https://your-rolesift-domain.example/admin/validation
 ```
 
 The page itself is static, but all tester metrics come from `GET /api/admin/validation-summary`, which requires:
@@ -279,14 +279,14 @@ Covered smoke checks:
 To smoke a different local port or deployment origin:
 
 ```bash
-ROLECHECK_SMOKE_BASE_URL=http://127.0.0.1:4174 npm run smoke
+ROLESIFT_SMOKE_BASE_URL=http://127.0.0.1:4174 npm run smoke
 ```
 
 ## Two-User RLS/Security Harness
 
-Use the two-user RLS harness to verify that User A cannot read, export, update, or delete User B's RoleCheck data through the app endpoints or direct Supabase REST reads.
+Use the two-user RLS harness to verify that User A cannot read, export, update, or delete User B's RoleSift data through the app endpoints or direct Supabase REST reads.
 
-Start the RoleCheck server:
+Start the RoleSift server:
 
 ```bash
 npm run dev
@@ -295,17 +295,17 @@ npm run dev
 In a second terminal, provide Supabase access tokens for two different disposable test users:
 
 ```bash
-ROLECHECK_USER_A_TOKEN=... ROLECHECK_USER_B_TOKEN=... npm run rls:test
+ROLESIFT_USER_A_TOKEN=... ROLESIFT_USER_B_TOKEN=... npm run rls:test
 ```
 
 Optional variables:
 
 ```bash
-ROLECHECK_RLS_BASE_URL=http://127.0.0.1:4173
-ROLECHECK_USER_A_ID=...
-ROLECHECK_USER_B_ID=...
-ROLECHECK_RLS_RUN_MUTATION=1
-ROLECHECK_RLS_RUN_DESTRUCTIVE=1
+ROLESIFT_RLS_BASE_URL=http://127.0.0.1:4173
+ROLESIFT_USER_A_ID=...
+ROLESIFT_USER_B_ID=...
+ROLESIFT_RLS_RUN_MUTATION=1
+ROLESIFT_RLS_RUN_DESTRUCTIVE=1
 ```
 
 Safety notes:
@@ -313,8 +313,8 @@ Safety notes:
 - Do not paste or commit tokens. The harness reads tokens from environment variables and never prints them.
 - Use disposable accounts for mutation and delete probes.
 - By default, the harness avoids destructive deletes and profile mutation.
-- `ROLECHECK_RLS_RUN_MUTATION=1` tests that `POST /api/profile-settings` ignores a malicious `user_id` for User B and only updates User A, then attempts to restore User A's original settings.
-- `ROLECHECK_RLS_RUN_DESTRUCTIVE=1` calls delete privacy endpoints with a malicious `user_id` query. These endpoints should still operate only under User A's token. Run this only with disposable data.
+- `ROLESIFT_RLS_RUN_MUTATION=1` tests that `POST /api/profile-settings` ignores a malicious `user_id` for User B and only updates User A, then attempts to restore User A's original settings.
+- `ROLESIFT_RLS_RUN_DESTRUCTIVE=1` calls delete privacy endpoints with a malicious `user_id` query. These endpoints should still operate only under User A's token. Run this only with disposable data.
 
 The harness checks:
 
@@ -464,12 +464,12 @@ Do not use the Supabase dashboard/project page URL for `NEXT_PUBLIC_SUPABASE_URL
 
 The local Node server will try to normalize an accidental dashboard/project URL at runtime and log a warning without printing the value, but `.env.local` should still be corrected to the API URL.
 
-`APP_BASE_URL` is used by backend auth and checkout routes when building Supabase email-confirmation redirects and Stripe Checkout return URLs. Use `http://127.0.0.1:4173` for local dev and your deployed HTTPS domain for Vercel, for example `https://your-rolecheck-domain.example`. If `APP_BASE_URL` is missing, server routes fall back to the current request origin.
+`APP_BASE_URL` is used by backend auth and checkout routes when building Supabase email-confirmation redirects and Stripe Checkout return URLs. Use `http://127.0.0.1:4173` for local dev and your deployed HTTPS domain for Vercel, for example `https://your-rolesift-domain.example`. If `APP_BASE_URL` is missing, server routes fall back to the current request origin.
 
 Vercel environment variable checklist:
 
 ```text
-APP_BASE_URL=https://your-rolecheck-domain.example
+APP_BASE_URL=https://your-rolesift-domain.example
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
@@ -478,11 +478,11 @@ STRIPE_WEBHOOK_SECRET=...
 STRIPE_STARTER_PRICE_ID=price_...
 STRIPE_PRO_PRICE_ID=price_...
 STRIPE_SPRINT_PRICE_ID=price_...
-ROLECHECK_USE_OPENAI=true
+ROLESIFT_USE_OPENAI=true
 OPENAI_API_KEY=...
 OPENAI_MODEL=...
 # Profile extraction, server-side only:
-ROLECHECK_USE_OPENAI_PROFILE=true
+ROLESIFT_USE_OPENAI_PROFILE=true
 OPENAI_PROFILE_MODEL=...
 OPENAI_PROFILE_TIMEOUT_MS=30000
 OPENAI_PROFILE_MAX_OUTPUT_TOKENS=1800
@@ -496,8 +496,8 @@ ADMIN_EMAILS=sebcolliedog@gmail.com
 Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:
 
 ```text
-ROLECHECK_CHECKOUT_SUCCESS_URL
-ROLECHECK_CHECKOUT_CANCEL_URL
+ROLESIFT_CHECKOUT_SUCCESS_URL
+ROLESIFT_CHECKOUT_CANCEL_URL
 STRIPE_SUCCESS_URL
 STRIPE_CANCEL_URL
 ```
@@ -530,7 +530,7 @@ STRIPE_PRO_PRICE_ID=price_...
 STRIPE_SPRINT_PRICE_ID=price_...
 ```
 
-The RoleCheck dev/preview server and Stripe webhook listener are separate:
+The RoleSift dev/preview server and Stripe webhook listener are separate:
 
 ```bash
 npm run dev
@@ -561,14 +561,14 @@ In your Supabase dashboard, manually check:
 
 1. Authentication -> Sign In / Providers -> Email is enabled.
 2. Email/password signup is enabled.
-3. Site URL is set to your production RoleCheck URL, for example the same HTTPS origin used for `APP_BASE_URL`. For local-only testing, `http://127.0.0.1:4173` is acceptable.
+3. Site URL is set to your production RoleSift URL, for example the same HTTPS origin used for `APP_BASE_URL`. For local-only testing, `http://127.0.0.1:4173` is acceptable.
 4. Redirect URLs include:
    - `http://127.0.0.1:4173/**`
    - `http://127.0.0.1:4173/site/confirm-email.html`
    - `http://localhost:4173/**`
    - `http://localhost:3000/**`
-   - your Vercel/production domain, for example `https://your-rolecheck-domain.example/**`.
-5. Email confirmation can be on or off. If it is on, signup sends users to `/site/confirm-email.html`; after confirming, users return to RoleCheck and log in.
+   - your Vercel/production domain, for example `https://your-rolesift-domain.example/**`.
+5. Email confirmation can be on or off. If it is on, signup sends users to `/site/confirm-email.html`; after confirming, users return to RoleSift and log in.
 
 ### Server-Side Database Helpers
 
@@ -605,7 +605,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 1. Open `chrome://extensions`.
 2. Enable `Developer mode`.
 3. Click `Load unpacked`.
-4. Select this `rolecheck-extension` folder.
+4. Select this `rolesift-extension` folder.
 5. Visit a supported page:
    - `https://www.linkedin.com/jobs/...`
    - Google Search pages with job results.
@@ -622,7 +622,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 - Internal developer dashboards are intentionally unavailable on the public site.
 - Setup/profile page loads at `/site/setup.html`.
 - Extension sandbox loads at `/preview/index.html`.
-- RoleCheck pill opens in the sandbox.
+- RoleSift pill opens in the sandbox.
 - Preview Full + CV scan returns a mock result without deducting credits.
 - Extension options no longer store raw CV drafts by default; structured profile preferences may be cached locally for extension use.
 - Popup opens from the Chrome toolbar after loading unpacked.
@@ -649,8 +649,8 @@ Test flow:
 1. Use the `Create an account` link to open `/site/create-account.html`.
 2. Enter a valid email and a password of at least 8 characters.
 3. Click `Create account`.
-4. If Supabase email confirmation is enabled, RoleCheck opens `/site/confirm-email.html`. Check the inbox, confirm the email, then return to login.
-5. If Supabase email confirmation is disabled, Supabase may return an active session and RoleCheck can open setup immediately.
+4. If Supabase email confirmation is enabled, RoleSift opens `/site/confirm-email.html`. Check the inbox, confirm the email, then return to login.
+5. If Supabase email confirmation is disabled, Supabase may return an active session and RoleSift can open setup immediately.
 6. Try a wrong password to confirm the login page shows `Wrong email or password.`
 7. Try an existing email during signup to confirm the create-account page shows the already-registered error.
 8. In the Chrome extension popup, configure a backend URL in Options, log out, and confirm the popup shows `Log in to scan this job`.
@@ -671,7 +671,7 @@ If you edited `.env.local`, stop and restart `node server.js`. The server reads 
 
 `/site/settings.html` also loads and saves the same backend preferences. The visible save state now reflects the authenticated backend result instead of browser-only storage.
 
-CV text is not sent to `/api/profile-settings` and is not stored in `public.profiles`. The setup flow supports privacy-conscious extraction from either pasted text or a PDF/DOCX/TXT upload up to 5MB. Paste or TXT is recommended for MVP accuracy; PDF upload is best-effort where the file contains readable text. `POST /api/profile/extract` extracts text in request memory, uses server-side `pdf-parse` with several parser modes for PDF text extraction, tries a direct `pdfjs-dist` positioned-text fallback for designed PDFs, then uses the lightweight stream parser only as a final fallback. It quality-checks extracted text with a multi-signal good/partial/failed score before AI extraction. Failed PDF text extraction stops before AI and returns a safe fallback code such as `pdf_text_unreadable` or `pdf_text_fragmented`; the setup UI then shows an inline paste-CV-text fallback. Readable CV/profile text is sent to OpenAI API server-side for factual CV-detail extraction when `ROLECHECK_USE_OPENAI_PROFILE=true` and profile AI env vars are configured, then the user reviews and edits those CV facts. Job search preferences are collected manually in the next step. `POST /api/profile/save` saves only the reviewed structured profile, combining `cv_facts` and `job_preferences`, after explicit storage consent. Legacy aliases (`/api/extract-profile` and `/api/job-fit-profile`) remain available for compatibility. Direct OpenAI PDF/file fallback is not enabled in this MVP; keep `ENABLE_OPENAI_PDF_FILE_FALLBACK=false` unless privacy copy, cost review, and evidence validation are updated. The original CV text/file is discarded after extraction/save and is not copied into extension storage.
+CV text is not sent to `/api/profile-settings` and is not stored in `public.profiles`. The setup flow supports privacy-conscious extraction from either pasted text or a PDF/DOCX/TXT upload up to 5MB. Paste or TXT is recommended for MVP accuracy; PDF upload is best-effort where the file contains readable text. `POST /api/profile/extract` extracts text in request memory, uses server-side `pdf-parse` with several parser modes for PDF text extraction, tries a direct `pdfjs-dist` positioned-text fallback for designed PDFs, then uses the lightweight stream parser only as a final fallback. It quality-checks extracted text with a multi-signal good/partial/failed score before AI extraction. Failed PDF text extraction stops before AI and returns a safe fallback code such as `pdf_text_unreadable` or `pdf_text_fragmented`; the setup UI then shows an inline paste-CV-text fallback. Readable CV/profile text is sent to OpenAI API server-side for factual CV-detail extraction when `ROLESIFT_USE_OPENAI_PROFILE=true` and profile AI env vars are configured, then the user reviews and edits those CV facts. Job search preferences are collected manually in the next step. `POST /api/profile/save` saves only the reviewed structured profile, combining `cv_facts` and `job_preferences`, after explicit storage consent. Legacy aliases (`/api/extract-profile` and `/api/job-fit-profile`) remain available for compatibility. Direct OpenAI PDF/file fallback is not enabled in this MVP; keep `ENABLE_OPENAI_PDF_FILE_FALLBACK=false` unless privacy copy, cost review, and evidence validation are updated. The original CV text/file is discarded after extraction/save and is not copied into extension storage.
 
 The saved structured profile lives in `public.job_fit_profiles` after applying `supabase/migrations/20260505000000_create_job_fit_profiles.sql`. RLS restricts rows to `auth.uid() = user_id`, and `raw_cv_stored` is always `false`.
 
@@ -688,7 +688,7 @@ These controls do not delete the Supabase Auth user and do not delete Stripe cus
 
 ## Extension Setup Page
 
-`/site/download-extension.html` explains the current unpacked Chrome extension install flow. RoleCheck is not presented as publicly available in the Chrome Web Store until that submission actually exists.
+`/site/download-extension.html` explains the current unpacked Chrome extension install flow. RoleSift is not presented as publicly available in the Chrome Web Store until that submission actually exists.
 
 ## Backend Contract
 
@@ -780,8 +780,8 @@ Expected response shape:
 - The local API-capable dev server lives at `server.js`.
 - `.env.local` is loaded by the Node server, but secret values must not be printed, copied, committed, or sent to the frontend.
 - OpenAI may only be called server-side using `process.env.OPENAI_API_KEY`.
-- Model calls are gated behind `ROLECHECK_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. Optional tier-specific model variables `OPENAI_MODEL_QUICK`, `OPENAI_MODEL_FULL`, and `OPENAI_MODEL_DEEP` override `OPENAI_MODEL` for that scan tier. If the key/model config is missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
-- Profile extraction model calls are gated behind `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or fallback `OPENAI_MODEL`. Optional env vars are `OPENAI_PROFILE_TIMEOUT_MS` with fallback `OPENAI_TIMEOUT_MS` or `30000`, and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` with fallback `OPENAI_MAX_OUTPUT_TOKENS` or `1800`. The profile extractor requests structured `json_schema` output and does not send optional verbosity or reasoning settings.
+- Model calls are gated behind `ROLESIFT_USE_OPENAI=true`, `OPENAI_API_KEY`, and `OPENAI_MODEL`. Optional tier-specific model variables `OPENAI_MODEL_QUICK`, `OPENAI_MODEL_FULL`, and `OPENAI_MODEL_DEEP` override `OPENAI_MODEL` for that scan tier. If the key/model config is missing or disabled, `/api/analyze-job` returns `AI_BACKEND_NOT_CONFIGURED` before any usage event is inserted.
+- Profile extraction model calls are gated behind `ROLESIFT_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or fallback `OPENAI_MODEL`. Optional env vars are `OPENAI_PROFILE_TIMEOUT_MS` with fallback `OPENAI_TIMEOUT_MS` or `30000`, and `OPENAI_PROFILE_MAX_OUTPUT_TOKENS` with fallback `OPENAI_MAX_OUTPUT_TOKENS` or `1800`. The profile extractor requests structured `json_schema` output and does not send optional verbosity or reasoning settings.
 - OpenAI request timeouts are scan-tier specific. Defaults are Quick `20000ms`, Full + CV `35000ms`, Deep `50000ms`, and fallback `45000ms`. Optional env vars are `OPENAI_TIMEOUT_MS`, `OPENAI_TIMEOUT_QUICK_MS`, `OPENAI_TIMEOUT_FULL_MS`, and `OPENAI_TIMEOUT_DEEP_MS`.
 - OpenAI output is capped by scan tier to reduce timeout risk. Defaults are Quick `450`, Full + CV `1000`, Deep `1600`, and fallback `1200` output tokens. Optional env vars are `OPENAI_MAX_OUTPUT_TOKENS`, `OPENAI_MAX_OUTPUT_QUICK_TOKENS`, `OPENAI_MAX_OUTPUT_FULL_TOKENS`, and `OPENAI_MAX_OUTPUT_DEEP_TOKENS`.
 - OpenAI provider failures return safe non-secret error codes such as `OPENAI_AUTH_FAILED`, `OPENAI_MODEL_NOT_FOUND`, `OPENAI_RATE_LIMITED`, `OPENAI_TIMEOUT`, or `OPENAI_INVALID_JSON`.
@@ -792,7 +792,7 @@ Expected response shape:
 - Before any OpenAI call, `/api/analyze-job` validates the request and checks scan allowance through `api/scan-access.js`.
 - `/api/account-status` returns the signed-in user's safe plan, credit, allowed scan type, and subscription display state for the site and extension.
 - `/api/profile/extract` extracts factual CV details from pasted CV/profile text or a PDF/DOCX/TXT upload only after explicit processing consent, records that consent in `consent_records`, may send CV/profile text to OpenAI API server-side for profile extraction when configured, and does not store the original CV text/file. The response includes `extraction_engine: "openai"` or `"local"`.
-- OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. Confirm RoleCheck has not opted in to model training for submitted CV/profile text before live student testing.
+- OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. Confirm RoleSift has not opted in to model training for submitted CV/profile text before live student testing.
 - `/api/profile/save` saves the authenticated user's reviewed structured job-fit profile, including reviewed `cv_facts` and user-entered `job_preferences`. The legacy `/api/job-fit-profile` route still loads, saves, and deletes the profile for compatibility. Profile saving rejects raw CV fields and requires explicit storage consent before writing.
 - `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. Credit allowance is enforced from `scan_credit_events` when that migration is applied. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
 - `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, `scan_results`, `scan_credit_events`, and `job_fit_profiles` using the signed-in user's bearer token.
@@ -829,7 +829,7 @@ Expected response shape:
 - If `job_text` is missing or too short, `/api/analyze-job` returns `400` with `error = "NO_JOB_TEXT"` and does not consume credits.
 - The route validates `job_text`, `scan_type`, optional `job_fit_profile`, and legacy one-off `cv_text` only when `processing_consent` is true. Older camelCase client fields are still accepted for backwards compatibility.
 - The route does not log job descriptions or CV text.
-- Production should set `ROLECHECK_ALLOWED_ORIGINS` to trusted origins only.
+- Production should set `ROLESIFT_ALLOWED_ORIGINS` to trusted origins only.
 - Extension signup/login/logout goes through backend auth proxy routes under `/api/auth/*`, using the Supabase anon key server-side only.
 
 ### Test The Backend Route Locally
@@ -870,7 +870,7 @@ curl -s http://127.0.0.1:4173/api/analyze-job \
   }'
 ```
 
-You should receive RoleCheck-shaped JSON when model-backed analysis is enabled server-side. If `ROLECHECK_USE_OPENAI`, `OPENAI_API_KEY`, or `OPENAI_MODEL` is missing, the route returns `AI_BACKEND_NOT_CONFIGURED` and does not consume credits.
+You should receive RoleSift-shaped JSON when model-backed analysis is enabled server-side. If `ROLESIFT_USE_OPENAI`, `OPENAI_API_KEY`, or `OPENAI_MODEL` is missing, the route returns `AI_BACKEND_NOT_CONFIGURED` and does not consume credits.
 
 An unauthenticated request should return `401`:
 
@@ -966,7 +966,7 @@ TODO before production: add encrypted storage, a retention schedule, and audit l
 
 ## Credits And Extension Entitlements
 
-Authenticated backend scans read plan and credit state from the RoleCheck backend. The extension settings page displays that account status, but it does not let users change plan or credit balances from local storage.
+Authenticated backend scans read plan and credit state from the RoleSift backend. The extension settings page displays that account status, but it does not let users change plan or credit balances from local storage.
 
 Authenticated backend scans do not trust those local counters. Backend scan allowance is enforced server-side from active `public.subscriptions`, fallback Free entitlement, and immutable `public.scan_credit_events` when the migration is applied.
 
@@ -991,13 +991,13 @@ Doubling raw API cost produces prices that are too low for support, payment fees
 Before MVP testing, reload the unpacked extension and verify these states:
 
 1. Logged out: popup says `Not signed in`, hides email, disables scans, and opens the login page.
-2. Logged in: open the RoleCheck site while signed in, then open the popup and confirm it shows display name or `Signed in`, real plan, credits, and scan costs.
+2. Logged in: open the RoleSift site while signed in, then open the popup and confirm it shows display name or `Signed in`, real plan, credits, and scan costs.
 3. Backend unavailable: set an invalid backend URL in Extension Options and confirm the popup says account status is unavailable without showing a fake Free plan.
 4. Free no credits: use or simulate a Free account with no remaining lifetime credits and confirm scans are blocked with a pricing CTA.
 5. Paid plan: confirm Starter/Pro/Sprint account status enables only the scan types allowed by the backend.
 6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
 
-Packaged builds default to the deployed RoleCheck backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
+Packaged builds default to the deployed RoleSift backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
 
 ## Private Tester Extension Package
 
@@ -1018,8 +1018,8 @@ npm run package:extension:private
 This creates:
 
 ```text
-dist/rolecheck-private-test/
-dist/rolecheck-private-test.zip
+dist/rolesift-private-test/
+dist/rolesift-private-test.zip
 ```
 
 The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps only:
@@ -1029,7 +1029,7 @@ The private-test package uses `manifest.private-test.json` as its `manifest.json
 - `https://www.google.com/search*`
 - `https://www.google.co.uk/search*`
 
-The packaged extension still defaults to the deployed RoleCheck backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173`, open Extension Options and click `Use production backend`; current builds also migrate stale localhost defaults back to production unless local dev was explicitly selected.
+The packaged extension still defaults to the deployed RoleSift backend at `https://rolecheck-five.vercel.app` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173`, open Extension Options and click `Use production backend`; current builds also migrate stale localhost defaults back to production unless local dev was explicitly selected.
 
 Private tester install guide:
 
@@ -1037,8 +1037,8 @@ Private tester install guide:
 2. Open Chrome and go to `chrome://extensions`.
 3. Turn on `Developer mode`.
 4. Click `Load unpacked`.
-5. Select `dist/rolecheck-private-test`.
-6. Open [RoleCheck](https://rolecheck-five.vercel.app/site/login.html), log in, then open the extension popup.
+5. Select `dist/rolesift-private-test`.
+6. Open [RoleSift](https://rolecheck-five.vercel.app/site/login.html), log in, then open the extension popup.
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
 9. Test on a supported LinkedIn Jobs or Google Jobs page.
@@ -1046,7 +1046,7 @@ Private tester install guide:
 
 Private tester QA states:
 
-- Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleCheck login page.
+- Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleSift login page.
 - Backend unavailable: popup shows `Account status unavailable`, plan `Unavailable`, credits `-- / --`, and a Settings CTA. It must not show a fake Free plan.
 - No credits: popup shows `No credits remaining` or `Not enough credits for this scan` and links to pricing.
 - Paid plan: Starter/Pro/Sprint plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
@@ -1054,9 +1054,9 @@ Private tester QA states:
 
 ## Chrome Web Store Draft Checklist
 
-Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
+Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
 
-- Single purpose: "RoleCheck reviews job listings and helps signed-in users decide whether a role is worth applying to."
+- Single purpose: "RoleSift reviews job listings and helps signed-in users decide whether a role is worth applying to."
 - Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
 - Terms URL: `/site/terms.html`.
 - Contact/support URL: `/site/contact-support.html`.
@@ -1066,15 +1066,15 @@ Do not submit RoleCheck publicly until the MVP privacy/security checks pass. Pre
 - Icons: provide all Chrome Web Store required icon/promo sizes before submission.
 - Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
 - Permission justifications:
-  - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleCheck APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
+  - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleSift APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
   - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
-  - `scripting`: injects the RoleCheck overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
+  - `scripting`: injects the RoleSift overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
   - `contextMenus`: adds a selected-text scan shortcut so users can scan visible job text they choose.
   - `https://www.linkedin.com/jobs/*`: reads visible job listing text on LinkedIn Jobs pages after user action.
   - `https://www.google.com/search*` and `https://www.google.co.uk/search*`: reads visible Google/Google Jobs listing text after user action.
-  - `https://rolecheck-five.vercel.app/*`: syncs the signed-in RoleCheck web session to the extension and calls authenticated account/scan APIs.
+  - `https://rolecheck-five.vercel.app/*`: syncs the signed-in RoleSift web session to the extension and calls authenticated account/scan APIs.
 
-Before submission, replace `https://rolecheck-five.vercel.app` with the final production domain if you move off the Vercel preview domain, then update `src/lib/shared.js`, `manifest.json`, `src/content/siteAuthBridge.js`, `ROLECHECK_ALLOWED_ORIGINS`, and Supabase redirect URLs together.
+Before submission, replace `https://rolecheck-five.vercel.app` with the final production domain if you move off the Vercel preview domain, then update `src/lib/shared.js`, `manifest.json`, `src/content/siteAuthBridge.js`, `ROLESIFT_ALLOWED_ORIGINS`, and Supabase redirect URLs together.
 
 ## Next Production Steps
 
@@ -1093,7 +1093,7 @@ Before requesting a Safe Browsing or Search Console review:
    - `/site/cancellation-refund.html`
    - `/site/trust-security.html`
    - `/site/download-extension.html`
-4. Confirm login, signup, pricing, and extension setup pages include RoleCheck branding and legal/support links.
+4. Confirm login, signup, pricing, and extension setup pages include RoleSift branding and legal/support links.
 5. Confirm public pages do not expose developer credentials, internal pricing assumptions, or public admin dashboards.
 6. Confirm extension wording says private tester/developer-mode setup until the Chrome Web Store listing is approved.
 7. Confirm no deployed public page links to `localhost`, `127.0.0.1`, or a broken legal route.

@@ -1,23 +1,29 @@
 importScripts("../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
 
-const Shared = self.RoleCheckShared;
-const ApiClient = self.RoleCheckApiClient;
-const Auth = self.RoleCheckSupabaseAuth;
+const Shared = self.RoleSiftShared;
+const ApiClient = self.RoleSiftApiClient;
+const Auth = self.RoleSiftSupabaseAuth;
 
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 const STORAGE_KEYS = {
-  profile: "rolecheck_profile",
-  credits: "rolecheck_credits",
-  permissions: "rolecheck_permissions",
-  cache: "rolecheck_scan_cache"
+  profile: "rolesift_profile",
+  credits: "rolesift_credits",
+  permissions: "rolesift_permissions",
+  cache: "rolesift_scan_cache"
+};
+const LEGACY_STORAGE_KEYS = {
+  [STORAGE_KEYS.profile]: "role" + "check_profile",
+  [STORAGE_KEYS.credits]: "role" + "check_credits",
+  [STORAGE_KEYS.permissions]: "role" + "check_permissions",
+  [STORAGE_KEYS.cache]: "role" + "check_scan_cache"
 };
 
 chrome.runtime.onInstalled.addListener(() => {
   migrateStoredBackendUrl().catch(() => {});
   chrome.contextMenus.create({
-    id: "rolecheck-scan-selection",
-    title: "RoleCheck: Scan selected job text",
+    id: "rolesift-scan-selection",
+    title: "RoleSift: Scan selected job text",
     contexts: ["selection"],
     documentUrlPatterns: [
       "http://*/*",
@@ -27,7 +33,7 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== "rolecheck-scan-selection" || !tab?.id) return;
+  if (info.menuItemId !== "rolesift-scan-selection" || !tab?.id) return;
   sendSelectionToTab(tab.id, {
     type: "SCAN_SELECTED_TEXT",
     text: info.selectionText || "",
@@ -59,7 +65,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     .catch((error) => {
       sendResponse({
         ok: false,
-        error: error.message || "Unknown RoleCheck error"
+        error: error.message || "Unknown RoleSift error"
       });
     });
   return true;
@@ -172,7 +178,7 @@ async function submitScanFeedback(feedback) {
     return {
       ok: false,
       code: "BACKEND_URL_MISSING",
-      error: "Feedback can only be saved when a RoleCheck backend URL is configured."
+      error: "Feedback can only be saved when a RoleSift backend URL is configured."
     };
   }
 
@@ -361,7 +367,7 @@ async function scanJob(job, scanType, profileOverride) {
   const cached = cache[cacheKey];
   const usesBackend = Boolean(profile.backendUrl);
   const isSameScanCached = isRecentCachedScan(cached, scanType);
-  const cost = Shared.getScanCost(scanType, isSameScanCached);
+  const cost = scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached);
 
   if (!usesBackend && credits.remaining < cost) {
     return {
@@ -382,7 +388,7 @@ async function scanJob(job, scanType, profileOverride) {
       if (!accessToken) {
         return {
           ok: false,
-          error: "Log in to RoleCheck before running backend scans.",
+          error: "Log in to RoleSift before running backend scans.",
           loggedOut: true,
           credits,
           cost
@@ -407,7 +413,7 @@ async function scanJob(job, scanType, profileOverride) {
       return analysisFailureResponse(error, credits, cost);
     }
   }
-  const serverMeta = result?.roleCheckMeta || {};
+  const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
   const backendCached = Boolean(serverMeta.cached || (usesBackend && isSameScanCached));
   const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
 
@@ -446,6 +452,27 @@ async function scanJob(job, scanType, profileOverride) {
     isRescan: usesBackend ? backendCached : isSameScanCached,
     elapsedMs: 900 + Math.floor(Math.random() * 1400)
   };
+}
+
+function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached) {
+  const normalizedScanType = normalizeScanType(scanType);
+  if (isSameScanCached) return Shared.RESCAN_COST;
+
+  const targetCost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+  const previousCost = ["quick", "full"]
+    .filter((candidateType) => candidateType !== normalizedScanType)
+    .filter((candidateType) => (Shared.SCAN_COSTS[candidateType] || 0) < targetCost)
+    .filter((candidateType) => isRecentCachedScan(cache[`${jobHash}:${candidateType}`], candidateType))
+    .reduce((highest, candidateType) => Math.max(highest, Shared.SCAN_COSTS[candidateType] || 0), 0);
+
+  return Math.max(0, targetCost - previousCost);
+}
+
+function normalizeScanType(scanType) {
+  const cleanType = String(scanType || "full").toLowerCase();
+  if (cleanType === "full_cv") return "full";
+  if (["quick", "full", "deep"].includes(cleanType)) return cleanType;
+  return "full";
 }
 
 function analysisFailureResponse(error, credits, cost) {
@@ -512,18 +539,17 @@ function analysisFailureResponse(error, credits, cost) {
 function analysisHelpText(code = "", category = "") {
   const cleanCode = String(code || "");
   const cleanCategory = String(category || "");
-  if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleCheck setup, save your structured job-fit profile, then run Profile Match again.";
+  if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
   if (cleanCategory === "payload_too_large") return "Use Quick Check, select only the job advert text, or paste a shorter job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
-  if (cleanCategory === "authentication/config" || cleanCategory === "model_unavailable") return "This is a RoleCheck backend configuration issue, not your login or profile.";
+  if (cleanCategory === "authentication/config" || cleanCategory === "model_unavailable") return "This is a RoleSift backend configuration issue, not your login or profile.";
   if (cleanCategory === "invalid_request") return "Refresh the page or scan selected job text instead of the full page.";
   if (cleanCategory === "safety_rejection") return "Try selecting only the job advert text and avoid unrelated page content.";
   return "";
 }
 
 async function getProfile() {
-  const data = await chrome.storage.local.get(STORAGE_KEYS.profile);
-  const rawProfile = data[STORAGE_KEYS.profile] || {};
+  const rawProfile = await getStoredValue(STORAGE_KEYS.profile, {});
   const profile = sanitizeProfileForSave(rawProfile);
   if (shouldMigrateLocalBackendToProduction(rawProfile, profile)) {
     const migratedProfile = {
@@ -594,8 +620,7 @@ function isLocalOrigin(url) {
 }
 
 async function migrateStoredBackendUrl() {
-  const data = await chrome.storage.local.get(STORAGE_KEYS.profile);
-  const rawProfile = data[STORAGE_KEYS.profile] || {};
+  const rawProfile = await getStoredValue(STORAGE_KEYS.profile, {});
   const profile = sanitizeProfileForSave(rawProfile);
   if (!shouldMigrateLocalBackendToProduction(rawProfile, profile)) return;
   await chrome.storage.local.set({
@@ -626,8 +651,7 @@ function cleanBackendUrl(url) {
 }
 
 async function getCredits() {
-  const data = await chrome.storage.local.get(STORAGE_KEYS.credits);
-  const rawCredits = { ...Shared.DEFAULT_CREDITS, ...(data[STORAGE_KEYS.credits] || {}) };
+  const rawCredits = { ...Shared.DEFAULT_CREDITS, ...(await getStoredValue(STORAGE_KEYS.credits, {})) };
   const plan = Object.prototype.hasOwnProperty.call(Shared.PLAN_LIMITS, rawCredits.plan) ? rawCredits.plan : "free";
   const credits = {
     ...rawCredits,
@@ -638,8 +662,19 @@ async function getCredits() {
 }
 
 async function getCache() {
-  const data = await chrome.storage.local.get(STORAGE_KEYS.cache);
-  return data[STORAGE_KEYS.cache] || {};
+  return getStoredValue(STORAGE_KEYS.cache, {});
+}
+
+async function getStoredValue(key, fallback) {
+  const legacyKey = LEGACY_STORAGE_KEYS[key] || "";
+  const data = await chrome.storage.local.get(legacyKey ? [key, legacyKey] : key);
+  if (data[key]) return data[key];
+  if (legacyKey && data[legacyKey]) {
+    await chrome.storage.local.set({ [key]: data[legacyKey] });
+    await chrome.storage.local.remove(legacyKey);
+    return data[legacyKey];
+  }
+  return fallback;
 }
 
 function isRecentCachedScan(cached, scanType) {

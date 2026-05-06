@@ -180,7 +180,7 @@ async function saveJobFitProfile(req, input = {}) {
   await recordConsent(req, {
     consentType: "profile_storage_consent",
     consentVersion: input.consent_version || input.consentVersion || "2026-05-05",
-    consentText: input.consent_text || input.consentText || "I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
+    consentText: input.consent_text || input.consentText || "I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
     source: input.source_context || input.sourceContext || "job_fit_profile_save"
   });
 
@@ -292,7 +292,7 @@ async function exportUserData(req) {
     },
     notes: [
       "Export includes only rows visible to the authenticated user through Supabase RLS.",
-      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleCheck privacy controls.",
+      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleSift privacy controls.",
       "Scan credit events are exported for account transparency but are not deleted by scan-history privacy controls because they enforce billing and allowance integrity.",
       "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present.",
       "job_fit_profiles contains reviewed structured profile data only and should not contain the original CV."

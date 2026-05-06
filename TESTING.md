@@ -1,4 +1,4 @@
-# RoleCheck MVP Validation Testing
+# RoleSift MVP Validation Testing
 
 This checklist is for small university/course-based private MVP tests. The goal is to learn whether students change their application decision after one scan.
 
@@ -46,8 +46,8 @@ This checklist is for small university/course-based private MVP tests. The goal 
 
 ## Chrome Extension Beta Packaging Checks
 
-- Run `npm run build:extension:private` and confirm `dist/rolecheck-private-test/manifest.json` exists.
-- Run `npm run package:extension:private` and confirm `dist/rolecheck-private-test.zip` exists with `manifest.json` at the ZIP root.
+- Run `npm run build:extension:private` and confirm `dist/rolesift-private-test/manifest.json` exists.
+- Run `npm run package:extension:private` and confirm `dist/rolesift-private-test.zip` exists with `manifest.json` at the ZIP root.
 - Confirm the ZIP does not include `node_modules`, `.env` files, source maps, `.DS_Store`, raw test data, or unrelated local files.
 - Fresh-install the unpacked folder or beta ZIP in Chrome.
 - Confirm popup mode cards show Quick Check, Profile Match, and Application Strategy with 2/5/10 credit costs.

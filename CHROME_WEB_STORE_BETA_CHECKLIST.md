@@ -1,19 +1,19 @@
 # Chrome Web Store Beta Checklist
 
-RoleCheck should ship as an unlisted or private beta first. Do not publish publicly until the student beta flow has been observed end to end.
+RoleSift should ship as an unlisted or private beta first. Do not publish publicly until the student beta flow has been observed end to end.
 
 ## Listing Basics
 
-- Extension name: `RoleCheck - AI Job-Fit Review`
+- Extension name: `RoleSift - AI Job-Fit Review`
 - Short description: `Scan graduate and early-career job listings with Quick Check, Profile Match, and Application Strategy.`
 - Distribution: unlisted beta or private tester group.
 - Privacy policy URL: `https://rolecheck-five.vercel.app/site/privacy-policy.html`
-- Support/contact: use the support email or contact page listed on the RoleCheck site.
+- Support/contact: use the support email or contact page listed on the RoleSift site.
 - Beta install URL: Chrome Web Store beta link coming soon.
 
 ## Full Description Draft
 
-RoleCheck helps students and early-career applicants decide whether a job is worth more application time.
+RoleSift helps students and early-career applicants decide whether a job is worth more application time.
 
 Use the extension on supported job pages or selected job advert text to run:
 
@@ -21,15 +21,15 @@ Use the extension on supported job pages or selected job advert text to run:
 - Profile Match: compares the role against your reviewed structured job-fit profile.
 - Application Strategy: deeper strategy for priority roles, including risks, CV emphasis, and questions to check.
 
-RoleCheck is a decision-support tool. It does not guarantee interviews or job outcomes and is not a replacement for professional careers advice.
+RoleSift is a decision-support tool. It does not guarantee interviews or job outcomes and is not a replacement for professional careers advice.
 
 ## Permissions Justification
 
 - `storage`: stores local extension settings, backend URL, session state, and cached result metadata.
 - `activeTab`: lets the extension work with the current tab after the user clicks it.
-- `scripting`: injects the RoleCheck overlay when a supported page has not loaded it yet.
-- `contextMenus`: adds "RoleCheck: Scan selected job text" for unsupported pages where the user selects the job advert manually.
-- Host permissions: limited to supported job sites and the RoleCheck web app/backend.
+- `scripting`: injects the RoleSift overlay when a supported page has not loaded it yet.
+- `contextMenus`: adds "RoleSift: Scan selected job text" for unsupported pages where the user selects the job advert manually.
+- Host permissions: limited to supported job sites and the RoleSift web app/backend.
 
 ## Assets Needed
 
@@ -48,7 +48,7 @@ RoleCheck is a decision-support tool. It does not guarantee interviews or job ou
 Provide testers with:
 
 1. beta install link or approved private build;
-2. RoleCheck account URL;
+2. RoleSift account URL;
 3. test account instructions if using shared testers;
 4. profile setup instructions;
 5. supported page examples;

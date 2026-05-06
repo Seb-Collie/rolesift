@@ -1,10 +1,14 @@
 (function () {
-  if (window.__ROLECHECK_SITE_AUTH_BRIDGE__) return;
-  window.__ROLECHECK_SITE_AUTH_BRIDGE__ = true;
+  if (window.__ROLESIFT_SITE_AUTH_BRIDGE__) return;
+  window.__ROLESIFT_SITE_AUTH_BRIDGE__ = true;
 
-  const SESSION_KEY = "rolecheck_supabase_session";
-  const PROFILE_KEY = "rolecheck_profile";
-  const JOB_FIT_PROFILE_KEY = "rolecheck_job_fit_profile";
+  const SESSION_KEY = "rolesift_supabase_session";
+  const PROFILE_KEY = "rolesift_profile";
+  const JOB_FIT_PROFILE_KEY = "rolesift_job_fit_profile";
+  const LEGACY_SESSION_KEY = "role" + "check_supabase_session";
+  const LEGACY_PROFILE_KEY = "role" + "check_profile";
+  const LEGACY_JOB_FIT_PROFILE_KEY = "role" + "check_job_fit_profile";
+  // TODO(brand-rename): replace this legacy Vercel preview URL after the RoleSift production domain is configured.
   const DEFAULT_PRODUCTION_ORIGIN = "https://rolecheck-five.vercel.app";
   const SYNC_INTERVAL_MS = 1500;
   let lastFingerprint = "";
@@ -13,7 +17,7 @@
 
   syncAuthSession();
   window.addEventListener("focus", syncAuthSession);
-  window.addEventListener("rolecheck-local-profile-context-updated", syncAuthSession);
+  window.addEventListener("rolesift-local-profile-context-updated", syncAuthSession);
   document.addEventListener("visibilitychange", syncAuthSession);
   window.setInterval(syncAuthSession, SYNC_INTERVAL_MS);
 
@@ -21,7 +25,7 @@
     if (syncInFlight) return;
     syncInFlight = true;
     try {
-      if (!await isRoleCheckSite()) return;
+      if (!await isRoleSiftSite()) return;
 
       const session = readSiteSession();
       if (!session?.access_token) {
@@ -74,7 +78,7 @@
     });
   }
 
-  async function isRoleCheckSite() {
+  async function isRoleSiftSite() {
     const hostname = window.location.hostname;
     const pathname = window.location.pathname;
     const origin = window.location.origin.replace(/\/$/, "");
@@ -91,8 +95,8 @@
   async function configuredBackendOrigin() {
     if (typeof chrome === "undefined" || !chrome.storage?.local) return "";
     try {
-      const data = await chrome.storage.local.get(PROFILE_KEY);
-      const backendUrl = data?.[PROFILE_KEY]?.backendUrl || "";
+      const data = await chrome.storage.local.get([PROFILE_KEY, LEGACY_PROFILE_KEY]);
+      const backendUrl = data?.[PROFILE_KEY]?.backendUrl || data?.[LEGACY_PROFILE_KEY]?.backendUrl || "";
       return new URL(backendUrl).origin.replace(/\/$/, "");
     } catch {
       return "";
@@ -101,7 +105,14 @@
 
   function readSiteSession() {
     try {
-      return JSON.parse(window.localStorage.getItem(SESSION_KEY) || "null");
+      const current = JSON.parse(window.localStorage.getItem(SESSION_KEY) || "null");
+      if (current) return current;
+      const legacy = JSON.parse(window.localStorage.getItem(LEGACY_SESSION_KEY) || "null");
+      if (legacy) {
+        window.localStorage.setItem(SESSION_KEY, JSON.stringify(legacy));
+        window.localStorage.removeItem(LEGACY_SESSION_KEY);
+      }
+      return legacy;
     } catch {
       return null;
     }
@@ -111,7 +122,14 @@
     const userId = session?.user?.id || "";
     const context = {};
     try {
-      const savedProfile = JSON.parse(window.localStorage.getItem(JOB_FIT_PROFILE_KEY) || "null");
+      let savedProfile = JSON.parse(window.localStorage.getItem(JOB_FIT_PROFILE_KEY) || "null");
+      if (!savedProfile) {
+        savedProfile = JSON.parse(window.localStorage.getItem(LEGACY_JOB_FIT_PROFILE_KEY) || "null");
+        if (savedProfile) {
+          window.localStorage.setItem(JOB_FIT_PROFILE_KEY, JSON.stringify(savedProfile));
+          window.localStorage.removeItem(LEGACY_JOB_FIT_PROFILE_KEY);
+        }
+      }
       if (savedProfile?.profile_json && (!savedProfile.user_id || !userId || savedProfile.user_id === userId)) {
         context.jobFitProfile = savedProfile.profile_json;
         context.jobFitProfileUpdatedAt = String(savedProfile.updated_at || "");

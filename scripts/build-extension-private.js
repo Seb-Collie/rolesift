@@ -3,7 +3,8 @@ const path = require("node:path");
 const { generateExtensionIcons } = require("./generate-extension-icons");
 
 const rootDir = path.resolve(__dirname, "..");
-const outputDir = path.join(rootDir, "dist", "rolecheck-private-test");
+const outputDir = path.join(rootDir, "dist", "rolesift-private-test");
+// TODO(brand-rename): replace this legacy Vercel preview URL after the RoleSift production domain is configured.
 const productionAppUrl = "https://rolecheck-five.vercel.app";
 
 const copyEntries = [
@@ -28,7 +29,7 @@ for (const entry of copyEntries) {
 copySiteAssets();
 rewritePackagedOptionsLinks();
 
-console.log(`RoleCheck private-test extension copied to ${path.relative(rootDir, outputDir)}`);
+console.log(`RoleSift private-test extension copied to ${path.relative(rootDir, outputDir)}`);
 console.log("Load that folder with chrome://extensions -> Load unpacked for private tester QA.");
 
 function copySiteAssets() {

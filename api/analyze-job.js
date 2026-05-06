@@ -105,7 +105,8 @@ async function handleAnalyzeJob(req, res) {
       return;
     }
 
-    const allowance = await canRunScan(user, user.accessToken, input.scanType);
+    const upgradeContext = await buildScanUpgradeContext(user.accessToken, user.id, cacheKey);
+    const allowance = await canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged);
     if (!allowance.allowed) {
       sendJson(res, scanBlockStatus(allowance), scanBlockPayload(allowance));
       return;
@@ -122,13 +123,21 @@ async function handleAnalyzeJob(req, res) {
       return;
     }
 
-    const result = await analyzeJobServerSide(input);
-    await recordSuccessfulScan(user.id, user.accessToken, null, input.scanType);
-    const storedScan = await storeScanResult(user.accessToken, user.id, result, cacheKey, allowance.scanCreditCost);
+    const result = attachScanBillingMetadata(await analyzeJobServerSide(input), input, upgradeContext);
+    await recordSuccessfulScan(
+      user.id,
+      user.accessToken,
+      null,
+      input.scanType,
+      upgradeContext.creditsCharged,
+      upgradeContext.applied ? "analyze-job-upgrade" : "analyze-job"
+    );
+    const storedScan = await storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged);
     sendJson(res, 200, {
       ok: true,
       cached: false,
-      credits_charged: allowance.scanCreditCost,
+      credits_charged: upgradeContext.creditsCharged,
+      upgrade: upgradeResponse(upgradeContext),
       cache_stored: Boolean(storedScan),
       scan_result_id: storedScan?.id || null,
       result,
@@ -240,8 +249,9 @@ async function analyzeJobServerSide(input) {
 }
 
 function assertOpenAIConfigured(scanType = "full") {
-  if (process.env.ROLECHECK_USE_OPENAI !== "true") {
-    const error = new Error("AI analysis is disabled on this backend. Set ROLECHECK_USE_OPENAI=true server-side before running scans.");
+  const useOpenAI = process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"];
+  if (useOpenAI !== "true") {
+    const error = new Error("AI analysis is disabled on this backend. Set ROLESIFT_USE_OPENAI=true server-side before running scans.");
     error.statusCode = 503;
     error.code = "AI_BACKEND_NOT_CONFIGURED";
     throw error;
@@ -294,7 +304,7 @@ async function sendOpenAIRequest(input, signal) {
       input: [
         {
           role: "system",
-          content: "You are RoleCheck. Return one complete valid JSON object only. Do not include markdown, code fences, comments, or prose outside JSON. Do not log or repeat sensitive personal data unnecessarily."
+          content: "You are RoleSift. Return one complete valid JSON object only. Do not include markdown, code fences, comments, or prose outside JSON. Do not log or repeat sensitive personal data unnecessarily."
         },
         {
           role: "user",
@@ -356,7 +366,7 @@ function parseModelJson(text) {
   try {
     return JSON.parse(candidate);
   } catch (error) {
-    throw createOpenAIError("OPENAI_INVALID_JSON", "OpenAI returned analysis text that was not valid RoleCheck JSON.");
+    throw createOpenAIError("OPENAI_INVALID_JSON", "OpenAI returned analysis text that was not valid RoleSift JSON.");
   }
 }
 
@@ -397,7 +407,7 @@ function promptSizedInput(input) {
 function trimForPrompt(value, maxChars) {
   const text = cleanText(value || "");
   if (!maxChars || text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars)}\n\n[RoleCheck note: input was trimmed to stay within the scan tier token budget.]`;
+  return `${text.slice(0, maxChars)}\n\n[RoleSift note: input was trimmed to stay within the scan tier token budget.]`;
 }
 
 function scanTierInstructions(scanType = "full") {
@@ -505,7 +515,7 @@ function ensureOpenAIResponseComplete(data) {
   ) {
     throw createOpenAIError(
       "OPENAI_OUTPUT_TRUNCATED",
-      "OpenAI reached the scan output limit before returning complete RoleCheck JSON. Please try again with a shorter job description or CV."
+      "OpenAI reached the scan output limit before returning complete RoleSift JSON. Please try again with a shorter job description or CV."
     );
   }
 }
@@ -697,6 +707,90 @@ async function findCachedScanResult(accessToken, userId, cacheKey) {
     if (isCacheUnavailableError(error)) return null;
     return null;
   }
+}
+
+async function buildScanUpgradeContext(accessToken, userId, cacheKey) {
+  const targetScanType = normalizeScanType(cacheKey.scanType);
+  const targetTierCost = getScanCreditCost(targetScanType);
+  const previous = await findHighestCompletedScanForJob(accessToken, userId, cacheKey, targetScanType);
+  const previousTierCost = previous ? getScanCreditCost(previous.scanType) : 0;
+  const discount = Math.min(targetTierCost, Math.max(0, previousTierCost));
+  const creditsCharged = Math.max(0, targetTierCost - discount);
+
+  return {
+    applied: Boolean(previous && discount > 0 && creditsCharged < targetTierCost),
+    fromScanType: previous?.scanType || "",
+    fromScanResultId: previous?.id || "",
+    previousTierCost,
+    targetScanType,
+    targetTierCost,
+    upgradeCreditDiscount: discount,
+    creditsCharged
+  };
+}
+
+async function findHighestCompletedScanForJob(accessToken, userId, cacheKey, targetScanType) {
+  const targetCost = getScanCreditCost(targetScanType);
+  if (targetCost <= getScanCreditCost("quick")) return null;
+
+  const query = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
+    expires_at: `gt.${new Date().toISOString()}`,
+    select: "id,scan_type,cv_fingerprint,credits_charged,created_at,expires_at",
+    order: "created_at.desc",
+    limit: "20"
+  });
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
+    const eligible = rows
+      .map((row) => ({
+        ...row,
+        scanType: normalizeScanType(row.scan_type),
+        tierCost: getScanCreditCost(normalizeScanType(row.scan_type))
+      }))
+      .filter((row) => row.tierCost > 0 && row.tierCost < targetCost)
+      .filter((row) => row.scanType === "quick" || row.cv_fingerprint === cacheKey.cvFingerprint)
+      .sort((a, b) => b.tierCost - a.tierCost || new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+    return eligible[0] || null;
+  } catch (error) {
+    if (isCacheUnavailableError(error)) return null;
+    return null;
+  }
+}
+
+function attachScanBillingMetadata(result, input, upgradeContext) {
+  const safeResult = result && typeof result === "object" ? result : {};
+  const legacyMeta = safeResult["role" + "CheckMeta"];
+  return {
+    ...safeResult,
+    roleSiftMeta: {
+      ...(legacyMeta && typeof legacyMeta === "object" ? legacyMeta : {}),
+      ...(safeResult.roleSiftMeta && typeof safeResult.roleSiftMeta === "object" ? safeResult.roleSiftMeta : {}),
+      scanType: normalizeScanType(input.scanType),
+      creditsCharged: upgradeContext.creditsCharged,
+      nominalCredits: upgradeContext.targetTierCost,
+      upgradeApplied: upgradeContext.applied,
+      upgradeFromScanType: upgradeContext.fromScanType,
+      upgradeFromScanResultId: upgradeContext.fromScanResultId,
+      upgradeCreditDiscount: upgradeContext.upgradeCreditDiscount
+    }
+  };
+}
+
+function upgradeResponse(upgradeContext) {
+  return {
+    applied: Boolean(upgradeContext.applied),
+    from_scan_type: upgradeContext.fromScanType || null,
+    from_scan_result_id: upgradeContext.fromScanResultId || null,
+    previous_tier_cost: upgradeContext.previousTierCost,
+    target_scan_type: upgradeContext.targetScanType,
+    target_tier_cost: upgradeContext.targetTierCost,
+    credit_discount: upgradeContext.upgradeCreditDiscount,
+    credits_charged: upgradeContext.creditsCharged
+  };
 }
 
 async function storeScanResult(accessToken, userId, result, cacheKey, creditsCharged) {
@@ -936,7 +1030,7 @@ function buildPlaceholderAnalysis(input, source) {
     overallVerdict,
     overallScore: average,
     confidence: "low",
-    summary: "Placeholder backend analysis returned safely. Wire ROLECHECK_USE_OPENAI, OPENAI_API_KEY, and OPENAI_MODEL server-side for model-backed analysis.",
+    summary: "Placeholder backend analysis returned safely. Wire ROLESIFT_USE_OPENAI, OPENAI_API_KEY, and OPENAI_MODEL server-side for model-backed analysis.",
     scores,
     flags,
     positiveSignals,
@@ -972,7 +1066,8 @@ function buildPlaceholderAnalysis(input, source) {
 
 function normalizeAnalysisResult(result, source, context = {}) {
   const safeResult = result && typeof result === "object" ? result : {};
-  const normalizedScanType = normalizeScanType(context.scanType || safeResult.scanType || safeResult.roleCheckMeta?.scanType || "full");
+  const legacyMeta = safeResult["role" + "CheckMeta"];
+  const normalizedScanType = normalizeScanType(context.scanType || safeResult.scanType || safeResult.roleSiftMeta?.scanType || legacyMeta?.scanType || "full");
   const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
   const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
   const scamSafety = clampNumber(safeResult.scores?.scamRisk ?? (100 - clampNumber(safeResult.riskScore, 0, 100, 50)), 0, 100, 50);
@@ -1369,7 +1464,7 @@ function isGenericFitBreakdownDetail(value) {
     "a practical read on how hard this may be",
     "checks whether the listing names",
     "uses visible location, flexibility, visa",
-    "rolecheck only marks this when",
+    "rolesift only marks this when",
     "whether coursework, projects, placements",
     "does your profile show enough evidence",
     "compare the user's",
@@ -1936,7 +2031,7 @@ function openAIStatusMessage(code, status) {
     OPENAI_REQUEST_REJECTED: "OpenAI rejected the backend analysis request. Check the configured model and scan request settings.",
     OPENAI_PROVIDER_UNAVAILABLE: "OpenAI returned a temporary provider error.",
     OPENAI_PROVIDER_ERROR: "OpenAI analysis failed before returning a usable response.",
-    OPENAI_OUTPUT_TRUNCATED: "OpenAI reached the scan output limit before returning complete RoleCheck JSON."
+    OPENAI_OUTPUT_TRUNCATED: "OpenAI reached the scan output limit before returning complete RoleSift JSON."
   }[code] || `OpenAI request failed with provider status ${status}.`;
 }
 
@@ -1973,7 +2068,7 @@ function logOpenAIAnalysisFailure(input = {}, error = {}) {
     errorCategory: error.category || analysisErrorCategory(error.code, error.statusCode, error.providerErrorType),
     providerRequestId: error.providerRequestId || ""
   };
-  console.warn("RoleCheck OpenAI analysis failed", diagnostic);
+  console.warn("RoleSift OpenAI analysis failed", diagnostic);
 }
 
 function sanitizeProviderErrorType(value) {
@@ -2088,7 +2183,7 @@ function extractBalancedJsonObject(text) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

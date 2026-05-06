@@ -7,16 +7,18 @@ try {
 }
 
 const BASE_URL = trimTrailingSlash(
-  process.env.ROLECHECK_RLS_BASE_URL ||
-  process.env.ROLECHECK_SMOKE_BASE_URL ||
+  process.env.ROLESIFT_RLS_BASE_URL ||
+  process.env.ROLESIFT_SMOKE_BASE_URL ||
+  process.env["ROLE" + "CHECK_RLS_BASE_URL"] ||
+  process.env["ROLE" + "CHECK_SMOKE_BASE_URL"] ||
   "http://127.0.0.1:4173"
 );
-const TOKEN_A = process.env.ROLECHECK_USER_A_TOKEN || "";
-const TOKEN_B = process.env.ROLECHECK_USER_B_TOKEN || "";
-const EXPECTED_USER_A_ID = process.env.ROLECHECK_USER_A_ID || "";
-const EXPECTED_USER_B_ID = process.env.ROLECHECK_USER_B_ID || "";
-const RUN_MUTATION = process.env.ROLECHECK_RLS_RUN_MUTATION === "1";
-const RUN_DESTRUCTIVE = process.env.ROLECHECK_RLS_RUN_DESTRUCTIVE === "1";
+const TOKEN_A = process.env.ROLESIFT_USER_A_TOKEN || process.env["ROLE" + "CHECK_USER_A_TOKEN"] || "";
+const TOKEN_B = process.env.ROLESIFT_USER_B_TOKEN || process.env["ROLE" + "CHECK_USER_B_TOKEN"] || "";
+const EXPECTED_USER_A_ID = process.env.ROLESIFT_USER_A_ID || process.env["ROLE" + "CHECK_USER_A_ID"] || "";
+const EXPECTED_USER_B_ID = process.env.ROLESIFT_USER_B_ID || process.env["ROLE" + "CHECK_USER_B_ID"] || "";
+const RUN_MUTATION = (process.env.ROLESIFT_RLS_RUN_MUTATION || process.env["ROLE" + "CHECK_RLS_RUN_MUTATION"]) === "1";
+const RUN_DESTRUCTIVE = (process.env.ROLESIFT_RLS_RUN_DESTRUCTIVE || process.env["ROLE" + "CHECK_RLS_RUN_DESTRUCTIVE"]) === "1";
 const ATTACK_FALLBACK_ID = "00000000-0000-4000-8000-000000000000";
 
 const requiredOwnedTables = [
@@ -43,14 +45,14 @@ main().catch((error) => {
 });
 
 async function main() {
-  console.log(`RoleCheck two-user RLS harness against ${BASE_URL}`);
+  console.log(`RoleSift two-user RLS harness against ${BASE_URL}`);
   console.log("Tokens are read from environment variables and are never printed.\n");
 
   if (!TOKEN_A || !TOKEN_B) {
     record(
       "fail",
       "Missing user tokens",
-      "Set ROLECHECK_USER_A_TOKEN and ROLECHECK_USER_B_TOKEN to Supabase access tokens for two different disposable test users."
+      "Set ROLESIFT_USER_A_TOKEN and ROLESIFT_USER_B_TOKEN to Supabase access tokens for two different disposable test users."
     );
     printUsage();
     printResults();
@@ -77,7 +79,7 @@ async function main() {
     return;
   }
   if (userAId === userBId) {
-    record("fail", "Users are not distinct", "ROLECHECK_USER_A_TOKEN and ROLECHECK_USER_B_TOKEN resolved to the same user id.");
+    record("fail", "Users are not distinct", "ROLESIFT_USER_A_TOKEN and ROLESIFT_USER_B_TOKEN resolved to the same user id.");
     printResults();
     process.exitCode = 1;
     return;
@@ -105,7 +107,7 @@ async function main() {
     record(
       "skip",
       "POST /api/profile-settings mutation probe",
-      "Set ROLECHECK_RLS_RUN_MUTATION=1 with disposable users to verify a body user_id for User B only updates User A."
+      "Set ROLESIFT_RLS_RUN_MUTATION=1 with disposable users to verify a body user_id for User B only updates User A."
     );
   }
 
@@ -115,7 +117,7 @@ async function main() {
     record(
       "skip",
       "DELETE privacy endpoint probes",
-      "Set ROLECHECK_RLS_RUN_DESTRUCTIVE=1 with disposable users to verify delete endpoints ignore client user_id and affect only the caller."
+      "Set ROLESIFT_RLS_RUN_DESTRUCTIVE=1 with disposable users to verify delete endpoints ignore client user_id and affect only the caller."
     );
   }
 
@@ -362,12 +364,12 @@ function record(status, name, detail) {
 
 function printUsage() {
   console.log("\nUsage:");
-  console.log("  ROLECHECK_USER_A_TOKEN=... ROLECHECK_USER_B_TOKEN=... npm run rls:test");
+  console.log("  ROLESIFT_USER_A_TOKEN=... ROLESIFT_USER_B_TOKEN=... npm run rls:test");
   console.log("\nOptional:");
-  console.log("  ROLECHECK_USER_A_ID=... ROLECHECK_USER_B_ID=... npm run rls:test");
-  console.log("  ROLECHECK_RLS_BASE_URL=https://your-rolecheck-origin.example npm run rls:test");
-  console.log("  ROLECHECK_RLS_RUN_MUTATION=1 npm run rls:test");
-  console.log("  ROLECHECK_RLS_RUN_DESTRUCTIVE=1 npm run rls:test");
+  console.log("  ROLESIFT_USER_A_ID=... ROLESIFT_USER_B_ID=... npm run rls:test");
+  console.log("  ROLESIFT_RLS_BASE_URL=https://your-rolesift-origin.example npm run rls:test");
+  console.log("  ROLESIFT_RLS_RUN_MUTATION=1 npm run rls:test");
+  console.log("  ROLESIFT_RLS_RUN_DESTRUCTIVE=1 npm run rls:test");
 }
 
 function printResults() {

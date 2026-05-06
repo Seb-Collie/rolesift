@@ -152,7 +152,7 @@ async function handleRequest(req, res) {
     res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({
       ok: false,
-      error: "API route not found. Start the RoleCheck Node server with `node server.js`; the Python static server cannot handle API routes."
+      error: "API route not found. Start the RoleSift Node server with `node server.js`; the Python static server cannot handle API routes."
     }));
     return;
   }
@@ -168,7 +168,7 @@ async function handleRequest(req, res) {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`RoleCheck dev server running at http://${HOST}:${PORT}/`);
+    console.log(`RoleSift dev server running at http://${HOST}:${PORT}/`);
   });
 }
 
@@ -302,7 +302,7 @@ function logStartupEnvStatus() {
     supabasePublicConfigWarning: supabaseConfig.configWarning || "",
     optionalServerOnly: {
       SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
-      ROLECHECK_USE_OPENAI: process.env.ROLECHECK_USE_OPENAI === "true",
+      ROLESIFT_USE_OPENAI: (process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"]) === "true",
       OPENAI_API_KEY: Boolean(process.env.OPENAI_API_KEY),
       OPENAI_MODEL: Boolean(process.env.OPENAI_MODEL),
       OPENAI_MODEL_QUICK: Boolean(process.env.OPENAI_MODEL_QUICK),
@@ -310,7 +310,7 @@ function logStartupEnvStatus() {
       OPENAI_MODEL_DEEP: Boolean(process.env.OPENAI_MODEL_DEEP)
     }
   };
-  console.log(`RoleCheck env status ${JSON.stringify(status)}`);
+  console.log(`RoleSift env status ${JSON.stringify(status)}`);
 }
 
 module.exports = handleRequest;

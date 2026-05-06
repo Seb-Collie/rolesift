@@ -197,10 +197,10 @@ async function getCreditAllowance(userOrId, accessToken) {
   });
 }
 
-async function canRunScan(userOrId, accessToken, scanType = "full") {
+async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOverride = null) {
   const allowance = await getCreditAllowance(userOrId, accessToken);
   const normalizedScanType = normalizeScanType(scanType);
-  const scanCreditCost = getScanCreditCost(normalizedScanType);
+  const scanCreditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
 
   if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
     return addLegacyAllowanceAliases({
@@ -270,10 +270,10 @@ async function canRunScan(userOrId, accessToken, scanType = "full") {
   });
 }
 
-async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full") {
+async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job") {
   const normalizedScanType = normalizeScanType(scanType);
-  const creditCost = getScanCreditCost(normalizedScanType);
-  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId)
+  const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
+  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source)
     .catch((error) => {
       if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
       throw error;
@@ -376,7 +376,7 @@ async function getCreditLedgerDeepScanUsage(userId) {
   };
 }
 
-async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null) {
+async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job") {
   await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=minimal",
@@ -387,7 +387,7 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         scan_type: normalizedScanType,
         credits_delta: 0,
         scan_result_id: scanId || null,
-        source: "analyze-job"
+        source
       },
       {
         user_id: userId,
@@ -395,11 +395,18 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         scan_type: normalizedScanType,
         credits_delta: -Math.max(0, Number(creditCost || 0)),
         scan_result_id: scanId || null,
-        source: "analyze-job"
+        source
       }
     ]
   });
   return true;
+}
+
+function normalizedCreditCost(value, fallback) {
+  if (value === null || value === undefined || value === "") return Math.max(0, Number(fallback || 0));
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return Math.max(0, Number(fallback || 0));
+  return Math.max(0, Math.floor(numeric));
 }
 
 function checkScanRateLimit(userId) {

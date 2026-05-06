@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>RoleCheck Setup</title>
+    <title>RoleSift Setup</title>
     <link rel="stylesheet" href="site.css">
   </head>
   <body class="setup-page" data-auth-required data-login-path="login.html">
     <header class="top-nav">
-      <a class="brand" href="index.html" aria-label="RoleCheck home">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
         <span class="brand-mark">R</span>
         <span>
-          <strong>RoleCheck Setup</strong>
+          <strong>RoleSift Setup</strong>
           <small>Profile · CV · Preferences</small>
         </span>
       </a>
@@ -31,7 +31,7 @@
 
       <section class="setup-card" data-setup-step="1">
         <h1>Basic profile details</h1>
-        <p>Add the basics RoleCheck uses to frame job-fit checks. These fields are optional, but they improve scan guidance.</p>
+        <p>Add the basics RoleSift uses to frame job-fit checks. These fields are optional, but they improve scan guidance.</p>
         <div class="setup-grid">
           <label class="input-label">Display name
             <input data-profile-field="display_name" placeholder="Seb">
@@ -55,7 +55,7 @@
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
         <p>Paste CV text for best accuracy, or upload a CV file if it contains readable text. We’ll extract factual CV details first; job search preferences come in the next step.</p>
-        <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleCheck. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
+        <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleSift. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
           <strong>Choose a CV file or paste text below</strong>
@@ -90,7 +90,7 @@
         </section>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
           <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
-          <p>To extract your CV details, RoleCheck will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleCheck does not store the original CV/profile text after extraction.</p>
+          <p>To extract your CV details, RoleSift will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleSift does not store the original CV/profile text after extraction.</p>
           <p class="dashboard-note">Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
           <label class="input-label consent-check">
             <input type="checkbox" id="cvProcessingConsent">
@@ -168,7 +168,7 @@
 
       <section class="setup-card" data-setup-step="3" hidden>
         <h1>Add job search preferences</h1>
-        <p>Your CV usually does not include everything RoleCheck needs to judge whether a job is worth applying to. Add your target roles, locations, and preferences so scans are more useful.</p>
+        <p>Your CV usually does not include everything RoleSift needs to judge whether a job is worth applying to. Add your target roles, locations, and preferences so scans are more useful.</p>
         <div class="setup-grid">
           <label class="input-label">Target roles
             <input data-job-pref-field="target_roles" data-profile-field="target_roles" placeholder="Sales Development Representative, Consulting Analyst, Marketing Executive">
@@ -203,7 +203,7 @@
           <label><input type="checkbox" data-job-pref-style="remote"> Remote</label>
           <label><input type="checkbox" data-job-pref-style="onsite"> On-site</label>
         </div>
-        <label class="input-label">Anything else RoleCheck should consider?
+        <label class="input-label">Anything else RoleSift should consider?
           <textarea data-job-pref-field="additional_preferences" rows="4" placeholder="e.g. prefer client-facing roles, open to relocation, avoiding unpaid internships"></textarea>
         </label>
         <div class="setup-actions">
@@ -223,10 +223,10 @@
         </div>
         <section class="consent-panel" aria-labelledby="jobFitProfileStorageConsentHeading">
           <h3 id="jobFitProfileStorageConsentHeading">Save structured profile</h3>
-          <p>RoleCheck will save your reviewed CV details and job search preferences as your structured job-fit profile for future scans. You can delete it later.</p>
+          <p>RoleSift will save your reviewed CV details and job search preferences as your structured job-fit profile for future scans. You can delete it later.</p>
           <label class="input-label consent-check">
             <input type="checkbox" id="jobFitProfileConsent">
-            I agree that RoleCheck can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
+            I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
           </label>
         </section>
         <div class="setup-actions">
@@ -238,11 +238,11 @@
       <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
         <span class="status-pill success">Profile ready</span>
         <h1>Profile setup complete</h1>
-        <p>Your job-fit profile has been saved. RoleCheck can now compare roles against your CV details and job search preferences.</p>
+        <p>Your job-fit profile has been saved. RoleSift can now compare roles against your CV details and job search preferences.</p>
         <div class="feature-grid compact-grid">
           <article>
             <strong>Next: set up the Chrome extension</strong>
-            <p>Install the beta extension, log in to RoleCheck, open a job page, then choose Quick Check, Profile Match, or Application Strategy.</p>
+            <p>Install the beta extension, log in to RoleSift, open a job page, then choose Quick Check, Profile Match, or Application Strategy.</p>
           </article>
           <article>
             <strong>What gets used in scans</strong>

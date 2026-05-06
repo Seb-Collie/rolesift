@@ -64,6 +64,6 @@ create trigger set_job_fit_profiles_updated_at
   for each row
   execute function public.set_updated_at();
 
-comment on table public.job_fit_profiles is 'Reviewed structured RoleCheck job-fit profiles. Original CV text/files are not stored in this table.';
+comment on table public.job_fit_profiles is 'Reviewed structured RoleSift job-fit profiles. Original CV text/files are not stored in this table.';
 comment on column public.job_fit_profiles.profile_json is 'Structured job-fit profile fields only; no raw CV text, phone numbers, full addresses, references, passport, National Insurance, banking, medical, or special category data.';
 comment on column public.job_fit_profiles.raw_cv_stored is 'Always false. Kept explicit to prove the MVP does not store original CV text/files after extraction.';

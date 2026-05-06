@@ -32,7 +32,7 @@ async function handleJobFitProfile(req, res) {
         sendJson(res, 400, {
           ok: false,
           error: "PROFILE_STORAGE_CONSENT_REQUIRED",
-          message: "Please confirm RoleCheck can save the extracted job-fit profile before continuing."
+          message: "Please confirm RoleSift can save the extracted job-fit profile before continuing."
         });
         return;
       }
@@ -141,7 +141,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

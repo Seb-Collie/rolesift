@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleCheck trust and security notes for account, CV, job scan, payment, and extension data.">
-    <title>RoleCheck Security</title>
+    <meta name="description" content="RoleSift trust and security notes for account, CV, job scan, payment, and extension data.">
+    <title>RoleSift Security</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
   <body>
     <header class="top-nav">
-      <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <span class="brand-mark">R</span>
         <span><strong>Security</strong><small>Trust notes</small></span>
       </a>
@@ -20,13 +20,13 @@
       <section class="section">
         <div class="section-head">
           <span class="eyebrow">Trust and security</span>
-          <h1>RoleCheck should stay narrow, transparent, and least-privilege.</h1>
+          <h1>RoleSift should stay narrow, transparent, and least-privilege.</h1>
           <p>These notes support MVP review and Chrome Web Store preparation. They are not a substitute for a full security assessment.</p>
         </div>
         <div class="dashboard-grid">
           <article class="dashboard-card"><h2>Authentication</h2><p>Supabase handles account auth. Backend endpoints must derive `user_id` from the bearer token and never trust client-supplied ownership values.</p></article>
           <article class="dashboard-card"><h2>Payments</h2><p>Stripe handles checkout and card data. Webhooks update subscription state server-side using secret keys that never ship to the client or extension.</p></article>
-          <article class="dashboard-card"><h2>Extension permissions</h2><p>Permissions should remain limited to storage, active tab, context menus, scripting, the configured RoleCheck backend, and supported job sites.</p></article>
+          <article class="dashboard-card"><h2>Extension permissions</h2><p>Permissions should remain limited to storage, active tab, context menus, scripting, the configured RoleSift backend, and supported job sites.</p></article>
           <article class="dashboard-card"><h2>Data controls</h2><p>Users can export data, delete scan history, and clear profile/preferences. The immutable credit ledger is preserved for allowance integrity.</p></article>
           <article class="dashboard-card"><h2>Sensitive data</h2><p>Profile extraction sends CV/profile text to OpenAI API from the backend only after consent, then stores only the reviewed structured job-fit profile. Raw CV/profile text and raw job descriptions must not be stored unless a separate consent, encryption, retention, and deletion flow is implemented and explained.</p></article>
         </div>
@@ -34,7 +34,7 @@
     </main>
 
     <footer>
-      <strong>RoleCheck</strong>
+      <strong>RoleSift</strong>
       <span>Privacy and legal</span>
       <a href="/site/privacy-policy.html">Privacy Policy</a>
       <a href="/site/terms.html">Terms</a>

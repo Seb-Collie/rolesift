@@ -26,7 +26,7 @@ for (const entry of entries) {
   copyRecursive(source, destination);
 }
 
-console.log(`RoleCheck static files copied to ${path.relative(rootDir, outputDir)}`);
+console.log(`RoleSift static files copied to ${path.relative(rootDir, outputDir)}`);
 
 function copyRecursive(source, destination) {
   const stats = fs.statSync(source);

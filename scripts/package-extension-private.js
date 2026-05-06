@@ -4,8 +4,8 @@ const { spawnSync } = require("node:child_process");
 
 const rootDir = path.resolve(__dirname, "..");
 const buildScript = path.join(rootDir, "scripts", "build-extension-private.js");
-const extensionDir = path.join(rootDir, "dist", "rolecheck-private-test");
-const zipPath = path.join(rootDir, "dist", "rolecheck-private-test.zip");
+const extensionDir = path.join(rootDir, "dist", "rolesift-private-test");
+const zipPath = path.join(rootDir, "dist", "rolesift-private-test.zip");
 
 runNode(buildScript);
 assertPackageSafe(extensionDir);

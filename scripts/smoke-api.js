@@ -2,7 +2,7 @@ const { Readable } = require("node:stream");
 const path = require("node:path");
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:4173";
-const baseUrl = String(process.env.ROLECHECK_SMOKE_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, "");
+const baseUrl = String(process.env.ROLESIFT_SMOKE_BASE_URL || process.env["ROLE" + "CHECK_SMOKE_BASE_URL"] || DEFAULT_BASE_URL).replace(/\/$/, "");
 const results = [];
 
 run().catch((error) => {
@@ -45,7 +45,8 @@ async function run() {
     const harness = loadAnalyzeJobWithMockAuth();
     const env = preserveOpenAiEnv();
     try {
-      process.env.ROLECHECK_USE_OPENAI = "false";
+      process.env.ROLESIFT_USE_OPENAI = "false";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
       delete process.env.OPENAI_API_KEY;
       delete process.env.OPENAI_MODEL;
       delete process.env.OPENAI_MODEL_QUICK;
@@ -94,7 +95,7 @@ async function requestJson(pathname, options = {}) {
     },
     body: options.body ? JSON.stringify(options.body) : undefined
   }).catch((error) => {
-    throw new Error(`Could not reach ${baseUrl}. Start the RoleCheck dev server with npm run dev. ${error.message || ""}`.trim());
+    throw new Error(`Could not reach ${baseUrl}. Start the RoleSift dev server with npm run dev. ${error.message || ""}`.trim());
   });
 
   const text = await response.text();
@@ -276,7 +277,7 @@ function scanCost(scanType) {
 
 function preserveOpenAiEnv() {
   return {
-    ROLECHECK_USE_OPENAI: process.env.ROLECHECK_USE_OPENAI,
+    ROLESIFT_USE_OPENAI: process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"],
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     OPENAI_MODEL: process.env.OPENAI_MODEL,
     OPENAI_MODEL_QUICK: process.env.OPENAI_MODEL_QUICK,

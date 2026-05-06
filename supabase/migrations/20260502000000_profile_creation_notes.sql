@@ -1,4 +1,4 @@
--- RoleCheck profile creation notes for the MVP.
+-- RoleSift profile creation notes for the MVP.
 --
 -- Supabase hosted projects may reject attempts to create triggers on auth.users
 -- with "must be owner of relation users". Do not create an auth.users trigger

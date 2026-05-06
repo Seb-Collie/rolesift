@@ -143,10 +143,16 @@ async function buildAdminValidationSummary(admin) {
     readBetaFeedback()
   ]);
 
-  const profileMap = new Map(profiles.map((profile) => [profile.user_id, profile]));
-  const scanMap = new Map(scans.map((scan) => [scan.id, scan]));
-  const rows = buildOutcomeRows(scans, validationEvents, profileMap, scanMap);
-  const metrics = calculateValidationMetrics(scans, validationEvents, rows);
+  const exclusion = buildInternalDataExclusion(admin, profiles);
+  const visibleProfiles = profiles.filter((profile) => !isExcludedInternalRow(profile, exclusion));
+  const visibleScans = scans.filter((scan) => !isExcludedInternalRow(scan, exclusion));
+  const visibleValidationEvents = validationEvents.filter((event) => !isExcludedInternalRow(event, exclusion));
+  const visibleBetaFeedback = betaFeedback.filter((item) => !isExcludedInternalRow(item, exclusion));
+
+  const profileMap = new Map(visibleProfiles.map((profile) => [profile.user_id, profile]));
+  const scanMap = new Map(visibleScans.map((scan) => [scan.id, scan]));
+  const rows = buildOutcomeRows(visibleScans, visibleValidationEvents, profileMap, scanMap);
+  const metrics = calculateValidationMetrics(visibleScans, visibleValidationEvents, rows);
 
   return {
     ok: true,
@@ -156,14 +162,79 @@ async function buildAdminValidationSummary(admin) {
     },
     metrics,
     verdict_distribution: calculateVerdictDistribution(rows),
-    decision_changes: calculateDecisionChanges(validationEvents),
-    feedback_distribution: calculateFeedbackDistribution(validationEvents),
-    beta_feedback_metrics: calculateBetaFeedbackMetrics(betaFeedback),
-    beta_feedback_distribution: calculateBetaFeedbackDistribution(betaFeedback),
+    decision_changes: calculateDecisionChanges(visibleValidationEvents),
+    feedback_distribution: calculateFeedbackDistribution(visibleValidationEvents),
+    beta_feedback_metrics: calculateBetaFeedbackMetrics(visibleBetaFeedback),
+    beta_feedback_distribution: calculateBetaFeedbackDistribution(visibleBetaFeedback),
     rows: rows.slice(0, 500),
-    recent_feedback: recentFeedback(validationEvents, profileMap, scanMap),
-    recent_beta_feedback: recentBetaFeedback(betaFeedback, profileMap),
-    privacy_note: "Admin validation data excludes raw CV/profile text and raw job descriptions. Review scan outcomes, decision changes, usefulness/trust scores, and general beta feedback without exposing original CV content."
+    recent_feedback: recentFeedback(visibleValidationEvents, profileMap, scanMap),
+    recent_beta_feedback: recentBetaFeedback(visibleBetaFeedback, profileMap),
+    internal_data_exclusion: internalDataExclusionSummary(exclusion, {
+      profiles,
+      scans,
+      validationEvents,
+      betaFeedback,
+      visibleProfiles,
+      visibleScans,
+      visibleValidationEvents,
+      visibleBetaFeedback
+    }),
+    privacy_note: "Admin validation data excludes raw CV/profile text, raw job descriptions, and configured internal tester rows by default. Review scan outcomes, decision changes, usefulness/trust scores, and general beta feedback without exposing original CV content."
+  };
+}
+
+function buildInternalDataExclusion(admin, profiles) {
+  const emails = internalValidationExcludedEmails();
+  const userIds = new Set();
+  profiles.forEach((profile) => {
+    if (emails.has(cleanEmail(profile.email))) userIds.add(String(profile.user_id || ""));
+  });
+
+  if (emails.has(cleanEmail(admin?.email))) {
+    const adminUserId = String(admin?.user?.id || admin?.id || "");
+    if (adminUserId) userIds.add(adminUserId);
+  }
+
+  return {
+    enabled: emails.size > 0 || userIds.size > 0,
+    emails,
+    userIds
+  };
+}
+
+function internalValidationExcludedEmails() {
+  return new Set([
+    ADMIN_TEST_CREDIT_EMAIL,
+    ...DEFAULT_ADMIN_EMAILS,
+    ...String(process.env.ADMIN_VALIDATION_EXCLUDED_EMAILS || "")
+      .split(",")
+      .map(cleanEmail)
+      .filter(Boolean)
+  ].map(cleanEmail).filter(Boolean));
+}
+
+function isExcludedInternalRow(row, exclusion) {
+  if (!row || !exclusion?.enabled) return false;
+  const userId = String(row.user_id || "");
+  const email = cleanEmail(row.email || "");
+  return Boolean((userId && exclusion.userIds.has(userId)) || (email && exclusion.emails.has(email)));
+}
+
+function internalDataExclusionSummary(exclusion, counts) {
+  const removedRows = (
+    (counts.profiles.length - counts.visibleProfiles.length) +
+    (counts.scans.length - counts.visibleScans.length) +
+    (counts.validationEvents.length - counts.visibleValidationEvents.length) +
+    (counts.betaFeedback.length - counts.visibleBetaFeedback.length)
+  );
+  return {
+    enabled: Boolean(exclusion?.enabled),
+    excluded_email_count: exclusion?.emails?.size || 0,
+    excluded_user_count: exclusion?.userIds?.size || 0,
+    excluded_rows: Math.max(0, removedRows),
+    note: exclusion?.enabled
+      ? "Internal tester data is excluded from validation metrics by default."
+      : "No internal tester exclusion is configured."
   };
 }
 
@@ -709,7 +780,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

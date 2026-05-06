@@ -63,9 +63,9 @@ async function handleStripeEvent(event) {
 
 async function handleCheckoutSessionCompleted(session) {
   const userId = cleanUserId(session.metadata?.supabase_user_id || session.client_reference_id);
-  const plan = normalizePlan(session.metadata?.rolecheck_plan);
+  const plan = normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
   if (!userId || !plan || !session.subscription) {
-    console.warn("Checkout session missing RoleCheck user, plan, or subscription metadata; skipped database update.");
+    console.warn("Checkout session missing RoleSift user, plan, or subscription metadata; skipped database update.");
     return;
   }
 
@@ -75,9 +75,9 @@ async function handleCheckoutSessionCompleted(session) {
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = normalizePlan(subscription.metadata?.rolecheck_plan);
+  const plan = normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
   if (!userId || !plan) {
-    console.warn("Subscription event missing RoleCheck user or plan metadata; skipped database update.");
+    console.warn("Subscription event missing RoleSift user or plan metadata; skipped database update.");
     return;
   }
   await upsertSubscriptionForUser(userId, plan, subscription);
@@ -101,7 +101,7 @@ async function upsertSubscriptionForUser(userId, plan, subscription) {
   });
 
   await upsertProfilePlan(userId, ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? plan : "free");
-  console.log(`RoleCheck subscription synced for plan ${plan} with status ${status || "unknown"}.`);
+  console.log(`RoleSift subscription synced for plan ${plan} with status ${status || "unknown"}.`);
 }
 
 async function upsertProfilePlan(userId, plan) {

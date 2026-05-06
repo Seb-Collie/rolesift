@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleCheck beta feedback form for approved testers.">
-    <title>RoleCheck Beta Feedback</title>
+    <meta name="description" content="RoleSift beta feedback form for approved testers.">
+    <title>RoleSift Beta Feedback</title>
     <link rel="stylesheet" href="site.css">
   </head>
   <body class="dashboard-page" data-auth-required data-login-path="login.html">
     <header class="top-nav">
-      <a class="brand" href="index.html" aria-label="RoleCheck home">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
         <span class="brand-mark">R</span>
-        <span><strong>RoleCheck Feedback</strong><small>Private beta</small></span>
+        <span><strong>RoleSift Feedback</strong><small>Private beta</small></span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
     </header>
@@ -20,8 +20,8 @@
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Beta feedback</span>
-          <h1>Help improve RoleCheck.</h1>
-          <p>Share what worked, what felt wrong, and whether RoleCheck changed how you approach applications. Takes around 2 minutes.</p>
+          <h1>Help improve RoleSift.</h1>
+          <p>Share what worked, what felt wrong, and whether RoleSift changed how you approach applications. Takes around 2 minutes.</p>
         </div>
         <a class="button secondary light" href="dashboard.html">Back to dashboard</a>
       </section>
@@ -29,7 +29,7 @@
       <section class="dashboard-card wide">
         <p class="dashboard-note">Please do not include sensitive personal information, full CV text, or private job application details in this feedback form.</p>
         <form id="betaFeedbackForm" class="plan-editor feedback-form">
-          <label>Overall, how useful was RoleCheck?
+          <label>Overall, how useful was RoleSift?
             <input name="overall_usefulness" type="number" min="1" max="10" required placeholder="1-10">
           </label>
           <label>How much did you trust the scan results?
@@ -38,7 +38,7 @@
           <label>How likely are you to use it again during application season?
             <input name="likelihood_to_use_again" type="number" min="1" max="10" required placeholder="1-10">
           </label>
-          <label>Did RoleCheck change how you would approach a job application?
+          <label>Did RoleSift change how you would approach a job application?
             <select name="changed_application_decision" required>
               <option value="">Choose one</option>
               <option value="changed_decision">Yes, it changed my decision</option>
@@ -100,11 +100,11 @@
 
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
-          if (!window.RoleCheckAuth) {
+          if (!window.RoleSiftAuth) {
             setStatus("Log in before submitting feedback.", true);
             return;
           }
-          const token = await window.RoleCheckAuth.getAccessToken();
+          const token = await window.RoleSiftAuth.getAccessToken();
           if (!token) {
             setStatus("Log in before submitting feedback.", true);
             return;
@@ -164,7 +164,7 @@
         }
 
         function dispatchFeedbackEvent(name, detail) {
-          window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+          window.dispatchEvent(new CustomEvent("rolesift:analytics", {
             detail: {
               event: name,
               ...detail

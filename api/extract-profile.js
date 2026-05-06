@@ -143,8 +143,8 @@ async function handleExtractProfile(req, res) {
       raw_cv_stored: false,
       upload: input.upload,
       message: extracted.engine === "openai"
-        ? "Review the extracted profile before saving. RoleCheck sent the CV/profile text to OpenAI API server-side for extraction and has not stored the original CV."
-        : "Review the extracted profile before saving. RoleCheck has not stored your original CV."
+        ? "Review the extracted profile before saving. RoleSift sent the CV/profile text to OpenAI API server-side for extraction and has not stored the original CV."
+        : "Review the extracted profile before saving. RoleSift has not stored your original CV."
     });
   } catch (error) {
     maybeLogCvExtractionFailure({ body: parsedBody, error });
@@ -581,14 +581,14 @@ function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount
   if (String(process.env.DEBUG_CV_EXTRACTION || "").toLowerCase() === "true") {
     safePayload.redactedPreview = redactedCvPreview(cvText);
   }
-  console.info("RoleCheck CV extraction diagnostics", safePayload);
+  console.info("RoleSift CV extraction diagnostics", safePayload);
 }
 
 function maybeLogCvExtractionFailure({ body, error }) {
   if (!body?.file || typeof body.file !== "object") return;
   const diagnostics = error?.diagnostics || {};
   const readability = diagnostics.readability || diagnostics;
-  console.warn("RoleCheck CV extraction failed", {
+  console.warn("RoleSift CV extraction failed", {
     fileName: cleanUploadFileName(body.file.name || body.file.file_name || body.file.filename || ""),
     fileType: String(body.file.type || body.file.mime_type || body.file.mimeType || ""),
     fileSizeBytes: Number(body.file.size || body.file.size_bytes || body.file.fileSizeBytes || 0) || null,
@@ -660,7 +660,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

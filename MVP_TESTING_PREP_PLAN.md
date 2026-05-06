@@ -1,4 +1,4 @@
-# RoleCheck Pre-Testing Preparation Plan
+# RoleSift Pre-Testing Preparation Plan
 
 This plan covers what needs to be completed before the first university/course-based MVP test.
 
@@ -6,7 +6,7 @@ The intended testing stage is:
 
 - Speak to a university course leader first.
 - Recruit a small group of student testers.
-- Share RoleCheck with around 20-30 students.
+- Share RoleSift with around 20-30 students.
 - Measure whether students change their application decision after using the scanner.
 
 The goal is not to prove the business is already right. The goal is to learn whether the core product promise is strong enough:
@@ -19,7 +19,7 @@ Before speaking to anyone, write down the exact validation question.
 
 Primary question:
 
-- Do students change their application decision after using RoleCheck?
+- Do students change their application decision after using RoleSift?
 
 Secondary questions:
 
@@ -128,7 +128,7 @@ Vercel environment variables to verify by name only:
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`
-- `ROLECHECK_USE_OPENAI`
+- `ROLESIFT_USE_OPENAI`
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL`
 - `STRIPE_SECRET_KEY`
@@ -168,7 +168,7 @@ The tester flow should take less than 10 minutes for the first useful result.
 
 Recommended first-use flow:
 
-1. Open RoleCheck.
+1. Open RoleSift.
 2. Create account or log in.
 3. Read short beta/privacy warning.
 4. Paste a job description.
@@ -233,7 +233,7 @@ Important IP/ownership caution:
 
 - University IP policies differ.
 - Check your university's student IP policy before formally involving staff, university branding, course resources, or university-funded support.
-- Avoid implying the university owns, endorses, or sponsors RoleCheck unless that is formally agreed.
+- Avoid implying the university owns, endorses, or sponsors RoleSift unless that is formally agreed.
 
 ## 9. Course Leader Message Draft
 
@@ -241,9 +241,9 @@ Subject: Quick feedback request for student job-application tool
 
 Hi [Name],
 
-I am building a small private beta of RoleCheck, a student-focused job-fit scanner for graduate jobs and internships.
+I am building a small private beta of RoleSift, a student-focused job-fit scanner for graduate jobs and internships.
 
-The idea is simple: students often spend 30-90 minutes applying to roles that may not be worth their time. RoleCheck scans a job description against a student's profile and gives a High Potential / Needs Review / Low Potential verdict, with reasons and the biggest blocker.
+The idea is simple: students often spend 30-90 minutes applying to roles that may not be worth their time. RoleSift scans a job description against a student's profile and gives a High Potential / Needs Review / Low Potential verdict, with reasons and the biggest blocker.
 
 I would like to test whether students actually find this useful before building further. The key question is whether the result changes or clarifies their application decision.
 
@@ -260,7 +260,7 @@ Subject: Test a student job-scan tool?
 
 Hi,
 
-I am testing RoleCheck, a student-focused tool that helps you decide whether a grad job, internship, or entry-level role is worth applying to before you spend 45 minutes on it.
+I am testing RoleSift, a student-focused tool that helps you decide whether a grad job, internship, or entry-level role is worth applying to before you spend 45 minutes on it.
 
 You paste a job description, optionally add a redacted CV/profile summary, and get a High Potential / Needs Review / Low Potential verdict with reasons.
 
@@ -270,7 +270,7 @@ Please do not paste sensitive information such as national insurance numbers, pa
 
 If you are interested, here is the link:
 
-[RoleCheck private beta link]
+[RoleSift private beta link]
 
 Thanks,
 [Your Name]
@@ -284,7 +284,7 @@ Suggested external feedback form:
 1. What year/course are you in?
 2. What kind of role did you scan?
 3. Before seeing the result, would you have applied?
-4. What verdict did RoleCheck give?
+4. What verdict did RoleSift give?
 5. After seeing the result, what will you do?
 6. Did the result change or clarify your decision?
 7. How useful was it? 1-10

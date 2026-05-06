@@ -3,7 +3,7 @@
   async function analyzeJob(job, profile, scanType, accessToken = "") {
     const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
     if (!backendUrl) {
-      return root.RoleCheckShared.createMockAnalysis(job, profile, scanType);
+      return root.RoleSiftShared.createMockAnalysis(job, profile, scanType);
     }
 
     const payload = buildAnalysisPayload(job, profile, scanType);
@@ -28,11 +28,18 @@
     const result = data.result || data;
     if (data.usage && result && typeof result === "object") result.serverUsage = data.usage;
     if (result && typeof result === "object") {
-      result.roleCheckMeta = {
+      const legacyMeta = result["role" + "CheckMeta"];
+      result.roleSiftMeta = {
+        ...(legacyMeta && typeof legacyMeta === "object" ? legacyMeta : {}),
+        ...(result.roleSiftMeta && typeof result.roleSiftMeta === "object" ? result.roleSiftMeta : {}),
         cached: Boolean(data.cached),
         creditsCharged: Number(data.credits_charged ?? 0),
         cacheStored: data.cache_stored !== false,
-        scanResultId: data.scan_result_id || ""
+        scanResultId: data.scan_result_id || "",
+        upgradeApplied: Boolean(data.upgrade?.applied),
+        upgradeFromScanType: data.upgrade?.from_scan_type || "",
+        upgradeCreditDiscount: Number(data.upgrade?.credit_discount ?? 0),
+        nominalCredits: Number(data.upgrade?.target_tier_cost ?? result.roleSiftMeta?.nominalCredits ?? legacyMeta?.nominalCredits ?? 0)
       };
     }
     return result;
@@ -98,7 +105,7 @@
         }
       });
     } catch (error) {
-      throw apiClientError("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleCheck dev server.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+      throw apiClientError("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleSift dev server.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
     }
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -110,15 +117,15 @@
   }
 
   function apiClientError(message, statusCode, code, details = {}) {
-    const error = new Error(message || "RoleCheck API request failed.");
+    const error = new Error(message || "RoleSift API request failed.");
     error.statusCode = statusCode;
-    error.code = code || "ROLECHECK_API_ERROR";
+    error.code = code || "ROLESIFT_API_ERROR";
     error.details = details;
     return error;
   }
 
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {
-    const jobDescription = root.RoleCheckShared.cleanText(job.description || job.rawText || [
+    const jobDescription = root.RoleSiftShared.cleanText(job.description || job.rawText || [
       job.title,
       job.company,
       job.location,
@@ -137,25 +144,25 @@
       job_fit_profile: jobFitProfile,
       scan_type: scanType,
       jobMetadata: {
-        title: root.RoleCheckShared.cleanText(job.title || ""),
-        company: root.RoleCheckShared.cleanText(job.company || ""),
-        location: root.RoleCheckShared.cleanText(job.location || ""),
-        salaryRange: root.RoleCheckShared.cleanText(job.salaryRange || ""),
-        contractType: root.RoleCheckShared.cleanText(job.contractType || ""),
-        remoteSignal: root.RoleCheckShared.cleanText(job.remoteSignal || ""),
-        sourceUrl: root.RoleCheckShared.cleanText(job.sourceUrl || job.applicationUrl || "")
+        title: root.RoleSiftShared.cleanText(job.title || ""),
+        company: root.RoleSiftShared.cleanText(job.company || ""),
+        location: root.RoleSiftShared.cleanText(job.location || ""),
+        salaryRange: root.RoleSiftShared.cleanText(job.salaryRange || ""),
+        contractType: root.RoleSiftShared.cleanText(job.contractType || ""),
+        remoteSignal: root.RoleSiftShared.cleanText(job.remoteSignal || ""),
+        sourceUrl: root.RoleSiftShared.cleanText(job.sourceUrl || job.applicationUrl || "")
       },
       preferences: {
-        targetSalary: root.RoleCheckShared.cleanText(profile.targetSalary || ""),
-        salaryCurrency: root.RoleCheckShared.cleanText(profile.salaryCurrency || "GBP"),
-        location: root.RoleCheckShared.cleanText(profile.location || ""),
+        targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
+        salaryCurrency: root.RoleSiftShared.cleanText(profile.salaryCurrency || "GBP"),
+        location: root.RoleSiftShared.cleanText(profile.location || ""),
         maxCommuteMinutes: Number(profile.maxCommuteMinutes || 0),
-        remotePreference: root.RoleCheckShared.cleanText(profile.remotePreference || ""),
-        preferredContractType: root.RoleCheckShared.cleanText(profile.preferredContractType || ""),
-        currentSeniority: root.RoleCheckShared.cleanText(profile.currentSeniority || ""),
-        skills: Array.isArray(profile.skills) ? profile.skills.map(root.RoleCheckShared.cleanText).filter(Boolean) : [],
-        dealbreakers: Array.isArray(profile.dealbreakers) ? profile.dealbreakers.map(root.RoleCheckShared.cleanText).filter(Boolean) : [],
-        careerGoals: root.RoleCheckShared.cleanText(profile.careerGoals || "")
+        remotePreference: root.RoleSiftShared.cleanText(profile.remotePreference || ""),
+        preferredContractType: root.RoleSiftShared.cleanText(profile.preferredContractType || ""),
+        currentSeniority: root.RoleSiftShared.cleanText(profile.currentSeniority || ""),
+        skills: Array.isArray(profile.skills) ? profile.skills.map(root.RoleSiftShared.cleanText).filter(Boolean) : [],
+        dealbreakers: Array.isArray(profile.dealbreakers) ? profile.dealbreakers.map(root.RoleSiftShared.cleanText).filter(Boolean) : [],
+        careerGoals: root.RoleSiftShared.cleanText(profile.careerGoals || "")
       }
     };
   }
@@ -190,15 +197,15 @@
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";
     if (category === "payload_too_large") return "This job page is too long to analyse. Try Quick Check or paste the job description manually.";
     if (category === "rate_limit") return "AI analysis is temporarily busy. Try again shortly.";
-    if (category === "authentication/config") return "RoleCheck analysis is temporarily unavailable. Please try again later.";
-    if (category === "model_unavailable") return "RoleCheck analysis is temporarily unavailable. Please try again later.";
+    if (category === "authentication/config") return "RoleSift analysis is temporarily unavailable. Please try again later.";
+    if (category === "model_unavailable") return "RoleSift analysis is temporarily unavailable. Please try again later.";
     if (category === "timeout") return "The scan took too long. Try a shorter job description or CV.";
     if (category === "safety_rejection") return "We could not analyse this job page safely. Try selected text from the job advert instead.";
     if (category === "invalid_request") return "We could not analyse this job page. Try refreshing or using Quick Check.";
     if (String(data?.error || "").startsWith("OPENAI_")) return data.message || "AI analysis failed. Try again shortly.";
-    if (status === 401) return "Log in to RoleCheck before running backend scans.";
+    if (status === 401) return "Log in to RoleSift before running backend scans.";
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }
 
-  root.RoleCheckApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback };
+  root.RoleSiftApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback };
 })();

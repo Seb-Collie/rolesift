@@ -1,6 +1,8 @@
 (function () {
-  const SESSION_KEY = "rolecheck_supabase_session";
-  const PROFILE_STATUS_KEY = "rolecheck_profile_status";
+  const SESSION_KEY = "rolesift_supabase_session";
+  const PROFILE_STATUS_KEY = "rolesift_profile_status";
+  const LEGACY_SESSION_KEY = "role" + "check_supabase_session";
+  const LEGACY_PROFILE_STATUS_KEY = "role" + "check_profile_status";
   let configPromise = null;
 
   function normalizeBaseUrl() {
@@ -242,11 +244,19 @@
       user: data.user || null
     };
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.removeItem(LEGACY_SESSION_KEY);
   }
 
   function getSession() {
     try {
-      return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      const current = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      if (current) return current;
+      const legacy = JSON.parse(localStorage.getItem(LEGACY_SESSION_KEY) || "null");
+      if (legacy) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(legacy));
+        localStorage.removeItem(LEGACY_SESSION_KEY);
+      }
+      return legacy;
     } catch {
       return null;
     }
@@ -255,6 +265,8 @@
   function clearSession() {
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(PROFILE_STATUS_KEY);
+    localStorage.removeItem(LEGACY_SESSION_KEY);
+    localStorage.removeItem(LEGACY_PROFILE_STATUS_KEY);
   }
 
   function authServerUnavailableMessage() {
@@ -262,7 +274,7 @@
     if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
       return "Could not reach the local auth server. Restart node server.js and open the site from http://127.0.0.1:4173.";
     }
-    return "Could not reach the RoleCheck auth server. Check the deployment API routes and APP_BASE_URL configuration.";
+    return "Could not reach the RoleSift auth server. Check the deployment API routes and APP_BASE_URL configuration.";
   }
 
   async function requireAuth(redirectTo = "login.html") {
@@ -290,7 +302,7 @@
 
   function throwAuthError(data, statusCode) {
     if (statusCode === 404 && !data.error && !data.error_description && !data.msg && !data.message) {
-      throw new Error("RoleCheck auth route was not found. Restart the app with `npm run dev` or `node server.js`; the Python/static server cannot handle /api/auth/signup.");
+      throw new Error("RoleSift auth route was not found. Restart the app with `npm run dev` or `node server.js`; the Python/static server cannot handle /api/auth/signup.");
     }
     const raw = data.error || data.error_description || data.msg || data.message || "Supabase request failed.";
     const lower = String(raw).toLowerCase();
@@ -324,7 +336,7 @@
       message.includes("permission denied");
   }
 
-  window.RoleCheckAuth = {
+  window.RoleSiftAuth = {
     getConfig,
     signUp,
     signIn,

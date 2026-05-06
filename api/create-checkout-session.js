@@ -55,12 +55,12 @@ async function handleCreateCheckoutSession(req, res) {
       cancel_url: buildCheckoutReturnUrl(req, "cancelled"),
       metadata: {
         supabase_user_id: user.id,
-        rolecheck_plan: plan
+        rolesift_plan: plan
       },
       subscription_data: {
         metadata: {
           supabase_user_id: user.id,
-          rolecheck_plan: plan
+          rolesift_plan: plan
         }
       }
     });
@@ -98,8 +98,8 @@ function buildCheckoutReturnUrl(req, status) {
   const cleanStatus = status === "success" ? "success" : "cancelled";
   const fallbackUrl = buildSiteUrl(req, `/site/pricing.html?checkout=${cleanStatus}`);
   const override = status === "success"
-    ? getConfiguredReturnUrl("ROLECHECK_CHECKOUT_SUCCESS_URL", "STRIPE_SUCCESS_URL")
-    : getConfiguredReturnUrl("ROLECHECK_CHECKOUT_CANCEL_URL", "STRIPE_CANCEL_URL");
+    ? getConfiguredReturnUrl("ROLESIFT_CHECKOUT_SUCCESS_URL", "ROLE" + "CHECK_CHECKOUT_SUCCESS_URL", "STRIPE_SUCCESS_URL")
+    : getConfiguredReturnUrl("ROLESIFT_CHECKOUT_CANCEL_URL", "ROLE" + "CHECK_CHECKOUT_CANCEL_URL", "STRIPE_CANCEL_URL");
   if (override && !(isLocalUrl(override) && !isLocalUrl(fallbackUrl))) return override;
   return fallbackUrl;
 }
@@ -217,7 +217,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

@@ -1,13 +1,13 @@
 (function () {
   function extractLinkedInJob() {
-    if (window.RoleCheckPreview && typeof window.RoleCheckPreview.getCurrentJob === "function") {
-      return window.RoleCheckShared.makeExtractedJob({
-        ...window.RoleCheckPreview.getCurrentJob(),
+    if (window.RoleSiftPreview && typeof window.RoleSiftPreview.getCurrentJob === "function") {
+      return window.RoleSiftShared.makeExtractedJob({
+        ...window.RoleSiftPreview.getCurrentJob(),
         extractorId: "preview-linkedin"
       });
     }
 
-    const text = window.RoleCheckShared.getVisibleText(document.body);
+    const text = window.RoleSiftShared.getVisibleText(document.body);
     if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job/i.test(text)) {
       return null;
     }
@@ -40,15 +40,15 @@
         "#job-details"
       ]) || text;
 
-    const salaryRange = window.RoleCheckShared.extractSalary(text);
+    const salaryRange = window.RoleSiftShared.extractSalary(text);
 
-    return window.RoleCheckShared.makeExtractedJob({
+    return window.RoleSiftShared.makeExtractedJob({
       title,
       company,
       location: locationText,
       salaryRange,
-      contractType: window.RoleCheckShared.inferContractType(text),
-      remoteSignal: window.RoleCheckShared.inferRemoteSignal(text),
+      contractType: window.RoleSiftShared.inferContractType(text),
+      remoteSignal: window.RoleSiftShared.inferRemoteSignal(text),
       description,
       rawText: text,
       postingAge: parsePostingAge(text),
@@ -61,25 +61,25 @@
   function readFirstText(selectors) {
     for (const selector of selectors) {
       const node = document.querySelector(selector);
-      const text = node ? window.RoleCheckShared.cleanText(node.innerText || node.textContent || "") : "";
+      const text = node ? window.RoleSiftShared.cleanText(node.innerText || node.textContent || "") : "";
       if (text) return text;
     }
     return "";
   }
 
   function parseLine(text, index) {
-    return window.RoleCheckShared.cleanText(String(text || "").split("\n")[index] || "");
+    return window.RoleSiftShared.cleanText(String(text || "").split("\n")[index] || "");
   }
 
   function parseCompany(text) {
-    const lines = String(text || "").split("\n").map(window.RoleCheckShared.cleanText).filter(Boolean);
+    const lines = String(text || "").split("\n").map(window.RoleSiftShared.cleanText).filter(Boolean);
     const titleIndex = lines.findIndex((line) => /engineer|manager|designer|developer|analyst|consultant|director|lead/i.test(line));
     return lines[titleIndex + 1] || "";
   }
 
   function parseLocation(text) {
     const match = String(text || "").match(/([A-Z][A-Za-z .'-]+,\s*(?:UK|United Kingdom|US|USA|Remote|Hybrid)[^\n]*)/);
-    return match ? window.RoleCheckShared.cleanText(match[1]) : "";
+    return match ? window.RoleSiftShared.cleanText(match[1]) : "";
   }
 
   function parsePostingAge(text) {
@@ -87,6 +87,6 @@
     return match ? match[1] : "";
   }
 
-  window.RoleCheckExtractors = window.RoleCheckExtractors || {};
-  window.RoleCheckExtractors.extractLinkedInJob = extractLinkedInJob;
+  window.RoleSiftExtractors = window.RoleSiftExtractors || {};
+  window.RoleSiftExtractors.extractLinkedInJob = extractLinkedInJob;
 })();

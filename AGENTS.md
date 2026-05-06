@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-RoleCheck is a student-focused job-fit scanner with a static web app, Chrome extension, Node/Vercel-style API routes, Supabase auth/data storage, server-side OpenAI analysis, credit-based scan tiers, and CV/profile setup with AI extraction.
+RoleSift is a student-focused job-fit scanner with a static web app, Chrome extension, Node/Vercel-style API routes, Supabase auth/data storage, server-side OpenAI analysis, credit-based scan tiers, and CV/profile setup with AI extraction.
 
 Important areas:
 - `api/`: backend routes, OpenAI calls, Supabase access, credits, privacy controls.
@@ -17,7 +17,7 @@ Important areas:
 - Quick Check is fast triage: verdict, key signals, blocker, next action.
 - Profile Match is profile-aware comparison: saved profile versus job.
 - Application Strategy is deeper strategy for serious roles.
-- Do not turn RoleCheck into a generic CV matcher, cover-letter generator, auto-apply tool, full job tracker, or generic career coach.
+- Do not turn RoleSift into a generic CV matcher, cover-letter generator, auto-apply tool, full job tracker, or generic career coach.
 - Keep outputs decision-support oriented: High Potential, Needs Review, Low Potential.
 
 ## Critical Privacy And Security Rules
@@ -82,7 +82,7 @@ Failed scans should not consume credits. Do not change costs unless explicitly r
 
 - `npm run check`: syntax/type-style check via `node --check`.
 - `npm run build:vercel`: build static files into `public/`.
-- `npm run build:extension:private`: build private-test extension into `dist/rolecheck-private-test`.
+- `npm run build:extension:private`: build private-test extension into `dist/rolesift-private-test`.
 - `npm run smoke`: API smoke tests, expects local server on `127.0.0.1:4173`.
 - `npm run dev`: run local Node server.
 - `npm run preview`: run local Node server.

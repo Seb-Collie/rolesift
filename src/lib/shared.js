@@ -7,6 +7,7 @@
     sprint: 100
   };
 
+  // TODO(brand-rename): replace this legacy Vercel preview URL after the RoleSift production domain is configured.
   const PRODUCTION_APP_URL = "https://rolecheck-five.vercel.app";
   const LOCAL_DEV_APP_URL = "http://127.0.0.1:4173";
 
@@ -1168,7 +1169,7 @@
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
   }
 
-  root.RoleCheckShared = {
+  root.RoleSiftShared = {
     PLAN_LIMITS,
     SCAN_COSTS,
     RESCAN_COST,

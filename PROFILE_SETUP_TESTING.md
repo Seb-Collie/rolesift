@@ -1,4 +1,4 @@
-# RoleCheck Profile Setup Upload Testing
+# RoleSift Profile Setup Upload Testing
 
 This checklist covers the private MVP profile setup flow. It is an engineering/testing note, not final legal advice.
 
@@ -13,11 +13,11 @@ This checklist covers the private MVP profile setup flow. It is an engineering/t
 
 File parsing happens server-side in `/api/profile/extract` (`/api/extract-profile` remains as a legacy alias). The raw file/text is held only for the request, converted into text for extraction, and is not saved to the user profile. The saved record is the reviewed structured `job_fit_profile` only via `/api/profile/save`.
 
-PDF uploads are best-effort. They are extracted server-side with a parser ladder in the Node API: `pdf-parse` modes first, direct `pdfjs-dist` positioned-text fallback for some designed/FlowCV-style PDFs, then the older lightweight PDF stream parser only as a final fallback. RoleCheck records parser attempts as safe metadata, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed` using a multi-signal quality score. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and should show an inline paste-CV-text fallback panel on the same setup screen.
+PDF uploads are best-effort. They are extracted server-side with a parser ladder in the Node API: `pdf-parse` modes first, direct `pdfjs-dist` positioned-text fallback for some designed/FlowCV-style PDFs, then the older lightweight PDF stream parser only as a final fallback. RoleSift records parser attempts as safe metadata, chooses the best readable output, then classifies the text as `good`, `partial`, or `failed` using a multi-signal quality score. `partial` extractions may continue with a visible review warning; `failed` extractions stop before AI extraction and should show an inline paste-CV-text fallback panel on the same setup screen.
 
 TXT files usually extract more reliably than designed PDFs. If a PDF fails as fragmented, corrupted, scanned, image-only, or unreadable, the user should paste the CV text into the fallback panel and run the same backend extraction flow from pasted text.
 
-Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. In that mode `/api/profile/extract` sends CV/profile text to OpenAI API server-side after clear processing consent and returns only a structured `JobFitProfile`. If profile AI config is missing, the route can fall back to local extraction and returns `extraction_engine: "local"`. See `PROFILE_EXTRACTION_ARCHITECTURE.md`.
+Model-backed extraction is enabled when `ROLESIFT_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and `OPENAI_PROFILE_MODEL` or `OPENAI_MODEL` are configured. In that mode `/api/profile/extract` sends CV/profile text to OpenAI API server-side after clear processing consent and returns only a structured `JobFitProfile`. If profile AI config is missing, the route can fall back to local extraction and returns `extraction_engine: "local"`. See `PROFILE_EXTRACTION_ARCHITECTURE.md`.
 
 ## Consent Requirements
 
@@ -28,7 +28,7 @@ Model-backed extraction is enabled when `ROLECHECK_USE_OPENAI_PROFILE=true`, `OP
 
 ## What Is Extracted
 
-RoleCheck extracts only CV-factual job-fit fields in the CV review step, such as:
+RoleSift extracts only CV-factual job-fit fields in the CV review step, such as:
 
 - education level and degree subject;
 - graduation year and education summary;
@@ -92,8 +92,8 @@ The MVP flow should not store:
 - Partial source text should make AI extraction more conservative and should add warnings rather than confident unsupported fields.
 - Skills and tools should be meaningful values, not single-letter junk such as only `r`.
 - Experience, project, commercial, and leadership fields should contain short evidence lines where the CV includes them.
-- If RoleCheck extracts limited but usable PDF text, the review screen should warn the user and suggest reviewing carefully or pasting CV text manually.
-- If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleCheck should stop before AI extraction and show the inline paste fallback panel with the title “This PDF could not be read clearly”, a large textarea, “Extract from pasted text”, and “Choose another file”. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
+- If RoleSift extracts limited but usable PDF text, the review screen should warn the user and suggest reviewing carefully or pasting CV text manually.
+- If PDF text extraction is unreadable, image-only, or artifact-heavy, RoleSift should stop before AI extraction and show the inline paste fallback panel with the title “This PDF could not be read clearly”, a large textarea, “Extract from pasted text”, and “Choose another file”. It should not show a sparse profile with blank skills/tools/education as if extraction succeeded.
 - Fragmented but readable PDF text should be reconstructed where possible and classified as `partial`, not failed, when it has enough real words, healthy alphabetic/alphanumeric ratios, CV-like section hints, or meaningful CV signal terms. The review screen should open with a warning instead of forcing paste/TXT fallback.
 - `DEBUG_CV_EXTRACTION=true` may be used locally to log safe extraction metadata and a short redacted preview. Do not enable this in production.
 - Development-only diagnostics are available at `POST /api/profile/extract-diagnostics` when `NODE_ENV !== "production"` and either `ENABLE_CV_EXTRACTION_DIAGNOSTICS=true` or `DEBUG_CV_EXTRACTION=true`. The endpoint returns safe parser metadata, quality scores, and failure reasons without raw CV text. A redacted 500-character preview is included only when `DEBUG_CV_EXTRACTION=true`.

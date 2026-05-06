@@ -1,6 +1,7 @@
 (function () {
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
-  const SESSION_KEY = "rolecheck_auth_session";
+  const SESSION_KEY = "rolesift_auth_session";
+  const LEGACY_SESSION_KEY = "role" + "check_auth_session";
 
   async function signUp(backendUrl, email, password) {
     validateCredentials(email, password);
@@ -104,7 +105,7 @@
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 404 && !data.error && !data.error_description && !data.msg && !data.message) {
-        throw new Error("RoleCheck auth route was not found. Start the backend URL with `npm run dev` or `node server.js`; a static file server cannot handle /api/auth/signup.");
+        throw new Error("RoleSift auth route was not found. Start the backend URL with `npm run dev` or `node server.js`; a static file server cannot handle /api/auth/signup.");
       }
       throw new Error(mapAuthError(data.error || data.error_description || data.msg || data.message || "Supabase auth request failed."));
     }
@@ -121,15 +122,21 @@
       ...metadata
     };
     await chrome.storage.local.set({ [SESSION_KEY]: session });
+    await chrome.storage.local.remove(LEGACY_SESSION_KEY);
   }
 
   async function getSession() {
-    const data = await chrome.storage.local.get(SESSION_KEY);
-    return data[SESSION_KEY] || null;
+    const data = await chrome.storage.local.get([SESSION_KEY, LEGACY_SESSION_KEY]);
+    if (data[SESSION_KEY]) return data[SESSION_KEY];
+    if (data[LEGACY_SESSION_KEY]) {
+      await chrome.storage.local.set({ [SESSION_KEY]: data[LEGACY_SESSION_KEY] });
+      await chrome.storage.local.remove(LEGACY_SESSION_KEY);
+    }
+    return data[LEGACY_SESSION_KEY] || null;
   }
 
   async function clearSession() {
-    await chrome.storage.local.remove(SESSION_KEY);
+    await chrome.storage.local.remove([SESSION_KEY, LEGACY_SESSION_KEY]);
   }
 
   function authStateFromData(data) {
@@ -192,7 +199,7 @@
     return message || "Authentication failed.";
   }
 
-  root.RoleCheckSupabaseAuth = {
+  root.RoleSiftSupabaseAuth = {
     signUp,
     signIn,
     signOut,

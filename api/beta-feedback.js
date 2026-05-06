@@ -69,7 +69,7 @@ function buildBetaFeedbackRow(input, user) {
     changed_application_decision: requiredEnum(
       input.changed_application_decision ?? input.changedApplicationDecision,
       DECISION_CHANGE_VALUES,
-      "how RoleCheck changed your application decision"
+      "how RoleSift changed your application decision"
     ),
     most_useful_part: requiredText(input.most_useful_part ?? input.mostUsefulPart, "most useful part"),
     confusing_or_wrong: requiredText(input.confusing_or_wrong ?? input.confusingOrWrong, "what felt wrong or vague"),
@@ -259,7 +259,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

@@ -1,4 +1,4 @@
--- RoleCheck user-data schema and Row Level Security setup.
+-- RoleSift user-data schema and Row Level Security setup.
 -- Apply this in Supabase SQL Editor or with the Supabase CLI.
 -- Privacy stance: CV text and job descriptions must be encrypted by trusted
 -- server-side code before insert. This schema intentionally stores only
@@ -65,7 +65,7 @@ create table if not exists public.consent_records (
   created_at timestamptz default now()
 );
 
-comment on table public.profiles is 'Per-user RoleCheck profile metadata. Protected by RLS; users can only access their own profile row.';
+comment on table public.profiles is 'Per-user RoleSift profile metadata. Protected by RLS; users can only access their own profile row.';
 comment on table public.cvs is 'Encrypted CV records. Never store raw CV text in this table.';
 comment on column public.cvs.encrypted_cv_text is 'Encrypted CV payload only. TODO: implement server-side encryption before writing production CV data.';
 comment on table public.job_scans is 'Encrypted job scan history and model analysis output. Protected by user ownership RLS.';
@@ -74,7 +74,7 @@ comment on table public.usage_events is 'Append-style usage telemetry scoped to 
 comment on table public.subscriptions is 'User-readable subscription state. Mutations should be performed only by trusted server-side code or Stripe webhook logic.';
 comment on table public.consent_records is 'User consent audit records for privacy-sensitive processing.';
 
-create or replace function public.set_rolecheck_updated_at()
+create or replace function public.set_rolesift_updated_at()
 returns trigger
 language plpgsql
 as $$
@@ -87,17 +87,17 @@ $$;
 drop trigger if exists set_profiles_updated_at on public.profiles;
 create trigger set_profiles_updated_at
 before update on public.profiles
-for each row execute function public.set_rolecheck_updated_at();
+for each row execute function public.set_rolesift_updated_at();
 
 drop trigger if exists set_cvs_updated_at on public.cvs;
 create trigger set_cvs_updated_at
 before update on public.cvs
-for each row execute function public.set_rolecheck_updated_at();
+for each row execute function public.set_rolesift_updated_at();
 
 drop trigger if exists set_subscriptions_updated_at on public.subscriptions;
 create trigger set_subscriptions_updated_at
 before update on public.subscriptions
-for each row execute function public.set_rolecheck_updated_at();
+for each row execute function public.set_rolesift_updated_at();
 
 create index if not exists profiles_user_id_idx on public.profiles(user_id);
 create index if not exists cvs_user_id_created_at_idx on public.cvs(user_id, created_at desc);

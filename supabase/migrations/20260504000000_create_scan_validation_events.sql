@@ -1,4 +1,4 @@
--- RoleCheck MVP validation feedback.
+-- RoleSift MVP validation feedback.
 -- Stores decision-change and usefulness/trust feedback without raw job text or raw CV text.
 
 create table if not exists public.scan_validation_events (
@@ -83,7 +83,7 @@ comment on table public.scan_validation_events is
   'Per-user MVP validation feedback. Stores decisions, scores, and short comments only; no raw CV text or raw job description text.';
 
 comment on column public.scan_validation_events.decision_before is
-  'Before seeing the RoleCheck result: yes, maybe, or no.';
+  'Before seeing the RoleSift result: yes, maybe, or no.';
 
 comment on column public.scan_validation_events.decision_after is
-  'After seeing the RoleCheck result: apply, maybe, or skip.';
+  'After seeing the RoleSift result: apply, maybe, or skip.';

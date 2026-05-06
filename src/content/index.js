@@ -1,8 +1,8 @@
 (function () {
-  if (window.__ROLECHECK_LOADED__) return;
-  window.__ROLECHECK_LOADED__ = true;
+  if (window.__ROLESIFT_LOADED__) return;
+  window.__ROLESIFT_LOADED__ = true;
 
-  const Shared = window.RoleCheckShared;
+  const Shared = window.RoleSiftShared;
 
   const state = {
     overlayState: "idle",
@@ -12,7 +12,7 @@
     resultScanType: "",
     profile: { ...Shared.DEFAULT_PROFILE },
     credits: { ...Shared.DEFAULT_CREDITS },
-    panelOpen: Boolean(window.RoleCheckPreview),
+    panelOpen: Boolean(window.RoleSiftPreview),
     panelExpanded: false,
     panelPosition: null,
     activeTab: "decision",
@@ -25,16 +25,16 @@
     resultCached: false,
     cacheStored: null,
     serverUsage: null,
-    previewMode: Boolean(window.RoleCheckPreview),
+    previewMode: Boolean(window.RoleSiftPreview),
     isRescan: false,
     validation: createValidationState()
   };
 
   const host = document.createElement("div");
-  host.id = "rolecheck-host";
-  const previewFrame = window.RoleCheckPreview ? document.querySelector(".preview-browser") : null;
+  host.id = "rolesift-host";
+  const previewFrame = window.RoleSiftPreview ? document.querySelector(".preview-browser") : null;
   if (previewFrame) {
-    host.className = "rolecheck-preview-host";
+    host.className = "rolesift-preview-host";
     host.style.cssText = "all: initial; position: absolute; inset: 42px 0 0 0; z-index: 20; pointer-events: none;";
     previewFrame.appendChild(host);
   } else {
@@ -70,7 +70,7 @@
 
   function bindPageListeners() {
     document.addEventListener("selectionchange", debounce(() => {
-      if (window.RoleCheckSelection?.hasSelection()) {
+      if (window.RoleSiftSelection?.hasSelection()) {
         state.overlayState = state.currentJob ? state.overlayState : "job_detected";
         render();
       }
@@ -88,8 +88,8 @@
     }, 800));
     observer.observe(document.body, { childList: true, subtree: true });
 
-    if (window.RoleCheckPreview) {
-      window.addEventListener("rolecheck-preview-job-change", () => {
+    if (window.RoleSiftPreview) {
+      window.addEventListener("rolesift-preview-job-change", () => {
         detectJob();
         resetResult();
         resetValidation();
@@ -111,7 +111,7 @@
 
     if (message.type === "SCAN_SELECTED_TEXT") {
       await bootReady;
-      const job = window.RoleCheckSelection.extractFromText(message.text, message.sourceUrl);
+      const job = window.RoleSiftSelection.extractFromText(message.text, message.sourceUrl);
       if (job) {
         state.currentJob = job;
         resetResult();
@@ -153,14 +153,14 @@
 
   function detectJob() {
     let job = null;
-    if (window.RoleCheckExtractors?.extractLinkedInJob) {
-      job = window.RoleCheckExtractors.extractLinkedInJob();
+    if (window.RoleSiftExtractors?.extractLinkedInJob) {
+      job = window.RoleSiftExtractors.extractLinkedInJob();
     }
-    if (!job && window.RoleCheckExtractors?.extractGoogleJob) {
-      job = window.RoleCheckExtractors.extractGoogleJob();
+    if (!job && window.RoleSiftExtractors?.extractGoogleJob) {
+      job = window.RoleSiftExtractors.extractGoogleJob();
     }
-    if (!job && window.RoleCheckSelection?.hasSelection()) {
-      job = window.RoleCheckSelection.extractFromSelection();
+    if (!job && window.RoleSiftSelection?.hasSelection()) {
+      job = window.RoleSiftSelection.extractFromSelection();
     }
 
     state.currentJob = job;
@@ -210,7 +210,7 @@
     state.errorDetails = null;
     state.panelOpen = true;
     render();
-    trackRoleCheckEvent("scan_started", {
+    trackRoleSiftEvent("scan_started", {
       scanType: normalizedScanType,
       decisionBefore: state.validation.decisionBefore
     });
@@ -228,7 +228,7 @@
       state.errorDetails = response || null;
       state.error = scanErrorMessage(response);
       if (response?.credits) state.credits = response.credits;
-      trackRoleCheckEvent("scan_failed", {
+      trackRoleSiftEvent("scan_failed", {
         scanType: normalizedScanType,
         code: response?.code || "SCAN_FAILED"
       });
@@ -242,14 +242,15 @@
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
-    state.resultCached = Boolean(response.cached || response.isRescan || response.result?.roleCheckMeta?.cached);
-    state.cacheStored = response.cacheStored ?? response.result?.roleCheckMeta?.cacheStored ?? null;
+    const responseMeta = response.result?.roleSiftMeta || response.result?.["role" + "CheckMeta"] || {};
+    state.resultCached = Boolean(response.cached || response.isRescan || responseMeta.cached);
+    state.cacheStored = response.cacheStored ?? responseMeta.cacheStored ?? null;
     state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
     state.activeTab = "decision";
     const sectionPresence = scanSectionPresence(state.result);
-    trackRoleCheckEvent("scan_completed", {
+    trackRoleSiftEvent("scan_completed", {
       scanType: normalizedScanType,
       scan_mode: normalizedScanType,
       verdict: decisionVerdict(state.result),
@@ -257,12 +258,12 @@
       cached: state.resultCached,
       ...sectionPresence
     });
-    trackRoleCheckEvent(`verdict_${decisionVerdict(state.result)}`, {
+    trackRoleSiftEvent(`verdict_${decisionVerdict(state.result)}`, {
       scanType: normalizedScanType,
       verdict_label: decisionLabel(state.result),
       cached: state.resultCached
     });
-    trackRoleCheckEvent("result_viewed", {
+    trackRoleSiftEvent("result_viewed", {
       scanType: normalizedScanType,
       scan_mode: normalizedScanType,
       verdict: decisionVerdict(state.result),
@@ -286,7 +287,7 @@
     state.panelExpanded = Boolean(status.expand ?? true);
     state.overlayState = status.state || "error";
     state.errorCode = status.code || "";
-    state.error = status.message || "RoleCheck needs attention.";
+    state.error = status.message || "RoleSift needs attention.";
     state.errorDetails = {
       ...(status.details || {}),
       helpText: status.helpText || "",
@@ -350,18 +351,30 @@
     return response.error || "Scan failed.";
   }
 
-  function render() {
+  function render(options = {}) {
+    const previousPanelBody = options.preserveScroll ? app.querySelector(".rc-panel-body") : null;
+    const previousScrollTop = previousPanelBody ? previousPanelBody.scrollTop : null;
     app.innerHTML = `
       ${state.panelOpen ? "" : renderPill()}
       ${state.panelOpen ? renderPanel() : ""}
     `;
+    if (previousScrollTop !== null) {
+      const nextPanelBody = app.querySelector(".rc-panel-body");
+      if (nextPanelBody) {
+        nextPanelBody.scrollTop = Math.min(previousScrollTop, Math.max(0, nextPanelBody.scrollHeight - nextPanelBody.clientHeight));
+      }
+    }
+  }
+
+  function renderKeepingPanelPosition() {
+    render({ preserveScroll: true });
   }
 
   function renderPill() {
     const label = pillLabel();
     const score = state.result ? `<span class="rc-pill-score">${escapeHtml(decisionLabel(state.result))}</span>` : "";
     return `
-      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleCheck">
+      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleSift">
         <span class="rc-dot rc-dot-${state.overlayState}"></span>
         <span>${escapeHtml(label)}</span>
         ${score}
@@ -370,7 +383,7 @@
   }
 
   function pillLabel() {
-    if (state.overlayState === "idle") return "RoleCheck";
+    if (state.overlayState === "idle") return "RoleSift";
     if (state.overlayState === "job_detected") return "Job detected";
     if (state.overlayState === "scanning") return "Scanning...";
     if (state.overlayState === "error") return "Check needed";
@@ -382,12 +395,12 @@
     const sizeActionLabel = state.panelExpanded ? "Collapse report" : "Expand report";
     const positionStyle = panelPositionStyle();
     return `
-      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleCheck review panel">
+      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleSift review panel">
         <header class="rc-panel-head">
           <div class="rc-brand">
             <span class="rc-shield">R</span>
             <div>
-              <div class="rc-title">RoleCheck</div>
+              <div class="rc-title">RoleSift</div>
               <div class="rc-subtitle">${state.currentJob ? escapeHtml(shortJobLine(state.currentJob)) : "No job detected"}</div>
             </div>
           </div>
@@ -471,7 +484,7 @@
       return {
         code: "EMAIL_CONFIRMATION_REQUIRED",
         message: "Please confirm your email before using free scans.",
-        helpText: "Open your confirmation email, then return to RoleCheck.",
+        helpText: "Open your confirmation email, then return to RoleSift.",
         showPricing: false
       };
     }
@@ -499,7 +512,9 @@
     }
 
     const remaining = creditsRemaining(usage);
-    const cost = explicitCost || Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    const cost = explicitCost === undefined || explicitCost === null
+      ? Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full
+      : Number(explicitCost || 0);
     if (remaining !== null && remaining < cost) {
       return {
         code: "SCAN_LIMIT_REACHED",
@@ -541,7 +556,7 @@
         <div class="rc-empty rc-loading-state">
           <span class="rc-spinner"></span>
           <h2>Scanning this role</h2>
-          <p>Reading the job, checking fit, and preparing your RoleCheck result.</p>
+          <p>Reading the job, checking fit, and preparing your RoleSift result.</p>
           <div class="rc-loading-steps" aria-label="Scan progress">
             <span>Reading job</span>
             <span>Checking fit</span>
@@ -577,8 +592,8 @@
       return `
         ${renderQuickResult()}
         ${renderResultNotice()}
-        ${renderResultUpsell()}
         ${renderValidationFeedback()}
+        ${renderResultUpsell()}
         ${renderScanControls()}
         <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
       `;
@@ -587,10 +602,10 @@
     return `
       ${renderVerdict()}
       ${renderResultNotice()}
+      ${renderValidationFeedback()}
       ${renderTabs()}
       ${renderTabContent()}
       ${renderResultUpsell()}
-      ${renderValidationFeedback()}
       ${renderScanControls()}
       <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
     `;
@@ -638,8 +653,8 @@
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
-    if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleCheck profile before using Profile Match or Application Strategy scans.";
-    if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleCheck result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
+    if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleSift profile before using Profile Match or Application Strategy scans.";
+    if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleSift result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
     if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/profile context or use Profile Match instead of Application Strategy.";
     if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
@@ -731,18 +746,24 @@
   function renderResultUpsell() {
     if (!state.result) return "";
     const currentType = normalizeScanType(state.resultScanType || state.scanType);
+    const profileMatchCost = scanCostForType("full");
+    const strategyCost = scanCostForType("deep");
     const upsell = {
       quick: {
         scanType: "full",
         title: "Want a profile-aware comparison?",
-        body: "Profile Match compares this role against your saved CV details and preferences. This starts a new scan at the Profile Match tier.",
-        cta: `Select Profile Match - ${Shared.SCAN_COSTS.full} credits`
+        body: profileMatchCost.isUpgrade
+          ? "Profile Match compares this role against your saved CV details and preferences. You only pay the difference because this job already has a Quick Check."
+          : "Profile Match compares this role against your saved CV details and preferences.",
+        cta: `Select Profile Match - ${scanCostLabel(profileMatchCost.cost, Boolean(state.profile.backendUrl), profileMatchCost.isUpgrade)}`
       },
       full: {
         scanType: "deep",
         title: "Want a serious application strategy?",
-        body: "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan. This starts a new scan at the Application Strategy tier.",
-        cta: `Select Application Strategy - ${Shared.SCAN_COSTS.deep} credits`
+        body: strategyCost.isUpgrade
+          ? "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan. You only pay the difference from your completed scan."
+          : "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan.",
+        cta: `Select Application Strategy - ${scanCostLabel(strategyCost.cost, Boolean(state.profile.backendUrl), strategyCost.isUpgrade)}`
       }
     }[currentType];
     if (!upsell) return "";
@@ -856,7 +877,7 @@
       notes.applicationAdvice ||
       notes.seniorityAssessment ||
       result.summary ||
-      "RoleCheck compared the saved structured profile with the visible job information.";
+      "RoleSift compared the saved structured profile with the visible job information.";
     return `
       <div class="rc-mini-card rc-profile-vs-job-card">
         <strong>Profile vs job</strong>
@@ -1037,7 +1058,7 @@
       "a practical read on how hard this may be",
       "checks whether the listing names",
       "uses visible location, flexibility, visa",
-      "rolecheck only marks this when",
+      "rolesift only marks this when",
       "whether coursework, projects, placements",
       "does your profile show enough evidence",
       "compare the user's",
@@ -1234,7 +1255,7 @@
             </button>
           `).join("")}
         </div>
-        <p>${state.validation.decisionBefore ? `Before scan: ${escapeHtml(beforeDecisionLabel(state.validation.decisionBefore))}` : "One tap. This helps test whether RoleCheck changes real application decisions."}</p>
+        <p>${state.validation.decisionBefore ? `Before scan: ${escapeHtml(beforeDecisionLabel(state.validation.decisionBefore))}` : "One tap. This helps test whether RoleSift changes real application decisions."}</p>
       </div>
     `;
   }
@@ -1248,7 +1269,8 @@
     ];
     return `
       <section class="rc-validation-card rc-feedback-card">
-        <strong>After seeing this result, what will you do?</strong>
+        <strong>Quick feedback</strong>
+        <p>Did this result change what you would do?</p>
         <div class="rc-choice-row rc-choice-row-wide">
           ${afterChoices.map(([value, label]) => `
             <button type="button" class="rc-choice ${state.validation.decisionAfter === value ? "active" : ""}" data-validation-after="${value}">
@@ -1290,6 +1312,43 @@
       !state.validation.decisionAfter;
   }
 
+  function scanCostForType(scanType) {
+    const normalizedScanType = normalizeScanType(scanType);
+    const fullCost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+    const currentResultType = normalizeScanType(state.resultScanType || "");
+    const currentResultCost = Shared.SCAN_COSTS[currentResultType] || 0;
+    const sameJobResult = Boolean(state.result && activeHash && activeHash === state.resultJobHash);
+
+    if (sameJobResult && normalizedScanType === currentResultType) {
+      return {
+        cost: Shared.RESCAN_COST,
+        fullCost,
+        isRescan: true,
+        isUpgrade: false,
+        fromScanType: currentResultType
+      };
+    }
+
+    if (sameJobResult && currentResultCost > 0 && fullCost > currentResultCost) {
+      return {
+        cost: Math.max(0, fullCost - currentResultCost),
+        fullCost,
+        isRescan: false,
+        isUpgrade: true,
+        fromScanType: currentResultType
+      };
+    }
+
+    return {
+      cost: fullCost,
+      fullCost,
+      isRescan: false,
+      isUpgrade: false,
+      fromScanType: ""
+    };
+  }
+
   function renderScanControls() {
     const options = [
       ["quick", "Quick Check", Shared.SCAN_COSTS.quick, "Fast triage", "Verdict, signals, blocker"],
@@ -1298,17 +1357,10 @@
     ];
     const usesBackend = Boolean(state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
-    const notEnoughForAnyScan = usesBackend && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
-    const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage) : null;
+    const selectedCost = scanCostForType(state.scanType);
+    const notEnoughForAnyScan = usesBackend && selectedCost.cost > 0 && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
+    const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost.cost) : null;
     const selectedHardBlock = selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED";
-    const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
-    const isRescan = Boolean(
-      state.result &&
-      activeHash &&
-      activeHash === state.resultJobHash &&
-      state.scanType === state.resultScanType
-    );
-    const buttonCost = isRescan ? Shared.RESCAN_COST : Shared.SCAN_COSTS[state.scanType];
 
     return `
       <div class="rc-scan-controls">
@@ -1326,35 +1378,33 @@
         ` : ""}
         <div class="rc-scan-types">
           ${options.map(([type, label, cost, hint, promise]) => {
-            const typeCost = state.result && activeHash === state.resultJobHash && type === state.resultScanType
-              ? Shared.RESCAN_COST
-              : cost;
-            const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost) : null;
+            const typeCost = scanCostForType(type);
+            const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost.cost) : null;
             const disabled = Boolean(typeBlock && typeBlock.code !== "SCAN_LIMIT_REACHED");
             return `
             <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" title="${escapeHtml(`${hint}: ${promise}`)}" ${disabled ? "disabled" : ""}>
               <span>${label}</span>
               <em>${escapeHtml(hint)}</em>
-              <small>${scanCostLabel(typeCost, usesBackend)}</small>
+              <small>${scanCostLabel(typeCost.cost, usesBackend, typeCost.isUpgrade)}</small>
             </button>
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan" ${selectedHardBlock || !state.validation.decisionBefore ? "disabled" : ""}>${isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(buttonCost)}</button>
+        <button class="rc-primary" data-action="scan" ${selectedHardBlock || !state.validation.decisionBefore ? "disabled" : ""}>${selectedCost.isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(selectedCost.cost, selectedCost.isUpgrade)}</button>
       </div>
     `;
   }
 
-  function scanCostLabel(typeCost, usesBackend) {
+  function scanCostLabel(typeCost, usesBackend, isUpgrade = false) {
     if (state.previewMode) return "No credits";
     if (typeCost === 0) return "No charge";
-    return `${typeCost} credits`;
+    return `${isUpgrade ? "+" : ""}${typeCost} credits`;
   }
 
-  function primaryScanCostLabel(buttonCost) {
+  function primaryScanCostLabel(buttonCost, isUpgrade = false) {
     if (state.previewMode) return "";
     if (buttonCost === 0) return " · no charge";
-    return ` · ${buttonCost} credits`;
+    return ` · ${isUpgrade ? "+" : ""}${buttonCost} credits`;
   }
 
   app.addEventListener("click", (event) => {
@@ -1372,11 +1422,11 @@
       state.validation.decisionBefore = decisionBefore;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
-      trackRoleCheckEvent("decision_before_submitted", {
+      trackRoleSiftEvent("decision_before_submitted", {
         decisionBefore,
         scanType: state.scanType
       });
-      trackRoleCheckEvent("scan_decision_before_submitted", {
+      trackRoleSiftEvent("scan_decision_before_submitted", {
         decisionBefore,
         scanType: state.scanType
       });
@@ -1391,25 +1441,25 @@
       state.validation.feedbackSubmitted = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
-      trackRoleCheckEvent("decision_after_submitted", {
+      trackRoleSiftEvent("decision_after_submitted", {
         decisionBefore: state.validation.decisionBefore,
         decisionAfter,
         verdict: decisionVerdict(state.result)
       });
-      trackRoleCheckEvent("scan_decision_after_submitted", {
+      trackRoleSiftEvent("scan_decision_after_submitted", {
         scanType: state.resultScanType || state.scanType,
         decisionBefore: state.validation.decisionBefore,
         decisionAfter,
         verdict: decisionVerdict(state.result)
       });
       if (decisionChanged(state.validation.decisionBefore, decisionAfter)) {
-        trackRoleCheckEvent("decision_changed", {
+        trackRoleSiftEvent("decision_changed", {
           decisionBefore: state.validation.decisionBefore,
           decisionAfter,
           verdict: decisionVerdict(state.result)
         });
       }
-      render();
+      renderKeepingPanelPosition();
       return;
     }
 
@@ -1422,7 +1472,7 @@
       state.validation.feedbackSubmitted = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
-      render();
+      renderKeepingPanelPosition();
       return;
     }
 
@@ -1449,7 +1499,7 @@
       state.scanType = nextScanType;
       state.validation.pendingScanType = "";
       state.validation.feedbackStatus = `Selected ${scanDisplayLabel(nextScanType)}. Confirm the scan below before credits are used.`;
-      trackRoleCheckEvent("deeper_scan_cta_clicked", {
+      trackRoleSiftEvent("deeper_scan_cta_clicked", {
         fromScanType,
         toScanType: nextScanType
       });
@@ -1475,14 +1525,14 @@
 
   function startScanWithChecks(scanType, source = "primary") {
     const normalizedScanType = normalizeScanType(scanType);
-    const selectedCost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    const selectedCost = scanCostForType(normalizedScanType);
     if (!state.validation.decisionBefore) {
       state.validation.pendingScanType = normalizedScanType;
       state.validation.feedbackStatus = "Choose what you would do before seeing the result.";
       render();
       return;
     }
-    const selectedBlock = state.profile.backendUrl ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost) : null;
+    const selectedBlock = state.profile.backendUrl ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost.cost) : null;
     if (selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED") {
       state.overlayState = "error";
       state.errorCode = selectedBlock.code;
@@ -1495,7 +1545,7 @@
       render();
       return;
     }
-    if (state.result) trackRoleCheckEvent("scan_again_clicked", { scanType: normalizedScanType, source });
+    if (state.result) trackRoleSiftEvent("scan_again_clicked", { scanType: normalizedScanType, source });
     runScan(normalizedScanType);
   }
 
@@ -1503,7 +1553,7 @@
     if (feedbackSubmitDisabled()) return;
     state.validation.feedbackStatus = "Saving scan feedback...";
     state.validation.feedbackError = "";
-    render();
+    renderKeepingPanelPosition();
 
     const payload = buildValidationPayload();
     const response = await sendMessage({
@@ -1514,21 +1564,21 @@
     if (!response?.ok) {
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = response?.error || "Could not save feedback.";
-      render();
+      renderKeepingPanelPosition();
       return;
     }
 
     state.validation.feedbackSubmitted = true;
     state.validation.feedbackStatus = "Feedback saved. Thank you.";
     state.validation.feedbackError = "";
-    trackRoleCheckEvent("feedback_submitted", {
+    trackRoleSiftEvent("feedback_submitted", {
       scanType: payload.scan_type,
       verdict: payload.verdict,
       decisionChanged: decisionChanged(payload.decision_before, payload.decision_after),
       resultUsefulSimple: state.validation.resultUsefulSimple || "",
       usefulnessScore: payload.usefulness_score
     });
-    render();
+    renderKeepingPanelPosition();
   }
 
   function simpleUsefulnessScore(value) {
@@ -1540,7 +1590,7 @@
 
   function buildValidationPayload() {
     const result = state.result || {};
-    const meta = result.roleCheckMeta || {};
+    const meta = result.roleSiftMeta || result["role" + "CheckMeta"] || {};
     return {
       scan_result_id: meta.scanResultId || "",
       scan_type: state.resultScanType || state.scanType,
@@ -1601,7 +1651,7 @@
   }
 
   function openUpgradePage(path) {
-    trackRoleCheckEvent("pricing_interest_clicked", { source: "upgrade_cta", path });
+    trackRoleSiftEvent("pricing_interest_clicked", { source: "upgrade_cta", path });
     const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
     const targetUrl = backendUrl
       ? `${backendUrl}${path === "/pricing" ? "/site/pricing.html" : path}`
@@ -1623,7 +1673,7 @@
   }
 
   function getPanelDragBounds() {
-    if (host.classList.contains("rolecheck-preview-host")) {
+    if (host.classList.contains("rolesift-preview-host")) {
       const rect = host.getBoundingClientRect();
       return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     }
@@ -1647,7 +1697,7 @@
   }
 
   async function previewMessage(message) {
-    const key = "rolecheck_preview_state";
+    const key = "rolesift_preview_state";
     const saved = JSON.parse(localStorage.getItem(key) || "{}");
     const credits = { remaining: "∞", totalUsed: 0, lastReset: Date.now(), plan: "preview" };
     const profile = saved.profile || { ...Shared.DEFAULT_PROFILE, cvText: "Senior frontend engineer with React, TypeScript, testing, accessibility, and product experience." };
@@ -1855,9 +1905,9 @@
     };
   }
 
-  function trackRoleCheckEvent(name, detail = {}) {
+  function trackRoleSiftEvent(name, detail = {}) {
     if (!name) return;
-    window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+    window.dispatchEvent(new CustomEvent("rolesift:analytics", {
       detail: { name, detail, created_at: new Date().toISOString() }
     }));
   }
@@ -1978,7 +2028,8 @@
       .rc-validation-card.is-complete { border-color: #c7e7d2; background: #f3fcf7; }
       .rc-validation-card strong { display: block; margin-bottom: 8px; color: #172033; font-size: 12px; line-height: 1.35; }
       .rc-validation-card p { margin: 8px 0 0; color: #64748b; font-size: 11px; line-height: 1.4; }
-      .rc-feedback-card { margin: 14px 0; background: #fff; border-color: #e5ebf3; }
+      .rc-feedback-card { margin: 12px 0 14px; background: #fffdf5; border-color: #f6d365; box-shadow: 0 8px 20px rgba(146,100,0,.06); }
+      .rc-feedback-card > p { margin: -2px 0 10px; color: #7c5f16; }
       .rc-choice-row { display: flex; flex-wrap: wrap; gap: 7px; }
       .rc-choice-row-wide .rc-choice { flex: 1 1 110px; }
       .rc-choice-row-small .rc-choice { flex: 1 1 auto; min-height: 30px; padding: 0 8px; font-size: 10px; }
@@ -2018,16 +2069,16 @@
       .rc-primary { width: 100%; min-height: 42px; border: 0; border-radius: 11px; background: #111827; color: #fff; font-weight: 900; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease; }
       .rc-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 10px 22px rgba(15,23,42,.13); }
       .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
-      :host(.rolecheck-preview-host) { display: block; }
-      :host(.rolecheck-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
-      :host(.rolecheck-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
-      :host(.rolecheck-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 430px; max-width: min(430px, calc(100% - 36px)); height: min(620px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 16px; box-shadow: 0 20px 52px rgba(15,23,42,.18); z-index: 3; }
-      :host(.rolecheck-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(650px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
+      :host(.rolesift-preview-host) { display: block; }
+      :host(.rolesift-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
+      :host(.rolesift-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
+      :host(.rolesift-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 430px; max-width: min(430px, calc(100% - 36px)); height: min(620px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 16px; box-shadow: 0 20px 52px rgba(15,23,42,.18); z-index: 3; }
+      :host(.rolesift-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(650px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
       @keyframes rc-overlay-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
       @keyframes rc-fade-up { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
       @keyframes rc-soft-pop { from { opacity: 0; transform: translateY(4px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
       @keyframes rc-spin { to { transform: rotate(360deg); } }
-      @media (max-width: 900px) { :host(.rolecheck-preview-host) .rc-panel, :host(.rolecheck-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
+      @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
       @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }

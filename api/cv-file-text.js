@@ -193,7 +193,7 @@ async function extractTextFromPdf(buffer) {
       ...(error.diagnostics || {}),
       attemptedParsers: dedupeWarnings([
         ...attemptedParsers,
-        error.diagnostics?.parser || "rolecheck-lightweight-pdf-streams"
+        error.diagnostics?.parser || "rolesift-lightweight-pdf-streams"
       ]),
       parserAttempts: [
         ...parserAttempts,
@@ -237,12 +237,12 @@ async function extractTextFromPdfWithParser(buffer) {
           parser: "pdf-parse",
           parserError: "empty_text"
         },
-        warnings: ["Primary PDF parser could not extract readable text; RoleCheck tried a fallback text extractor."]
+        warnings: ["Primary PDF parser could not extract readable text; RoleSift tried a fallback text extractor."]
       };
     }
     return {
       ...best,
-      warnings: ["RoleCheck parsed this PDF with the primary PDF parser."]
+      warnings: ["RoleSift parsed this PDF with the primary PDF parser."]
     };
   } catch (error) {
     return {
@@ -251,7 +251,7 @@ async function extractTextFromPdfWithParser(buffer) {
         parser: "pdf-parse",
         parserError: classifyPdfParserError(error)
       },
-      warnings: ["Primary PDF parser could not read this file; RoleCheck tried a fallback text extractor."]
+      warnings: ["Primary PDF parser could not read this file; RoleSift tried a fallback text extractor."]
     };
   } finally {
     if (parser) await parser.destroy().catch(() => {});
@@ -293,7 +293,7 @@ async function extractTextFromPdfWithPdfJs(buffer) {
     });
     return {
       ...candidate,
-      warnings: ["RoleCheck used a secondary PDF parser. Please review the extracted profile carefully."]
+      warnings: ["RoleSift used a secondary PDF parser. Please review the extracted profile carefully."]
     };
   } catch (error) {
     return {
@@ -452,16 +452,16 @@ function extractTextFromPdfStreams(binary) {
   const text = cleanExtractedText(rawText, { dedupeAdjacent: true });
   const diagnostics = extractionDiagnostics(rawText, text, assessExtractedTextReadability(text), {
     inputType: "pdf",
-    parser: "rolecheck-lightweight-pdf-streams",
-    attemptedParsers: ["rolecheck-lightweight-pdf-streams"],
+    parser: "rolesift-lightweight-pdf-streams",
+    attemptedParsers: ["rolesift-lightweight-pdf-streams"],
     pages: null
   });
   return validatePdfExtraction({
     rawText,
     text,
     diagnostics,
-    parser: "rolecheck-lightweight-pdf-streams",
-    warnings: ["RoleCheck used a fallback PDF parser. Please review the extracted profile carefully."]
+    parser: "rolesift-lightweight-pdf-streams",
+    warnings: ["RoleSift used a fallback PDF parser. Please review the extracted profile carefully."]
   });
 }
 

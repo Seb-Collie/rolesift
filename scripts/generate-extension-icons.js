@@ -48,7 +48,7 @@ function pixel(size, x, y) {
   if (dx * dx + dy * dy > radius * radius) return [0, 0, 0, 0];
 
   const bg = gradient(nx, ny);
-  if (isRolecheckMark(nx, ny)) return [255, 255, 255, 255];
+  if (isRoleSiftMark(nx, ny)) return [255, 255, 255, 255];
   if (isAccentCut(nx, ny)) return [96, 165, 250, 255];
   return bg;
 }
@@ -63,7 +63,7 @@ function gradient(nx, ny) {
   ];
 }
 
-function isRolecheckMark(nx, ny) {
+function isRoleSiftMark(nx, ny) {
   const vertical = nx >= 0.24 && nx <= 0.34 && ny >= 0.22 && ny <= 0.78;
   const top = nx >= 0.30 && nx <= 0.66 && ny >= 0.22 && ny <= 0.32;
   const bowlRight = nx >= 0.60 && nx <= 0.70 && ny >= 0.28 && ny <= 0.48;

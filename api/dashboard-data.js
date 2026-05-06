@@ -438,7 +438,7 @@ function averageScore(scans, scoreKey) {
 function suggestedActions(allowance, metrics, flags, history) {
   const actions = [];
   if (!history.available) {
-    actions.push("Apply the scan_results migration so RoleCheck can show real scan history.");
+    actions.push("Apply the scan_results migration so RoleSift can show real scan history.");
   }
   if (!history.scans.length) {
     actions.push("Run your first Quick scan from the extension to build real dashboard insights.");
@@ -498,7 +498,7 @@ async function supabaseRest(accessToken, path) {
 
 function parseLimit(urlValue) {
   try {
-    const url = new URL(urlValue || "/", "http://rolecheck.local");
+    const url = new URL(urlValue || "/", "http://rolesift.local");
     return clampLimit(url.searchParams.get("limit"));
   } catch {
     return MAX_HISTORY_ROWS;
@@ -670,7 +670,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

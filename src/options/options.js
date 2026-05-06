@@ -76,7 +76,7 @@ async function saveSettings(event) {
 
 async function setBackendUrlPreset(mode) {
   const isLocal = mode === "local";
-  const backendUrl = isLocal ? RoleCheckShared.LOCAL_DEV_APP_URL : RoleCheckShared.PRODUCTION_APP_URL;
+  const backendUrl = isLocal ? RoleSiftShared.LOCAL_DEV_APP_URL : RoleSiftShared.PRODUCTION_APP_URL;
   const button = document.getElementById(isLocal ? "useLocalBackendButton" : "useProductionBackendButton");
   document.getElementById("backendUrl").value = backendUrl;
   if (button) button.disabled = true;
@@ -94,7 +94,7 @@ async function setBackendUrlPreset(mode) {
 }
 
 async function testBackendConnection() {
-  const backendUrl = normalizeBackendUrl(value("backendUrl") || RoleCheckShared.DEFAULT_PROFILE.backendUrl);
+  const backendUrl = normalizeBackendUrl(value("backendUrl") || RoleSiftShared.DEFAULT_PROFILE.backendUrl);
   const button = document.getElementById("testBackendButton");
   if (!backendUrl) {
     showStatus("Add a backend URL first.");
@@ -188,7 +188,7 @@ function normalizeBackendUrl(url) {
 
 function backendUrlModeFor(url) {
   const backendUrl = normalizeBackendUrl(url);
-  if (backendUrl === RoleCheckShared.PRODUCTION_APP_URL) return "production";
+  if (backendUrl === RoleSiftShared.PRODUCTION_APP_URL) return "production";
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(backendUrl)) return "local";
   return "custom";
 }
@@ -196,7 +196,7 @@ function backendUrlModeFor(url) {
 function renderBackendModeStatus(url, mode = "") {
   const target = document.getElementById("backendModeStatus");
   if (!target) return;
-  const backendUrl = normalizeBackendUrl(url || RoleCheckShared.DEFAULT_PROFILE.backendUrl);
+  const backendUrl = normalizeBackendUrl(url || RoleSiftShared.DEFAULT_PROFILE.backendUrl);
   const cleanMode = String(mode || backendUrlModeFor(backendUrl)).toLowerCase();
   const label = {
     production: "Production backend",
@@ -278,11 +278,11 @@ function hasChromeRuntime() {
 async function sendRuntimeMessage(message) {
   if (hasChromeRuntime()) return chrome.runtime.sendMessage(message);
 
-  const key = "rolecheck_options_preview";
+  const key = "rolesift_options_preview";
   const saved = JSON.parse(localStorage.getItem(key) || "{}");
-  const profile = { ...RoleCheckShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
-  const credits = saved.credits || { ...RoleCheckShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
-  const permissions = { ...RoleCheckShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
+  const profile = { ...RoleSiftShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
+  const credits = saved.credits || { ...RoleSiftShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
+  const permissions = { ...RoleSiftShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
   const auth = saved.auth || { authenticated: false };
 
   if (message.type === "GET_BOOTSTRAP") return { ok: true, profile, credits, permissions, auth };

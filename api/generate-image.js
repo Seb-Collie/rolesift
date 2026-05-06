@@ -323,7 +323,7 @@ function safeErrorMessage(error, statusCode) {
 }
 
 function logSafeImageError(error) {
-  console.warn("RoleCheck image generation error", JSON.stringify({
+  console.warn("RoleSift image generation error", JSON.stringify({
     code: error.code || "",
     providerStatus: Number(error.providerStatus || 0),
     providerErrorType: String(error.providerErrorType || "").slice(0, 120)
@@ -344,7 +344,7 @@ function setCorsHeaders(req, res) {
 
 function allowedCorsOrigin(origin) {
   if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);

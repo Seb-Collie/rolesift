@@ -1,4 +1,4 @@
--- RoleCheck profile preferences.
+-- RoleSift profile preferences.
 --
 -- Adds non-sensitive user preference fields to public.profiles. This migration
 -- intentionally does not add raw CV storage. CV text remains transient/local
@@ -15,7 +15,7 @@ alter table public.profiles
   add column if not exists dealbreakers text,
   add column if not exists career_goals text;
 
-comment on column public.profiles.display_name is 'User-facing display name for RoleCheck UI. Do not store passwords, secrets, or raw CV content here.';
+comment on column public.profiles.display_name is 'User-facing display name for RoleSift UI. Do not store passwords, secrets, or raw CV content here.';
 comment on column public.profiles.target_roles is 'Preferred role titles/categories, user-entered text.';
 comment on column public.profiles.target_salary is 'Target annual salary as a whole number where provided.';
 comment on column public.profiles.location is 'User-entered job-search location preference.';

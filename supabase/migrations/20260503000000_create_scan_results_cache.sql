@@ -1,4 +1,4 @@
--- RoleCheck scan result cache.
+-- RoleSift scan result cache.
 --
 -- This table prevents duplicate charges for the same user scanning the same
 -- job, scan tier, and CV fingerprint inside the cache window. It stores only
@@ -20,10 +20,10 @@ create table if not exists public.scan_results (
   expires_at timestamptz
 );
 
-comment on table public.scan_results is 'Per-user cached RoleCheck analysis results. Stores fingerprints and result JSON only; never raw job text or raw CV text.';
+comment on table public.scan_results is 'Per-user cached RoleSift analysis results. Stores fingerprints and result JSON only; never raw job text or raw CV text.';
 comment on column public.scan_results.job_fingerprint is 'SHA-256 fingerprint derived from normalized URL/title/company/job text hash and user id.';
 comment on column public.scan_results.cv_fingerprint is 'SHA-256 fingerprint of normalized CV text for CV-based scans, no_cv when CV text is absent, or none for Quick scans. Raw CV text must not be stored here.';
-comment on column public.scan_results.result_json is 'Structured RoleCheck analysis output suitable for redisplay. Avoid raw CV or full raw job text in result content.';
+comment on column public.scan_results.result_json is 'Structured RoleSift analysis output suitable for redisplay. Avoid raw CV or full raw job text in result content.';
 
 create index if not exists scan_results_user_created_at_idx
 on public.scan_results(user_id, created_at desc);

@@ -4,12 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex,nofollow">
-    <title>RoleCheck Internal Image Generator</title>
+    <title>RoleSift Internal Image Generator</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
   <body class="dashboard-page" data-auth-required data-login-path="/site/login.html">
     <header class="top-nav">
-      <a class="brand" href="/site/index.html" aria-label="RoleCheck home">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <span class="brand-mark">R</span>
         <span>
           <strong>Internal Image Generator</strong>
@@ -22,11 +22,11 @@
     <main class="dashboard-shell">
       <section class="dashboard-card wide">
         <h1>Generate simple app assets</h1>
-        <p class="dashboard-note">Internal tool only. Prompts are sent to the RoleCheck backend, which calls OpenAI server-side. Generated images are returned for preview and are not stored by RoleCheck.</p>
+        <p class="dashboard-note">Internal tool only. Prompts are sent to the RoleSift backend, which calls OpenAI server-side. Generated images are returned for preview and are not stored by RoleSift.</p>
         <form id="imageGeneratorForm" class="profile-form">
           <label>
             Prompt
-            <textarea id="imagePrompt" rows="5" maxlength="1600" required placeholder="Simple 128x128 app icon concept for RoleCheck: clean letter R mark, student job-fit scanner, navy and blue, flat vector style, plain background."></textarea>
+            <textarea id="imagePrompt" rows="5" maxlength="1600" required placeholder="Simple 128x128 app icon concept for RoleSift: clean letter R mark, student job-fit scanner, navy and blue, flat vector style, plain background."></textarea>
           </label>
           <div class="profile-grid">
             <label>
@@ -58,8 +58,8 @@
 
       <section class="dashboard-card wide" id="imageGeneratorResult" hidden>
         <h2>Preview</h2>
-        <p class="dashboard-note">Right-click and save if you want to keep this generated asset. RoleCheck does not persist it.</p>
-        <img id="generatedImagePreview" alt="Generated RoleCheck asset preview" style="max-width: min(100%, 520px); border: 1px solid #dbe4f0; border-radius: 16px; background: #f8fafc;">
+        <p class="dashboard-note">Right-click and save if you want to keep this generated asset. RoleSift does not persist it.</p>
+        <img id="generatedImagePreview" alt="Generated RoleSift asset preview" style="max-width: min(100%, 520px); border: 1px solid #dbe4f0; border-radius: 16px; background: #f8fafc;">
       </section>
     </main>
 
@@ -75,7 +75,7 @@
         form?.addEventListener("submit", async (event) => {
           event.preventDefault();
           const button = form.querySelector("button[type='submit']");
-          const token = await window.RoleCheckAuth.getAccessToken();
+          const token = await window.RoleSiftAuth.getAccessToken();
           if (!token) {
             status.textContent = "Log in as an admin before generating images.";
             return;

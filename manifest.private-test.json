@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "RoleCheck - AI Job-Fit Review",
+  "name": "RoleSift - AI Job-Fit Review",
+  "short_name": "RoleSift",
   "version": "0.1.1",
   "description": "Scan graduate and early-career job listings with Quick Check, Profile Match, and Application Strategy.",
   "icons": {
@@ -58,7 +59,7 @@
       "128": "src/icons/icon-128.png"
     },
     "default_popup": "src/popup/popup.html",
-    "default_title": "RoleCheck"
+    "default_title": "RoleSift"
   },
   "options_page": "src/options/options.html"
 }
