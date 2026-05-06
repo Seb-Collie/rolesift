@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RoleSift",
   "short_name": "RoleSift",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "RoleSift helps students and graduates scan job listings, spot blockers, and prioritise applications worth their time.",
   "icons": {
     "16": "src/icons/icon-16.png",
