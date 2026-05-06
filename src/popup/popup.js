@@ -9,6 +9,15 @@ const loginButton = document.getElementById("loginButton");
 const pricingButton = document.getElementById("pricingButton");
 const dashboardButton = document.getElementById("dashboardButton");
 const editProfileButton = document.getElementById("editProfileButton");
+const statusPill = document.getElementById("statusPill");
+const signedOutPanel = document.getElementById("signedOutPanel");
+const connectionPanel = document.getElementById("connectionPanel");
+const connectionMessage = document.getElementById("connectionMessage");
+const signedInSummary = document.getElementById("signedInSummary");
+const noJobPanel = document.getElementById("noJobPanel");
+const scanPanel = document.getElementById("scanPanel");
+const scanButton = document.getElementById("scanButton");
+const jobSummary = document.getElementById("jobSummary");
 
 const DEFAULT_APP_URL = RoleSiftShared.PRODUCTION_APP_URL || "https://rolesift.com";
 
@@ -22,6 +31,8 @@ let currentBackendMessage = "";
 let currentBackendStatusCode = 0;
 let requiresLogin = false;
 let requiresBackend = false;
+let selectedScanType = "full";
+let currentTabContext = { detected: false };
 
 init();
 
@@ -41,6 +52,8 @@ async function init() {
       renderAccount(currentAuth, currentAccountStatus, backendAvailable);
       renderCredits(currentAuth, currentAccountStatus, backendAvailable);
       renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
+      currentTabContext = await loadActiveTabScanContext();
+      renderPopupState();
     } else {
       renderUnavailableState(bootstrap?.error || "Could not load RoleSift status.");
     }
@@ -51,19 +64,139 @@ async function init() {
   document.getElementById("optionsButton").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
   });
+  document.getElementById("connectionSettingsButton").addEventListener("click", () => {
+    chrome.runtime.openOptionsPage();
+  });
 
   document.getElementById("openPanel").addEventListener("click", () => {
     sendToActiveTab({ type: "OPEN_PANEL" });
   });
 
+  scanButton.addEventListener("click", () => startSelectedScan());
   loginButton.addEventListener("click", openLoginPage);
-  pricingButton.addEventListener("click", openPricingPage);
-  dashboardButton.addEventListener("click", openDashboardPage);
-  editProfileButton.addEventListener("click", openProfilePage);
+  document.querySelectorAll("#pricingButton, #signedOutPricingButton, #connectionPricingButton").forEach((button) => {
+    button.addEventListener("click", openPricingPage);
+  });
+  document.querySelectorAll("#dashboardButton, #signedOutDashboardButton, #connectionDashboardButton, #emptyDashboardButton").forEach((button) => {
+    button.addEventListener("click", openDashboardPage);
+  });
+  document.querySelectorAll("#editProfileButton, #emptyProfileButton").forEach((button) => {
+    button.addEventListener("click", openProfilePage);
+  });
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
-    button.addEventListener("click", () => handleScanClick(button.dataset.scan));
+    button.addEventListener("click", () => selectScanType(button.dataset.scan));
   });
+}
+
+async function loadActiveTabScanContext() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) return { detected: false, reachable: false };
+    let response;
+    try {
+      response = await chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" });
+    } catch {
+      if (!isSupportedJobUrl(tab.url)) return { detected: false, reachable: false };
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: [
+          "src/lib/shared.js",
+          "src/content/extractors/linkedinJobs.js",
+          "src/content/extractors/googleJobs.js",
+          "src/content/extractors/genericSelection.js",
+          "src/content/index.js"
+        ]
+      });
+      response = await chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" });
+    }
+    return {
+      detected: Boolean(response?.detected),
+      reachable: Boolean(response?.ok),
+      title: cleanDisplayName(response?.title || ""),
+      company: cleanDisplayName(response?.company || ""),
+      location: cleanDisplayName(response?.location || ""),
+      hasSelection: Boolean(response?.hasSelection)
+    };
+  } catch {
+    return { detected: false, reachable: false };
+  }
+}
+
+function isSupportedJobUrl(url = "") {
+  const value = String(url || "");
+  return /^https:\/\/www\.linkedin\.com\/jobs\//i.test(value) ||
+    /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(value);
+}
+
+function renderPopupState() {
+  const signedIn = Boolean(currentAuth?.authenticated);
+  const accountReady = Boolean(currentAccountStatus?.ok);
+  const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady);
+  const jobDetected = Boolean(currentTabContext?.detected);
+
+  setVisibility(signedOutPanel, !signedIn);
+  setVisibility(connectionPanel, signedIn && blocked);
+  setVisibility(signedInSummary, signedIn && !blocked);
+  setVisibility(noJobPanel, signedIn && !blocked && !jobDetected);
+  setVisibility(scanPanel, signedIn && !blocked && jobDetected);
+  authStatusEl.hidden = true;
+
+  if (!signedIn) {
+    statusPill.textContent = "Signed out";
+    document.body.dataset.popupState = "signed-out";
+  } else if (blocked) {
+    statusPill.textContent = "Needs attention";
+    connectionMessage.textContent = currentBackendError === "ACCOUNT_STATUS_ERROR"
+      ? accountStatusErrorMessage()
+      : currentProfile?.backendUrl
+        ? backendUnavailableMessage()
+        : "Open Settings to confirm the backend connection.";
+    document.body.dataset.popupState = "blocked";
+  } else if (jobDetected) {
+    statusPill.textContent = "Ready";
+    jobSummary.textContent = detectedJobLabel(currentTabContext);
+    document.body.dataset.popupState = "ready";
+  } else {
+    statusPill.textContent = "Ready";
+    document.body.dataset.popupState = "no-job";
+  }
+
+  renderScanSelection();
+}
+
+function setVisibility(element, visible) {
+  if (element) element.hidden = !visible;
+}
+
+function detectedJobLabel(context = {}) {
+  const title = cleanDisplayName(context.title || "");
+  const company = cleanDisplayName(context.company || "");
+  if (title && company) return `${title} · ${company}`;
+  if (title) return title;
+  if (context.hasSelection) return "Selected job text detected. Review before scanning.";
+  return "Review detected listing before scanning.";
+}
+
+function selectScanType(scanType) {
+  selectedScanType = normalizeScanType(scanType);
+  renderScanSelection();
+}
+
+function renderScanSelection() {
+  document.querySelectorAll("[data-scan]").forEach((button) => {
+    const isSelected = normalizeScanType(button.dataset.scan) === selectedScanType;
+    button.classList.toggle("primary", isSelected);
+    button.setAttribute("aria-checked", isSelected ? "true" : "false");
+  });
+  if (scanButton) {
+    const cost = scanCost(selectedScanType, currentAccountStatus);
+    scanButton.textContent = `Scan this job — ${cost} credits`;
+  }
+}
+
+function startSelectedScan() {
+  handleScanClick(selectedScanType);
 }
 
 function renderAccount(auth, accountStatus, backendReady) {
@@ -140,9 +273,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   const needsEmailConfirmation = signedIn && accountReady && requiresConfirmedEmail(accountStatus);
 
   if (!signedIn) {
-    authStatusEl.textContent = currentBackendError === "AUTHENTICATION_REQUIRED"
-      ? "Please log in again. Your extension session is missing or expired."
-      : "Sign in to use authenticated scans.";
+    authStatusEl.textContent = "Sign in to start scanning jobs.";
   } else if (!currentProfile?.backendUrl) {
     authStatusEl.textContent = "Set your backend URL in Settings.";
   } else if (currentBackendError === "ACCOUNT_STATUS_ERROR") {
@@ -162,6 +293,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   loginButton.hidden = !requiresLogin;
   pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation);
   renderScanButtons(accountStatus, signedIn, backendReady);
+  renderPopupState();
 }
 
 function renderScanButtons(accountStatus, signedIn, backendReady) {
@@ -260,6 +392,7 @@ function renderUnavailableState(message) {
   loginButton.hidden = false;
   pricingButton.hidden = true;
   renderScanButtons(null, false, false);
+  renderPopupState();
 }
 
 function canUseScanType(scanType, accountStatus) {

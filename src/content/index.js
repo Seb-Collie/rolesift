@@ -102,13 +102,20 @@
 
   function bindRuntimeMessages() {
     if (!hasChromeRuntime()) return;
-    chrome.runtime.onMessage.addListener((message) => {
-      handleRuntimeMessage(message);
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      handleRuntimeMessage(message)
+        .then((response) => {
+          if (response !== undefined) sendResponse(response);
+        })
+        .catch((error) => {
+          sendResponse({ ok: false, error: error.message || "RoleSift content script error." });
+        });
+      return true;
     });
   }
 
   async function handleRuntimeMessage(message) {
-    if (!message?.type) return;
+    if (!message?.type) return { ok: false, error: "Missing RoleSift content message type." };
 
     if (message.type === "SCAN_SELECTED_TEXT") {
       await bootReady;
@@ -122,7 +129,20 @@
         state.validation.feedbackStatus = "Choose a scan level, then confirm to start.";
         render();
       }
-      return;
+      return { ok: Boolean(job), detected: Boolean(job) };
+    }
+
+    if (message.type === "GET_SCAN_CONTEXT") {
+      await bootReady;
+      detectJob();
+      return {
+        ok: true,
+        detected: Boolean(state.currentJob),
+        title: state.currentJob?.title || "",
+        company: state.currentJob?.company || "",
+        location: state.currentJob?.location || "",
+        hasSelection: Boolean(window.RoleSiftSelection?.hasSelection())
+      };
     }
 
     if (message.type === "OPEN_PANEL") {
@@ -130,7 +150,7 @@
       detectJob();
       state.panelOpen = true;
       render();
-      return;
+      return { ok: true, detected: Boolean(state.currentJob) };
     }
 
     if (message.type === "SCAN_CURRENT_JOB" || message.type === "OPEN_OVERLAY_AND_START_SCAN") {
@@ -143,13 +163,15 @@
         ? `Confirm ${scanDisplayLabel(state.scanType)} to start.`
         : "Answer the before-scan question, then confirm the scan level.";
       render();
-      return;
+      return { ok: true, detected: Boolean(state.currentJob) };
     }
 
     if (message.type === "OPEN_OVERLAY_STATUS") {
       await bootReady;
       showOverlayStatus(message.status || {});
+      return { ok: true };
     }
+    return { ok: false, error: "Unhandled RoleSift content message." };
   }
 
   function detectJob() {

@@ -10,17 +10,42 @@
     <main class="popup">
       <header class="top">
         <div class="brand-row">
-          <div class="mark">R</div>
+          <div class="mark" aria-hidden="true">R</div>
           <div>
             <span class="eyebrow">AI job-fit scanner</span>
             <h1>RoleSift</h1>
-            <p>Graduate job-fit scanner · v0.1.2</p>
+            <p>Graduate job-fit scanner</p>
           </div>
         </div>
-        <span class="ready-badge" aria-label="Extension status">Ready</span>
+        <div class="top-actions">
+          <span id="statusPill" class="ready-badge" aria-label="Extension status">Checking</span>
+          <button id="optionsButton" class="icon-button" type="button" aria-label="Open extension settings">Settings</button>
+        </div>
       </header>
 
-      <div class="summary-grid">
+      <section id="signedOutPanel" class="state-card" hidden>
+        <span class="eyebrow">Account</span>
+        <h2>Sign in to start scanning jobs</h2>
+        <p>Connect your RoleSift account to scan roles, check fit, and track saved results.</p>
+        <button id="loginButton" class="primary-cta" type="button">Log in</button>
+        <div class="link-row">
+          <button id="signedOutDashboardButton" type="button">Open dashboard</button>
+          <button id="signedOutPricingButton" type="button">View pricing</button>
+        </div>
+      </section>
+
+      <section id="connectionPanel" class="state-card" hidden>
+        <span class="eyebrow">Connection</span>
+        <h2>RoleSift needs reconnecting</h2>
+        <p id="connectionMessage">Open Settings to confirm the backend connection.</p>
+        <button id="connectionSettingsButton" class="primary-cta" type="button">Open settings</button>
+        <div class="link-row">
+          <button id="connectionDashboardButton" type="button">Open dashboard</button>
+          <button id="connectionPricingButton" type="button">View pricing</button>
+        </div>
+      </section>
+
+      <div id="signedInSummary" class="summary-grid" hidden>
         <section class="account-card" aria-label="Account status">
           <div>
             <span id="accountName">Checking account...</span>
@@ -34,43 +59,60 @@
             <span id="creditsRemaining">--</span>
             <small id="creditsPlan">credits</small>
           </div>
-          <button id="optionsButton">Settings</button>
         </section>
       </div>
 
-      <p class="page-note"><strong>Current tab:</strong> Open a job listing, then use the overlay or scan a supported page.</p>
+      <section id="noJobPanel" class="state-card" hidden>
+        <span class="eyebrow">Current tab</span>
+        <h2>Open a job listing to scan</h2>
+        <p>RoleSift works best on graduate schemes, internships, and entry-level roles.</p>
+        <div class="link-row">
+          <button id="emptyDashboardButton" type="button">Open dashboard</button>
+          <button id="emptyProfileButton" type="button">Edit profile</button>
+        </div>
+        <p class="microcopy">Open a supported job listing to scan.</p>
+      </section>
 
-      <p id="authStatus" class="status">Checking login...</p>
-      <button id="loginButton" class="login-callout" hidden>Log in to scan this job</button>
+      <section id="scanPanel" hidden>
+        <section class="job-card" aria-label="Detected job listing">
+          <span class="eyebrow">Current tab</span>
+          <h2>Job listing detected</h2>
+          <p id="jobSummary">Review detected listing before scanning.</p>
+        </section>
 
-      <div class="scan-heading">
-        <span class="eyebrow">Scan depth</span>
-        <strong>Choose how seriously you are considering this role.</strong>
-      </div>
+        <div class="scan-heading">
+          <span class="eyebrow">Scan depth</span>
+          <strong>Choose how seriously you are considering this role.</strong>
+        </div>
 
-      <div class="actions">
-        <button data-scan="quick">
-          <span><strong>Quick Check</strong><em>Fast triage</em></span>
-          <small data-scan-cost="quick">2 credits</small>
-        </button>
-        <button data-scan="full" class="primary">
-          <span><strong>Profile Match</strong><em>Profile vs job</em></span>
-          <small data-scan-cost="full">5 credits</small>
-        </button>
-        <button data-scan="deep">
-          <span><strong>Application Strategy</strong><em>Apply strategy</em></span>
-          <small data-scan-cost="deep">10 credits</small>
-        </button>
-      </div>
+        <div class="actions" role="radiogroup" aria-label="Scan depth">
+          <button data-scan="quick" type="button" role="radio" aria-checked="false">
+            <span><strong>Quick Check</strong><em>Fast triage</em></span>
+            <small data-scan-cost="quick">2 credits</small>
+          </button>
+          <button data-scan="full" class="primary" type="button" role="radio" aria-checked="true">
+            <span><strong>Profile Match</strong><em>Profile vs job</em></span>
+            <small data-scan-cost="full">5 credits</small>
+          </button>
+          <button data-scan="deep" type="button" role="radio" aria-checked="false">
+            <span><strong>Application Strategy</strong><em>Apply strategy</em></span>
+            <small data-scan-cost="deep">10 credits</small>
+          </button>
+        </div>
 
-      <button id="openPanel" class="ghost">Open overlay on this tab</button>
-      <div class="secondary-actions" aria-label="RoleSift links">
-        <button id="dashboardButton" type="button">Open dashboard</button>
-        <button id="editProfileButton" type="button">Edit profile</button>
-        <button id="pricingButton" type="button" hidden>View pricing</button>
-      </div>
+        <button id="scanButton" class="primary-cta" type="button">Scan this job</button>
+        <div class="link-row">
+          <button id="openPanel" type="button">Open overlay</button>
+          <button id="dashboardButton" type="button">Open dashboard</button>
+          <button id="editProfileButton" type="button">Edit profile</button>
+          <button id="pricingButton" type="button" hidden>View pricing</button>
+        </div>
+      </section>
+
+      <p id="authStatus" class="status" hidden></p>
+      <p id="status" class="status" aria-live="polite"></p>
       <p class="trust-line">Decision aid, not a hiring guarantee.</p>
-      <p id="status" class="status"></p>
+      <p class="version-line">v0.1.2</p>
     </main>
 
     <script src="../lib/shared.js"></script>
