@@ -280,37 +280,4 @@ function readJsonBody(req) {
     req.on("data", (chunk) => {
       total += chunk.length;
       if (total > MAX_AUTH_BODY_BYTES) {
-        const error = new Error("Request body is too large.");
-        error.statusCode = 413;
-        reject(error);
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}"));
-      } catch {
-        const error = new Error("Request body must be valid JSON.");
-        error.statusCode = 400;
-        reject(error);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function setJsonHeaders(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Access-Control-Max-Age", "86400");
-}
-
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(payload));
-}
-
-module.exports = { handleAuthRoute, createUserProfileIfMissing };
+        const error = new Error("Request body is too la

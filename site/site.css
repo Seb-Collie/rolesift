@@ -1644,6 +1644,25 @@ footer a:hover {
   line-height: 1.5;
 }
 
+.guide-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #fff;
+  padding: 18px;
+  margin-bottom: 18px;
+}
+
+.guide-card h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+}
+
+.guide-card li {
+  margin: 7px 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .auth-shell {
   max-width: 1040px;
   display: grid;
@@ -1742,7 +1761,9 @@ footer a:hover {
 
 .auth-form input,
 .inline-login input,
-.plan-editor input {
+.plan-editor input,
+.plan-editor select,
+.plan-editor textarea {
   width: 100%;
   border: 1px solid #d8e0eb;
   border-radius: var(--radius-md);
@@ -1750,6 +1771,11 @@ footer a:hover {
   color: var(--ink);
   font: 600 14px/1.3 inherit;
   background: #fff;
+}
+
+.plan-editor textarea {
+  min-height: 96px;
+  resize: vertical;
 }
 
 .auth-form button,
@@ -2422,6 +2448,12 @@ footer a:hover {
 
 .plan-editor button {
   width: 100%;
+}
+
+.feedback-form label,
+.feedback-form fieldset,
+.feedback-form button {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 900px) {

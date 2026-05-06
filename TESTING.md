@@ -13,14 +13,16 @@ This checklist is for small university/course-based private MVP tests. The goal 
 - User can submit Yes / Maybe / No before scan starts.
 - Scan completes without exposing API keys or secrets.
 - Result shows High Potential / Needs Review / Low Potential prominently.
-- Result includes verdict explanation, top reasons, biggest blocker, how to improve fit, Graduate Fit Breakdown, time-worthiness, estimated time saved, and confidence.
+- Quick Check result stays compact. Profile Match and Application Strategy may show deeper profile comparison, risks, CV emphasis, and strategy sections.
 - User sees the post-result question: "After seeing this result, what will you do?"
-- User can submit usefulness score, trust score, most useful part, what felt wrong or missing, scan-again intent, willingness-to-pay intent, and optional ChatGPT comparison.
-- Feedback saves when `scan_validation_events` migration is applied.
-- If feedback migration is missing, the UI shows a clear save error and the scan result remains usable.
+- User can submit Prioritise / Consider after checking gaps / Deprioritise after the result.
+- Extension feedback stays lightweight: no long textareas, pricing survey, or ChatGPT comparison prompts inside the extension.
+- Optional simple usefulness feedback saves when `scan_validation_events` migration is applied.
+- The full beta feedback form lives at `/site/feedback.html` and saves to `beta_feedback` when that migration is applied.
+- If a feedback migration is missing, the UI shows a clear save error and the scan result remains usable.
 - Dashboard shows real scan metrics and validation signals when authenticated.
 - No raw CV text is logged to the console.
-- No raw CV text or raw job description is stored by the validation feedback table.
+- No raw CV text or raw job description is stored by the scan validation table or the beta feedback table.
 - Mobile/narrow layout remains usable.
 - User can scan another job.
 
@@ -32,48 +34,23 @@ This checklist is for small university/course-based private MVP tests. The goal 
 - Upgrade CTAs must show the exact credit cost before the user confirms. Current behaviour charges the full selected tier cost for a new higher-tier scan; difference-only upgrade charging is a TODO until stable same-job upgrade session tracking and ledger adjustment records exist.
 - In the popup/overlay flow, answering the before-scan Yes / Maybe / No question must move the user to scan-level confirmation. It must not start the scan until the user explicitly clicks the scan confirmation button.
 
-## Privacy Reminder For Testers
+## Feedback Regression Checks
 
-Ask testers to use a redacted CV or a short profile summary. They should not paste national insurance numbers, passport details, home address, banking details, medical information, or anything they would not want processed by an AI system.
+- Extension before-scan decision appears once and does not auto-start a scan.
+- Extension after-scan decision appears once after a result.
+- Extension does not show long feedback boxes, pricing questions, or ChatGPT comparison questions.
+- Dashboard, settings, profile/menu, and extension setup link to the same `/site/feedback.html` page.
+- `/site/feedback.html` asks for usefulness, trust, reuse intent, decision impact, most useful part, what felt wrong/vague, parts used, willingness to pay, and optional comments.
+- Feedback page warns users not to include sensitive personal information, full CV text, or private job application details.
+- Admin validation dashboard separates scan-specific before/after decision metrics from general beta feedback.
 
-## Sample Job Descriptions
+## Chrome Extension Beta Packaging Checks
 
-### Strong-Fit Graduate Role
+- Run `npm run build:extension:private` and confirm `dist/rolecheck-private-test/manifest.json` exists.
+- Run `npm run package:extension:private` and confirm `dist/rolecheck-private-test.zip` exists with `manifest.json` at the ZIP root.
+- Confirm the ZIP does not include `node_modules`, `.env` files, source maps, `.DS_Store`, raw test data, or unrelated local files.
+- Fresh-install the unpacked folder or beta ZIP in Chrome.
+- Confirm popup mode cards show Quick Check, Profile Match, and Application Strategy with 2/5/10 credit costs.
+- Confirm unsupported pages show a useful selected-text or normal-job-page fallback.
 
-Graduate Product Analyst, early-career role. You will support user research, analyse product usage data, prepare weekly insight reports, and work with product managers on experiments. Requirements: degree or equivalent experience, strong Excel or SQL basics, clear writing, curiosity about users, internship or project experience useful but not required. Salary listed. Hybrid location listed. Training provided.
-
-### Maybe-Fit Role
-
-Junior Marketing Operations Associate. Responsibilities include CRM updates, campaign reporting, stakeholder coordination, landing page checks, and weekly performance summaries. Requirements mention one year of experience preferred, strong Excel, attention to detail, comfort with ambiguity, and occasional office travel. Salary range missing. Application asks for CV and short task.
-
-### Poor-Fit "Junior" Role
-
-Junior Commercial Strategy Manager. Entry-level title, but description asks for three to five years of B2B SaaS experience, ownership of enterprise revenue targets, advanced Salesforce administration, paid trial project, and immediate client leadership. Salary not disclosed. Company details are vague and recruiter contact uses a personal email address.
-
-## Metrics To Review After 10-25 Testers
-
-- Scan completion rate.
-- Percentage of scans with decision change.
-- Average usefulness score.
-- Average trust score.
-- Percentage who would scan another job.
-- Percentage who would pay or maybe pay during application season.
-- Number of Low Potential verdicts and estimated hours saved.
-- Comments mentioning vague, wrong, missing, or generic output.
-- Whether students say it is more useful than asking ChatGPT manually.
-
-## Minimum Evidence To Continue
-
-- At least 60% of completed scans get usefulness score 7/10 or higher.
-- At least 50% get trust score 7/10 or higher.
-- At least 30% of scans change or clarify the user's application decision.
-- At least 40% say they would scan another job.
-- Several testers describe a concrete application they deprioritised, prioritised, or tailored because of the result.
-
-## Evidence That Should Trigger A Pivot
-
-- Users say the result feels generic or similar to ChatGPT.
-- Users do not change decisions.
-- Users do not scan more than one job.
-- Users do not trust the verdict.
-- Users want cover letters, job tracking, or auto-apply more than the decision layer.
+## Privacy Remi

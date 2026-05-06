@@ -198,13 +198,7 @@
       ...state.validation,
       decisionAfter: "",
       usefulnessScore: 0,
-      trustScore: 0,
-      mostUseful: "",
-      wrongVagueMissing: "",
-      scanAnother: "",
-      wouldPay: "",
-      usedChatgpt: "",
-      chatgptComparison: "",
+      resultUsefulSimple: "",
       pendingScanType: "",
       feedbackStatus: "",
       feedbackError: "",
@@ -319,13 +313,7 @@
       decisionBefore: "",
       decisionAfter: "",
       usefulnessScore: 0,
-      trustScore: 0,
-      mostUseful: "",
-      wrongVagueMissing: "",
-      scanAnother: "",
-      wouldPay: "",
-      usedChatgpt: "",
-      chatgptComparison: "",
+      resultUsefulSimple: "",
       pendingScanType: "",
       feedbackStatus: "",
       feedbackError: "",
@@ -356,7 +344,7 @@
       return response.error || "This scan type is not included in your current plan.";
     }
     if (response.code === "DEEP_SCAN_LIMIT_REACHED" || response.code === "PRO_DEEP_LIMIT_REACHED") {
-      return response.error || "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.";
+      return response.error || "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.";
     }
     if (response.loggedOut) return "Log in to scan this job.";
     return response.error || "Scan failed.";
@@ -503,8 +491,8 @@
       if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
         return {
           code: "PRO_DEEP_LIMIT_REACHED",
-          message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
-          helpText: "Quick and Full + CV scans remain available if you have credits.",
+          message: "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+          helpText: "Quick Check and Profile Match remain available if you have credits.",
           showPricing: true
         };
       }
@@ -532,8 +520,8 @@
   }
 
   function disallowedScanMessage(plan, scanType) {
-    if (plan === "starter" && scanType === "deep") return "Deep scans are not included in Starter.";
-    if (plan === "free" && scanType !== "quick") return "Free users can only use Quick scans.";
+    if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
+    if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
     if (scanType === "deep") return "This scan type requires Pro or Sprint.";
     return "This scan type is not included in your current plan.";
   }
@@ -650,9 +638,9 @@
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
-    if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleCheck profile before using Full + CV or Deep scans.";
+    if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleCheck profile before using Profile Match or Application Strategy scans.";
     if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleCheck result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
-    if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/CV or use Full + CV instead of Deep.";
+    if (state.errorCode === "OPENAI_OUTPUT_TRUNCATED") return "The scan result was cut off before it became valid JSON. Try a shorter job description/profile context or use Profile Match instead of Application Strategy.";
     if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
     return "Try selected-text scan or open the options page to check your backend login and profile settings.";
@@ -1268,42 +1256,10 @@
             </button>
           `).join("")}
         </div>
-        <div class="rc-feedback-grid">
-          ${renderScorePicker("usefulness", "How useful was this result?", state.validation.usefulnessScore)}
-          ${renderScorePicker("trust", "How much do you trust it?", state.validation.trustScore)}
-        </div>
-        <label class="rc-feedback-field">
-          <span>Most useful part</span>
-          <textarea id="rc-feedback-most-useful" maxlength="700" rows="2" placeholder="e.g. Biggest blocker, clear Low Potential signal, what to fix first">${escapeHtml(state.validation.mostUseful)}</textarea>
-        </label>
-        <label class="rc-feedback-field">
-          <span>What felt wrong, vague, or missing?</span>
-          <textarea id="rc-feedback-wrong" maxlength="700" rows="2" placeholder="Tell us where the result was weak">${escapeHtml(state.validation.wrongVagueMissing)}</textarea>
-        </label>
-        <div class="rc-feedback-grid">
-          ${renderChoicePicker("scan-another", "Would you scan another job?", state.validation.scanAnother, [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]])}
-          ${renderChoicePicker("would-pay", "Would you pay £4.99 during application season?", state.validation.wouldPay, [["yes", "Yes"], ["maybe", "Maybe"], ["no", "No"]])}
-        </div>
-        <div class="rc-feedback-grid">
-          ${renderChoicePicker("used-chatgpt", "Tried ChatGPT manually for this?", state.validation.usedChatgpt, [["yes", "Yes"], ["no", "No"]])}
-          ${state.validation.usedChatgpt === "yes" ? renderChoicePicker("chatgpt-comparison", "Compared with ChatGPT, this was...", state.validation.chatgptComparison, [["more_useful", "More useful"], ["about_same", "About the same"], ["less_useful", "Less useful"]]) : ""}
-        </div>
+        ${renderChoicePicker("useful-simple", "Was this result useful?", state.validation.resultUsefulSimple, [["yes", "Yes"], ["somewhat", "Somewhat"], ["no", "No"]])}
         <button class="rc-primary rc-feedback-submit" data-action="submit-feedback" ${feedbackSubmitDisabled() ? "disabled" : ""}>${state.validation.feedbackSubmitted ? "Feedback saved" : "Save feedback"}</button>
         ${renderFeedbackStatus()}
       </section>
-    `;
-  }
-
-  function renderScorePicker(name, label, value) {
-    return `
-      <div class="rc-feedback-picker">
-        <span>${escapeHtml(label)}</span>
-        <div class="rc-score-picks">
-          ${Array.from({ length: 10 }, (_, index) => index + 1).map((score) => `
-            <button type="button" class="${Number(value) === score ? "active" : ""}" data-feedback-score="${name}" data-feedback-value="${score}">${score}</button>
-          `).join("")}
-        </div>
-      </div>
     `;
   }
 
@@ -1331,9 +1287,7 @@
   function feedbackSubmitDisabled() {
     return state.validation.feedbackSubmitted ||
       !state.validation.decisionBefore ||
-      !state.validation.decisionAfter ||
-      !state.validation.usefulnessScore ||
-      !state.validation.trustScore;
+      !state.validation.decisionAfter;
   }
 
   function renderScanControls() {
@@ -1412,7 +1366,6 @@
     const tab = target.dataset.tab;
     const decisionBefore = target.dataset.validationBefore;
     const decisionAfter = target.dataset.validationAfter;
-    const feedbackScore = target.dataset.feedbackScore;
     const feedbackChoice = target.dataset.feedbackChoice;
 
     if (decisionBefore) {
@@ -1423,6 +1376,10 @@
         decisionBefore,
         scanType: state.scanType
       });
+      trackRoleCheckEvent("scan_decision_before_submitted", {
+        decisionBefore,
+        scanType: state.scanType
+      });
       state.validation.pendingScanType = "";
       state.validation.feedbackStatus = `Choose or confirm ${scanDisplayLabel(state.scanType)} to start.`;
       render();
@@ -1430,12 +1387,17 @@
     }
 
     if (decisionAfter) {
-      persistFeedbackTextFromDom();
       state.validation.decisionAfter = decisionAfter;
       state.validation.feedbackSubmitted = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
       trackRoleCheckEvent("decision_after_submitted", {
+        decisionBefore: state.validation.decisionBefore,
+        decisionAfter,
+        verdict: decisionVerdict(state.result)
+      });
+      trackRoleCheckEvent("scan_decision_after_submitted", {
+        scanType: state.resultScanType || state.scanType,
         decisionBefore: state.validation.decisionBefore,
         decisionAfter,
         verdict: decisionVerdict(state.result)
@@ -1451,28 +1413,12 @@
       return;
     }
 
-    if (feedbackScore) {
-      persistFeedbackTextFromDom();
-      const value = Number(target.dataset.feedbackValue || 0);
-      if (feedbackScore === "usefulness") state.validation.usefulnessScore = value;
-      if (feedbackScore === "trust") state.validation.trustScore = value;
-      state.validation.feedbackSubmitted = false;
-      state.validation.feedbackStatus = "";
-      state.validation.feedbackError = "";
-      render();
-      return;
-    }
-
     if (feedbackChoice) {
-      persistFeedbackTextFromDom();
       const value = target.dataset.feedbackValue || "";
-      if (feedbackChoice === "scan-another") state.validation.scanAnother = value;
-      if (feedbackChoice === "would-pay") state.validation.wouldPay = value;
-      if (feedbackChoice === "used-chatgpt") {
-        state.validation.usedChatgpt = value;
-        if (value !== "yes") state.validation.chatgptComparison = "";
+      if (feedbackChoice === "useful-simple") {
+        state.validation.resultUsefulSimple = value;
+        state.validation.usefulnessScore = simpleUsefulnessScore(value);
       }
-      if (feedbackChoice === "chatgpt-comparison") state.validation.chatgptComparison = value;
       state.validation.feedbackSubmitted = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
@@ -1555,8 +1501,7 @@
 
   async function submitValidationFeedback() {
     if (feedbackSubmitDisabled()) return;
-    persistFeedbackTextFromDom();
-    state.validation.feedbackStatus = "Saving feedback...";
+    state.validation.feedbackStatus = "Saving scan feedback...";
     state.validation.feedbackError = "";
     render();
 
@@ -1580,23 +1525,17 @@
       scanType: payload.scan_type,
       verdict: payload.verdict,
       decisionChanged: decisionChanged(payload.decision_before, payload.decision_after),
-      usefulnessScore: payload.usefulness_score,
-      trustScore: payload.trust_score,
-      scanAnother: payload.scan_another,
-      wouldPay: payload.would_pay
+      resultUsefulSimple: state.validation.resultUsefulSimple || "",
+      usefulnessScore: payload.usefulness_score
     });
-    if (payload.scan_another === "yes") trackRoleCheckEvent("scan_again_clicked", { source: "feedback" });
-    if (payload.would_pay === "yes" || payload.would_pay === "maybe") {
-      trackRoleCheckEvent("pricing_interest_clicked", { source: "feedback", wouldPay: payload.would_pay });
-    }
     render();
   }
 
-  function persistFeedbackTextFromDom() {
-    const mostUseful = shadow.getElementById("rc-feedback-most-useful");
-    const wrongMissing = shadow.getElementById("rc-feedback-wrong");
-    if (mostUseful) state.validation.mostUseful = mostUseful.value || "";
-    if (wrongMissing) state.validation.wrongVagueMissing = wrongMissing.value || "";
+  function simpleUsefulnessScore(value) {
+    if (value === "yes") return 10;
+    if (value === "somewhat") return 6;
+    if (value === "no") return 2;
+    return 0;
   }
 
   function buildValidationPayload() {
@@ -1611,13 +1550,6 @@
       decision_before: state.validation.decisionBefore,
       decision_after: state.validation.decisionAfter,
       usefulness_score: state.validation.usefulnessScore,
-      trust_score: state.validation.trustScore,
-      most_useful: state.validation.mostUseful,
-      wrong_vague_missing: state.validation.wrongVagueMissing,
-      scan_another: state.validation.scanAnother,
-      would_pay: state.validation.wouldPay,
-      used_chatgpt: state.validation.usedChatgpt,
-      chatgpt_comparison: state.validation.chatgptComparison,
       estimated_minutes_saved: estimatedMinutesFromRange(estimatedTimeSaved(result).range)
     };
   }

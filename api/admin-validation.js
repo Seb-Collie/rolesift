@@ -136,10 +136,11 @@ async function getAdminAuthorization(user) {
 }
 
 async function buildAdminValidationSummary(admin) {
-  const [profiles, scans, validationEvents] = await Promise.all([
+  const [profiles, scans, validationEvents, betaFeedback] = await Promise.all([
     readProfiles(),
     readScanResults(),
-    readValidationEvents()
+    readValidationEvents(),
+    readBetaFeedback()
   ]);
 
   const profileMap = new Map(profiles.map((profile) => [profile.user_id, profile]));
@@ -157,9 +158,12 @@ async function buildAdminValidationSummary(admin) {
     verdict_distribution: calculateVerdictDistribution(rows),
     decision_changes: calculateDecisionChanges(validationEvents),
     feedback_distribution: calculateFeedbackDistribution(validationEvents),
+    beta_feedback_metrics: calculateBetaFeedbackMetrics(betaFeedback),
+    beta_feedback_distribution: calculateBetaFeedbackDistribution(betaFeedback),
     rows: rows.slice(0, 500),
     recent_feedback: recentFeedback(validationEvents, profileMap, scanMap),
-    privacy_note: "Admin validation data excludes raw CV/profile text and raw job descriptions. Review scan outcomes, decision changes, usefulness/trust scores, willingness-to-pay signals, and feedback without exposing original CV content."
+    recent_beta_feedback: recentBetaFeedback(betaFeedback, profileMap),
+    privacy_note: "Admin validation data excludes raw CV/profile text and raw job descriptions. Review scan outcomes, decision changes, usefulness/trust scores, and general beta feedback without exposing original CV content."
   };
 }
 
@@ -312,9 +316,30 @@ function calculateDecisionChanges(events) {
 
 function calculateFeedbackDistribution(events) {
   return {
-    would_scan_again: countChoice(events, "scan_another"),
-    willingness_to_pay: countChoice(events, "would_pay"),
+    result_useful: countUsefulScores(events),
     chatgpt_comparison: countChoice(events, "chatgpt_comparison")
+  };
+}
+
+function calculateBetaFeedbackMetrics(feedback) {
+  const overallScores = feedback.map((item) => item.overall_usefulness).map(Number).filter(Number.isFinite);
+  const trustScores = feedback.map((item) => item.trust_score).map(Number).filter(Number.isFinite);
+  const reuseScores = feedback.map((item) => item.likelihood_to_use_again).map(Number).filter(Number.isFinite);
+  const willingnessAnswered = feedback.filter((item) => normalizeYesMaybeNo(item.willingness_to_pay));
+  return {
+    total_feedback: feedback.length,
+    average_overall_usefulness: average(overallScores),
+    average_trust_score: average(trustScores),
+    average_likelihood_to_use_again: average(reuseScores),
+    willing_to_pay_yes_percentage: percentage(willingnessAnswered.filter((item) => normalizeYesMaybeNo(item.willingness_to_pay) === "yes").length, willingnessAnswered.length),
+    willing_to_pay_yes_or_maybe_percentage: percentage(willingnessAnswered.filter((item) => ["yes", "maybe"].includes(normalizeYesMaybeNo(item.willingness_to_pay))).length, willingnessAnswered.length)
+  };
+}
+
+function calculateBetaFeedbackDistribution(feedback) {
+  return {
+    changed_application_decision: countBetaChoice(feedback, "changed_application_decision"),
+    willingness_to_pay: countChoice(feedback, "willingness_to_pay")
   };
 }
 
@@ -337,6 +362,30 @@ function recentFeedback(events, profileMap, scanMap) {
         wrong_vague_missing: cleanText(event.wrong_vague_missing || "", 1000),
         role_title: cleanText(event.job_title || scan?.job_title || "Untitled role", 160),
         company: cleanText(event.company || scan?.company || "Unknown company", 160)
+      };
+    });
+}
+
+function recentBetaFeedback(feedback, profileMap) {
+  return feedback
+    .slice(0, 30)
+    .map((item) => {
+      const profile = profileMap.get(item.user_id) || {};
+      return {
+        id: cleanText(item.id || "", 80),
+        created_at: item.created_at || null,
+        user_label: testerLabel(profile, item.user_id),
+        user_email: cleanEmail(item.email || profile.email || ""),
+        overall_usefulness: scoreOrNull(item.overall_usefulness),
+        trust_score: scoreOrNull(item.trust_score),
+        likelihood_to_use_again: scoreOrNull(item.likelihood_to_use_again),
+        changed_application_decision: normalizeBetaDecisionChange(item.changed_application_decision),
+        most_useful_part: cleanText(item.most_useful_part || "", 1000),
+        confusing_or_wrong: cleanText(item.confusing_or_wrong || "", 1000),
+        parts_used: Array.isArray(item.parts_used) ? item.parts_used.map((part) => cleanText(part, 80)).filter(Boolean).slice(0, 8) : [],
+        willingness_to_pay: normalizeYesMaybeNo(item.willingness_to_pay),
+        worth_paying_for: cleanText(item.worth_paying_for || "", 1000),
+        additional_comments: cleanText(item.additional_comments || "", 1000)
       };
     });
 }
@@ -423,6 +472,15 @@ async function readValidationEvents() {
   });
 }
 
+async function readBetaFeedback() {
+  return supabaseServiceRest(
+    `beta_feedback?select=id,user_id,email,overall_usefulness,trust_score,likelihood_to_use_again,changed_application_decision,most_useful_part,confusing_or_wrong,parts_used,willingness_to_pay,worth_paying_for,additional_comments,status,created_at&order=created_at.desc&limit=${MAX_ROWS}`
+  ).catch((error) => {
+    if (isMissingColumnOrTable(error)) return [];
+    throw error;
+  });
+}
+
 async function supabaseServiceRest(path, options = {}) {
   const config = getSupabasePublicConfig();
   const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
@@ -499,6 +557,17 @@ function normalizeChatgptComparison(value) {
   return ["more_useful", "about_same", "less_useful"].includes(clean) ? clean : "";
 }
 
+function normalizeBetaDecisionChange(value) {
+  const clean = String(value || "").trim().toLowerCase();
+  return [
+    "changed_decision",
+    "confirmed_thought",
+    "made_less_sure",
+    "did_not_help",
+    "not_tested_enough"
+  ].includes(clean) ? clean : "";
+}
+
 function distributionItem(count, total) {
   return {
     count,
@@ -513,130 +582,4 @@ function countChoice(events, field) {
     counts[value] = (counts[value] || 0) + 1;
     counts.total += 1;
     return counts;
-  }, { yes: 0, maybe: 0, no: 0, more_useful: 0, about_same: 0, less_useful: 0, total: 0 });
-}
-
-function percentage(numerator, denominator) {
-  if (!denominator) return null;
-  return Math.round((numerator / denominator) * 100);
-}
-
-function average(values) {
-  const numbers = values.map(Number).filter(Number.isFinite);
-  if (!numbers.length) return null;
-  return Math.round((numbers.reduce((sum, value) => sum + value, 0) / numbers.length) * 10) / 10;
-}
-
-function minutesFromEstimatedTime(value) {
-  if (!value) return null;
-  if (typeof value === "object") {
-    return minutesFromEstimatedTime(value.range || value.copy || "");
-  }
-  const numbers = String(value || "").match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
-  if (!numbers.length) return null;
-  return Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length);
-}
-
-function minutesOrNull(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.max(0, Math.min(180, Math.round(number)));
-}
-
-function scoreOrNull(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.max(1, Math.min(10, Math.round(number)));
-}
-
-function testerLabel(profile, userId) {
-  const displayName = cleanText(profile?.display_name || "", 80);
-  if (displayName) return displayName;
-  const email = cleanEmail(profile?.email || "");
-  if (email) return email;
-  return userId ? `user_${String(userId).slice(0, 8)}` : "unknown";
-}
-
-function arrayOfText(value, limit, maxLength) {
-  return Array.isArray(value)
-    ? value.map((item) => cleanText(item, maxLength)).filter(Boolean).slice(0, limit)
-    : [];
-}
-
-function cleanEmail(value) {
-  return String(value || "").replace(/\s+/g, "").trim().toLowerCase().slice(0, 254);
-}
-
-function cleanText(value, maxLength) {
-  return String(value || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLength);
-}
-
-function encodeValue(value) {
-  return encodeURIComponent(String(value));
-}
-
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    const error = new Error("Database response was not valid JSON.");
-    error.statusCode = 502;
-    throw error;
-  }
-}
-
-function safeDatabaseError(data) {
-  if (!data || typeof data !== "object") return "Database request failed.";
-  return data.message || data.hint || "Database request failed.";
-}
-
-function isMissingColumnOrTable(error) {
-  const message = String(error?.message || "").toLowerCase();
-  return error?.statusCode === 404 ||
-    message.includes("schema cache") ||
-    message.includes("does not exist") ||
-    message.includes("not found") ||
-    message.includes("column");
-}
-
-function setCorsHeaders(req, res) {
-  const origin = req.headers.origin || "";
-  const allowedOrigin = allowedCorsOrigin(origin);
-  if (allowedOrigin) {
-    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
-    res.setHeader("Vary", "Origin");
-  }
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-  res.setHeader("Access-Control-Max-Age", "86400");
-}
-
-function allowedCorsOrigin(origin) {
-  if (!origin) return "*";
-  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (configured.length && configured.includes(origin)) return origin;
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-  return "";
-}
-
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store"
-  });
-  res.end(JSON.stringify(payload));
-}
-
-module.exports = {
-  handleAdminValidation,
-  handleAdminGrantTestCredits,
-  normalizeDecision,
-  hasDecisionChanged,
-  calculateValidationMetrics
-};
+  }, { yes: 0, maybe: 0, no: 0, more_useful: 0, about_same: 0, less_useful: 0, total: 

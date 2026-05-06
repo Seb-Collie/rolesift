@@ -295,8 +295,8 @@ function scanBlockInfo(scanType, accountStatus) {
   if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
     return {
       code: "PRO_DEEP_LIMIT_REACHED",
-      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans.",
-      helpText: "Quick and Full + CV scans remain available if you have credits.",
+      message: "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+      helpText: "Quick Check and Profile Match remain available if you have credits.",
       showPricing: true
     };
   }
@@ -397,8 +397,8 @@ function isProDeepLimitReached(scanType, accountStatus) {
 function disallowedScanMessage(plan, scanType) {
   const currentPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
-  if (currentPlan === "starter" && normalizedScanType === "deep") return "Deep scans are not included in Starter.";
-  if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick scans.";
+  if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
+  if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
   if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
   return "This scan type is not included in your current plan.";
 }

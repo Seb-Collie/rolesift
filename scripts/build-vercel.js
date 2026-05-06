@@ -36,8 +36,4 @@ function copyRecursive(source, destination) {
       copyRecursive(path.join(source, child), path.join(destination, child));
     }
     return;
-  }
-
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.copyFileSync(source, destination);
-}
+ 

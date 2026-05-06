@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { generateExtensionIcons } = require("./generate-extension-icons");
 
 const rootDir = path.resolve(__dirname, "..");
 const outputDir = path.join(rootDir, "dist", "rolecheck-private-test");
@@ -9,6 +10,8 @@ const copyEntries = [
   "src",
   "favicon.svg"
 ];
+
+generateExtensionIcons();
 
 fs.rmSync(outputDir, { recursive: true, force: true });
 fs.mkdirSync(outputDir, { recursive: true });

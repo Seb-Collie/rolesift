@@ -21,12 +21,4 @@
     { "src": "/api/(.*)", "dest": "/api/index.js" },
     { "src": "/", "dest": "/site/index.html" },
     { "src": "/admin/validation", "dest": "/site/admin-validation.html" },
-    { "src": "/site/(.*)", "dest": "/site/$1" },
-    { "src": "/preview/(.*)", "dest": "/preview/$1" },
-    { "src": "/src/(.*)", "dest": "/src/$1" },
-    { "src": "/favicon.svg", "dest": "/favicon.svg" },
-    { "src": "/googlefa94edf2a95c40a0.html", "dest": "/googlefa94edf2a95c40a0.html" },
-    { "src": "/manifest.json", "dest": "/manifest.json" },
-    { "src": "/index.html", "dest": "/index.html" }
-  ]
-}
+    { "src": "/site/(.*)", "dest": "/sit

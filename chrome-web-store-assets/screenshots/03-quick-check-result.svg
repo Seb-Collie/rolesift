@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
+  <rect width="1280" height="800" fill="#f6f8fb"/>
+  <text x="64" y="52" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="900" fill="#111827" text-anchor="start">Quick Check: 20-second triage</text>
+  <text x="64" y="84" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">A compact verdict, the main signals, and the next action.</text>
+  
+    <rect x="64" y="56" width="1152" height="688" rx="24" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="64" y="56" width="1152" height="58" rx="24" fill="#f1f5f9"/>
+    <circle cx="94" cy="86" r="8" fill="#ef4444"/><circle cx="120" cy="86" r="8" fill="#f59e0b"/><circle cx="146" cy="86" r="8" fill="#22c55e"/>
+    <rect x="184" y="72" width="620" height="30" rx="15" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
+    <text x="210" y="93" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="500" fill="#64748b" text-anchor="start">linkedin.com/jobs/view/graduate-analyst-role</text>
+    
+    <rect x="94" y="148" width="620" height="88" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+    <text x="124" y="184" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="800" fill="#111827" text-anchor="start">Graduate Analyst</text>
+    <text x="124" y="216" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="500" fill="#5b6472" text-anchor="start">Northstar Consulting · London · Graduate</text>
+    <rect x="94" y="256" width="620" height="410" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+    <text x="124" y="300" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#111827" text-anchor="start">About the role</text>
+    <text x="124" y="342" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Support client projects with research, analysis,</text>
+<text x="124" y="374" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">stakeholder communication and clear reporting.</text>
+<text x="124" y="406" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Useful experience includes Excel, presentations,</text>
+<text x="124" y="438" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">commercial awareness and structured problem solving.</text>
+<text x="124" y="470" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Graduate applicants are welcome.</text>
+  
+    <rect x="770" y="142" width="386" height="520" rx="22" fill="#ffffff" stroke="#dbe4f0" stroke-width="2"/>
+    <circle cx="814" cy="188" r="20" fill="#0f172a"/>
+    <text x="814" y="196" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="900" fill="#ffffff" text-anchor="middle">R</text>
+    <text x="850" y="196" font-family="Inter, Arial, sans-serif" font-size="26" font-weight="850" fill="#111827" text-anchor="start">Quick Check result</text>
+    
+    <rect x="804" y="236" width="180" height="40" rx="20" fill="#ecfdf5" stroke="#bbf7d0" stroke-width="2"/><text x="894" y="263" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="700" fill="#15803d" text-anchor="middle">High Potential</text>
+    <text x="804" y="304" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="650" fill="#111827" text-anchor="start">This role looks worth a closer look based</text>
+<text x="804" y="330" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="650" fill="#111827" text-anchor="start">on the visible job information.</text>
+    <text x="804" y="384" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="850" fill="#111827" text-anchor="start">Top signals</text>
+    <text x="824" y="422" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" fill="#5b6472" text-anchor="start">• Graduate applicants are welcome</text>
+<text x="824" y="451" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" fill="#5b6472" text-anchor="start">• Strong communication and Excel fit</text>
+    <text x="804" y="510" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="850" fill="#111827" text-anchor="start">Biggest blocker</text>
+    <text x="824" y="548" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="500" fill="#5b6472" text-anchor="start">No sponsorship detail is visible in the listing.</text>
+    <rect x="804" y="610" width="320" height="42" rx="14" fill="#f8fafc" stroke="#dbe4f0" stroke-width="2"/>
+    <text x="964" y="637" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="800" fill="#111827" text-anchor="middle">Next: check eligibility</text>
+  
+  
+  
+</svg>

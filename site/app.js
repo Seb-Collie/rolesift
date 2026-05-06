@@ -36,7 +36,7 @@
       key: "free",
       name: "Free",
       price: "£0",
-      allowance: "4 free Quick scans",
+      allowance: "4 free Quick Check scans",
       equivalent: "8 lifetime credits",
       weeklyCredits: 0,
       monthlyCredits: 8,
@@ -48,10 +48,10 @@
       name: "Starter",
       price: "£4.99/mo",
       allowance: "20 credits weekly",
-      equivalent: "Up to 10 Quick scans / 4 Full + CV / no Deep",
+      equivalent: "Up to 10 Quick Check / 4 Profile Match / no Application Strategy",
       weeklyCredits: 20,
       monthlyCredits: 87,
-      note: "For light weekly application screening without Deep scans.",
+      note: "For light weekly application screening without Application Strategy scans.",
       featured: false
     },
     {
@@ -59,10 +59,10 @@
       name: "Pro",
       price: "£8.99/mo",
       allowance: "50 credits weekly",
-      equivalent: "Up to 25 Quick scans / 10 Full + CV / 2 Deep weekly",
+      equivalent: "Up to 25 Quick Check / 10 Profile Match / 2 Application Strategy weekly",
       weeklyCredits: 50,
       monthlyCredits: 217,
-      note: "For active graduate scheme shortlists with capped Deep scans.",
+      note: "For active graduate scheme shortlists with capped Application Strategy scans.",
       featured: true
     },
     {
@@ -70,7 +70,7 @@
       name: "Sprint",
       price: "£14.99/mo",
       allowance: "100 credits weekly",
-      equivalent: "Up to 50 Quick scans / 20 Full + CV / 10 Deep",
+      equivalent: "Up to 50 Quick Check / 20 Profile Match / 10 Application Strategy",
       weeklyCredits: 100,
       monthlyCredits: 435,
       note: "For heavy application weeks.",
@@ -841,6 +841,7 @@
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
+      <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Beta feedback</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
@@ -944,6 +945,7 @@
         developer: "../site/developer-dashboard.html",
         settings: "../site/settings.html",
         setup: "../site/setup.html",
+        feedback: "../site/feedback.html",
         options: "../src/options/options.html",
         extensionOptions: "../site/extension-options.html",
         contact: "../site/contact-support.html",
@@ -964,6 +966,7 @@
         developer: "../../site/developer-dashboard.html",
         settings: "../../site/settings.html",
         setup: "../../site/setup.html",
+        feedback: "../../site/feedback.html",
         options: "options.html",
         extensionOptions: "../../site/extension-options.html",
         contact: "../../site/contact-support.html",
@@ -983,6 +986,7 @@
       developer: "developer-dashboard.html",
       settings: "settings.html",
       setup: "setup.html",
+      feedback: "feedback.html",
       options: "../src/options/options.html",
       extensionOptions: "extension-options.html",
       contact: "contact-support.html",
@@ -1004,6 +1008,7 @@
       developer: "/site/developer-dashboard.html",
       settings: "/site/settings.html",
       setup: "/site/setup.html",
+      feedback: "/site/feedback.html",
       options: "/src/options/options.html",
       extensionOptions: "/site/extension-options.html",
       contact: "/site/contact-support.html",
@@ -1052,6 +1057,7 @@
       isCurrentPage("create-account.html") ||
       isCurrentPage("confirm-email.html") ||
       isCurrentPage("dashboard.html") ||
+      isCurrentPage("feedback.html") ||
       isCurrentPage("settings.html") ||
       isCurrentPage("extension-options.html");
   }
@@ -1068,9 +1074,9 @@
       target.innerHTML = `
         <h4>API usage assumptions</h4>
         <div><strong>Model</strong><span>${API_PRICING.model}: $${API_PRICING.inputPerMillion.toFixed(2)} input / $${API_PRICING.outputPerMillion.toFixed(2)} output per 1M tokens.</span></div>
-        <div><strong>Quick scan</strong><span>2k input + 500 output = ${formatUsd(SCAN_COSTS.quick)} estimated API cost.</span></div>
-        <div><strong>Full scan</strong><span>6k input + 1.2k output = ${formatUsd(SCAN_COSTS.full)} estimated API cost.</span></div>
-        <div><strong>Deep scan</strong><span>12k input + 2.5k output = ${formatUsd(SCAN_COSTS.deep)} estimated API cost.</span></div>
+        <div><strong>Quick Check</strong><span>2k input + 500 output = ${formatUsd(SCAN_COSTS.quick)} estimated API cost.</span></div>
+        <div><strong>Profile Match</strong><span>6k input + 1.2k output = ${formatUsd(SCAN_COSTS.full)} estimated API cost.</span></div>
+        <div><strong>Application Strategy</strong><span>12k input + 2.5k output = ${formatUsd(SCAN_COSTS.deep)} estimated API cost.</span></div>
         <div><strong>Average mix</strong><span>50% quick, 35% full, 15% deep = ${formatUsd(AVG_SCAN_COST)} per scan before SaaS overhead.</span></div>
         <div><strong>GBP pricing</strong><span>Subscriptions are converted and rounded into GBP for UK students; API estimates remain USD.</span></div>
         <div><strong>Pricing rule</strong><span>2x API cost is too low for support, payment fees, storage, and margin, so plans use a 4x+ SaaS floor.</span></div>
@@ -2250,7 +2256,7 @@
       <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
       <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
-      <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Deep scan allowance</small></article>
+      <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
       <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
     `;
@@ -2373,6 +2379,7 @@
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
         <a class="button secondary light" href="${routes.download}">Extension setup</a>
+        <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
       </section>
 
       ${renderProfileSetupCta(summary.job_fit_profile, routes)}
@@ -2381,7 +2388,7 @@
         ${dashboardMetric(planName, "Current plan")}
         ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
         ${dashboardMetric(allowedScans, "Included scan types")}
-        ${dashboardMetric(deepStatus, "Deep scan allowance")}
+        ${dashboardMetric(deepStatus, "Application Strategy allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
         ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
         ${dashboardMetric(metrics.skipped ?? 0, "Jobs deprioritised")}
@@ -2451,6 +2458,7 @@
   function renderAdminHomeDashboard(dashboard, { session, token, adminSummary, account }) {
     const routes = getNavRoutes();
     const metrics = adminSummary.metrics || {};
+    const betaMetrics = adminSummary.beta_feedback_metrics || {};
     const accountReady = account?.ok;
     dashboard.innerHTML = `
       <section class="dashboard-head">
@@ -2471,7 +2479,8 @@
         ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
         ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
-        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_or_maybe_percentage), "Would pay/maybe")}
+        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Beta feedback forms")}
+        ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Likelihood to reuse")}
         ${dashboardMetric(accountReady ? dashboardCreditsLabel({
           credits_remaining: account.credits_remaining,
           credit_allowance: account.credit_allowance
@@ -2482,7 +2491,7 @@
       <section class="dashboard-grid">
         <article class="dashboard-card wide">
           <h2>Validation dashboard</h2>
-          <p>Review High Potential / Needs Review / Low Potential outcomes, before/after decision changes, trust/usefulness scores, willingness to pay, and recent tester comments.</p>
+          <p>Review High Potential / Needs Review / Low Potential outcomes, before/after decision changes, scan usefulness, and general beta feedback.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="/admin/validation">Open validation dashboard</a>
             <a class="button secondary light" href="${routes.dashboard}">Refresh admin dashboard</a>
@@ -2509,7 +2518,7 @@
             <div><span>Credit ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
             <div><span>Allowed scan types</span><b>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</b></div>
             <div><span>Email status</span><b>${escapeHtml(account?.email_confirmed ? "Confirmed" : "Needs confirmation")}</b></div>
-            <div><span>Deep scans</span><b>${escapeHtml(deepScanStatusLabel(account))}</b></div>
+            <div><span>Application Strategy</span><b>${escapeHtml(deepScanStatusLabel(account))}</b></div>
           </div>
         </article>
 
@@ -2532,6 +2541,7 @@
             <li>scan_results cache migration applied.</li>
             <li>scan_credit_events ledger migration applied.</li>
             <li>scan_validation_events feedback migration applied.</li>
+            <li>beta_feedback general survey migration applied.</li>
           </ul>
         </article>
 
@@ -2640,14 +2650,16 @@
 
     window.__rolecheckAdminValidationData = summary;
     const metrics = summary.metrics || {};
+    const betaMetrics = summary.beta_feedback_metrics || {};
     const rows = Array.isArray(summary.rows) ? summary.rows : [];
     const feedback = Array.isArray(summary.recent_feedback) ? summary.recent_feedback : [];
+    const betaFeedback = Array.isArray(summary.recent_beta_feedback) ? summary.recent_beta_feedback : [];
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
           <span class="eyebrow">Internal validation dashboard</span>
           <h1>Do students change their application decision?</h1>
-          <p>Admin-only view of scan outcomes, decision-change metrics, trust/usefulness scores, willingness to pay, and tester comments. This dashboard is for validation metrics only; raw CV/profile text and full job descriptions should not be shown here.</p>
+          <p>Admin-only view of scan outcomes, before/after decision changes, lightweight result usefulness, and general beta feedback. This dashboard is for validation metrics only; raw CV/profile text and full job descriptions should not be shown here.</p>
         </div>
         <div class="admin-meta">
           <span>Admin gate: ${escapeHtml(summary.admin?.method || "server")}</span>
@@ -2662,9 +2674,9 @@
         ${dashboardMetric(`${metrics.decision_changed_count ?? 0} (${formatPercent(metrics.decision_changed_percentage)})`, "Decision changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
         ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
-        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_percentage), "Would pay yes")}
-        ${dashboardMetric(formatPercent(metrics.willing_to_pay_yes_or_maybe_percentage), "Would pay yes/maybe")}
-        ${dashboardMetric(formatPercent(metrics.would_scan_another_yes_percentage), "Would scan again yes")}
+        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Beta feedback forms")}
+        ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Beta usefulness")}
+        ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Beta reuse intent")}
         ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
       </section>
 
@@ -2678,8 +2690,12 @@
           ${renderAdminDecisionChanges(summary.decision_changes)}
         </article>
         <article class="dashboard-card">
-          <h2>Feedback intent</h2>
+          <h2>Scan-specific feedback</h2>
           ${renderAdminFeedbackDistribution(summary.feedback_distribution)}
+        </article>
+        <article class="dashboard-card">
+          <h2>General beta feedback</h2>
+          ${renderAdminBetaFeedbackDistribution(summary.beta_feedback_distribution)}
         </article>
         <article class="dashboard-card wide">
           <h2>Filters and export</h2>
@@ -2690,8 +2706,12 @@
           <div id="adminOutcomeTable">${renderAdminOutcomeTable(rows)}</div>
         </article>
         <article class="dashboard-card wide">
-          <h2>Recent tester comments</h2>
+          <h2>Recent scan decision notes</h2>
           <div id="adminFeedbackList">${renderAdminFeedbackList(feedback)}</div>
+        </article>
+        <article class="dashboard-card wide">
+          <h2>Recent beta feedback</h2>
+          ${renderAdminBetaFeedbackList(betaFeedback)}
         </article>
         <article class="dashboard-card wide">
           <h2>Privacy note</h2>
@@ -2740,13 +2760,24 @@
   }
 
   function renderAdminFeedbackDistribution(distribution = {}) {
-    const wouldScanAgain = distribution.would_scan_again || {};
-    const willingness = distribution.willingness_to_pay || {};
+    const resultUseful = distribution.result_useful || {};
     return `
       <div class="stack-list">
-        <div><span>Would scan again: yes</span><b>${Number(wouldScanAgain.yes || 0)}</b></div>
-        <div><span>Would scan again: maybe</span><b>${Number(wouldScanAgain.maybe || 0)}</b></div>
-        <div><span>Would scan again: no</span><b>${Number(wouldScanAgain.no || 0)}</b></div>
+        <div><span>Useful: yes</span><b>${Number(resultUseful.yes || 0)}</b></div>
+        <div><span>Useful: somewhat</span><b>${Number(resultUseful.somewhat || 0)}</b></div>
+        <div><span>Useful: no</span><b>${Number(resultUseful.no || 0)}</b></div>
+      </div>
+    `;
+  }
+
+  function renderAdminBetaFeedbackDistribution(distribution = {}) {
+    const willingness = distribution.willingness_to_pay || {};
+    const decision = distribution.changed_application_decision || {};
+    return `
+      <div class="stack-list">
+        <div><span>Changed decision</span><b>${Number(decision.changed_decision || 0)}</b></div>
+        <div><span>Confirmed existing view</span><b>${Number(decision.confirmed_thought || 0)}</b></div>
+        <div><span>Made less sure</span><b>${Number(decision.made_less_sure || 0)}</b></div>
         <div><span>Would pay: yes</span><b>${Number(willingness.yes || 0)}</b></div>
         <div><span>Would pay: maybe</span><b>${Number(willingness.maybe || 0)}</b></div>
         <div><span>Would pay: no</span><b>${Number(willingness.no || 0)}</b></div>
@@ -2770,22 +2801,6 @@
             <option value="">All decisions</option>
             <option value="yes">Changed</option>
             <option value="no">Not changed</option>
-          </select>
-        </label>
-        <label>Willingness to pay
-          <select data-admin-filter="pay">
-            <option value="">All answers</option>
-            <option value="yes">Yes</option>
-            <option value="maybe">Maybe</option>
-            <option value="no">No</option>
-          </select>
-        </label>
-        <label>Would scan again
-          <select data-admin-filter="again">
-            <option value="">All answers</option>
-            <option value="yes">Yes</option>
-            <option value="maybe">Maybe</option>
-            <option value="no">No</option>
           </select>
         </label>
         <label>From
@@ -2823,7 +2838,6 @@
               <th>Before -> after</th>
               <th>Useful</th>
               <th>Trust</th>
-              <th>Pay?</th>
               <th>Time saved</th>
               <th>Safe summary</th>
             </tr>
@@ -2838,7 +2852,6 @@
                 <td>${renderDecisionChangeCell(row)}</td>
                 <td>${escapeHtml(formatScore(row.usefulness_score))}</td>
                 <td>${escapeHtml(formatScore(row.trust_score))}</td>
-                <td>${escapeHtml(titleCase(row.willingness_to_pay || "--"))}</td>
                 <td>${escapeHtml(formatMinutesSaved(row.estimated_time_saved_minutes))}</td>
                 <td>${renderAdminScanDetails(row)}</td>
               </tr>
@@ -2875,7 +2888,7 @@
 
   function renderAdminFeedbackList(feedback = []) {
     if (!Array.isArray(feedback) || !feedback.length) {
-      return `<p class="dashboard-note">Tester comments will appear here after feedback forms are submitted.</p>`;
+      return `<p class="dashboard-note">Scan-specific notes are no longer requested in the extension. Use general beta feedback for longer comments.</p>`;
     }
     return `
       <ul class="admin-feedback-list">
@@ -2888,6 +2901,30 @@
             <p><b>Useful:</b> ${escapeHtml(formatScore(item.usefulness_score))} · <b>Trust:</b> ${escapeHtml(formatScore(item.trust_score))}</p>
             ${item.most_useful_part ? `<p><b>Most useful:</b> ${escapeHtml(item.most_useful_part)}</p>` : ""}
             ${item.wrong_vague_missing ? `<p><b>Wrong, vague, or missing:</b> ${escapeHtml(item.wrong_vague_missing)}</p>` : ""}
+          </li>
+        `).join("")}
+      </ul>
+    `;
+  }
+
+  function renderAdminBetaFeedbackList(feedback = []) {
+    if (!Array.isArray(feedback) || !feedback.length) {
+      return `<p class="dashboard-note">General beta feedback will appear here after testers submit the dedicated feedback form.</p>`;
+    }
+    return `
+      <ul class="admin-feedback-list">
+        ${feedback.map((item) => `
+          <li>
+            <div>
+              <strong>${escapeHtml(item.user_label || "tester")} · overall ${escapeHtml(formatScore(item.overall_usefulness))}</strong>
+              <span>${escapeHtml(item.user_email || "")} · ${escapeHtml(formatDateTime(item.created_at))}</span>
+            </div>
+            <p><b>Trust:</b> ${escapeHtml(formatScore(item.trust_score))} · <b>Reuse:</b> ${escapeHtml(formatScore(item.likelihood_to_use_again))} · <b>Pay:</b> ${escapeHtml(titleCase(item.willingness_to_pay || "--"))}</p>
+            ${item.parts_used?.length ? `<p><b>Used:</b> ${escapeHtml(item.parts_used.map(titleCase).join(", "))}</p>` : ""}
+            ${item.most_useful_part ? `<p><b>Most useful:</b> ${escapeHtml(item.most_useful_part)}</p>` : ""}
+            ${item.confusing_or_wrong ? `<p><b>Wrong or vague:</b> ${escapeHtml(item.confusing_or_wrong)}</p>` : ""}
+            ${item.worth_paying_for ? `<p><b>Worth paying if:</b> ${escapeHtml(item.worth_paying_for)}</p>` : ""}
+            ${item.additional_comments ? `<p><b>Other:</b> ${escapeHtml(item.additional_comments)}</p>` : ""}
           </li>
         `).join("")}
       </ul>
@@ -2931,8 +2968,6 @@
     const filters = {
       verdict: filterValue("verdict"),
       decision: filterValue("decision"),
-      pay: filterValue("pay"),
-      again: filterValue("again"),
       from: filterValue("from"),
       to: filterValue("to")
     };
@@ -2942,8 +2977,6 @@
       if (filters.verdict && row.verdict !== filters.verdict) return false;
       if (filters.decision === "yes" && !row.decision_changed) return false;
       if (filters.decision === "no" && row.decision_changed) return false;
-      if (filters.pay && row.willingness_to_pay !== filters.pay) return false;
-      if (filters.again && row.would_scan_again !== filters.again) return false;
       const rowTime = row.created_at ? new Date(row.created_at).getTime() : null;
       if (fromTime && rowTime && rowTime < fromTime) return false;
       if (toTime && rowTime && rowTime > toTime) return false;
@@ -2968,11 +3001,7 @@
       "decision_changed",
       "usefulness_score",
       "trust_score",
-      "would_scan_again",
-      "willingness_to_pay",
       "estimated_time_saved_minutes",
-      "most_useful_part",
-      "wrong_vague_missing",
       "role_title",
       "company"
     ];
@@ -3070,7 +3099,7 @@
       return `
         <div class="empty-state">
           <strong>No scans yet.</strong>
-          <p>Run a Quick scan from the extension to start building real dashboard insights.</p>
+          <p>Run a Quick Check from the extension to start building real dashboard insights.</p>
         </div>
       `;
     }
@@ -3197,12 +3226,16 @@
   }
 
   function renderValidationMetrics(metrics = {}, recentFeedback = []) {
+    const routes = getNavRoutes();
     const hasFeedback = Number(metrics.validation_events || 0) > 0;
     if (!hasFeedback) {
       return `
         <div class="empty-state">
-          <strong>No validation feedback yet.</strong>
-          <p>Run a test scan, answer the before/after decision prompts, and submit the short feedback form after the result.</p>
+          <strong>No scan decision feedback yet.</strong>
+          <p>Run a test scan and answer the before/after decision prompts in the extension.</p>
+          <div class="hero-actions">
+            <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
+          </div>
         </div>
       `;
     }
@@ -3211,10 +3244,11 @@
         <div><span>Decision changes</span><b>${escapeHtml(metrics.decision_changed_count ?? 0)} (${escapeHtml(formatPercent(metrics.decision_changed_percentage))})</b></div>
         <div><span>Usefulness</span><b>${escapeHtml(formatScore(metrics.average_usefulness_score))}</b></div>
         <div><span>Trust</span><b>${escapeHtml(formatScore(metrics.average_trust_score))}</b></div>
-        <div><span>Would scan again</span><b>${escapeHtml(formatPercent(metrics.scan_another_yes_or_maybe_percentage))}</b></div>
-        <div><span>Would pay / maybe pay</span><b>${escapeHtml(formatPercent(metrics.would_pay_yes_or_maybe_percentage))}</b></div>
       </div>
-      ${renderRecentFeedback(recentFeedback)}
+      <p class="dashboard-note">Full tester survey responses live in the dedicated beta feedback form, not on every scan result.</p>
+      <div class="hero-actions">
+        <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
+      </div>
     `;
   }
 

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleCheck beta feedback form for approved testers.">
+    <title>RoleCheck Beta Feedback</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleCheck home">
+        <span class="brand-mark">R</span>
+        <span><strong>RoleCheck Feedback</strong><small>Private beta</small></span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Beta feedback</span>
+          <h1>Help improve RoleCheck.</h1>
+          <p>Share what worked, what felt wrong, and whether RoleCheck changed how you approach applications. Takes around 2 minutes.</p>
+        </div>
+        <a class="button secondary light" href="dashboard.html">Back to dashboard</a>
+      </section>
+
+      <section class="dashboard-card wide">
+        <p class="dashboard-note">Please do not include sensitive personal information, full CV text, or private job application details in this feedback form.</p>
+        <form id="betaFeedbackForm" class="plan-editor feedback-form">
+          <label>Overall, how useful was RoleCheck?
+            <input name="overall_usefulness" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>How much did you trust the scan results?
+            <input name="trust_score" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>How likely are you to use it again during application season?
+            <input name="likelihood_to_use_again" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>Did RoleCheck change how you would approach a job application?
+            <select name="changed_application_decision" required>
+              <option value="">Choose one</option>
+              <option value="changed_decision">Yes, it changed my decision</option>
+              <option value="confirmed_thought">It confirmed what I already thought</option>
+              <option value="made_less_sure">It made me less sure</option>
+              <option value="did_not_help">No, it did not help</option>
+              <option value="not_tested_enough">I have not tested enough yet</option>
+            </select>
+          </label>
+          <label>What was the most useful part?
+            <textarea name="most_useful_part" maxlength="1200" rows="4" required placeholder="Keep this high-level. No CV text or private job details."></textarea>
+          </label>
+          <label>What felt wrong, vague, or unhelpful?
+            <textarea name="confusing_or_wrong" maxlength="1200" rows="4" required placeholder="Tell us where the product missed, overreached, or confused you."></textarea>
+          </label>
+          <fieldset class="feedback-fieldset">
+            <legend>Which parts did you use?</legend>
+            <label><input type="checkbox" name="parts_used" value="quick_check"> Quick Check</label>
+            <label><input type="checkbox" name="parts_used" value="profile_match"> Profile Match</label>
+            <label><input type="checkbox" name="parts_used" value="application_strategy"> Application Strategy</label>
+            <label><input type="checkbox" name="parts_used" value="chrome_extension"> Chrome extension</label>
+            <label><input type="checkbox" name="parts_used" value="profile_setup"> Profile setup</label>
+          </fieldset>
+          <label>Would you pay for this during application season?
+            <select name="willingness_to_pay">
+              <option value="">Choose one</option>
+              <option value="yes">Yes</option>
+              <option value="maybe">Maybe</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label>What would make it worth paying for?
+            <textarea name="worth_paying_for" maxlength="1200" rows="3" placeholder="Optional"></textarea>
+          </label>
+          <label>Any other comments?
+            <textarea name="additional_comments" maxlength="1200" rows="3" placeholder="Optional"></textarea>
+          </label>
+          <button id="betaFeedbackSubmit" type="submit">Submit feedback</button>
+        </form>
+        <p id="betaFeedbackStatus" class="status-line" aria-live="polite">Ready when you are.</p>
+        <div id="betaFeedbackSuccessActions" class="hero-actions" hidden>
+          <a class="button primary dark" href="dashboard.html">Back to dashboard</a>
+          <a class="button secondary light" href="download-extension.html">Scan another job</a>
+        </div>
+      </section>
+    </main>
+
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+    <script>
+      (function () {
+        const form = document.getElementById("betaFeedbackForm");
+        const status = document.getElementById("betaFeedbackStatus");
+        const button = document.getElementById("betaFeedbackSubmit");
+        const successActions = document.getElementById("betaFeedbackSuccessActions");
+
+        dispatchFeedbackEvent("beta_feedback_opened", {});
+
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (!window.RoleCheckAuth) {
+            setStatus("Log in before submitting feedback.", true);
+            return;
+          }
+          const token = await window.RoleCheckAuth.getAccessToken();
+          if (!token) {
+            setStatus("Log in before submitting feedback.", true);
+            return;
+          }
+
+          button.disabled = true;
+          button.textContent = "Submitting feedback...";
+          setStatus("Submitting feedback...", false);
+
+          const formData = new FormData(form);
+          const payload = {
+            overall_usefulness: Number(formData.get("overall_usefulness")),
+            trust_score: Number(formData.get("trust_score")),
+            likelihood_to_use_again: Number(formData.get("likelihood_to_use_again")),
+            changed_application_decision: String(formData.get("changed_application_decision") || ""),
+            most_useful_part: String(formData.get("most_useful_part") || ""),
+            confusing_or_wrong: String(formData.get("confusing_or_wrong") || ""),
+            parts_used: formData.getAll("parts_used").map(String),
+            willingness_to_pay: String(formData.get("willingness_to_pay") || ""),
+            worth_paying_for: String(formData.get("worth_paying_for") || ""),
+            additional_comments: String(formData.get("additional_comments") || "")
+          };
+
+          try {
+            const response = await fetch("/api/beta-feedback", {
+              method: "POST",
+              headers: {
+                "Accept": "application/json",
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(payload)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) {
+              throw new Error(data.message || "Could not submit feedback.");
+            }
+            form.hidden = true;
+            successActions.hidden = false;
+            setStatus("Thanks — your feedback was submitted.", false, true);
+            dispatchFeedbackEvent("beta_feedback_submitted", {
+              partsUsed: payload.parts_used,
+              changedApplicationDecision: payload.changed_application_decision,
+              willingnessToPay: payload.willingness_to_pay || "not_answered"
+            });
+          } catch (error) {
+            button.disabled = false;
+            button.textContent = "Submit feedback";
+            setStatus(error.message || "Could not submit feedback.", true);
+          }
+        });
+
+        function setStatus(message, isError, isSuccess) {
+          status.textContent = message;
+          status.classList.toggle("error", Boolean(isError));
+          status.classList.toggle("success", Boolean(isSuccess));
+        }
+
+        function dispatchFeedbackEvent(name, detail) {
+          window.dispatchEvent(new CustomEvent("rolecheck:analytics", {
+            detail: {
+              event: name,
+              ...detail
+            }
+          }));
+        }
+      })();
+    </script>
+  </body>
+</html>
