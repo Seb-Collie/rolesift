@@ -582,4 +582,155 @@ function countChoice(events, field) {
     counts[value] = (counts[value] || 0) + 1;
     counts.total += 1;
     return counts;
-  }, { yes: 0, maybe: 0, no: 0, more_useful: 0, about_same: 0, less_useful: 0, total: 
+  }, { yes: 0, maybe: 0, no: 0, more_useful: 0, about_same: 0, less_useful: 0, total: 0 });
+}
+
+function countUsefulScores(events) {
+  return events.reduce((counts, event) => {
+    const score = Number(event.usefulness_score);
+    if (!Number.isFinite(score)) return counts;
+    if (score >= 8) counts.yes += 1;
+    else if (score >= 4) counts.somewhat += 1;
+    else counts.no += 1;
+    counts.total += 1;
+    return counts;
+  }, { yes: 0, somewhat: 0, no: 0, total: 0 });
+}
+
+function countBetaChoice(items, field) {
+  return items.reduce((counts, item) => {
+    const value = field === "changed_application_decision"
+      ? normalizeBetaDecisionChange(item[field])
+      : normalizeYesMaybeNo(item[field]);
+    if (!value) return counts;
+    counts[value] = (counts[value] || 0) + 1;
+    counts.total += 1;
+    return counts;
+  }, { total: 0 });
+}
+
+function percentage(numerator, denominator) {
+  if (!denominator) return null;
+  return Math.round((numerator / denominator) * 100);
+}
+
+function average(values) {
+  const numbers = values.map(Number).filter(Number.isFinite);
+  if (!numbers.length) return null;
+  return Math.round((numbers.reduce((sum, value) => sum + value, 0) / numbers.length) * 10) / 10;
+}
+
+function minutesFromEstimatedTime(value) {
+  if (!value) return null;
+  if (typeof value === "object") {
+    return minutesFromEstimatedTime(value.range || value.copy || "");
+  }
+  const numbers = String(value || "").match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
+  if (!numbers.length) return null;
+  return Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length);
+}
+
+function minutesOrNull(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(0, Math.min(180, Math.round(number)));
+}
+
+function scoreOrNull(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(1, Math.min(10, Math.round(number)));
+}
+
+function testerLabel(profile, userId) {
+  const displayName = cleanText(profile?.display_name || "", 80);
+  if (displayName) return displayName;
+  const email = cleanEmail(profile?.email || "");
+  if (email) return email;
+  return userId ? `user_${String(userId).slice(0, 8)}` : "unknown";
+}
+
+function arrayOfText(value, limit, maxLength) {
+  return Array.isArray(value)
+    ? value.map((item) => cleanText(item, maxLength)).filter(Boolean).slice(0, limit)
+    : [];
+}
+
+function cleanEmail(value) {
+  return String(value || "").replace(/\s+/g, "").trim().toLowerCase().slice(0, 254);
+}
+
+function cleanText(value, maxLength) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Database response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeDatabaseError(data) {
+  if (!data || typeof data !== "object") return "Database request failed.";
+  return data.message || data.hint || "Database request failed.";
+}
+
+function isMissingColumnOrTable(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    message.includes("schema cache") ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("column");
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
+}
+
+module.exports = {
+  handleAdminValidation,
+  handleAdminGrantTestCredits,
+  getAdminAuthorization,
+  normalizeDecision,
+  hasDecisionChanged,
+  calculateValidationMetrics
+};

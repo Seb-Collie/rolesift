@@ -438,4 +438,257 @@ function averageScore(scans, scoreKey) {
 function suggestedActions(allowance, metrics, flags, history) {
   const actions = [];
   if (!history.available) {
-    actions.push("Apply the scan_results migration so RoleCheck can show real scan histo
+    actions.push("Apply the scan_results migration so RoleCheck can show real scan history.");
+  }
+  if (!history.scans.length) {
+    actions.push("Run your first Quick scan from the extension to build real dashboard insights.");
+  }
+  if (allowance.currentPlan === "free" && allowance.creditsRemaining === 0) {
+    actions.push("Upgrade when your free scans are used to keep screening roles.");
+  }
+  if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
+    actions.push("Confirm your email before using free scans.");
+  }
+  if (flags.some((flag) => /salary|compensation/i.test(flag.label))) {
+    actions.push("Ask for the approved salary range before spending time on flagged applications.");
+  }
+  if (metrics.risky > 0) {
+    actions.push("Verify employer identity and official application routes for risky listings.");
+  }
+  if (averageScore(history.scans, "cvFit") !== null && averageScore(history.scans, "cvFit") < 65) {
+    actions.push("Update your CV positioning before applying to roles with repeated fit gaps.");
+  }
+  if (!actions.length) {
+    actions.push("Keep scanning roles before applying so your dashboard can spot patterns.");
+  }
+  return actions.slice(0, 5);
+}
+
+async function supabaseRest(accessToken, path) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  if (!accessToken) {
+    const error = new Error("Authentication required.");
+    error.statusCode = 401;
+    throw error;
+  }
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: "GET",
+    headers: {
+      "apikey": config.anonKey,
+      "Authorization": `Bearer ${accessToken}`,
+      "Accept": "application/json",
+      "Content-Type": "application/json"
+    }
+  });
+  const text = await response.text();
+  const data = text ? parseJson(text) : null;
+  if (!response.ok) {
+    const error = new Error(safeDatabaseError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+  return Array.isArray(data) ? data : data ? [data] : [];
+}
+
+function parseLimit(urlValue) {
+  try {
+    const url = new URL(urlValue || "/", "http://rolecheck.local");
+    return clampLimit(url.searchParams.get("limit"));
+  } catch {
+    return MAX_HISTORY_ROWS;
+  }
+}
+
+function clampLimit(value) {
+  const limit = Number(value || MAX_HISTORY_ROWS);
+  if (!Number.isFinite(limit)) return MAX_HISTORY_ROWS;
+  return Math.max(1, Math.min(MAX_HISTORY_ROWS, Math.round(limit)));
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Database response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeDatabaseError(data) {
+  if (!data || typeof data !== "object") return "Database request failed.";
+  return data.message || data.hint || "Database request failed.";
+}
+
+function isMissingTableError(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return error?.statusCode === 404 ||
+    message.includes("does not exist") ||
+    message.includes("not found") ||
+    message.includes("schema cache");
+}
+
+function isMissingProfilePreferenceColumn(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return message.includes("schema cache") &&
+    (
+      message.includes("display_name") ||
+      message.includes("target_roles") ||
+      message.includes("target_salary") ||
+      message.includes("remote_preference") ||
+      message.includes("career_goals")
+    );
+}
+
+function sanitizeFlags(flags) {
+  return Array.isArray(flags)
+    ? flags.slice(0, 8).map((flag) => ({
+        title: cleanText(flag?.title || ""),
+        category: cleanText(flag?.category || ""),
+        severity: cleanSeverity(flag?.severity),
+        detail: cleanText(flag?.detail || "")
+      })).filter((flag) => flag.title || flag.category)
+    : [];
+}
+
+function cleanSeverity(value) {
+  const severity = String(value || "medium").trim().toLowerCase();
+  return ["low", "medium", "high"].includes(severity) ? severity : "medium";
+}
+
+function cleanVerdict(value) {
+  const verdict = String(value || "maybe").trim().toLowerCase().replace(/\s+/g, "_");
+  if (["strong_fit", "high_potential"].includes(verdict)) return "apply";
+  if (["partial_fit", "needs_review"].includes(verdict)) return "maybe";
+  if (["poor_fit", "low_potential"].includes(verdict)) return "skip";
+  return ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
+}
+
+function cleanDecisionVerdict(value) {
+  const verdict = cleanVerdict(value);
+  if (verdict === "high_risk") return "skip";
+  return verdict;
+}
+
+function sanitizeTimeSaved(value, verdict) {
+  if (value && typeof value === "object") {
+    return {
+      range: cleanText(value.range || defaultTimeSavedRange(verdict)),
+      copy: cleanText(value.copy || defaultTimeSavedCopy(verdict))
+    };
+  }
+  return {
+    range: defaultTimeSavedRange(verdict),
+    copy: defaultTimeSavedCopy(verdict)
+  };
+}
+
+function estimatedMinutesFromScan(scan) {
+  const range = scan?.estimated_time_saved?.range || "";
+  const numbers = String(range).match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
+  if (numbers.length) return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
+  const verdict = cleanDecisionVerdict(scan?.decision_verdict || scan?.verdict);
+  if (verdict === "apply") return 8;
+  if (verdict === "skip") return 60;
+  return 30;
+}
+
+function defaultTimeSavedRange(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "0-15 minutes";
+  if (clean === "skip") return "45-75 minutes";
+  return "20-40 minutes";
+}
+
+function defaultTimeSavedCopy(verdict) {
+  const clean = cleanDecisionVerdict(verdict);
+  if (clean === "apply") return "Time saved by confirming this role is worth prioritising.";
+  if (clean === "skip") return "Time saved if you deprioritise this lower-potential application.";
+  return "Time saved by knowing what to check before investing in the application.";
+}
+
+function normalizePublicScanType(value) {
+  const scanType = String(value || "full").trim().toLowerCase();
+  if (scanType === "quick" || scanType === "deep") return scanType;
+  return "full_cv";
+}
+
+function arrayOfText(value, limit) {
+  return Array.isArray(value) ? value.map(cleanText).filter(Boolean).slice(0, limit) : [];
+}
+
+function cleanText(value) {
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
+}
+
+function clampScore(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(0, Math.min(100, Math.round(number)));
+}
+
+function clampFeedbackScore(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  return Math.max(1, Math.min(10, Math.round(number)));
+}
+
+function cleanNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function displayNameFromUser(user) {
+  const metadata = user?.user_metadata || {};
+  return cleanText(metadata.display_name || metadata.full_name || metadata.name || "").slice(0, 80);
+}
+
+function encodeValue(value) {
+  return encodeURIComponent(String(value));
+}
+
+function setCorsHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLECHECK_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
+}
+
+module.exports = {
+  handleDashboardSummary,
+  handleScanHistory
+};
