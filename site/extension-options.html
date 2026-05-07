@@ -21,13 +21,14 @@
         <h1>Connect the RoleSift extension to your account.</h1>
         <p>Use this page when the popup says not signed in, backend unavailable, or credits unavailable.</p>
         <div class="hero-actions">
-          <a class="button primary" href="../src/options/options.html">Open technical options</a>
+          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          <a class="button secondary light" href="../src/options/options.html">Open technical options</a>
           <a class="button secondary light" href="download-extension.html">Setup guide</a>
         </div>
       </section>
 
       <section class="guide-grid">
-        <article><span>1</span><h2>Install state</h2><p>The extension is currently available for approved private testing and is not publicly listed in the Chrome Web Store. Version is shown in the popup header.</p></article>
+        <article><span>1</span><h2>Install state</h2><p>The extension is installed from the Chrome Web Store. Version is shown in the popup header.</p></article>
         <article><span>2</span><h2>Backend URL</h2><p>Packaged builds should use the deployed RoleSift backend by default. Private testers should not change this unless instructed by the RoleSift team.</p></article>
         <article><span>3</span><h2>Sign-in bridge</h2><p>Log in on the RoleSift website, then reload/open the extension. RoleSift pages sync the safe Supabase session into extension storage.</p></article>
         <article><span>4</span><h2>If it says not signed in</h2><p>Reload the unpacked extension, open the website while logged in, then open the popup again. Confirm the backend URL matches the site you are using.</p></article>
@@ -45,6 +46,7 @@
       <a href="/site/contact-support.html">Contact/Support</a>
       <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
       <a href="/site/trust-security.html">Trust &amp; Security</a>
+      <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
     </footer>
 
     <script src="supabase-client.js"></script>

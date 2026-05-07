@@ -17,6 +17,7 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
+  const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   ensureFavicon();
 
   const API_PRICING = {
@@ -847,6 +848,7 @@
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
+      <a href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" role="menuitem" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
       <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Beta feedback</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
@@ -2384,7 +2386,7 @@
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
-        <a class="button secondary light" href="${routes.download}">Extension setup</a>
+        <a class="button secondary light" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
         <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
       </section>
 
@@ -2423,6 +2425,14 @@
           <div class="hero-actions">
             <a class="button secondary light" href="${routes.settings}">Settings</a>
             <a class="button primary dark" href="${routes.pricing}">Upgrade plan</a>
+          </div>
+        </article>
+        <article class="dashboard-card">
+          <h2>Install the Chrome extension</h2>
+          <p>Use RoleSift directly on supported job sites like LinkedIn to scan listings before you spend time applying.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+            <a class="button secondary light" href="${routes.download}">Setup guide</a>
           </div>
         </article>
         <article class="dashboard-card">

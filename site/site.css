@@ -1338,6 +1338,24 @@ footer a:hover {
   box-shadow: var(--shadow-card);
 }
 
+.extension-install-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+  background: linear-gradient(145deg, #ffffff, #f7fbff);
+}
+
+.extension-install-card h2,
+.extension-install-card p {
+  margin: 0;
+}
+
+.extension-install-card h2 {
+  margin-top: 6px;
+}
+
 .setup-card h1 {
   margin: 0 0 8px;
 }
@@ -2842,6 +2860,19 @@ footer a:hover {
   line-height: 1.65;
 }
 
+.landing-section-head .extension-install-copy,
+.pricing-hero .extension-install-copy {
+  max-width: 720px;
+  font-weight: 700;
+}
+
+.extension-install-copy a {
+  color: #315cff;
+  font-weight: 900;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .benefit-grid,
 .tier-card-grid,
 .trust-grid {
@@ -2932,7 +2963,7 @@ footer a:hover {
 
 .modern-steps {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-top: 24px;
 }
@@ -3529,6 +3560,14 @@ footer a:hover {
   .setup-actions {
     gap: 8px;
     margin-top: 18px;
+  }
+
+  .extension-install-card {
+    display: grid;
+  }
+
+  .extension-install-card .button {
+    width: 100%;
   }
 
   .setup-grid {
