@@ -191,7 +191,8 @@ function renderScanSelection() {
   });
   if (scanButton) {
     const cost = scanCost(selectedScanType, currentAccountStatus);
-    scanButton.textContent = `Scan this job — ${cost} credits`;
+    const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
+    scanButton.textContent = `Scan this job — ${cost} credits${betaSuffix}`;
   }
 }
 
@@ -258,7 +259,9 @@ function renderCredits(auth, accountStatus, backendReady) {
   }
 
   creditsRemaining.textContent = `${remaining} / ${allowance}`;
-  creditsPlan.textContent = `${creditWindowLabel(creditWindowFromAccountStatus(accountStatus))} credits`;
+  creditsPlan.textContent = accountStatus?.beta_active
+    ? `Beta ends in ${Number(accountStatus.beta_days_remaining || 0)}d`
+    : `${creditWindowLabel(creditWindowFromAccountStatus(accountStatus))} credits`;
 }
 
 function renderAuthStatus(auth, accountStatus, backendReady) {
@@ -430,9 +433,12 @@ function scanBlockInfo(scanType, accountStatus) {
   }
 
   if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
+    const isBeta = normalizePlan(accountStatus?.plan) === "beta_pro";
     return {
-      code: "PRO_DEEP_LIMIT_REACHED",
-      message: "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+      code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+      message: isBeta
+        ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
+        : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
       helpText: "Quick Check and Profile Match remain available if you have credits.",
       showPricing: true
     };
@@ -526,7 +532,7 @@ function requiresConfirmedEmail(accountStatus) {
 
 function isProDeepLimitReached(scanType, accountStatus) {
   if (normalizeScanType(scanType) !== "deep") return false;
-  if (normalizePlan(accountStatus?.plan) !== "pro") return false;
+  if (!["pro", "beta_pro"].includes(normalizePlan(accountStatus?.plan))) return false;
   const remaining = deepScanRemainingValue(accountStatus);
   return remaining !== null && remaining <= 0;
 }
@@ -535,6 +541,7 @@ function disallowedScanMessage(plan, scanType) {
   const currentPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
+  if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
   if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
   return "This scan type is not included in your current plan.";
@@ -564,6 +571,11 @@ function allowanceFromAccountStatus(accountStatus) {
     creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),
     creditWindow: creditWindowFromAccountStatus(accountStatus),
     subscriptionStatus: accountStatus.subscription_status || "none",
+    betaStatus: accountStatus.beta_status || null,
+    betaActive: Boolean(accountStatus.beta_active),
+    betaExpired: Boolean(accountStatus.beta_expired),
+    betaExpiresAt: accountStatus.beta_expires_at || null,
+    betaDaysRemaining: accountStatus.beta_days_remaining ?? null,
     scanCreditCosts: accountStatus.scan_costs || RoleSiftShared.SCAN_COSTS,
       allowedScanTypes: accountStatus.allowed_scan_types || [],
     emailConfirmed: accountStatus.email_confirmed !== false,
@@ -586,6 +598,13 @@ function deepScanRemainingValue(accountStatus) {
   return Number.isFinite(numeric) ? Math.max(0, numeric) : null;
 }
 
+function betaApplicationStrategySuffix(accountStatus) {
+  if (!accountStatus?.beta_active) return "";
+  const remaining = deepScanRemainingValue(accountStatus);
+  if (remaining === null) return "";
+  return ` · ${remaining} strategy left`;
+}
+
 function creditWindowLabel(windowName) {
   const cleanWindow = String(windowName || "week").toLowerCase();
   if (cleanWindow === "lifetime") return "lifetime";
@@ -595,13 +614,14 @@ function creditWindowLabel(windowName) {
 
 function normalizePlan(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  return ["free", "starter", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
+  return ["free", "starter", "beta_pro", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
 }
 
 function formatPlanName(plan) {
   return {
     free: "Free",
     starter: "Starter",
+    beta_pro: "Beta Pro Trial",
     pro: "Pro",
     sprint: "Sprint"
   }[normalizePlan(plan)] || "Free";

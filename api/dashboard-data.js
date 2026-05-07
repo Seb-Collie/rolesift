@@ -107,6 +107,8 @@ async function buildDashboardSummary(context) {
     },
     account: {
       plan: allowance.currentPlan,
+      plan_label: allowance.planLabel,
+      plan_source: allowance.planSource,
       subscription_status: allowance.subscriptionStatus || subscription?.status || "none",
       subscription_plan: subscription?.plan || allowance.currentPlan,
       current_period_end: subscription?.current_period_end || null,
@@ -114,6 +116,14 @@ async function buildDashboardSummary(context) {
       credit_allowance: allowance.creditsAllowed,
       credit_window: allowance.creditWindow,
       credits_used: allowance.creditsUsed,
+      beta_status: allowance.betaStatus,
+      beta_active: allowance.betaActive,
+      beta_expired: allowance.betaExpired,
+      beta_started_at: allowance.betaStartedAt,
+      beta_expires_at: allowance.betaExpiresAt,
+      beta_days_remaining: allowance.betaDaysRemaining,
+      beta_weekly_credits: allowance.betaWeeklyCredits,
+      beta_application_strategy_cap: allowance.betaApplicationStrategyCap,
       allowed_scan_types: allowance.allowedScanTypes,
       scan_costs: {
         quick: getScanCreditCost("quick"),

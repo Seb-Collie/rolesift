@@ -333,6 +333,7 @@ function formatPlanName(plan) {
   return {
     free: "Free",
     starter: "Starter",
+    beta_pro: "Beta Pro Trial",
     pro: "Pro",
     sprint: "Sprint"
   }[String(plan || "free").toLowerCase()] || "Free";
@@ -772,6 +773,11 @@ function scanAllowanceFromAccountStatus(accountStatus) {
     creditsRemaining: Number(remainingCredits),
     creditWindow: accountStatus.credit_window || (accountStatus.plan === "free" ? "lifetime" : "week"),
     subscriptionStatus: accountStatus.subscription_status || "none",
+    betaStatus: accountStatus.beta_status || null,
+    betaActive: Boolean(accountStatus.beta_active),
+    betaExpired: Boolean(accountStatus.beta_expired),
+    betaExpiresAt: accountStatus.beta_expires_at || null,
+    betaDaysRemaining: accountStatus.beta_days_remaining ?? null,
     allowedScanTypes: accountStatus.allowed_scan_types || [],
     deepScansUsed: deepScansRemaining === null || deepScansRemaining === undefined ? 0 : Math.max(0, 2 - Number(deepScansRemaining)),
     deepScansAllowed: deepScansRemaining === null || deepScansRemaining === undefined ? null : 2,

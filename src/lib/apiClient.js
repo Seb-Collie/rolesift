@@ -181,6 +181,7 @@
 
   function formatAnalysisError(data, status) {
     if (data?.error === "SCAN_LIMIT_REACHED") {
+      if (data.message) return data.message;
       const allowed = data.creditsAllowed === null ? "unlimited" : data.creditsAllowed;
       if (data.currentPlan === "free") {
         return `Free allowance used (${data.creditsUsed ?? data.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
@@ -190,7 +191,11 @@
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
     if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
     if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
-    if (data?.error === "DEEP_SCAN_LIMIT_REACHED" || data?.error === "PRO_DEEP_LIMIT_REACHED") return data.message || "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.";
+    if (
+      data?.error === "DEEP_SCAN_LIMIT_REACHED" ||
+      data?.error === "PRO_DEEP_LIMIT_REACHED" ||
+      data?.error === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
+    ) return data.message || "You've used your Application Strategy scans for this week.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
     if (data?.error === "NO_JOB_TEXT") return data.message || "No usable job text was found for this scan.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";

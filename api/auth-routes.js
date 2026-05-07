@@ -48,8 +48,15 @@ async function proxyAuthRequest(req, action, body) {
     requestBody = { refresh_token: body.refresh_token };
   } else if (action === "resend") {
     const email = validateEmail(body?.email);
-    path = `/auth/v1/resend?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
-    requestBody = { type: "signup", email };
+    const redirectTo = buildEmailRedirectUrl(req, body?.redirectTo);
+    path = `/auth/v1/resend?redirect_to=${encodeURIComponent(redirectTo)}`;
+    requestBody = {
+      type: "signup",
+      email,
+      options: {
+        email_redirect_to: redirectTo
+      }
+    };
   } else if (action === "logout") {
     path = "/auth/v1/logout";
     authorization = req.headers.authorization || "";
@@ -221,6 +228,8 @@ function mapAuthError(message) {
   if (lower.includes("password") && (lower.includes("weak") || lower.includes("at least") || lower.includes("short"))) return "Password is too weak. Use at least 8 characters.";
   if (lower.includes("signup") && lower.includes("disabled")) return "Email/password signup is disabled in Supabase. Enable it in Authentication -> Sign In / Providers.";
   if (lower.includes("email not confirmed") || lower.includes("not confirmed")) return "Email confirmation required. Check your inbox, then log in.";
+  if (lower.includes("rate limit") || lower.includes("only request this") || lower.includes("security purposes")) return "Confirmation email was requested too recently. Wait a minute, then try again.";
+  if (lower.includes("smtp") || lower.includes("email provider")) return "Supabase could not send the confirmation email. Check the Auth email provider or SMTP settings.";
   if (lower.includes("invalid login credentials") || lower.includes("invalid credentials")) return "Wrong email or password.";
   if (lower.includes("network") || lower.includes("failed to fetch")) return "Network error. Check the local server and Supabase settings.";
   return message || "Supabase auth failed.";

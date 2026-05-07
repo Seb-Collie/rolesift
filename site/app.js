@@ -89,6 +89,7 @@
   const PLAN_ORDER = {
     free: 0,
     starter: 1,
+    beta_pro: 2,
     pro: 2,
     sprint: 3
   };
@@ -210,8 +211,9 @@
     }
 
     const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const comparisonPlan = checkoutComparablePlan(currentPlan);
     const planRank = PLAN_ORDER[key] ?? 0;
-    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+    const currentRank = PLAN_ORDER[comparisonPlan] ?? 0;
 
     if (planRank === currentRank) {
       return disabledPlanAction(key === "free" ? "Current free plan" : "Current plan", "current-plan-card");
@@ -227,7 +229,7 @@
 
     return {
       type: "checkout",
-      label: currentPlan === "free" ? `Choose ${plan.name}` : `Upgrade to ${plan.name}`,
+      label: comparisonPlan === "free" ? `Choose ${plan.name}` : `Upgrade to ${plan.name}`,
       buttonClass: "primary",
       cardClass: "upgrade-plan-card"
     };
@@ -371,8 +373,9 @@
 
     const requestedPlan = normalizeSitePlan(plan);
     const currentPlan = normalizeSitePlan(pricingAccountState.currentPlan);
+    const comparisonPlan = checkoutComparablePlan(currentPlan);
     const requestedRank = PLAN_ORDER[requestedPlan] ?? 0;
-    const currentRank = PLAN_ORDER[currentPlan] ?? 0;
+    const currentRank = PLAN_ORDER[comparisonPlan] ?? 0;
     if (requestedRank === currentRank) {
       return { allowed: false, message: "You are already on this plan." };
     }
@@ -879,7 +882,7 @@
   }
 
   function formatPlanName(plan) {
-    const names = { free: "Free", starter: "Starter", pro: "Pro", sprint: "Sprint" };
+    const names = { free: "Free", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Pro", sprint: "Sprint" };
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
@@ -897,6 +900,9 @@
 
   function pricingStatusMessage(account) {
     const currentPlan = normalizeSitePlan(account?.plan);
+    if (currentPlan === "beta_pro") {
+      return "Beta Pro Trial is active. It includes Pro-level beta credits without automatic billing; you can choose a paid plan when you are ready.";
+    }
     if (currentPlan === "free") {
       return "You are on Free. Starter, Pro, and Sprint are available when you are ready to upgrade.";
     }
@@ -905,6 +911,10 @@
     }
     const nextPlan = currentPlan === "starter" ? "Pro or Sprint" : "Sprint";
     return `${formatPlanName(currentPlan)} is your current plan. You can upgrade to ${nextPlan}; lower or duplicate checkout is disabled.`;
+  }
+
+  function checkoutComparablePlan(plan) {
+    return normalizeSitePlan(plan) === "beta_pro" ? "free" : normalizeSitePlan(plan);
   }
 
   function formatAllowedScanTypes(types = []) {
@@ -2395,6 +2405,7 @@
       <section class="metric-grid">
         ${dashboardMetric(planName, "Current plan")}
         ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
+        ${account.beta_status ? dashboardMetric(betaTrialStatusLabel(account), "Beta trial") : ""}
         ${dashboardMetric(allowedScans, "Included scan types")}
         ${dashboardMetric(deepStatus, "Application Strategy allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
@@ -2420,6 +2431,8 @@
             <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
             <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
+            ${account.beta_status ? `<div><span>Beta</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
+            ${account.beta_active ? `<div><span>Application Strategy</span><b>${escapeHtml(applicationStrategyUsageLabel(account))}</b></div>` : ""}
             <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
           </div>
           <div class="hero-actions">
@@ -3101,6 +3114,23 @@
       return `${Number(account.deep_scans_remaining)} remaining this week`;
     }
     return "Within credits";
+  }
+
+  function betaTrialStatusLabel(account) {
+    if (account?.beta_active) {
+      const days = Number(account.beta_days_remaining || 0);
+      return days <= 1 ? "Ends today" : `Ends in ${days} days`;
+    }
+    if (account?.beta_expired || account?.beta_status === "expired") return "Ended";
+    if (account?.beta_status === "revoked") return "Revoked";
+    return "Not active";
+  }
+
+  function applicationStrategyUsageLabel(account) {
+    const used = Number(account?.deep_scans_used ?? 0);
+    const allowed = account?.deep_scans_allowed === null ? null : Number(account?.deep_scans_allowed ?? 0);
+    if (!Number.isFinite(allowed) || allowed <= 0) return "Not capped";
+    return `${Math.max(0, used)} of ${allowed} used`;
   }
 
   function renderRecentScans(scans, historyAvailable) {

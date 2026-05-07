@@ -3,6 +3,7 @@
   const PLAN_LIMITS = {
     free: 8,
     starter: 20,
+    beta_pro: 50,
     pro: 50,
     sprint: 100
   };

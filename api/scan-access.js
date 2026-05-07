@@ -7,9 +7,15 @@ const SCAN_CREDIT_COSTS = {
   deep: 10
 };
 
+const BETA_PRO_PLAN = "beta_pro";
+const BETA_PRO_TRIAL_DAYS = 7;
+const BETA_PRO_WEEKLY_CREDITS = 50;
+const BETA_PRO_APPLICATION_STRATEGY_CAP = 2;
+
 const PLAN_LIMITS = {
   free: { creditsAllowed: 8, window: "lifetime" },
   starter: { creditsAllowed: 20, window: "week" },
+  beta_pro: { creditsAllowed: BETA_PRO_WEEKLY_CREDITS, window: "week" },
   pro: { creditsAllowed: 50, window: "week" },
   sprint: { creditsAllowed: 100, window: "week" }
 };
@@ -23,6 +29,11 @@ const PLAN_SCAN_RULES = {
   starter: {
     allowedScanTypes: ["quick", "full"],
     deepScansAllowed: 0,
+    requiresConfirmedEmail: false
+  },
+  beta_pro: {
+    allowedScanTypes: ["quick", "full", "deep"],
+    deepScansAllowed: BETA_PRO_APPLICATION_STRATEGY_CAP,
     requiresConfirmedEmail: false
   },
   pro: {
@@ -60,9 +71,8 @@ async function getAuthenticatedUser(req) {
 }
 
 async function getUserPlan(userId, accessToken) {
-  const subscription = await getUserSubscription(userId, accessToken);
-  if (isActiveSubscription(subscription)) return normalizePlan(subscription.plan);
-  return "free";
+  const resolution = await resolveUserPlan(userId, accessToken);
+  return resolution.currentPlan;
 }
 
 async function getUserSubscription(userId, accessToken) {
@@ -76,6 +86,86 @@ async function getUserSubscription(userId, accessToken) {
     if (isMissingTableError(error)) return null;
     throw error;
   }
+}
+
+async function resolveUserPlan(userId, accessToken) {
+  const [subscription, betaTrial] = await Promise.all([
+    getUserSubscription(userId, accessToken),
+    getUserBetaTrial(userId)
+  ]);
+  const beta = normalizeBetaTrial(betaTrial);
+
+  if (beta.shouldMarkExpired) {
+    markBetaExpired(userId).catch(() => {});
+  }
+
+  if (isActiveSubscription(subscription)) {
+    return {
+      currentPlan: normalizePlan(subscription.plan),
+      planSource: "subscription",
+      subscription,
+      betaTrial: beta
+    };
+  }
+
+  if (beta.active) {
+    return {
+      currentPlan: BETA_PRO_PLAN,
+      planSource: "beta",
+      subscription,
+      betaTrial: beta
+    };
+  }
+
+  return {
+    currentPlan: "free",
+    planSource: beta.exists ? "expired_beta" : "free",
+    subscription,
+    betaTrial: beta
+  };
+}
+
+async function getUserBetaTrial(userId) {
+  try {
+    const rows = await supabaseServiceRest(
+      `beta_trials?user_id=eq.${encodeValue(userId)}&select=id,user_id,email,status,started_at,expires_at,created_at,updated_at&order=created_at.desc&limit=1`
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return null;
+    throw error;
+  }
+}
+
+async function markBetaExpired(userId) {
+  await supabaseServiceRest(`beta_trials?user_id=eq.${encodeValue(userId)}&status=eq.active`, {
+    method: "PATCH",
+    prefer: "return=minimal",
+    body: { status: "expired" }
+  });
+  await recordTrustedUsageEvent(userId, "beta_trial_expired").catch(() => {});
+}
+
+async function recordBetaUsageEvent(userId, eventType) {
+  try {
+    await recordTrustedUsageEvent(userId, eventType);
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
+    return false;
+  }
+  return true;
+}
+
+async function recordTrustedUsageEvent(userId, eventType) {
+  await supabaseServiceRest("usage_events", {
+    method: "POST",
+    prefer: "return=minimal",
+    body: {
+      user_id: userId,
+      event_type: eventType,
+      scan_id: null
+    }
+  });
 }
 
 async function getCreditUsage(userId, plan, accessToken) {
@@ -156,10 +246,9 @@ async function getLegacyDeepScanUsage(userId, accessToken) {
 async function getCreditAllowance(userOrId, accessToken) {
   const userId = getUserId(userOrId);
   const emailConfirmed = isEmailConfirmed(userOrId);
-  const subscription = await getUserSubscription(userId, accessToken);
-  const currentPlan = isActiveSubscription(subscription)
-    ? normalizePlan(subscription.plan)
-    : "free";
+  const planResolution = await resolveUserPlan(userId, accessToken);
+  const subscription = planResolution.subscription;
+  const currentPlan = planResolution.currentPlan;
   const [creditUsage, deepUsage] = await Promise.all([
     getCreditUsageDetails(userId, currentPlan, accessToken),
     getDeepScanUsageDetails(userId, currentPlan, accessToken)
@@ -187,7 +276,17 @@ async function getCreditAllowance(userOrId, accessToken) {
     creditsRemaining,
     creditWindow: PLAN_LIMITS[currentPlan].window,
     creditLedgerStatus: creditUsage.source,
+    planSource: planResolution.planSource,
+    planLabel: planDisplayName(currentPlan),
     subscriptionStatus: subscription?.status || "none",
+    betaStatus: planResolution.betaTrial.status,
+    betaActive: planResolution.betaTrial.active,
+    betaExpired: planResolution.betaTrial.expired,
+    betaStartedAt: planResolution.betaTrial.startedAt,
+    betaExpiresAt: planResolution.betaTrial.expiresAt,
+    betaDaysRemaining: planResolution.betaTrial.daysRemaining,
+    betaWeeklyCredits: BETA_PRO_WEEKLY_CREDITS,
+    betaApplicationStrategyCap: BETA_PRO_APPLICATION_STRATEGY_CAP,
     scanCreditCosts: publicScanCreditCosts(),
     allowedScanTypes: publicAllowedScanTypes(scanRules.allowedScanTypes),
     deepScansUsed,
@@ -222,24 +321,27 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       scanCreditCost,
       reason: "SCAN_TYPE_NOT_ALLOWED",
       error: "SCAN_TYPE_NOT_ALLOWED",
-      message: disallowedScanMessage(allowance.currentPlan, normalizedScanType)
+      message: disallowedScanMessage(allowance.currentPlan, normalizedScanType, allowance)
     });
   }
 
   if (normalizedScanType === "deep" &&
-      allowance.currentPlan === "pro" &&
+      ["pro", BETA_PRO_PLAN].includes(allowance.currentPlan) &&
       allowance.deepScansAllowed !== null &&
       allowance.deepScansUsed >= allowance.deepScansAllowed) {
+    const isBeta = allowance.currentPlan === BETA_PRO_PLAN;
     return addLegacyAllowanceAliases({
       ...allowance,
       allowed: false,
       scanType: normalizedScanType,
-	      scanCreditCost,
-	      reason: "PRO_DEEP_LIMIT_REACHED",
-	      error: "PRO_DEEP_LIMIT_REACHED",
-	      message: "You've used your Pro Deep scans for this week. Upgrade to Sprint for more Deep scans."
-	    });
-	  }
+      scanCreditCost,
+      reason: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+      error: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+      message: isBeta
+        ? `Your Beta Pro Trial includes ${BETA_PRO_APPLICATION_STRATEGY_CAP} Application Strategy scans per week.`
+        : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans."
+    });
+  }
 
   if (allowance.creditsAllowed === null) {
     return addLegacyAllowanceAliases({
@@ -258,7 +360,11 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       scanCreditCost,
       reason: "SCAN_LIMIT_REACHED",
       error: "SCAN_LIMIT_REACHED",
-      message: "Not enough credits remaining. View plans to continue."
+      message: allowance.currentPlan === BETA_PRO_PLAN
+        ? "You do not have enough credits for this scan."
+        : allowance.betaExpired
+          ? "Your Beta Pro Trial has ended. You do not have enough free credits for this scan."
+          : "You do not have enough credits for this scan."
     });
   }
 
@@ -284,14 +390,22 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
   }
 
   try {
+    const usagePayload = [{
+      user_id: userId,
+      event_type: `scan_completed_${normalizedScanType}`,
+      scan_id: null
+    }];
+    if (String(source || "").includes("beta")) {
+      usagePayload.push({
+        user_id: userId,
+        event_type: "beta_scan_completed",
+        scan_id: null
+      });
+    }
     const rows = await supabaseRest(accessToken, "usage_events", {
       method: "POST",
       prefer: "return=representation",
-      body: {
-        user_id: userId,
-        event_type: `scan_completed_${normalizedScanType}`,
-        scan_id: null
-      }
+      body: usagePayload
     });
     return rows[0] || { credit_ledger_recorded: true };
   } catch {
@@ -565,6 +679,57 @@ function normalizePlan(plan) {
   return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
+function normalizeBetaTrial(row) {
+  if (!row || typeof row !== "object") {
+    return {
+      exists: false,
+      active: false,
+      expired: false,
+      shouldMarkExpired: false,
+      status: null,
+      startedAt: null,
+      expiresAt: null,
+      daysRemaining: null
+    };
+  }
+  const rawStatus = String(row.status || "active").trim().toLowerCase();
+  const status = ["active", "expired", "revoked"].includes(rawStatus) ? rawStatus : "expired";
+  const expiresAt = row.expires_at || null;
+  const startedAt = row.started_at || null;
+  const expiresMs = expiresAt ? new Date(expiresAt).getTime() : NaN;
+  const hasExpiry = Number.isFinite(expiresMs);
+  const hasExpiredByTime = !hasExpiry || expiresMs <= Date.now();
+  const active = status === "active" && !hasExpiredByTime;
+  const expired = status === "expired" || (status === "active" && hasExpiredByTime);
+  return {
+    exists: true,
+    active,
+    expired,
+    revoked: status === "revoked",
+    shouldMarkExpired: status === "active" && hasExpiredByTime,
+    status: expired ? "expired" : status,
+    startedAt,
+    expiresAt,
+    daysRemaining: active ? daysRemainingUntil(expiresAt) : 0
+  };
+}
+
+function daysRemainingUntil(value) {
+  const expiresMs = new Date(value || "").getTime();
+  if (!Number.isFinite(expiresMs)) return 0;
+  return Math.max(0, Math.ceil((expiresMs - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
+function planDisplayName(plan) {
+  return {
+    free: "Free",
+    starter: "Starter",
+    beta_pro: "Beta Pro Trial",
+    pro: "Pro",
+    sprint: "Sprint"
+  }[normalizePlan(plan)] || "Free";
+}
+
 function getUserId(userOrId) {
   if (typeof userOrId === "string") return userOrId;
   if (userOrId?.id) return userOrId.id;
@@ -611,11 +776,14 @@ function isScanTypeAllowedForPlan(plan, scanType) {
   return PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes(normalizeScanType(scanType));
 }
 
-function disallowedScanMessage(plan, scanType) {
+function disallowedScanMessage(plan, scanType, allowance = null) {
   const normalizedPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
   if (normalizedPlan === "starter" && normalizedScanType === "deep") {
     return "Deep scans are not included in Starter.";
+  }
+  if (normalizedPlan === "free" && allowance?.betaExpired && normalizedScanType !== "quick") {
+    return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
   }
   if (normalizedPlan === "free" && normalizedScanType !== "quick") {
     return "Free users can only use Quick scans.";
@@ -654,6 +822,10 @@ function encodeValue(value) {
 }
 
 module.exports = {
+  BETA_PRO_PLAN,
+  BETA_PRO_TRIAL_DAYS,
+  BETA_PRO_WEEKLY_CREDITS,
+  BETA_PRO_APPLICATION_STRATEGY_CAP,
   PLAN_LIMITS,
   PLAN_SCAN_RULES,
   SCAN_CREDIT_COSTS,
@@ -672,5 +844,7 @@ module.exports = {
   normalizePlan,
   normalizeScanType,
   getScanCreditCost,
-  isScanTypeAllowedForPlan
+  isScanTypeAllowedForPlan,
+  planDisplayName,
+  recordBetaUsageEvent
 };

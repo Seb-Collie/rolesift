@@ -56,6 +56,7 @@ const {
   getAuthenticatedUser,
   getScanCreditCost,
   normalizeScanType,
+  recordBetaUsageEvent,
   recordSuccessfulScan
 } = require("./scan-access");
 
@@ -74,6 +75,8 @@ function setCorsHeaders(req, res) {
 async function handleAnalyzeJob(req, res) {
   setCorsHeaders(req, res);
   const timing = createScanTimingContext();
+  let scanUserId = "";
+  let betaScanStarted = false;
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -88,6 +91,7 @@ async function handleAnalyzeJob(req, res) {
 
   try {
     const user = await timedStage(timing, "authMs", () => getAuthenticatedUser(req));
+    scanUserId = user.id;
     const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
     const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
     const input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
@@ -110,8 +114,14 @@ async function handleAnalyzeJob(req, res) {
     const upgradeContext = await timedStage(timing, "upgradeLookupMs", () => buildScanUpgradeContext(user.accessToken, user.id, cacheKey));
     const allowance = await timedStage(timing, "creditCheckMs", () => canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged));
     if (!allowance.allowed) {
+      recordBetaBlockEvent(user.id, allowance).catch(() => {});
       sendJson(res, scanBlockStatus(allowance), withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType }));
       return;
+    }
+    if (allowance.currentPlan === "beta_pro") {
+      betaScanStarted = true;
+      recordBetaUsageEvent(user.id, "beta_scan_started").catch(() => {});
+      recordBetaUsageEvent(user.id, "beta_scan_depth_selected").catch(() => {});
     }
 
     const rateLimit = checkScanRateLimit(user.id);
@@ -132,9 +142,11 @@ async function handleAnalyzeJob(req, res) {
       null,
       input.scanType,
       upgradeContext.creditsCharged,
-      upgradeContext.applied ? "analyze-job-upgrade" : "analyze-job"
+      creditLedgerSource(allowance, upgradeContext)
     ));
-    const storedScan = await timedStage(timing, "saveMs", () => storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged));
+    const storedScan = await timedStage(timing, "saveMs", () =>
+      storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged).catch(() => null)
+    );
     sendJson(res, 200, withDebugTiming(req, timing, {
       ok: true,
       cached: false,
@@ -146,6 +158,9 @@ async function handleAnalyzeJob(req, res) {
       usage: usageAfterSuccessfulScan(allowance)
     }, { cacheHit: false, scanType: input.scanType }));
   } catch (error) {
+    if (scanUserId && betaScanStarted) {
+      recordBetaUsageEvent(scanUserId, "beta_scan_failed").catch(() => {});
+    }
     const status = Number(error.statusCode || 500);
     const payload = {
       ok: false,
@@ -159,11 +174,26 @@ async function handleAnalyzeJob(req, res) {
   }
 }
 
+async function recordBetaBlockEvent(userId, allowance) {
+  if (allowance?.currentPlan !== "beta_pro") return;
+  if (allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED") {
+    await recordBetaUsageEvent(userId, "beta_application_strategy_cap_reached");
+    return;
+  }
+  if (allowance.reason === "SCAN_LIMIT_REACHED") {
+    await recordBetaUsageEvent(userId, "beta_insufficient_credits");
+  }
+}
+
 function scanBlockStatus(allowance) {
   if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
   if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
   if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
-  if (allowance.reason === "PRO_DEEP_LIMIT_REACHED" || allowance.reason === "DEEP_SCAN_LIMIT_REACHED") return 403;
+  if (
+    allowance.reason === "PRO_DEEP_LIMIT_REACHED" ||
+    allowance.reason === "DEEP_SCAN_LIMIT_REACHED" ||
+    allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
+  ) return 403;
   return 402;
 }
 
@@ -173,6 +203,8 @@ function scanBlockPayload(allowance) {
     error: allowance.error || allowance.reason || "SCAN_LIMIT_REACHED",
     message: allowance.message || "Scan is not available on your current plan.",
     currentPlan: allowance.currentPlan,
+    planLabel: allowance.planLabel,
+    planSource: allowance.planSource,
     emailConfirmed: allowance.emailConfirmed,
     creditsUsed: allowance.creditsUsed,
     creditsAllowed: allowance.creditsAllowed,
@@ -183,6 +215,12 @@ function scanBlockPayload(allowance) {
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansRemaining,
+    betaStatus: allowance.betaStatus,
+    betaActive: allowance.betaActive,
+    betaExpired: allowance.betaExpired,
+    betaStartedAt: allowance.betaStartedAt,
+    betaExpiresAt: allowance.betaExpiresAt,
+    betaDaysRemaining: allowance.betaDaysRemaining,
     scansUsed: allowance.scansUsed,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: scansRemaining(allowance),
@@ -193,6 +231,8 @@ function scanBlockPayload(allowance) {
 function usageAfterSuccessfulScan(allowance) {
   return {
     currentPlan: allowance.currentPlan,
+    planLabel: allowance.planLabel,
+    planSource: allowance.planSource,
     creditsUsed: allowance.creditsUsed + allowance.scanCreditCost,
     creditsAllowed: allowance.creditsAllowed,
     creditsRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
@@ -205,6 +245,11 @@ function usageAfterSuccessfulScan(allowance) {
     deepScansRemaining: allowance.deepScansAllowed === null
       ? null
       : Math.max(0, allowance.deepScansAllowed - allowance.deepScansUsed - (allowance.scanType === "deep" ? 1 : 0)),
+    betaStatus: allowance.betaStatus,
+    betaActive: allowance.betaActive,
+    betaExpired: allowance.betaExpired,
+    betaExpiresAt: allowance.betaExpiresAt,
+    betaDaysRemaining: allowance.betaDaysRemaining,
     scansUsed: allowance.scansUsed + allowance.scanCreditCost,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
@@ -216,6 +261,8 @@ function usageSnapshot(allowance, scanType = "full") {
   const normalizedScanType = normalizeScanType(scanType);
   return {
     currentPlan: allowance.currentPlan,
+    planLabel: allowance.planLabel,
+    planSource: allowance.planSource,
     creditsUsed: allowance.creditsUsed,
     creditsAllowed: allowance.creditsAllowed,
     creditsRemaining: allowance.creditsRemaining,
@@ -227,11 +274,23 @@ function usageSnapshot(allowance, scanType = "full") {
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansRemaining,
+    betaStatus: allowance.betaStatus,
+    betaActive: allowance.betaActive,
+    betaExpired: allowance.betaExpired,
+    betaExpiresAt: allowance.betaExpiresAt,
+    betaDaysRemaining: allowance.betaDaysRemaining,
     scansUsed: allowance.scansUsed,
     scansAllowed: allowance.scansAllowed,
     scansRemaining: allowance.scansRemaining,
     period: allowance.creditWindow
   };
+}
+
+function creditLedgerSource(allowance, upgradeContext) {
+  const parts = ["analyze-job"];
+  if (allowance?.currentPlan === "beta_pro") parts.push("beta");
+  if (upgradeContext?.applied) parts.push("upgrade");
+  return parts.join("-");
 }
 
 function scansRemaining(allowance) {

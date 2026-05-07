@@ -354,6 +354,7 @@
   function scanErrorMessage(response) {
     if (!response) return "Scan failed.";
     if (response.code === "SCAN_LIMIT_REACHED") {
+      if (response.error) return response.error;
       const allowed = response.creditsAllowed === null ? "unlimited" : response.creditsAllowed;
       if (response.currentPlan === "free") {
         return `Free allowance used (${response.creditsUsed ?? response.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
@@ -369,8 +370,12 @@
     if (response.code === "SCAN_TYPE_NOT_ALLOWED") {
       return response.error || "This scan type is not included in your current plan.";
     }
-    if (response.code === "DEEP_SCAN_LIMIT_REACHED" || response.code === "PRO_DEEP_LIMIT_REACHED") {
-      return response.error || "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.";
+    if (
+      response.code === "DEEP_SCAN_LIMIT_REACHED" ||
+      response.code === "PRO_DEEP_LIMIT_REACHED" ||
+      response.code === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
+    ) {
+      return response.error || "You've used your Application Strategy scans for this week.";
     }
     if (response.loggedOut) return "Log in to scan this job.";
     return response.error || "Scan failed.";
@@ -517,19 +522,22 @@
     if (!serverAllowsScanType(normalizedScanType, usage)) {
       return {
         code: "SCAN_TYPE_NOT_ALLOWED",
-        message: disallowedScanMessage(plan, normalizedScanType),
+        message: disallowedScanMessage(plan, normalizedScanType, usage),
         helpText: "Choose an included scan type or upgrade your plan.",
         showPricing: true
       };
     }
 
-    if (normalizedScanType === "deep" && plan === "pro") {
+    if (normalizedScanType === "deep" && ["pro", "beta_pro"].includes(plan)) {
       const allowed = usage.deepScansAllowed;
       const used = Number(usage.deepScansUsed || 0);
       if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
+        const isBeta = plan === "beta_pro";
         return {
-          code: "PRO_DEEP_LIMIT_REACHED",
-          message: "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+          code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+          message: isBeta
+            ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
+            : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
           helpText: "Quick Check and Profile Match remain available if you have credits.",
           showPricing: true
         };
@@ -559,7 +567,8 @@
     return allowed.includes(publicType);
   }
 
-  function disallowedScanMessage(plan, scanType) {
+  function disallowedScanMessage(plan, scanType, usage = null) {
+    if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
     if (scanType === "deep") return "This scan type requires Pro or Sprint.";
@@ -570,6 +579,7 @@
     return {
       free: "Free",
       starter: "Starter",
+      beta_pro: "Beta Pro Trial",
       pro: "Pro",
       sprint: "Sprint"
     }[String(plan || "free").toLowerCase()] || "Free";
