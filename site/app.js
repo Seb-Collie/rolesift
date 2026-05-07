@@ -85,46 +85,66 @@
   const DEFAULT_PLANS = [
     {
       key: "free",
-      name: "Free",
+      name: "Free / Trial",
+      outcome: "Try the workflow",
       price: "£0",
       allowance: "4 free Quick Check scans",
       equivalent: "8 lifetime credits",
       weeklyCredits: 0,
       monthlyCredits: 8,
+      decision: "See whether RoleSift changes how you shortlist before paying.",
+      bestFor: "Students testing the decision workflow.",
+      unlocked: ["Quick Check"],
+      locked: ["Fit + Risk Analysis", "Full Application Strategy"],
       note: "Confirm email first. Upgrade when your free scans are used.",
       featured: false
     },
     {
       key: "starter",
       name: "Starter",
+      outcome: "Quick Fit Checks",
       price: "£4.99/mo",
       allowance: "20 credits weekly",
       equivalent: "Up to 10 Quick Check / 4 Profile Match / no Application Strategy",
       weeklyCredits: 20,
       monthlyCredits: 87,
-      note: "For light weekly application screening without Application Strategy scans.",
+      decision: "Quickly filter obvious poor-fit jobs before tailoring starts.",
+      bestFor: "Light weekly searches and first-pass triage.",
+      unlocked: ["Quick Check", "Some Profile Match"],
+      locked: ["Full Application Strategy"],
+      note: "Profile Match is available within credits. Application Strategy is locked.",
       featured: false
     },
     {
       key: "pro",
-      name: "Pro",
+      name: "Plus",
+      outcome: "Fit + Risk Analysis",
       price: "£8.99/mo",
       allowance: "50 credits weekly",
       equivalent: "Up to 25 Quick Check / 10 Profile Match / 2 Application Strategy weekly",
       weeklyCredits: 50,
       monthlyCredits: 217,
-      note: "For active graduate scheme shortlists with capped Application Strategy scans.",
+      decision: "Decide whether you are genuinely competitive before investing more effort.",
+      bestFor: "Active graduate applicants building a stronger shortlist.",
+      unlocked: ["Quick Check", "Profile Match", "Limited Application Strategy"],
+      locked: ["Full weekly Pro volume"],
+      note: "Includes deeper fit/risk analysis and a small Application Strategy allowance.",
       featured: true
     },
     {
       key: "sprint",
-      name: "Sprint",
+      name: "Pro",
+      outcome: "Full Application Strategy",
       price: "£14.99/mo",
       allowance: "100 credits weekly",
       equivalent: "Up to 50 Quick Check / 20 Profile Match / 10 Application Strategy",
       weeklyCredits: 100,
       monthlyCredits: 435,
-      note: "For heavy application weeks.",
+      decision: "Build a full application strategy for roles worth serious tailoring.",
+      bestFor: "Peak application season and high-value roles.",
+      unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
+      locked: [],
+      note: "Application Strategy is available within credits.",
       featured: false
     }
   ];
@@ -202,17 +222,34 @@
         const cardClass = actionState?.cardClass ? ` ${actionState.cardClass}` : "";
         return `
           <article class="${plan.featured ? "featured" : ""}${cardClass}" data-plan-card="${escapeHtml(plan.key)}">
-            <small>${plan.allowance}</small>
-            <h3>${escapeHtml(plan.name)}</h3>
+            <small>${escapeHtml(plan.name)}</small>
+            <h3>${escapeHtml(plan.outcome || plan.name)}</h3>
             <strong>${escapeHtml(plan.price)}</strong>
-            <span>${escapeHtml(plan.equivalent || "")}</span>
-            <span>${escapeHtml(plan.note)}</span>
+            <p class="plan-decision">${escapeHtml(plan.decision || plan.note || "")}</p>
+            <span class="plan-best">${escapeHtml(plan.bestFor || "")}</span>
+            ${renderPlanDepthList(plan)}
+            <details class="credit-note-details">
+              <summary>Credits and limits</summary>
+              <p>${escapeHtml(plan.allowance)} · ${escapeHtml(plan.equivalent || "")}</p>
+              <p>${escapeHtml(plan.note)}</p>
+            </details>
             ${!showInternalStats ? renderPlanAction(plan, actionState) : ""}
             ${showInternalStats ? `<em>API est. ${formatUsd(monthlyCost)} / mo at roughly ${estimatedMonthlyScans} blended scans · 4x API floor ${formatUsd(fourX)}</em>` : ""}
           </article>
         `;
       }).join("");
     });
+  }
+
+  function renderPlanDepthList(plan) {
+    const unlocked = Array.isArray(plan.unlocked) ? plan.unlocked : [];
+    const locked = Array.isArray(plan.locked) ? plan.locked : [];
+    return `
+      <div class="plan-depth-list" aria-label="${escapeHtml(plan.name)} scan depth access">
+        ${unlocked.map((item) => `<span class="unlocked">${escapeHtml(item)}</span>`).join("")}
+        ${locked.map((item) => `<span class="locked">${escapeHtml(item)}</span>`).join("")}
+      </div>
+    `;
   }
 
   function renderPlanAction(plan, actionState = getPlanActionState(plan)) {
@@ -360,7 +397,7 @@
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
     if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
-      showCheckoutStatus("Choose Starter, Pro, or Sprint.", true);
+      showCheckoutStatus("Choose Starter, Plus, or Pro.", true);
       return;
     }
 
@@ -950,7 +987,7 @@
   }
 
   function formatPlanName(plan) {
-    const names = { free: "Free", beta: "Private Beta", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Pro", sprint: "Sprint" };
+    const names = { free: "Free", beta: "Private Beta", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Plus", sprint: "Pro" };
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
@@ -978,12 +1015,12 @@
       return "Beta Pro Trial is active. It includes Pro-level beta credits without automatic billing; you can choose a paid plan when you are ready.";
     }
     if (currentPlan === "free") {
-      return "You are on Free. Starter, Pro, and Sprint are available when you are ready to upgrade.";
+      return "You are on Free. Starter, Plus, and Pro are available when you are ready to upgrade.";
     }
     if (currentPlan === "sprint") {
-      return "Sprint is your current plan. Lower or duplicate checkout is disabled from this page.";
+      return "Pro is your current plan. Lower or duplicate checkout is disabled from this page.";
     }
-    const nextPlan = currentPlan === "starter" ? "Pro or Sprint" : "Sprint";
+    const nextPlan = currentPlan === "starter" ? "Plus or Pro" : "Pro";
     return `${formatPlanName(currentPlan)} is your current plan. You can upgrade to ${nextPlan}; lower or duplicate checkout is disabled.`;
   }
 
@@ -2570,7 +2607,7 @@
         <div>
           <span class="eyebrow">Student dashboard</span>
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
-          <p>Live data showing which roles you prioritised, deprioritised, and how much application time RoleSift has helped you save.</p>
+          <p>See where your effort is going. Track roles worth pursuing, repeated blockers, and estimated application time protected.</p>
         </div>
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
@@ -2589,10 +2626,10 @@
         ${dashboardMetric(deepStatus, "Application Strategy allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
         ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
-        ${dashboardMetric(metrics.skipped ?? 0, "Jobs deprioritised")}
-        ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours saved")}
-        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "High-potential jobs found")}
-        ${dashboardMetric(metrics.applications_prioritised ?? 0, "Applications prioritised")}
+        ${dashboardMetric(metrics.skipped ?? 0, "Poor-fit roles avoided")}
+        ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours protected")}
+        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "Strongest-fit roles found")}
+        ${dashboardMetric(metrics.applications_prioritised ?? 0, "Roles worth tailoring")}
         ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
         ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
@@ -2632,7 +2669,7 @@
           ${renderScanBreakdown(summary.scan_type_breakdown)}
         </article>
         <article class="dashboard-card">
-          <h2>Common red flags</h2>
+          <h2>Recurring blockers</h2>
           ${renderRiskFlags(summary.common_risk_flags || [])}
         </article>
         <article class="dashboard-card">
@@ -2655,7 +2692,7 @@
           ${renderValidationMetrics(summary.validation_metrics || metrics, summary.recent_feedback || [])}
         </article>
         <article class="dashboard-card wide">
-          <h2>Suggested next actions</h2>
+          <h2>Roles worth pursuing next</h2>
           ${renderSuggestedActions(summary.suggested_next_actions || [])}
         </article>
       </section>
