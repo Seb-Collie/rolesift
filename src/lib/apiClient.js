@@ -1,16 +1,18 @@
 (function () {
   const root = typeof window !== "undefined" ? window : self;
-  async function analyzeJob(job, profile, scanType, accessToken = "") {
+  async function analyzeJob(job, profile, scanType, accessToken = "", requestId = "") {
     const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
     if (!backendUrl) {
       return root.RoleSiftShared.createMockAnalysis(job, profile, scanType);
     }
 
-    const payload = buildAnalysisPayload(job, profile, scanType);
+    const safeRequestId = sanitizeRequestId(requestId);
+    const payload = buildAnalysisPayload(job, profile, scanType, safeRequestId);
     const response = await fetch(`${backendUrl}/api/analyze-job`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...(safeRequestId ? { "X-RoleSift-Request-Id": safeRequestId } : {}),
         ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {})
       },
       body: JSON.stringify(payload)
@@ -125,7 +127,7 @@
     return error;
   }
 
-  function buildAnalysisPayload(job = {}, profile = {}, scanType = "full") {
+  function buildAnalysisPayload(job = {}, profile = {}, scanType = "full", requestId = "") {
     const jobDescription = root.RoleSiftShared.cleanText(job.description || job.rawText || [
       job.title,
       job.company,
@@ -139,7 +141,7 @@
     const shouldSendCv = ["full", "full_cv", "deep"].includes(scanType);
     const jobFitProfile = shouldSendCv ? normalizeJobFitProfile(profile.jobFitProfile || profile.job_fit_profile || null) : null;
 
-    return {
+    const payload = {
       job_text: jobDescription,
       cv_text: "",
       job_fit_profile: jobFitProfile,
@@ -166,6 +168,13 @@
         careerGoals: root.RoleSiftShared.cleanText(profile.careerGoals || "")
       }
     };
+    const safeRequestId = sanitizeRequestId(requestId);
+    if (safeRequestId) payload.request_id = safeRequestId;
+    return payload;
+  }
+
+  function sanitizeRequestId(value) {
+    return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
   }
 
   function normalizeJobFitProfile(value) {

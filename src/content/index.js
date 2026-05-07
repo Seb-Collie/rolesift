@@ -68,6 +68,15 @@
     });
   }
 
+  function debugScanTiming(timing) {
+    if (!DEBUG_OVERLAY || !timing) return;
+    try {
+      console.info("[RoleSift scan timing]", timing);
+    } catch {
+      // Debug logging must never affect scan flow.
+    }
+  }
+
   function ensureOverlayHost() {
     const existingHost = document.getElementById(HOST_ID) || document.getElementById(LEGACY_HOST_ID);
     const hostNode = existingHost || document.createElement("div");
@@ -301,15 +310,40 @@
 
   async function runScan(scanType) {
     const normalizedScanType = normalizeScanType(scanType);
+    const scanStartedAt = nowMs();
+    const requestId = createScanRequestId();
+    const extensionTiming = {
+      detectJobMs: 0,
+      messageRoundTripMs: 0,
+      renderResultMs: 0,
+      perceivedTotalMs: 0
+    };
     if (!state.currentJob) {
-      detectJob();
+      withContentTiming(extensionTiming, "detectJobMs", () => detectJob());
       if (!state.currentJob) {
         state.error = "We couldn't read this job listing.";
         state.errorCode = "NO_JOB_DETECTED";
         state.errorDetails = null;
         state.overlayState = "error";
         state.panelOpen = true;
-        render({ reason: "no_job_error", preserveScroll: false });
+        extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+        state.lastTiming = buildScanTimingPayload(null, {
+          requestId,
+          scanType: normalizedScanType,
+          extensionTiming,
+          job: state.currentJob,
+          profile: state.profile
+        });
+        withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "no_job_error", preserveScroll: false }));
+        extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+        state.lastTiming = buildScanTimingPayload(state.lastTiming, {
+          requestId,
+          scanType: normalizedScanType,
+          extensionTiming,
+          job: state.currentJob,
+          profile: state.profile
+        });
+        debugScanTiming(state.lastTiming);
         return;
       }
     }
@@ -345,12 +379,13 @@
       decisionBefore: state.validation.decisionBefore
     });
 
-    const response = await sendMessage({
+    const response = await withAsyncContentTiming(extensionTiming, "messageRoundTripMs", () => sendMessage({
       type: "SCAN_JOB",
+      requestId,
       job: state.currentJob,
       scanType: normalizedScanType,
       profile: state.profile
-    });
+    }));
 
     if (!response?.ok) {
       state.overlayState = "error";
@@ -362,7 +397,28 @@
         scanType: normalizedScanType,
         code: response?.code || "SCAN_FAILED"
       });
-      render({ reason: "scan_failed", preserveScroll: false });
+      extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+      state.lastTiming = buildScanTimingPayload(response?.timing || response?.debugTiming || null, {
+        requestId,
+        scanType: normalizedScanType,
+        extensionTiming,
+        job: state.currentJob,
+        profile: state.profile,
+        cacheHit: response?.cached || response?.isRescan,
+        cacheStored: response?.cacheStored
+      });
+      withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "scan_failed", preserveScroll: false }));
+      extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+      state.lastTiming = buildScanTimingPayload(state.lastTiming, {
+        requestId,
+        scanType: normalizedScanType,
+        extensionTiming,
+        job: state.currentJob,
+        profile: state.profile,
+        cacheHit: response?.cached || response?.isRescan,
+        cacheStored: response?.cacheStored
+      });
+      debugScanTiming(state.lastTiming);
       return;
     }
 
@@ -372,7 +428,19 @@
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
     state.lastElapsedMs = response.elapsedMs;
-    state.lastTiming = response.timing || response.result?.roleSiftMeta?.debugTiming || null;
+    extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+    state.lastTiming = buildScanTimingPayload(response.timing || response.result?.roleSiftMeta?.debugTiming || null, {
+      requestId,
+      scanType: normalizedScanType,
+      extensionTiming,
+      job: state.currentJob,
+      profile: state.profile,
+      cacheHit: response.cached || response.isRescan,
+      cacheStored: response.cacheStored
+    });
+    if (state.result?.roleSiftMeta && typeof state.result.roleSiftMeta === "object") {
+      state.result.roleSiftMeta.debugTiming = state.lastTiming;
+    }
     const responseMeta = response.result?.roleSiftMeta || response.result?.["role" + "CheckMeta"] || {};
     state.resultCached = Boolean(response.cached || response.isRescan || responseMeta.cached);
     state.cacheStored = response.cacheStored ?? responseMeta.cacheStored ?? null;
@@ -401,7 +469,21 @@
       verdict_label: decisionLabel(state.result),
       ...sectionPresence
     });
-    render({ reason: "scan_completed", preserveScroll: false });
+    withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "scan_completed", preserveScroll: false }));
+    extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+    state.lastTiming = buildScanTimingPayload(state.lastTiming, {
+      requestId,
+      scanType: normalizedScanType,
+      extensionTiming,
+      job: state.currentJob,
+      profile: state.profile,
+      cacheHit: response.cached || response.isRescan,
+      cacheStored: response.cacheStored
+    });
+    if (state.result?.roleSiftMeta && typeof state.result.roleSiftMeta === "object") {
+      state.result.roleSiftMeta.debugTiming = state.lastTiming;
+    }
+    debugScanTiming(state.lastTiming);
   }
 
   function scanSectionPresence(result = {}) {
@@ -2226,6 +2308,122 @@
 
   function hasChromeRuntime() {
     return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+  }
+
+  function nowMs() {
+    try {
+      return typeof performance !== "undefined" && typeof performance.now === "function" ? performance.now() : Date.now();
+    } catch {
+      return Date.now();
+    }
+  }
+
+  function elapsedSince(startedAt) {
+    return numericTiming(nowMs() - Number(startedAt || 0));
+  }
+
+  function withContentTiming(timing, key, action) {
+    const startedAt = nowMs();
+    try {
+      return action();
+    } finally {
+      setContentTiming(timing, key, nowMs() - startedAt);
+    }
+  }
+
+  async function withAsyncContentTiming(timing, key, action) {
+    const startedAt = nowMs();
+    try {
+      return await action();
+    } finally {
+      setContentTiming(timing, key, nowMs() - startedAt);
+    }
+  }
+
+  function setContentTiming(timing, key, value) {
+    try {
+      if (timing && key) timing[key] = numericTiming(value);
+    } catch {
+      // Timing must never affect scan flow.
+    }
+  }
+
+  function createScanRequestId() {
+    return safeTimingString(`scan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
+  }
+
+  function buildScanTimingPayload(baseTiming, context = {}) {
+    const timing = safeTimingObject(baseTiming);
+    const extensionTiming = safeTimingObject(context.extensionTiming);
+    const extension = {
+      ...safeTimingObject(timing.extension),
+      detectJobMs: numericTiming(extensionTiming.detectJobMs),
+      messageRoundTripMs: numericTiming(extensionTiming.messageRoundTripMs),
+      renderResultMs: numericTiming(extensionTiming.renderResultMs),
+      perceivedTotalMs: numericTiming(extensionTiming.perceivedTotalMs)
+    };
+    const cache = {
+      ...safeTimingObject(timing.cache)
+    };
+    if (context.cacheHit !== undefined) cache.hit = Boolean(context.cacheHit);
+    if (context.cacheStored !== undefined) cache.stored = context.cacheStored === null ? null : Boolean(context.cacheStored);
+    if (cache.hit === undefined) cache.hit = Boolean(timing.cacheHit);
+    if (cache.stored === undefined) cache.stored = null;
+
+    return {
+      ...timing,
+      requestId: safeTimingString(timing.requestId || context.requestId || createScanRequestId()),
+      scanType: normalizeScanType(timing.scanType || context.scanType || "full"),
+      totalMs: numericTiming(extension.perceivedTotalMs || timing.totalMs),
+      extension,
+      input: {
+        ...safeTimingObject(timing.input),
+        ...scanInputCounts(context.job, context.profile)
+      },
+      cache
+    };
+  }
+
+  function scanInputCounts(job = {}, profile = {}) {
+    const safeJob = job && typeof job === "object" ? job : {};
+    const safeProfile = profile && typeof profile === "object" ? profile : {};
+    const jobText = Shared.cleanText(safeJob.description || safeJob.rawText || [
+      safeJob.title,
+      safeJob.company,
+      safeJob.location,
+      safeJob.salaryRange,
+      safeJob.contractType,
+      safeJob.remoteSignal,
+      Array.isArray(safeJob.requiredSkills) ? safeJob.requiredSkills.join(", ") : "",
+      Array.isArray(safeJob.benefits) ? safeJob.benefits.join(", ") : ""
+    ].filter(Boolean).join("\n"));
+    const cvText = Shared.cleanText(safeProfile.cvText || safeProfile.cv_text || "");
+    const jobFitProfile = safeProfile.jobFitProfile || safeProfile.job_fit_profile || null;
+    const profilePresent = Boolean(
+      jobFitProfile ||
+      cvText ||
+      safeProfile.currentSeniority ||
+      safeProfile.careerGoals ||
+      (Array.isArray(safeProfile.skills) && safeProfile.skills.length)
+    );
+    return {
+      jobChars: jobText.length,
+      profilePresent,
+      cvChars: cvText.length
+    };
+  }
+
+  function safeTimingObject(value) {
+    return value && typeof value === "object" && !Array.isArray(value) ? { ...value } : {};
+  }
+
+  function safeTimingString(value) {
+    return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
+  }
+
+  function numericTiming(value) {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? Math.max(0, Math.round(numeric)) : 0;
   }
 
   function sendMessage(message) {

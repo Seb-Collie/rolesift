@@ -68,13 +68,13 @@ function setCorsHeaders(req, res) {
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-RoleSift-Debug-Token");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-RoleSift-Debug-Token, X-RoleSift-Request-Id");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
 async function handleAnalyzeJob(req, res) {
   setCorsHeaders(req, res);
-  const timing = createScanTimingContext();
+  const timing = createScanTimingContext(req);
   let scanUserId = "";
   let betaScanStarted = false;
 
@@ -95,34 +95,42 @@ async function handleAnalyzeJob(req, res) {
     const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
     const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
     const input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
+    setTimingMeta(timing, "requestId", input.requestId || timing.meta.requestId);
     setTimingMeta(timing, "scanType", input.scanType);
+    setTimingMeta(timing, "jobChars", input.jobDescription.length);
+    setTimingMeta(timing, "cvChars", input.cvText.length);
+    setTimingMeta(timing, "profilePresent", Boolean(input.jobFitProfile || input.cvText));
     const cacheKey = buildScanCacheKey(user.id, input);
     const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
       const allowance = await timedStage(timing, "allowanceMs", () => getCreditAllowance(user, user.accessToken));
       if (allowance.privateBetaBlocked) {
-        sendJson(res, scanBlockStatus({
+        const blockedAllowance = {
           ...allowance,
           reason: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED"
-        }), withDebugTiming(req, timing, scanBlockPayload({
-          ...allowance,
+        };
+        const blockedStatus = scanBlockStatus(blockedAllowance);
+        sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload({
+          ...blockedAllowance,
           allowed: false,
           scanType: input.scanType,
           scanCreditCost: 0,
-          reason: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
-          error: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
+          error: blockedAllowance.reason,
           message: allowance.privateBetaMessage
-        }), { cacheHit: true, scanType: input.scanType }));
+        }), { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: blockedStatus }));
         return;
       }
+      const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () =>
+        normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input)
+      );
       sendJson(res, 200, withDebugTiming(req, timing, {
         ok: true,
         cached: true,
         credits_charged: 0,
         scan_result_id: cachedScan.id,
-        result: normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input),
+        result: cachedResult,
         usage: usageSnapshot(allowance, input.scanType)
-      }, { cacheHit: true, scanType: input.scanType }));
+      }, { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: 200 }));
       return;
     }
 
@@ -130,7 +138,8 @@ async function handleAnalyzeJob(req, res) {
     const allowance = await timedStage(timing, "creditCheckMs", () => canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged));
     if (!allowance.allowed) {
       recordBetaBlockEvent(user.id, allowance).catch(() => {});
-      sendJson(res, scanBlockStatus(allowance), withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType }));
+      const blockedStatus = scanBlockStatus(allowance);
+      sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType, statusCode: blockedStatus }));
       return;
     }
     const creditsToCharge = Number.isFinite(Number(allowance.scanCreditCost))
@@ -144,12 +153,12 @@ async function handleAnalyzeJob(req, res) {
 
     const rateLimit = checkScanRateLimit(user.id);
     if (!rateLimit.allowed) {
-      sendJson(res, 429, {
+      sendJson(res, 429, withDebugTiming(req, timing, {
         ok: false,
         error: "RATE_LIMITED",
         message: "Too many scan attempts. Please wait before trying again.",
         retryAfterSeconds: rateLimit.retryAfterSeconds
-      });
+      }, { cacheHit: false, scanType: input.scanType, statusCode: 429 }));
       return;
     }
 
@@ -174,7 +183,7 @@ async function handleAnalyzeJob(req, res) {
       scan_result_id: storedScan?.id || null,
       result,
       usage: usageAfterSuccessfulScan(allowance)
-    }, { cacheHit: false, scanType: input.scanType }));
+    }, { cacheHit: false, cacheStored: Boolean(storedScan), scanType: input.scanType, statusCode: 200 }));
   } catch (error) {
     if (scanUserId && betaScanStarted) {
       recordBetaUsageEvent(scanUserId, "beta_scan_failed").catch(() => {});
@@ -188,7 +197,7 @@ async function handleAnalyzeJob(req, res) {
     };
     if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
     if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
-    sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false }));
+    sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false, statusCode: status }));
   }
 }
 
@@ -342,11 +351,13 @@ function scansRemaining(allowance) {
   return Math.max(0, allowance.creditsRemaining);
 }
 
-function createScanTimingContext() {
+function createScanTimingContext(req = null) {
   return {
     startedAt: Date.now(),
     stages: {},
-    meta: {}
+    meta: {
+      requestId: requestIdFromRequest(req) || createScanRequestId()
+    }
   };
 }
 
@@ -387,26 +398,73 @@ function withDebugTiming(req, timing, payload, context = {}) {
 function debugTimingPayload(req, timing, context = {}) {
   if (!shouldIncludeDebugTiming(req) || !timing) return null;
   const meta = timing.meta || {};
+  const totalMs = roundTimingMs(Date.now() - timing.startedAt);
+  const authMs = numericTiming(timing.stages.authMs);
+  const bodyReadMs = numericTiming(timing.stages.bodyReadMs);
+  const bodyParseMs = numericTiming(timing.stages.bodyParseMs);
+  const validateMs = numericTiming(timing.stages.validateMs);
+  const validationMs = bodyReadMs + bodyParseMs + validateMs;
+  const cacheLookupMs = numericTiming(timing.stages.cacheLookupMs);
+  const allowanceMs = numericTiming(timing.stages.allowanceMs);
+  const upgradeLookupMs = numericTiming(timing.stages.upgradeLookupMs);
+  const creditCheckMs = numericTiming(timing.stages.creditCheckMs);
+  const promptBuildMs = numericTiming(timing.stages.promptBuildMs);
+  const openAiMs = numericTiming(timing.stages.openAiMs);
+  const openAiReadMs = numericTiming(timing.stages.openAiReadMs);
+  const responseExtractMs = numericTiming(timing.stages.responseExtractMs);
+  const parseMs = numericTiming(timing.stages.parseMs);
+  const resultNormalizeMs = numericTiming(timing.stages.resultNormalizeMs);
+  const creditRecordMs = numericTiming(timing.stages.creditRecordMs);
+  const saveMs = numericTiming(timing.stages.saveMs);
+  const scanType = normalizeScanType(context.scanType || meta.scanType || "full");
+  const requestId = sanitizeScanRequestId(context.requestId || meta.requestId || requestIdFromRequest(req) || "");
+  const cacheStored = context.cacheStored === undefined || context.cacheStored === null ? null : Boolean(context.cacheStored);
   return {
-    totalMs: roundTimingMs(Date.now() - timing.startedAt),
-    authMs: numericTiming(timing.stages.authMs),
-    bodyReadMs: numericTiming(timing.stages.bodyReadMs),
-    bodyParseMs: numericTiming(timing.stages.bodyParseMs),
-    validateMs: numericTiming(timing.stages.validateMs),
-    cacheLookupMs: numericTiming(timing.stages.cacheLookupMs),
-    allowanceMs: numericTiming(timing.stages.allowanceMs),
-    upgradeLookupMs: numericTiming(timing.stages.upgradeLookupMs),
-    creditCheckMs: numericTiming(timing.stages.creditCheckMs),
-    promptBuildMs: numericTiming(timing.stages.promptBuildMs),
-    openAiMs: numericTiming(timing.stages.openAiMs),
-    openAiReadMs: numericTiming(timing.stages.openAiReadMs),
-    responseExtractMs: numericTiming(timing.stages.responseExtractMs),
-    parseMs: numericTiming(timing.stages.parseMs),
-    resultNormalizeMs: numericTiming(timing.stages.resultNormalizeMs),
-    creditRecordMs: numericTiming(timing.stages.creditRecordMs),
-    saveMs: numericTiming(timing.stages.saveMs),
-    scanType: normalizeScanType(context.scanType || meta.scanType || "full"),
+    requestId,
+    scanType,
+    totalMs,
+    backend: {
+      totalMs,
+      validationMs,
+      authMs,
+      accessCheckMs: allowanceMs + upgradeLookupMs + creditCheckMs,
+      profileMs: numericTiming(timing.stages.profileMs),
+      cacheLookupMs,
+      openaiMs: openAiMs + openAiReadMs + responseExtractMs,
+      parseMs,
+      normalizeMs: resultNormalizeMs,
+      creditRecordMs,
+      cacheWriteMs: saveMs
+    },
+    input: {
+      jobChars: numericTiming(meta.jobChars),
+      profilePresent: Boolean(meta.profilePresent),
+      cvChars: numericTiming(meta.cvChars)
+    },
+    cache: {
+      hit: Boolean(context.cacheHit),
+      stored: cacheStored
+    },
+    statusCode: numericTiming(context.statusCode),
+    authMs,
+    bodyReadMs,
+    bodyParseMs,
+    validateMs,
+    validationMs,
+    cacheLookupMs,
+    allowanceMs,
+    upgradeLookupMs,
+    creditCheckMs,
+    promptBuildMs,
+    openAiMs,
+    openAiReadMs,
+    responseExtractMs,
+    parseMs,
+    resultNormalizeMs,
+    creditRecordMs,
+    saveMs,
     cacheHit: Boolean(context.cacheHit),
+    cacheStored,
     model: safeDebugString(meta.model),
     maxOutputTokens: numericTiming(meta.maxOutputTokens),
     promptApproxChars: numericTiming(meta.promptApproxChars),
@@ -421,6 +479,22 @@ function shouldIncludeDebugTiming(req) {
   const token = String(process.env.ROLESIFT_DEBUG_TIMING_TOKEN || "").trim();
   if (!token) return false;
   return String(req?.headers?.["x-rolesift-debug-token"] || "").trim() === token;
+}
+
+function requestIdFromRequest(req) {
+  return sanitizeScanRequestId(
+    req?.headers?.["x-rolesift-request-id"] ||
+    req?.headers?.["x-request-id"] ||
+    ""
+  );
+}
+
+function createScanRequestId() {
+  return sanitizeScanRequestId(`scan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`);
+}
+
+function sanitizeScanRequestId(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
 }
 
 function truthy(value) {
@@ -819,6 +893,7 @@ function validateAnalysisPayload(payload) {
   const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const rawScanType = cleanText(body.scan_type || body.scanType || "full").toLowerCase();
   const scanType = normalizeScanType(rawScanType);
+  const requestId = sanitizeScanRequestId(body.request_id || body.requestId || "");
   const jobDescription = cleanText(body.job_text || body.jobDescription || body.job?.description || body.job?.rawText || "");
   const jobFitProfile = sanitizeIncomingJobFitProfile(body.job_fit_profile ?? body.jobFitProfile ?? body.profile?.jobFitProfile ?? null);
   const cvText = jobFitProfile
@@ -865,6 +940,7 @@ function validateAnalysisPayload(payload) {
   }
 
   return {
+    requestId,
     scanType,
     scanCreditCost: getScanCreditCost(scanType),
     jobDescription,
