@@ -2030,9 +2030,9 @@
     } catch (error) {
       // Pointer capture is best-effort across extension/preview contexts.
     }
-    window.addEventListener("pointermove", onPillDragMove);
-    window.addEventListener("pointerup", stopPillDrag);
-    window.addEventListener("pointercancel", stopPillDrag);
+    safeAddElementListener(pill, "pointermove", onPillDragMove);
+    safeAddElementListener(pill, "pointerup", stopPillDrag);
+    safeAddElementListener(pill, "pointercancel", stopPillDrag);
     return true;
 
     function onPillDragMove(moveEvent) {
@@ -2066,9 +2066,9 @@
           state.pillSuppressClick = false;
         }, 300);
       }
-      safeRemoveWindowListener("pointermove", onPillDragMove);
-      safeRemoveWindowListener("pointerup", stopPillDrag);
-      safeRemoveWindowListener("pointercancel", stopPillDrag);
+      safeRemoveElementListener(pill, "pointermove", onPillDragMove);
+      safeRemoveElementListener(pill, "pointerup", stopPillDrag);
+      safeRemoveElementListener(pill, "pointercancel", stopPillDrag);
     }
   }
 
@@ -2093,9 +2093,14 @@
     };
 
     panel.classList.add("rc-panel-dragging");
-    window.addEventListener("pointermove", onPanelDragMove);
-    window.addEventListener("pointerup", stopPanelDrag);
-    window.addEventListener("pointercancel", stopPanelDrag);
+    try {
+      panel.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      // Pointer capture is best-effort across extension/preview contexts.
+    }
+    safeAddElementListener(panel, "pointermove", onPanelDragMove);
+    safeAddElementListener(panel, "pointerup", stopPanelDrag);
+    safeAddElementListener(panel, "pointercancel", stopPanelDrag);
 
     function onPanelDragMove(moveEvent) {
       try {
@@ -2114,9 +2119,14 @@
 
     function stopPanelDrag() {
       safeRemoveClass(panel, "rc-panel-dragging");
-      safeRemoveWindowListener("pointermove", onPanelDragMove);
-      safeRemoveWindowListener("pointerup", stopPanelDrag);
-      safeRemoveWindowListener("pointercancel", stopPanelDrag);
+      try {
+        panel.releasePointerCapture?.(event.pointerId);
+      } catch (error) {
+        // Pointer capture is best-effort across extension/preview contexts.
+      }
+      safeRemoveElementListener(panel, "pointermove", onPanelDragMove);
+      safeRemoveElementListener(panel, "pointerup", stopPanelDrag);
+      safeRemoveElementListener(panel, "pointercancel", stopPanelDrag);
     }
   }
 
@@ -2180,9 +2190,17 @@
     }
   }
 
-  function safeRemoveWindowListener(type, handler) {
+  function safeAddElementListener(node, type, handler) {
     try {
-      window.removeEventListener(type, handler);
+      node?.addEventListener?.(type, handler);
+    } catch (error) {
+      if (!isExtensionContextInvalidatedError(error)) throw error;
+    }
+  }
+
+  function safeRemoveElementListener(node, type, handler) {
+    try {
+      node?.removeEventListener?.(type, handler);
     } catch (error) {
       if (!isExtensionContextInvalidatedError(error)) throw error;
     }
