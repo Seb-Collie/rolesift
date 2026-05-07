@@ -455,12 +455,12 @@ function scanBlockInfo(scanType, accountStatus) {
 
   const allowance = creditAllowance(accountStatus);
   if (allowance === null) return null;
-  const remaining = creditsLeft(accountStatus);
+  const remaining = creditsAvailableForScan(normalizedScanType, accountStatus);
   const cost = scanCost(normalizedScanType, accountStatus);
   if (remaining < cost) {
     return {
       code: "SCAN_LIMIT_REACHED",
-      message: remaining === 0 ? "No credits remaining." : "Not enough credits for this scan.",
+      message: privateBetaLimitMessage(normalizedScanType, accountStatus) || (remaining === 0 ? "No credits remaining." : "Not enough credits for this scan."),
       helpText: "View plans to continue with this scan type.",
       showPricing: true
     };
@@ -549,7 +549,7 @@ function isProDeepLimitReached(scanType, accountStatus) {
 function disallowedScanMessage(plan, scanType) {
   const currentPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
-  if (currentPlan === "beta" && normalizedScanType !== "quick") return "This private beta account is approved for Quick Check scans only.";
+  if (currentPlan === "beta" && normalizedScanType !== "quick") return "This private beta account is not approved for this scan level.";
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
   if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
@@ -560,6 +560,28 @@ function disallowedScanMessage(plan, scanType) {
 function creditsLeft(accountStatus) {
   const value = Number(accountStatus?.credits_remaining ?? currentAllowance?.creditsRemaining ?? 0);
   return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function creditsAvailableForScan(scanType, accountStatus) {
+  if (normalizePlan(accountStatus?.plan) !== "beta") return creditsLeft(accountStatus);
+  const normalizedScanType = normalizeScanType(scanType);
+  if (normalizedScanType === "full") {
+    const value = Number(accountStatus?.private_beta_profile_match_scans_remaining ?? currentAllowance?.privateBetaProfileMatchScansRemaining ?? 0);
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  }
+  if (normalizedScanType === "deep") {
+    const value = Number(accountStatus?.private_beta_deep_scan_credits ?? currentAllowance?.privateBetaDeepScanCredits ?? 0);
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  }
+  const value = Number(accountStatus?.private_beta_quick_scan_credits ?? currentAllowance?.privateBetaQuickScanCredits ?? accountStatus?.credits_remaining ?? 0);
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}
+
+function privateBetaLimitMessage(scanType, accountStatus) {
+  if (normalizePlan(accountStatus?.plan) !== "beta") return "";
+  if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
+  if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
+  return "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
 }
 
 function creditAllowance(accountStatus) {

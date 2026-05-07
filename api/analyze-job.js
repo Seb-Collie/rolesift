@@ -198,6 +198,10 @@ async function recordBetaBlockEvent(userId, allowance) {
     await recordBetaUsageEvent(userId, "beta_application_strategy_cap_reached");
     return;
   }
+  if (allowance.reason === "BETA_PROFILE_MATCH_LIMIT_REACHED") {
+    await recordBetaUsageEvent(userId, "beta_profile_match_cap_reached");
+    return;
+  }
   if (allowance.reason === "SCAN_LIMIT_REACHED") {
     await recordBetaUsageEvent(userId, "beta_insufficient_credits");
   }
@@ -211,7 +215,8 @@ function scanBlockStatus(allowance) {
   if (
     allowance.reason === "PRO_DEEP_LIMIT_REACHED" ||
     allowance.reason === "DEEP_SCAN_LIMIT_REACHED" ||
-    allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
+    allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" ||
+    allowance.reason === "BETA_PROFILE_MATCH_LIMIT_REACHED"
   ) return 403;
   return 402;
 }
@@ -236,6 +241,7 @@ function scanBlockPayload(allowance) {
     privateBetaStatus: allowance.privateBetaStatus,
     privateBetaMessage: allowance.privateBetaMessage,
     privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaProfileMatchScansRemaining: allowance.privateBetaProfileMatchScansRemaining,
     privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
@@ -269,6 +275,7 @@ function usageAfterSuccessfulScan(allowance) {
     privateBetaBlocked: allowance.privateBetaBlocked,
     privateBetaStatus: allowance.privateBetaStatus,
     privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaProfileMatchScansRemaining: Math.max(0, Number(allowance.privateBetaProfileMatchScansRemaining || 0) - (allowance.scanType === "full" ? 1 : 0)),
     privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.scanType === "deep" ? allowance.deepScansUsed + 1 : allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
@@ -305,6 +312,7 @@ function usageSnapshot(allowance, scanType = "full") {
     privateBetaBlocked: allowance.privateBetaBlocked,
     privateBetaStatus: allowance.privateBetaStatus,
     privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaProfileMatchScansRemaining: allowance.privateBetaProfileMatchScansRemaining,
     privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
@@ -617,16 +625,22 @@ function trimForPrompt(value, maxChars) {
 function scanTierInstructions(scanType = "full") {
   if (scanType === "quick") {
     return [
-      "Quick Check purpose: fast triage only.",
-      "Answer only: verdict, one-line summary, top 2 signals, biggest blocker, suggested next action, /100 score, and confidence.",
+      "Starter / Quick Scan purpose: fast triage only. It should help the user decide whether this role deserves a closer look, not fully reassure them.",
+      "Answer only: verdict, match score, one-line summary, top 2 reasons, biggest blocker, suggested next step, estimated time saved, and confidence.",
+      "Use Starter verdict language: High Potential, Possible Fit, Weak Fit, or Avoid.",
+      "The suggested next step must be one of: Apply, Save, Skip, or Upgrade for deeper analysis.",
+      "Include a subtle upgradePrompt only when useful, e.g. 'Need more certainty? A Plus scan can show your rejection risks and recruiter red flags.'",
       "Do not include graduateFitBreakdown, screening_risks, cv_emphasis, recruiter questions, CV tailoring, competitiveness analysis, or application_strategy.",
+      "Do not reveal Plus or Pro answers in Starter. Starter can tease locked sections, but must not include recruiter red flags, rejection risk, ROI, hidden role reality, or tailoring heatmap details.",
       "Use visible job information only. Do not require or refer to saved CV/profile evidence."
     ];
   }
   if (scanType === "deep") {
     return [
-      "Application Strategy purpose: premium application strategy and risk report in one model call.",
-      "Include everything in Profile Match, then add a strategic application_strategy object with label, title, summary, time investment, steps, and useful recruiter questions.",
+      "Pro / Application Strategy purpose: full application decision support in one model call.",
+      "Include everything in Plus / Profile Match, then add full strategic guidance: hidden role reality, recruiter priorities, shortlist reasons, rejection reasons, tailoring priority heatmap, the most important missing CV line, application strategy, and final decision confidence.",
+      "Translate the job description into what the recruiter likely cares about, but avoid fake certainty. Use 'appears', 'likely', and 'based on the provided role/profile'.",
+      "Application strategy must include a positioning angle, 3 concise CV bullet ideas, and 1 short LinkedIn/message angle where relevant. Do not generate a cover letter or rewrite a full CV.",
       "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
       "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
       "Include likely screening risks that could cause the candidate to be deprioritised, but frame them as risks rather than certain rejection.",
@@ -637,11 +651,14 @@ function scanTierInstructions(scanType = "full") {
     ];
   }
   return [
-    "Profile Match purpose: apply/not-apply decision using the user's structured CV/profile evidence.",
-    "Add CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
+    "Plus / Profile Match purpose: deeper fit and risk analysis using the user's structured CV/profile evidence.",
+    "Answer the user's next doubt after Starter: 'Am I actually competitive for this, and how much effort should I spend?'",
+    "Add recruiter red flags, biggest rejection risk, effort recommendation with time investment, application ROI score out of 10, role style/culture tags inferred from the listing, and 3 concise things to emphasise if applying.",
+    "Also include CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
     "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
     "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
     "Include 2-4 likely screening risks and 3-5 CV emphasis points. Each must be specific to this profile and job.",
+    "Add a subtle Pro upgrade prompt only when appropriate, focused on full positioning strategy and final decision reassurance.",
     "Graduate Fit Breakdown cards must compare the saved profile against the job. Do not define the factor.",
     "Do not produce application_strategy or the full Deep risk report unless scanType is deep."
   ];
@@ -674,19 +691,21 @@ function outputRulesForScan(scanType = "full") {
   if (normalizedScanType === "quick") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; howToImproveFit max 1; questionsToAsk must be empty."
+      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; howToImproveFit max 1; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
+      tierGating: "Do not include Plus/Pro analysis fields. Do not include actual recruiter red flags, rejection-risk reasoning, ROI analysis, or tailoring heatmap content."
     };
   }
   if (normalizedScanType === "deep") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
+      listLimits: "topReasons max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; pro_strategy CV bullet ideas max 3; shortlist/rejection reasons max 4 each; heatmap max 6 items; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
       hardCap: "The complete JSON must fit comfortably under the output token limit. Prioritize specific useful bullets over exhaustive coverage."
     };
   }
   return {
     ...baseRules,
-    listLimits: "topReasons max 3; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each."
+    listLimits: "topReasons max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each.",
+    tierGating: "Do not include Pro-only hidden role reality, tailoring heatmap, full strategy, shortlist/rejection reasoning, or final decision fields."
   };
 }
 
@@ -1217,6 +1236,40 @@ function buildPlaceholderAnalysis(input, source) {
       source: "job"
     } : null
   ].filter(Boolean);
+  const plusFields = input.scanType === "quick" ? {} : {
+    recruiter_red_flags: [
+      !hasCv ? "A recruiter may not see enough saved profile evidence to judge role fit." : "Saved profile evidence needs to map clearly to the role's highest-priority requirements.",
+      !hasSalary ? "The listing hides salary, so effort-value is harder to judge." : "",
+      hasSuspiciousSignals ? "The application route may need verification before sharing personal details." : ""
+    ].filter(Boolean).slice(0, 4),
+    biggest_rejection_risk: {
+      risk: !hasCv ? "Limited profile evidence" : hasSuspiciousSignals ? "Application route risk" : "Unclear strength against the full requirement set",
+      reasoning: !hasCv
+        ? "Profile Match needs reviewed structured CV evidence to judge competitiveness accurately."
+        : hasSuspiciousSignals
+          ? "Suspicious signals should be clarified before investing effort."
+          : "The placeholder scan can only compare broad listing clarity until the model-backed analysis is enabled.",
+      severity: hasSuspiciousSignals ? "high" : "medium"
+    },
+    effort_recommendation: {
+      level: overallVerdict === "apply" ? "Medium" : overallVerdict === "skip" ? "Low" : "Medium",
+      recommended_time_investment: overallVerdict === "apply" ? "25-40 minutes if the role remains aligned." : "10-15 minutes to clarify before tailoring.",
+      reasoning: "Effort is based on visible fit, missing information, and risk signals."
+    },
+    application_roi: {
+      score: Math.max(1, Math.min(10, Math.round(average / 10))),
+      reasoning: "Estimated from fit, clarity, risk, and likely application effort."
+    },
+    role_style_match: {
+      tags: [
+        hasClearRole ? "structured" : "unclear scope",
+        hasFlexibility ? "flexible" : "",
+        /client|customer|stakeholder/i.test(text) ? "client-facing" : ""
+      ].filter(Boolean),
+      summary: hasClearRole ? "The listing appears structured enough for a targeted application." : "The role style is difficult to judge from the visible description."
+    },
+    what_to_emphasise: cvEmphasis
+  };
   const applicationStrategy = input.scanType === "deep" ? {
     strategy_label: hasSuspiciousSignals ? "clarify_first" : overallVerdict === "apply" ? "light_tailor" : overallVerdict === "skip" ? "deprioritise" : "clarify_first",
     strategy_title: hasSuspiciousSignals ? "Verify the route before investing time" : overallVerdict === "apply" ? "Lightly tailor around matched evidence" : overallVerdict === "skip" ? "Deprioritise unless the blocker changes" : "Clarify the missing details first",
@@ -1228,6 +1281,44 @@ function buildPlaceholderAnalysis(input, source) {
       "Stop if the employer cannot confirm salary, contract type, or official application route."
     ],
     recruiter_questions: unique(questionsToAsk).slice(0, 3)
+  } : null;
+  const proStrategy = input.scanType === "deep" ? {
+    hidden_role_reality: hasClearRole
+      ? "The role appears to involve delivering against the visible responsibilities rather than only broad enthusiasm."
+      : "The role reality is hard to judge because the listing does not expose enough concrete responsibilities.",
+    recruiter_priorities: [
+      "Evidence that maps directly to the most visible requirements.",
+      "Confidence that the applicant understands the role scope.",
+      "Low-risk communication and application judgement."
+    ],
+    why_you_could_get_shortlisted: hasCv
+      ? ["Reviewed profile evidence can be positioned against the visible requirements."]
+      : ["Shortlisting potential cannot be judged confidently until profile evidence is saved."],
+    why_you_could_get_rejected: [
+      !hasCv ? "Insufficient saved profile evidence." : "",
+      !hasSalary ? "Unclear salary or commercial expectations may make prioritisation weaker." : "",
+      hasSuspiciousSignals ? "Unverified application route or risk signals." : ""
+    ].filter(Boolean),
+    tailoring_priority_heatmap: [
+      { area: "Role evidence", priority: "Critical", reason: "The CV needs proof that maps to the role's visible requirements." },
+      { area: "Missing requirements", priority: "Important", reason: "Any visible gaps should be addressed honestly if applying." },
+      { area: "Generic interests", priority: "Low Priority", reason: "Generic motivation matters less than direct evidence." }
+    ],
+    most_important_missing_cv_line: hasCv ? "Strengthen the clearest role-specific outcome if accurate." : "Add a concise line proving the strongest relevant experience once your profile is saved.",
+    application_strategy: {
+      positioning_angle: overallVerdict === "apply" ? "Position as a low-risk applicant with directly relevant evidence." : "Position around the strongest overlap, but clarify the main unknown first.",
+      cv_bullet_ideas: [
+        "Led with measurable evidence tied to the role's main responsibility.",
+        "Highlighted relevant tools, projects, or customer-facing experience where accurate.",
+        "Addressed the main visible gap without overstating experience."
+      ],
+      linkedin_message_angle: "Ask one concise question that clarifies the main blocker before investing a full application."
+    },
+    final_decision: {
+      decision: overallVerdict === "apply" ? "Apply With Tailoring" : overallVerdict === "skip" ? "Skip" : "Only Apply If Interested",
+      confidence: "Medium",
+      reasoning: "This is a placeholder strategic recommendation until model-backed analysis is enabled."
+    }
   } : null;
 
   return normalizeAnalysisResult({
@@ -1242,6 +1333,7 @@ function buildPlaceholderAnalysis(input, source) {
     questionsToAsk: unique(questionsToAsk).slice(0, input.scanType === "deep" ? 8 : 4),
     screening_risks: screeningRisks,
     cv_emphasis: cvEmphasis,
+    ...plusFields,
     cvFitNotes: {
       matchedSkills: [],
       missingSkills: [],
@@ -1264,7 +1356,8 @@ function buildPlaceholderAnalysis(input, source) {
         "Clarify salary, contract type, and first-90-day expectations before tailoring a full application."
       ],
     } : null,
-    application_strategy: applicationStrategy
+    application_strategy: applicationStrategy,
+    pro_strategy: proStrategy
   }, source, input);
 }
 
@@ -1289,8 +1382,11 @@ function normalizeAnalysisResult(result, source, context = {}) {
     overallScore,
     decisionVerdict: decisionVerdictFromResult(safeResult, overallVerdict, overallScore),
     decisionLabel: verdictToDecision(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    starterDecisionLabel: starterDecisionLabelFromResult(safeResult, overallVerdict, overallScore),
+    planBadge: scanPlanBadge(normalizedScanType),
     verdictExplanation: decisionExplanation(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     recommendedNextStep: recommendedNextStepFromResult(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    upgradePrompt: upgradePromptFromResult(safeResult, normalizedScanType),
     confidence: oneOf(safeResult.confidence, ["low", "medium", "high"], "low"),
     confidenceLevel: normalizeConfidenceLevel(safeResult.confidenceLevel || safeResult.confidence || safeResult.shouldApply?.confidence),
     summary: cleanText(safeResult.summary || "Analysis completed."),
@@ -1330,6 +1426,9 @@ function normalizeAnalysisResult(result, source, context = {}) {
     transferableStrengths: arrayOfText(safeResult.transferableStrengths, 10),
     weaknessesToAddress: arrayOfText(safeResult.weaknessesToAddress, 10),
     cvPositioningBullets: arrayOfText(safeResult.cvPositioningBullets, 8),
+    lockedPreviews: normalizedScanType === "quick" ? normalizeLockedPreviews(safeResult.lockedPreviews) : [],
+    plusAnalysis: normalizedScanType === "quick" ? null : normalizePlusAnalysis(safeResult),
+    proStrategy: normalizedScanType === "deep" ? normalizeProStrategy(safeResult) : null,
     applicationAngle: cleanText(safeResult.applicationAngle || ""),
     shouldApply: normalizeShouldApply(safeResult.shouldApply, verdictToDecision(overallVerdict), safeResult.confidence),
     matchedStrengths: arrayOfText(safeResult.matchedStrengths, 12),
@@ -1346,6 +1445,178 @@ function normalizeAnalysisResult(result, source, context = {}) {
     deepDive: normalizeDeepDive(safeResult.deepDive),
     analysisSource: source
   };
+}
+
+function scanPlanBadge(scanType) {
+  return {
+    quick: "Quick Fit Check",
+    full: "Fit + Risk Analysis",
+    deep: "Full Application Strategy"
+  }[normalizeScanType(scanType)] || "Fit + Risk Analysis";
+}
+
+function starterDecisionLabelFromResult(result, fallbackVerdict, fallbackScore) {
+  const direct = cleanText(result.starterDecisionLabel || result.starterVerdictLabel || "");
+  if (["High Potential", "Possible Fit", "Weak Fit", "Avoid"].includes(direct)) return direct;
+  const verdict = decisionVerdictFromResult(result, fallbackVerdict, fallbackScore);
+  const score = Number(result.overallScore ?? result.fitScore ?? fallbackScore);
+  if (verdict === "apply") return "High Potential";
+  if (verdict === "skip") return Number.isFinite(score) && score < 38 ? "Avoid" : "Weak Fit";
+  return Number.isFinite(score) && score < 55 ? "Weak Fit" : "Possible Fit";
+}
+
+function upgradePromptFromResult(result, scanType) {
+  const direct = cleanText(result.upgradePrompt || result.upgrade_prompt || "");
+  if (direct) return sentenceLimit(direct, 180);
+  if (scanType === "quick") return "Need more certainty? A Plus scan can show your rejection risks and recruiter red flags.";
+  if (scanType === "full") return "Want the full application strategy? Pro can show how to position your CV and what the recruiter likely cares about.";
+  return "";
+}
+
+function normalizeLockedPreviews(value) {
+  const defaults = [
+    ["Recruiter Red Flags", "Plus can show what a recruiter may question."],
+    ["Biggest Rejection Risk", "Plus can identify the main reason this may be deprioritised."],
+    ["Application ROI", "Plus can estimate whether the effort is likely worth it."],
+    ["Tailoring Heatmap", "Pro can rank what to strengthen before applying."],
+    ["Hidden Role Reality", "Pro can translate what the role likely involves day to day."]
+  ];
+  const source = Array.isArray(value) && value.length ? value : defaults.map(([title, teaser]) => ({ title, teaser }));
+  return source
+    .map((item) => {
+      const object = item && typeof item === "object" && !Array.isArray(item) ? item : {};
+      const title = cleanText(object.title || object.name || (Array.isArray(item) ? item[0] : item));
+      const teaser = cleanText(object.teaser || object.summary || object.description || "");
+      if (!title) return null;
+      return { title, teaser: teaser || "Unlock a deeper scan to see this analysis." };
+    })
+    .filter(Boolean)
+    .slice(0, 5);
+}
+
+function normalizePlusAnalysis(result) {
+  const cvEmphasis = normalizeCvEmphasis(result.what_to_emphasise || result.whatToEmphasise || result.cv_emphasis || result.cvEmphasis);
+  const rejectionRisk = normalizeRejectionRisk(result.biggest_rejection_risk || result.biggestRejectionRisk || result.rejectionRisk);
+  const recruiterRedFlags = arrayOfText(result.recruiter_red_flags || result.recruiterRedFlags || result.jobRedFlags, 4);
+  const fallbackRisk = rejectionRisk || firstRiskFromScreening(result.screening_risks || result.screeningRisks);
+  const hasEffort = Boolean(result.effort_recommendation || result.effortRecommendation);
+  const hasRoi = Boolean(result.application_roi || result.applicationRoi);
+  const hasRoleStyle = Boolean(result.role_style_match || result.roleStyleMatch || result.companyCultureMatch);
+  if (!recruiterRedFlags.length && !fallbackRisk && !cvEmphasis.length && !hasEffort && !hasRoi && !hasRoleStyle) return null;
+  return {
+    recruiterRedFlags: recruiterRedFlags.slice(0, 4),
+    biggestRejectionRisk: fallbackRisk,
+    effortRecommendation: hasEffort ? normalizeEffortRecommendation(result.effort_recommendation || result.effortRecommendation) : null,
+    applicationRoi: hasRoi ? normalizeApplicationRoi(result.application_roi || result.applicationRoi) : null,
+    roleStyleMatch: hasRoleStyle ? normalizeRoleStyleMatch(result.role_style_match || result.roleStyleMatch || result.companyCultureMatch) : null,
+    whatToEmphasise: cvEmphasis.slice(0, 5)
+  };
+}
+
+function normalizeRejectionRisk(value) {
+  if (!value) return null;
+  if (typeof value === "string") return { risk: cleanText(value), reasoning: "", severity: "medium" };
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const risk = cleanText(value.risk || value.title || value.point || value.requirement || "");
+  const reasoning = cleanText(value.reasoning || value.why_it_matters || value.whyItMatters || value.reason || value.summary || value.detail || "");
+  if (!risk && !reasoning) return null;
+  return {
+    risk: risk || "Visible rejection risk",
+    reasoning,
+    severity: normalizeRiskSeverity(value.severity)
+  };
+}
+
+function firstRiskFromScreening(value) {
+  const risks = normalizeScreeningRisks(value);
+  if (!risks.length) return null;
+  return {
+    risk: risks[0].risk,
+    reasoning: risks[0].why_it_matters,
+    severity: risks[0].severity
+  };
+}
+
+function normalizeEffortRecommendation(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const level = oneOf(cleanText(source.level || value).toLowerCase(), ["low", "medium", "high"], "medium");
+  return {
+    level: level.charAt(0).toUpperCase() + level.slice(1),
+    recommended_time_investment: cleanText(source.recommended_time_investment || source.recommendedTimeInvestment || source.time || ""),
+    reasoning: cleanText(source.reasoning || source.reason || source.summary || "")
+  };
+}
+
+function normalizeApplicationRoi(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const score = clampNumber(source.score ?? source.value ?? value, 0, 10, 5);
+  return {
+    score,
+    reasoning: cleanText(source.reasoning || source.reason || source.summary || "")
+  };
+}
+
+function normalizeRoleStyleMatch(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return {
+    tags: arrayOfText(source.tags || source.labels || [], 6),
+    summary: cleanText(source.summary || source.reasoning || source.description || "")
+  };
+}
+
+function normalizeProStrategy(result) {
+  const source = result.pro_strategy || result.proStrategy || {};
+  const nestedStrategy = source.application_strategy || source.applicationStrategy || result.application_strategy || result.applicationStrategyPlan || {};
+  return {
+    hiddenRoleReality: cleanText(source.hidden_role_reality || source.hiddenRoleReality || result.hiddenRoleReality || ""),
+    recruiterPriorities: arrayOfText(source.recruiter_priorities || source.recruiterPriorities || result.recruiterPriorities, 5),
+    shortlistReasons: arrayOfText(source.why_you_could_get_shortlisted || source.shortlistReasons || result.shortlistReasons, 4),
+    rejectionReasons: arrayOfText(source.why_you_could_get_rejected || source.rejectionReasons || result.rejectionReasons, 4),
+    tailoringPriorityHeatmap: normalizeTailoringHeatmap(source.tailoring_priority_heatmap || source.tailoringPriorityHeatmap || result.tailoringPriorityHeatmap),
+    mostImportantMissingCvLine: cleanText(source.most_important_missing_cv_line || source.mostImportantMissingCvLine || result.mostImportantMissingCvLine || ""),
+    applicationStrategy: {
+      positioningAngle: cleanText(nestedStrategy.positioning_angle || nestedStrategy.positioningAngle || nestedStrategy.summary || ""),
+      cvBulletIdeas: arrayOfText(nestedStrategy.cv_bullet_ideas || nestedStrategy.cvBulletIdeas || nestedStrategy.steps, 3),
+      linkedinMessageAngle: cleanText(nestedStrategy.linkedin_message_angle || nestedStrategy.linkedinMessageAngle || result.tailoredOutreachMessage || "")
+    },
+    finalDecision: normalizeFinalDecision(source.final_decision || source.finalDecision || result.finalDecision)
+  };
+}
+
+function normalizeTailoringHeatmap(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" && !Array.isArray(item) ? item : {};
+      const area = cleanText(source.area || source.title || source.name || source.point || item);
+      if (!area) return null;
+      return {
+        area,
+        priority: oneOf(cleanText(source.priority || "").toLowerCase(), ["critical", "important", "useful", "low priority"], "important"),
+        reason: cleanText(source.reason || source.summary || source.detail || "")
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+function normalizeFinalDecision(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const decision = normalizeFinalDecisionLabel(source.decision || value || "");
+  return {
+    decision,
+    confidence: oneOf(cleanText(source.confidence || "").toLowerCase(), ["low", "medium", "high"], "medium"),
+    reasoning: cleanText(source.reasoning || source.reason || source.summary || "")
+  };
+}
+
+function normalizeFinalDecisionLabel(value) {
+  const text = cleanText(value).toLowerCase();
+  if (text.includes("apply now")) return "Apply Now";
+  if (text.includes("tailor")) return "Apply With Tailoring";
+  if (text.includes("only apply") || text.includes("interested")) return "Only Apply If Interested";
+  if (text.includes("skip") || text.includes("avoid")) return "Skip";
+  return "Apply With Tailoring";
 }
 
 function normalizeShouldApply(value, fallbackDecision, fallbackConfidence) {
@@ -2000,8 +2271,8 @@ function sanitizeScoreRecord(record) {
 function decisionToVerdict(decision) {
   const cleanDecision = String(decision || "").trim().toLowerCase();
   if (cleanDecision === "yes" || cleanDecision === "apply" || cleanDecision === "strong_fit" || cleanDecision === "high_potential" || cleanDecision === "high potential") return "apply";
-  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "poor_fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
-  if (cleanDecision === "partial_fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
+  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "avoid" || cleanDecision === "poor_fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
+  if (cleanDecision === "partial_fit" || cleanDecision === "possible fit" || cleanDecision === "weak fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
   return "maybe";
 }
 
@@ -2018,8 +2289,11 @@ function analysisShape(scanType = "full") {
   const shape = {
     decisionVerdict: "apply | maybe | skip",
     decisionLabel: "High Potential | Needs Review | Low Potential",
+    starterDecisionLabel: "High Potential | Possible Fit | Weak Fit | Avoid",
+    planBadge: "Quick Fit Check | Fit + Risk Analysis | Full Application Strategy",
     verdictExplanation: "One short sentence explaining the decision.",
     recommendedNextStep: "One practical next action for the applicant.",
+    upgradePrompt: "Optional short upgrade prompt appropriate to this tier.",
     overallVerdict: "apply | maybe | skip | high_risk",
     overallScore: 0,
     confidence: "low | medium | high",
@@ -2142,6 +2416,33 @@ function analysisShape(scanType = "full") {
     transferableStrengths: [],
     weaknessesToAddress: [],
     cvPositioningBullets: [],
+    recruiter_red_flags: [
+      "2-4 specific points a recruiter might question. Plus and Pro only."
+    ],
+    biggest_rejection_risk: {
+      risk: "One clearest likely rejection/deprioritisation risk",
+      reasoning: "Specific reason based on profile/job evidence",
+      severity: "low | medium | high"
+    },
+    effort_recommendation: {
+      level: "Low | Medium | High",
+      recommended_time_investment: "e.g. 20-30 minutes",
+      reasoning: "Why this effort level is sensible"
+    },
+    application_roi: {
+      score: 0,
+      reasoning: "Why this is the expected application ROI out of 10"
+    },
+    role_style_match: {
+      tags: ["KPI-heavy | corporate | startup-like | structured | client-facing | technical | high-autonomy"],
+      summary: "What the role style appears to be and how well it fits the profile/preferences."
+    },
+    what_to_emphasise: [
+      {
+        point: "Concise tailoring priority based on existing evidence",
+        reason: "Why it matters for this role"
+      }
+    ],
     applicationAngle: "",
     shouldApply: {
       decision: "High Potential | Needs Review | Low Potential",
@@ -2170,15 +2471,42 @@ function analysisShape(scanType = "full") {
       positioningStrategy: [],
       doNotEmphasise: [],
       granularScores: {}
+    },
+    pro_strategy: {
+      hidden_role_reality: "What the role likely involves beyond the surface listing.",
+      recruiter_priorities: [],
+      why_you_could_get_shortlisted: [],
+      why_you_could_get_rejected: [],
+      tailoring_priority_heatmap: [
+        {
+          area: "CV/profile area",
+          priority: "Critical | Important | Useful | Low Priority",
+          reason: "Why this area matters"
+        }
+      ],
+      most_important_missing_cv_line: "One specific CV line to add or strengthen if accurate.",
+      application_strategy: {
+        positioning_angle: "Recommended positioning angle",
+        cv_bullet_ideas: [],
+        linkedin_message_angle: ""
+      },
+      final_decision: {
+        decision: "Apply Now | Apply With Tailoring | Only Apply If Interested | Skip",
+        confidence: "Low | Medium | High",
+        reasoning: "Short final decision rationale"
+      }
     }
   };
   const normalizedScanType = normalizeScanType(scanType);
   if (normalizedScanType === "quick") {
     return {
       decisionVerdict: "apply | maybe | skip",
-      decisionLabel: "High Potential | Needs Review | Low Potential",
+      decisionLabel: "High Potential | Possible Fit | Weak Fit | Avoid",
+      starterDecisionLabel: "High Potential | Possible Fit | Weak Fit | Avoid",
+      planBadge: "Quick Fit Check",
       verdictExplanation: "One short sentence explaining why this role is or is not worth a closer look.",
-      recommendedNextStep: "One practical next action.",
+      recommendedNextStep: "Apply | Save | Skip | Upgrade for deeper analysis, with one short reason.",
+      upgradePrompt: "Optional subtle teaser for Plus/Pro certainty. Do not include locked analysis.",
       overallVerdict: "apply | maybe | skip | high_risk",
       overallScore: 0,
       confidence: "low | medium | high",
@@ -2188,11 +2516,23 @@ function analysisShape(scanType = "full") {
       biggestBlocker: "The biggest visible blocker or 'Not visible'.",
       positiveSignals: ["Maximum 2 short positive signals."],
       missingInformation: ["Maximum 1 missing detail to check."],
-      timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time"
+      timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
+      estimatedTimeSaved: {
+        range: "e.g. 25-45 mins if skipped",
+        copy: "Short explanation."
+      },
+      lockedPreviews: [
+        { title: "Recruiter Red Flags", teaser: "Plus can show what a recruiter may question." },
+        { title: "Biggest Rejection Risk", teaser: "Plus can identify the main reason this may be deprioritised." },
+        { title: "Application ROI", teaser: "Plus can estimate whether the effort is likely worth it." },
+        { title: "Tailoring Heatmap", teaser: "Pro can rank what to strengthen before applying." },
+        { title: "Hidden Role Reality", teaser: "Pro can translate what the role likely involves day to day." }
+      ]
     };
   } else if (normalizedScanType === "full") {
     delete shape.application_strategy;
     delete shape.deepDive;
+    delete shape.pro_strategy;
   }
   return shape;
 }

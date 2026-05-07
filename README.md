@@ -1057,16 +1057,19 @@ Private tester QA states:
 
 RoleSift private beta access is controlled by `public.beta_access`, not by hidden frontend buttons or user-selectable free plans. A tester must create and confirm a Supabase Auth account with the approved email, then an admin can whitelist that email in Supabase.
 
+Private beta scan allowance is count-based: `quick_scan_credits` controls Quick Check scans, `profile_match_scans_remaining` controls Profile Match scans, and `deep_scan_credits` controls Application Strategy where `max_level = 3`. The default beta setup allows 30 Quick Checks, 2 Profile Match scans, and no Application Strategy scans.
+
 Approve one tester in the Supabase SQL editor:
 
 ```sql
-insert into public.beta_access (email, approved, plan, quick_scan_credits, deep_scan_credits, max_level, expires_at, notes)
-values (lower('student@example.com'), true, 'beta', 30, 0, 1, now() + interval '30 days', 'Private beta tester')
+insert into public.beta_access (email, approved, plan, quick_scan_credits, profile_match_scans_remaining, deep_scan_credits, max_level, expires_at, notes)
+values (lower('student@example.com'), true, 'beta', 30, 2, 0, 2, now() + interval '30 days', 'Private beta tester')
 on conflict (email)
 do update set
   approved = true,
   plan = 'beta',
   quick_scan_credits = excluded.quick_scan_credits,
+  profile_match_scans_remaining = excluded.profile_match_scans_remaining,
   deep_scan_credits = excluded.deep_scan_credits,
   max_level = excluded.max_level,
   expires_at = excluded.expires_at,
@@ -1077,8 +1080,8 @@ do update set
 Approve all confirmed users at once:
 
 ```sql
-insert into public.beta_access (email, approved, plan, quick_scan_credits, deep_scan_credits, max_level, expires_at, notes)
-select lower(email), true, 'beta', 30, 0, 1, now() + interval '30 days', 'Bulk private beta cohort'
+insert into public.beta_access (email, approved, plan, quick_scan_credits, profile_match_scans_remaining, deep_scan_credits, max_level, expires_at, notes)
+select lower(email), true, 'beta', 30, 2, 0, 2, now() + interval '30 days', 'Bulk private beta cohort'
 from auth.users
 where email_confirmed_at is not null
   and email is not null
@@ -1087,6 +1090,7 @@ do update set
   approved = true,
   plan = 'beta',
   quick_scan_credits = excluded.quick_scan_credits,
+  profile_match_scans_remaining = excluded.profile_match_scans_remaining,
   deep_scan_credits = excluded.deep_scan_credits,
   max_level = excluded.max_level,
   expires_at = excluded.expires_at,

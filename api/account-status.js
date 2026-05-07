@@ -55,6 +55,7 @@ async function handleAccountStatus(req, res) {
       private_beta_message: allowance.privateBetaMessage,
       private_beta_max_level: allowance.privateBetaMaxLevel,
       private_beta_quick_scan_credits: allowance.privateBetaQuickScanCredits,
+      private_beta_profile_match_scans_remaining: allowance.privateBetaProfileMatchScansRemaining,
       private_beta_deep_scan_credits: allowance.privateBetaDeepScanCredits,
       beta_status: allowance.betaStatus,
       beta_active: allowance.betaActive,

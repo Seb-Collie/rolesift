@@ -13,6 +13,7 @@ const BETA_PRO_TRIAL_DAYS = 7;
 const BETA_PRO_WEEKLY_CREDITS = 50;
 const BETA_PRO_APPLICATION_STRATEGY_CAP = 2;
 const PRIVATE_BETA_QUICK_SCAN_COST = 1;
+const PRIVATE_BETA_PROFILE_MATCH_SCAN_COST = 1;
 const PRIVATE_BETA_DEEP_SCAN_COST = 1;
 
 const PLAN_LIMITS = {
@@ -167,7 +168,7 @@ async function getUserBetaAccess(userOrId, accessToken) {
   if (!email) return null;
   try {
     const rows = await supabaseServiceRest(
-      `beta_access?email=eq.${encodeValue(cleanEmail(email))}&select=id,email,approved,plan,quick_scan_credits,deep_scan_credits,max_level,expires_at,notes,created_at,updated_at&limit=1`
+      `beta_access?email=eq.${encodeValue(cleanEmail(email))}&select=*&limit=1`
     );
     return rows[0] || null;
   } catch (error) {
@@ -365,6 +366,7 @@ async function getCreditAllowance(userOrId, accessToken) {
     privateBetaMessage: privateBetaStatusMessage(planResolution.betaAccess),
     privateBetaMaxLevel: planResolution.betaAccess.maxLevel,
     privateBetaQuickScanCredits: planResolution.betaAccess.quickScanCredits,
+    privateBetaProfileMatchScansRemaining: planResolution.betaAccess.profileMatchScansRemaining,
     privateBetaDeepScanCredits: planResolution.betaAccess.deepScanCredits,
     betaStatus: planResolution.betaTrial.status,
     betaActive: planResolution.betaTrial.active,
@@ -387,8 +389,9 @@ function privateBetaAllowance({ planResolution, emailConfirmed }) {
   const betaAccess = planResolution.betaAccess;
   const allowedScanTypes = privateBetaAllowedScanTypes(betaAccess.maxLevel);
   const deepScansAllowed = betaAccess.maxLevel >= 3 ? betaAccess.deepScanCredits : 0;
+  const profileMatchScansRemaining = betaAccess.maxLevel >= 2 ? betaAccess.profileMatchScansRemaining : 0;
   return {
-    allowed: betaAccess.quickScanCredits > 0 || betaAccess.deepScanCredits > 0,
+    allowed: betaAccess.quickScanCredits > 0 || profileMatchScansRemaining > 0 || betaAccess.deepScanCredits > 0,
     currentPlan: PRIVATE_BETA_PLAN,
     emailConfirmed,
     creditsUsed: 0,
@@ -410,6 +413,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed }) {
     privateBetaMessage: "",
     privateBetaMaxLevel: betaAccess.maxLevel,
     privateBetaQuickScanCredits: betaAccess.quickScanCredits,
+    privateBetaProfileMatchScansRemaining: profileMatchScansRemaining,
     privateBetaDeepScanCredits: betaAccess.deepScanCredits,
     betaStatus: planResolution.betaTrial.status,
     betaActive: false,
@@ -438,7 +442,7 @@ function privateBetaAllowedScanTypes(maxLevel) {
 function privateBetaScanCreditCosts() {
   return {
     quick: PRIVATE_BETA_QUICK_SCAN_COST,
-    full_cv: PRIVATE_BETA_QUICK_SCAN_COST,
+    full_cv: PRIVATE_BETA_PROFILE_MATCH_SCAN_COST,
     deep: PRIVATE_BETA_DEEP_SCAN_COST
   };
 }
@@ -446,7 +450,9 @@ function privateBetaScanCreditCosts() {
 function getScanCreditCostForAllowance(allowance, scanType) {
   const normalizedScanType = normalizeScanType(scanType);
   if (allowance?.currentPlan === PRIVATE_BETA_PLAN) {
-    return normalizedScanType === "deep" ? PRIVATE_BETA_DEEP_SCAN_COST : PRIVATE_BETA_QUICK_SCAN_COST;
+    if (normalizedScanType === "deep") return PRIVATE_BETA_DEEP_SCAN_COST;
+    if (normalizedScanType === "full") return PRIVATE_BETA_PROFILE_MATCH_SCAN_COST;
+    return PRIVATE_BETA_QUICK_SCAN_COST;
   }
   return getScanCreditCost(normalizedScanType);
 }
@@ -456,6 +462,9 @@ function creditsRemainingForScan(allowance, scanType) {
   const normalizedScanType = normalizeScanType(scanType);
   if (allowance?.currentPlan === PRIVATE_BETA_PLAN && normalizedScanType === "deep") {
     return Number(allowance.privateBetaDeepScanCredits || 0);
+  }
+  if (allowance?.currentPlan === PRIVATE_BETA_PLAN && normalizedScanType === "full") {
+    return Number(allowance.privateBetaProfileMatchScansRemaining || 0);
   }
   return Number(allowance?.creditsRemaining ?? 0);
 }
@@ -515,6 +524,22 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       reason: "SCAN_TYPE_NOT_ALLOWED",
       error: "SCAN_TYPE_NOT_ALLOWED",
       message: disallowedScanMessage(allowance.currentPlan, normalizedScanType, allowance)
+    });
+  }
+
+  if (
+    allowance.currentPlan === PRIVATE_BETA_PLAN &&
+    normalizedScanType === "full" &&
+    Number(allowance.privateBetaProfileMatchScansRemaining || 0) <= 0
+  ) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "BETA_PROFILE_MATCH_LIMIT_REACHED",
+      error: "BETA_PROFILE_MATCH_LIMIT_REACHED",
+      message: "Your beta includes 2 Profile Match scans."
     });
   }
 
@@ -958,6 +983,7 @@ function normalizeBetaAccess(row) {
       plan: PRIVATE_BETA_PLAN,
       email: "",
       quickScanCredits: 0,
+      profileMatchScansRemaining: 0,
       deepScanCredits: 0,
       maxLevel: 1,
       expiresAt: null,
@@ -975,6 +1001,7 @@ function normalizeBetaAccess(row) {
       plan: PRIVATE_BETA_PLAN,
       email: cleanEmail(row.email || ""),
       quickScanCredits: 0,
+      profileMatchScansRemaining: 0,
       deepScanCredits: 0,
       maxLevel: 1,
       expiresAt: null,
@@ -996,6 +1023,7 @@ function normalizeBetaAccess(row) {
     plan: cleanBetaAccessPlan(row.plan),
     email: cleanEmail(row.email || ""),
     quickScanCredits: Math.max(0, Math.floor(Number(row.quick_scan_credits || 0))),
+    profileMatchScansRemaining: Math.max(0, Math.floor(Number(row.profile_match_scans_remaining ?? (clampBetaMaxLevel(row.max_level) >= 2 ? 2 : 0)))),
     deepScanCredits: Math.max(0, Math.floor(Number(row.deep_scan_credits || 0))),
     maxLevel: clampBetaMaxLevel(row.max_level),
     expiresAt,
@@ -1149,6 +1177,7 @@ module.exports = {
   BETA_PRO_WEEKLY_CREDITS,
   BETA_PRO_APPLICATION_STRATEGY_CAP,
   PRIVATE_BETA_QUICK_SCAN_COST,
+  PRIVATE_BETA_PROFILE_MATCH_SCAN_COST,
   PRIVATE_BETA_DEEP_SCAN_COST,
   PLAN_LIMITS,
   PLAN_SCAN_RULES,

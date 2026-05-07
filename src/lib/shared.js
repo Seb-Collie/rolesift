@@ -371,11 +371,28 @@
       missingSkills,
       hasClearRole
     });
+    const plusAnalysis = scanType === "quick" ? null : buildPlusAnalysis(verdict, job, profile, scores, {
+      flags,
+      missing,
+      matchedSkills,
+      missingSkills,
+      screeningRisks,
+      cvEmphasis,
+      hasClearRole
+    });
     const applicationStrategyPlan = scanType === "deep" ? buildApplicationStrategyPlan(verdict, job, profile, {
       scores,
       missing,
       missingSkills,
       questions
+    }) : null;
+    const proStrategy = scanType === "deep" ? buildProStrategy(verdict, job, profile, scores, {
+      flags,
+      missing,
+      matchedSkills,
+      missingSkills,
+      questions,
+      plusAnalysis
     }) : null;
 
     const result = {
@@ -403,6 +420,14 @@
       cvPositioningBullets,
       screeningRisks,
       cvEmphasis,
+      lockedPreviews: scanType === "quick" ? defaultLockedPreviews() : [],
+      plusAnalysis,
+      proStrategy,
+      upgradePrompt: scanType === "quick"
+        ? "Need more certainty? A Plus scan can show your rejection risks and recruiter red flags."
+        : scanType === "full"
+          ? "Want the full application strategy? Pro can show how to position your CV and what the recruiter likely cares about."
+          : "",
       applicationStrategyPlan,
       applicationAngle: scanType === "quick" ? "" : buildApplicationAdvice(verdict, scanType, scores, missingSkills),
       shouldApply: {
@@ -555,6 +580,110 @@
     return points.slice(0, 5);
   }
 
+  function defaultLockedPreviews() {
+    return [
+      { title: "Recruiter Red Flags", teaser: "Plus can show what a recruiter may question." },
+      { title: "Biggest Rejection Risk", teaser: "Plus can identify the main reason this may be deprioritised." },
+      { title: "Application ROI", teaser: "Plus can estimate whether the effort is likely worth it." },
+      { title: "Tailoring Heatmap", teaser: "Pro can rank what to strengthen before applying." },
+      { title: "Hidden Role Reality", teaser: "Pro can translate what the role likely involves day to day." }
+    ];
+  }
+
+  function buildPlusAnalysis(verdict, job, profile, scores, context) {
+    const recruiterRedFlags = unique([
+      context.missingSkills.length ? `Missing or weak evidence for ${context.missingSkills.slice(0, 2).join(" and ")}.` : "",
+      context.flags[0]?.title ? `${context.flags[0].title}: ${context.flags[0].detail}` : "",
+      Number(scores.cvFit) < 60 ? "The profile-to-role match may not look competitive without stronger proof." : "",
+      !context.hasClearRole ? "The listing does not make role scope very concrete." : ""
+    ]).filter(Boolean).slice(0, 4);
+    const biggestRisk = context.screeningRisks[0]
+      ? {
+        risk: context.screeningRisks[0].risk,
+        reasoning: context.screeningRisks[0].why_it_matters,
+        severity: context.screeningRisks[0].severity
+      }
+      : {
+        risk: verdict === "apply" ? "Evidence may still need sharper positioning" : "Competitiveness is uncertain",
+        reasoning: "The scan needs role-specific proof to judge likely screening strength.",
+        severity: verdict === "skip" ? "high" : "medium"
+      };
+    const effortLevel = verdict === "apply" ? "High" : verdict === "skip" ? "Low" : "Medium";
+    const roiScore = clamp(Math.round((scores.cvFit + scores.careerValue + scores.roleExpectationClarity + scores.scamRisk) / 40), 1, 10);
+    return {
+      recruiterRedFlags,
+      biggestRejectionRisk: biggestRisk,
+      effortRecommendation: {
+        level: effortLevel,
+        recommended_time_investment: effortLevel === "High" ? "35-50 minutes if this is a priority role." : effortLevel === "Low" ? "5-10 minutes only if a key blocker changes." : "15-30 minutes to clarify the main uncertainty first.",
+        reasoning: "Effort recommendation balances visible fit, risk, clarity, and likely competitiveness."
+      },
+      applicationRoi: {
+        score: roiScore,
+        reasoning: "ROI reflects fit quality, likely effort, career value, and visible risk."
+      },
+      roleStyleMatch: {
+        tags: unique([
+          /client|customer|stakeholder/i.test(`${job.title} ${job.description} ${job.rawText}`) ? "client-facing" : "",
+          /target|quota|kpi|sales/i.test(`${job.title} ${job.description} ${job.rawText}`) ? "KPI-heavy" : "",
+          /startup|scaleup|fast-paced/i.test(`${job.title} ${job.description} ${job.rawText}`) ? "startup-like" : "structured",
+          job.remoteSignal === "remote" ? "remote" : job.remoteSignal === "hybrid" ? "hybrid" : ""
+        ]).filter(Boolean).slice(0, 6),
+        summary: "Role style is inferred from the listing tone and visible requirements, not external company research."
+      },
+      whatToEmphasise: context.cvEmphasis
+    };
+  }
+
+  function buildProStrategy(verdict, job, profile, scores, context) {
+    const strongEvidence = context.matchedSkills.length
+      ? `Evidence around ${context.matchedSkills.slice(0, 3).join(", ")}.`
+      : "Measurable experience that maps to the role requirements.";
+    const mainGap = context.missingSkills[0] || context.missing[0] || "the clearest role-specific requirement";
+    return {
+      hiddenRoleReality: /sales|development representative|sdr|business development/i.test(`${job.title} ${job.description}`)
+        ? "The role likely involves repeated outreach, pipeline discipline, and handling rejection, not just general communication."
+        : "The role likely rewards direct evidence against the listed responsibilities more than broad enthusiasm.",
+      recruiterPriorities: unique([
+        "Proof that the candidate can handle the main day-to-day responsibilities.",
+        "Evidence that reduces training or screening risk.",
+        context.missingSkills.length ? `Confidence around ${context.missingSkills.slice(0, 2).join(" and ")}.` : "Clear motivation for this specific role."
+      ]).slice(0, 5),
+      shortlistReasons: unique([
+        context.matchedSkills.length ? `The profile shows ${context.matchedSkills.slice(0, 3).join(", ")}.` : "",
+        Number(scores.roleExpectationClarity) >= 70 ? "The listing gives enough detail to tailor directly." : "",
+        Number(scores.careerValue) >= 70 ? "The role appears to have useful career value." : ""
+      ]).filter(Boolean).slice(0, 4),
+      rejectionReasons: unique([
+        context.missingSkills.length ? `Missing evidence for ${context.missingSkills.slice(0, 3).join(", ")}.` : "",
+        context.flags[0]?.title || "",
+        Number(scores.cvFit) < 55 ? "The saved profile may not look competitive enough without stronger proof." : ""
+      ]).filter(Boolean).slice(0, 4),
+      tailoringPriorityHeatmap: [
+        { area: "Role-specific evidence", priority: "Critical", reason: strongEvidence },
+        { area: "Main gap", priority: "Important", reason: `Address ${mainGap} honestly if accurate.` },
+        { area: "Generic motivation", priority: "Low Priority", reason: "Keep this short unless it supports direct role fit." }
+      ],
+      mostImportantMissingCvLine: `Add or strengthen one line proving ${mainGap}, if accurate.`,
+      applicationStrategy: {
+        positioningAngle: verdict === "apply"
+          ? "Position as a low-risk candidate with clear evidence for the role's core work."
+          : "Position around the strongest overlap, but do not overinvest until the main blocker is clarified.",
+        cvBulletIdeas: [
+          `Led with ${strongEvidence}`,
+          `Quantified impact or ownership tied to ${job.title || "the target role"}.`,
+          `Addressed ${mainGap} with honest evidence rather than keyword stuffing.`
+        ],
+        linkedinMessageAngle: "Ask a short clarifying question about the main blocker before investing in heavy tailoring."
+      },
+      finalDecision: {
+        decision: verdict === "apply" ? "Apply With Tailoring" : verdict === "skip" ? "Skip" : "Only Apply If Interested",
+        confidence: Number(scores.roleExpectationClarity) >= 70 ? "High" : "Medium",
+        reasoning: buildApplicationAdvice(verdict, "deep", scores, context.missingSkills)
+      }
+    };
+  }
+
   function buildApplicationStrategyPlan(verdict, job, profile, context) {
     const hasHighRisk = context.scores.scamRisk < 55;
     const strategyLabel = hasHighRisk
@@ -681,6 +810,8 @@
       ...safeResult,
       decisionVerdict: verdict,
       decisionLabel: getDecisionLabel(verdict),
+      starterDecisionLabel: getStarterDecisionLabel(safeResult, verdict),
+      planBadge: scanPlanBadge(scanType),
       verdictExplanation: getVerdictExplanation(safeResult, verdict),
       recommendedNextStep: getRecommendedNextStep(safeResult, verdict),
       topReasons,
@@ -689,6 +820,7 @@
       timeWorthiness: getTimeWorthiness(verdict),
       estimatedTimeSaved: getEstimatedTimeSaved(verdict),
       confidenceLevel,
+      lockedPreviews: isQuick ? normalizeLockedPreviews(safeResult.lockedPreviews) : [],
       screeningRisks: isQuick ? [] : Array.isArray(safeResult.screeningRisks) ? safeResult.screeningRisks : [],
       cvEmphasis: isQuick ? [] : Array.isArray(safeResult.cvEmphasis) ? safeResult.cvEmphasis : [],
       applicationStrategyPlan: scanType === "deep" ? safeResult.applicationStrategyPlan || null : null,
@@ -702,10 +834,10 @@
     if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid" || verdict === "poor_fit" || verdict === "low_potential") return "skip";
     if (verdict === "maybe" || verdict === "partial_fit" || verdict === "needs_review") return "maybe";
 
-    const decision = String(result?.decision || result?.shouldApply?.decision || "").toLowerCase();
+    const decision = String(result?.decision || result?.starterDecisionLabel || result?.decisionLabel || result?.shouldApply?.decision || "").toLowerCase();
     if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
-    if (decision.includes("needs review") || decision.includes("partial fit")) return "maybe";
-    if (decision.includes("low potential") || decision.includes("poor fit")) return "skip";
+    if (decision.includes("needs review") || decision.includes("partial fit") || decision.includes("possible fit") || decision.includes("weak fit")) return "maybe";
+    if (decision.includes("low potential") || decision.includes("poor fit") || decision.includes("avoid")) return "skip";
     if (isConditionalApplyDecision(decision)) return "maybe";
     if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
     if (decision.includes("apply")) return "apply";
@@ -722,6 +854,39 @@
 
   function getDecisionLabel(verdict) {
     return getVerdictDisplayLabel(getDecisionVerdict({ decisionVerdict: verdict }));
+  }
+
+  function getStarterDecisionLabel(result, verdict = getDecisionVerdict(result)) {
+    const direct = cleanText(result?.starterDecisionLabel || result?.starterVerdictLabel || "");
+    if (["High Potential", "Possible Fit", "Weak Fit", "Avoid"].includes(direct)) return direct;
+    const score = Number(result?.overallScore ?? result?.fitScore);
+    if (verdict === "apply") return "High Potential";
+    if (verdict === "skip") return Number.isFinite(score) && score < 38 ? "Avoid" : "Weak Fit";
+    return Number.isFinite(score) && score < 55 ? "Weak Fit" : "Possible Fit";
+  }
+
+  function scanPlanBadge(scanType) {
+    return {
+      quick: "Quick Fit Check",
+      full: "Fit + Risk Analysis",
+      deep: "Full Application Strategy"
+    }[String(scanType || "").toLowerCase()] || "Fit + Risk Analysis";
+  }
+
+  function normalizeLockedPreviews(value) {
+    const source = Array.isArray(value) && value.length ? value : defaultLockedPreviews();
+    return source
+      .map((item) => {
+        const object = item && typeof item === "object" && !Array.isArray(item) ? item : {};
+        const title = cleanText(object.title || object.name || item);
+        if (!title) return null;
+        return {
+          title,
+          teaser: cleanText(object.teaser || object.summary || object.description || "Unlock a deeper scan to see this analysis.")
+        };
+      })
+      .filter(Boolean)
+      .slice(0, 5);
   }
 
   function getVerdictDisplayLabel(verdict) {
@@ -1196,7 +1361,9 @@
     enrichDecisionAnalysis,
     getDecisionVerdict,
     getDecisionLabel,
+    getStarterDecisionLabel,
     getVerdictDisplayLabel,
+    scanPlanBadge,
     getVerdictExplanation,
     getRecommendedNextStep,
     buildTopReasons,

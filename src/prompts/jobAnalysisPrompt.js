@@ -15,9 +15,9 @@ Assess:
 8. Missing information
 9. Questions the applicant should ask before applying or interviewing
 10. Tier-specific value:
-   - Quick Check: fast triage only.
-   - Profile Match: CV evidence, missing requirements, positioning, and prioritisation reasoning.
-   - Application Strategy: premium red-flag report, application strategy, negotiation questions, effort-worthiness, and what would change the recommendation.
+   - Starter / Quick Fit Check: fast triage only. Verdict, score, top 2 reasons, blocker, next step, estimated time saved.
+   - Plus / Fit + Risk Analysis: recruiter red flags, biggest rejection risk, effort recommendation, application ROI, role style match, and what to emphasise.
+   - Pro / Full Application Strategy: hidden role reality, recruiter priorities, shortlist/rejection reasoning, tailoring heatmap, missing CV line, positioning strategy, and final decision confidence.
 
 Rules:
 - Return strict JSON only.
@@ -28,11 +28,11 @@ Rules:
 - If CV is missing, make CV fit provisional.
 - Penalize vague responsibilities, unrealistic requirements, unpaid work signals, commission-only ambiguity, suspicious contact methods, and unclear employer identity.
 - Reward clear salary, clear contract type, realistic responsibilities, transparent company identity, skill alignment, flexibility, and career progression.
-- For "deep" scans, provide more specific and actionable reasoning than a quick verdict. Include concrete questions, application strategy, salary/negotiation logic, and why the role may or may not be worth the applicant's time.
-- For "quick" scans, keep the output concise and avoid deep CV tailoring.
-- For "full" / Profile Match scans, make CV fit and application positioning visibly more useful than Quick Check.
-- For "deep" / Application Strategy scans, add detailed risk and strategy sections in one model call; do not produce generic longer prose.
-- For "quick" scans, do not include screening_risks, cv_emphasis, graduateFitBreakdown, recruiter questions, or application_strategy.
+- For "deep" scans, provide strategic reasoning, recruiter priorities, tailoring heatmap, and final decision support rather than just a longer report.
+- For "quick" scans, keep the output concise and avoid deep CV tailoring, recruiter psychology, rejection-risk detail, ROI detail, or strategy.
+- For "full" / Plus scans, make risk, ROI, effort, red flags, and emphasis visibly more useful than Starter.
+- For "deep" / Pro scans, add detailed strategy sections in one model call; do not produce generic longer prose.
+- For "quick" scans, do not include screening_risks, cv_emphasis, graduateFitBreakdown, recruiter questions, recruiter_red_flags, biggest_rejection_risk, application_roi, tailoring heatmap, hidden_role_reality, or application_strategy.
 - For "full" scans, include likely screening risks and CV/application emphasis. Do not include application_strategy.
 - For "deep" scans, include likely screening risks, CV/application emphasis, and a practical application_strategy object.
 - Keep token use commercially realistic for a single model call; do not mention internal backend cost or profitability in the user-facing result.
@@ -112,6 +112,26 @@ Return this exact JSON structure:
   "transferableStrengths": [],
   "weaknessesToAddress": [],
   "cvPositioningBullets": [],
+  "recruiter_red_flags": [],
+  "biggest_rejection_risk": {
+    "risk": "",
+    "reasoning": "",
+    "severity": "low | medium | high"
+  },
+  "effort_recommendation": {
+    "level": "Low | Medium | High",
+    "recommended_time_investment": "",
+    "reasoning": ""
+  },
+  "application_roi": {
+    "score": 0,
+    "reasoning": ""
+  },
+  "role_style_match": {
+    "tags": [],
+    "summary": ""
+  },
+  "what_to_emphasise": [],
   "applicationAngle": "",
   "shouldApply": {
     "decision": "High Potential | Needs Review | Low Potential",
@@ -140,6 +160,24 @@ Return this exact JSON structure:
     "positioningStrategy": [],
     "doNotEmphasise": [],
     "granularScores": {}
+  },
+  "pro_strategy": {
+    "hidden_role_reality": "",
+    "recruiter_priorities": [],
+    "why_you_could_get_shortlisted": [],
+    "why_you_could_get_rejected": [],
+    "tailoring_priority_heatmap": [],
+    "most_important_missing_cv_line": "",
+    "application_strategy": {
+      "positioning_angle": "",
+      "cv_bullet_ideas": [],
+      "linkedin_message_angle": ""
+    },
+    "final_decision": {
+      "decision": "Apply Now | Apply With Tailoring | Only Apply If Interested | Skip",
+      "confidence": "Low | Medium | High",
+      "reasoning": ""
+    }
   }
 }`;
   }

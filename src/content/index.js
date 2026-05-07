@@ -301,7 +301,9 @@
     return {
       has_screening_risks: Array.isArray(result.screeningRisks) && result.screeningRisks.length > 0,
       has_cv_emphasis: Array.isArray(result.cvEmphasis) && result.cvEmphasis.length > 0,
-      has_application_strategy: Boolean(result.applicationStrategyPlan)
+      has_application_strategy: Boolean(result.applicationStrategyPlan),
+      has_plus_analysis: Boolean(result.plusAnalysis),
+      has_pro_strategy: Boolean(result.proStrategy)
     };
   }
 
@@ -498,6 +500,30 @@
     return Math.max(0, Number(usage.scansAllowed || 0) - Number(usage.scansUsed || 0));
   }
 
+  function creditsRemainingForScan(scanType, usage) {
+    const plan = String(usage?.currentPlan || "").trim().toLowerCase();
+    const normalizedScanType = normalizeScanType(scanType);
+    if (plan !== "beta") return creditsRemaining(usage);
+    if (normalizedScanType === "full") {
+      const value = Number(usage.privateBetaProfileMatchScansRemaining ?? usage.private_beta_profile_match_scans_remaining ?? 0);
+      return Number.isFinite(value) ? Math.max(0, value) : 0;
+    }
+    if (normalizedScanType === "deep") {
+      const value = Number(usage.privateBetaDeepScanCredits ?? usage.private_beta_deep_scan_credits ?? 0);
+      return Number.isFinite(value) ? Math.max(0, value) : 0;
+    }
+    const value = Number(usage.privateBetaQuickScanCredits ?? usage.private_beta_quick_scan_credits ?? usage.creditsRemaining ?? usage.scansRemaining ?? 0);
+    return Number.isFinite(value) ? Math.max(0, value) : 0;
+  }
+
+  function privateBetaLimitMessage(scanType, usage) {
+    const plan = String(usage?.currentPlan || "").trim().toLowerCase();
+    if (plan !== "beta") return "";
+    if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
+    if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
+    return "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
+  }
+
   function scanAccessBlock(scanType, usage, explicitCost) {
     if (!usage) {
       return {
@@ -553,14 +579,14 @@
       }
     }
 
-    const remaining = creditsRemaining(usage);
+    const remaining = creditsRemainingForScan(normalizedScanType, usage);
     const cost = explicitCost === undefined || explicitCost === null
       ? Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full
       : Number(explicitCost || 0);
     if (remaining !== null && remaining < cost) {
       return {
         code: "SCAN_LIMIT_REACHED",
-        message: remaining === 0 ? "No credits remaining." : "Not enough credits for this scan.",
+        message: privateBetaLimitMessage(normalizedScanType, usage) || (remaining === 0 ? "No credits remaining." : "Not enough credits for this scan."),
         helpText: "View plans to continue with this scan type.",
         showPricing: true
       };
@@ -577,7 +603,7 @@
   }
 
   function disallowedScanMessage(plan, scanType, usage = null) {
-    if (plan === "beta" && scanType !== "quick") return "This private beta account is approved for Quick Check scans only.";
+    if (plan === "beta" && scanType !== "quick") return "This private beta account is not approved for this scan level.";
     if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
@@ -674,7 +700,7 @@
     if (isDeepScanResult()) {
       return [
         ["decision", "Summary"],
-        ["strategy", "Strategy"],
+        ["strategy", "Pro Strategy"],
         ["scores", "Breakdown"],
         ["questions", "Questions"]
       ];
@@ -682,7 +708,7 @@
     if (isProfileAwareScanResult()) {
       return [
         ["decision", "Summary"],
-        ["profile", "Profile Match"],
+        ["profile", "Plus Analysis"],
         ["scores", "Breakdown"],
         ["questions", "Questions"]
       ];
@@ -744,7 +770,7 @@
     return `
       <section class="rc-verdict rc-verdict-${verdict}">
         <div>
-          <span class="rc-verdict-kicker">Verdict</span>
+          <span class="rc-verdict-kicker">${escapeHtml(scanPlanBadge())}</span>
           <h2>${escapeHtml(decisionLabel(result))}</h2>
           <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
           <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
@@ -764,8 +790,8 @@
     return `
       <section class="rc-verdict rc-verdict-${verdict} rc-quick-verdict">
         <div>
-          <span class="rc-verdict-kicker">Quick Check</span>
-          <h2>${escapeHtml(decisionLabel(result))}</h2>
+          <span class="rc-verdict-kicker">Starter · ${escapeHtml(scanPlanBadge("quick"))}</span>
+          <h2>${escapeHtml(starterDecisionLabel(result))}</h2>
           <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
           <small>Confidence: ${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</small>
         </div>
@@ -786,7 +812,12 @@
           <strong>Suggested next action</strong>
           <p>${escapeHtml(recommendedNextStep(result))}</p>
         </div>
+        <div class="rc-mini-card">
+          <strong>Estimated time saved</strong>
+          <p>${escapeHtml((result.estimatedTimeSaved || estimatedTimeSaved(result)).range || "25-45 mins if skipped")}</p>
+        </div>
       </section>
+      ${renderLockedPreviewCards()}
     `;
   }
 
@@ -798,19 +829,19 @@
     const upsell = {
       quick: {
         scanType: "full",
-        title: "Want a profile-aware comparison?",
+        title: "Need more certainty?",
         body: profileMatchCost.isUpgrade
-          ? "Profile Match compares this role against your saved CV details and preferences. You only pay the difference because this job already has a Quick Check."
-          : "Profile Match compares this role against your saved CV details and preferences.",
-        cta: `Select Profile Match - ${scanCostLabel(profileMatchCost.cost, Boolean(state.profile.backendUrl), profileMatchCost.isUpgrade)}`
+          ? "Plus can show recruiter red flags, rejection risk, effort level, and application ROI. You only pay the difference because this job already has a Starter scan."
+          : "Plus can show recruiter red flags, rejection risk, effort level, and application ROI.",
+        cta: `Unlock deeper scan - ${scanCostLabel(profileMatchCost.cost, Boolean(state.profile.backendUrl), profileMatchCost.isUpgrade)}`
       },
       full: {
         scanType: "deep",
-        title: "Want a serious application strategy?",
+        title: "Want the full application strategy?",
         body: strategyCost.isUpgrade
-          ? "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan. You only pay the difference from your completed scan."
-          : "Application Strategy adds screening risks, time investment, and a practical apply-or-clarify plan.",
-        cta: `Select Application Strategy - ${scanCostLabel(strategyCost.cost, Boolean(state.profile.backendUrl), strategyCost.isUpgrade)}`
+          ? "Pro shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance. You only pay the difference from your completed scan."
+          : "Pro shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance.",
+        cta: `Upgrade to full strategy - ${scanCostLabel(strategyCost.cost, Boolean(state.profile.backendUrl), strategyCost.isUpgrade)}`
       }
     }[currentType];
     if (!upsell) return "";
@@ -822,6 +853,32 @@
         </div>
         <button type="button" data-action="upsell-scan" data-upsell-scan-type="${escapeHtml(upsell.scanType)}">${escapeHtml(upsell.cta)}</button>
       </div>
+    `;
+  }
+
+  function renderLockedPreviewCards() {
+    const previews = Array.isArray(state.result?.lockedPreviews) && state.result.lockedPreviews.length
+      ? state.result.lockedPreviews
+      : [
+        { title: "Recruiter Red Flags", teaser: "Plus can show what a recruiter may question." },
+        { title: "Biggest Rejection Risk", teaser: "Plus can identify the main reason this may be deprioritised." },
+        { title: "Application ROI", teaser: "Plus can estimate whether the effort is likely worth it." },
+        { title: "Tailoring Heatmap", teaser: "Pro can rank what to strengthen before applying." },
+        { title: "Hidden Role Reality", teaser: "Pro can translate what the role likely involves day to day." }
+      ];
+    return `
+      <section class="rc-locked-preview" aria-label="Deeper scan previews">
+        <h3>Unlock with Plus or Pro</h3>
+        <div>
+          ${previews.slice(0, 5).map((item) => `
+            <article>
+              <span>Locked</span>
+              <strong>${escapeHtml(item.title || "Deeper analysis")}</strong>
+              <p>${escapeHtml(item.teaser || "Unlock a deeper scan to see this analysis.")}</p>
+            </article>
+          `).join("")}
+        </div>
+      </section>
     `;
   }
 
@@ -897,6 +954,7 @@
   function renderProfileMatchTab() {
     return `
       <section class="rc-section rc-profile-match-section">
+        ${renderPlusAnalysisSections()}
         ${renderProfileVsJobSummary()}
         ${renderScreeningRisks()}
         ${renderCvEmphasis()}
@@ -908,11 +966,139 @@
   function renderStrategyTab() {
     return `
       <section class="rc-section rc-strategy-section">
+        ${renderProStrategySections()}
         ${renderApplicationStrategyPlan()}
         ${renderScreeningRisks()}
         ${renderCvEmphasis()}
         ${renderDeepDive()}
       </section>
+    `;
+  }
+
+  function renderPlusAnalysisSections() {
+    const plus = state.result?.plusAnalysis;
+    if (!plus || typeof plus !== "object") return "";
+    const redFlags = normaliseResultList(plus.recruiterRedFlags, 4);
+    const emphasis = Array.isArray(plus.whatToEmphasise) ? plus.whatToEmphasise : [];
+    const roleTags = normaliseResultList(plus.roleStyleMatch?.tags, 6);
+    const hasContent = redFlags.length || plus.biggestRejectionRisk || plus.effortRecommendation || plus.applicationRoi || roleTags.length || emphasis.length;
+    if (!hasContent) return "";
+    return `
+      <div class="rc-tier-extra rc-plus-analysis">
+        <h3>Plus · Fit + Risk Analysis</h3>
+        ${redFlags.length ? `
+          <article>
+            <strong>Recruiter red flags</strong>
+            <ul>${redFlags.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : ""}
+        ${plus.biggestRejectionRisk ? `
+          <article class="rc-blocker-card">
+            <strong>Biggest rejection risk</strong>
+            <p>${escapeHtml(formatResultItem(plus.biggestRejectionRisk))}</p>
+          </article>
+        ` : ""}
+        ${plus.effortRecommendation ? `
+          <article>
+            <strong>Effort recommendation</strong>
+            <p>${escapeHtml(effortRecommendationLabel(plus.effortRecommendation))}</p>
+          </article>
+        ` : ""}
+        ${plus.applicationRoi ? `
+          <article>
+            <strong>Application ROI</strong>
+            <p>${escapeHtml(applicationRoiLabel(plus.applicationRoi))}</p>
+          </article>
+        ` : ""}
+        ${(roleTags.length || plus.roleStyleMatch?.summary) ? `
+          <article>
+            <strong>Company culture / role style match</strong>
+            ${roleTags.length ? `<div class="rc-tags">${roleTags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
+            ${plus.roleStyleMatch?.summary ? `<p>${escapeHtml(plus.roleStyleMatch.summary)}</p>` : ""}
+          </article>
+        ` : ""}
+        ${emphasis.length ? `
+          <article>
+            <strong>What to emphasise if applying</strong>
+            <ul>${emphasis.slice(0, 5).map((item) => `<li>${escapeHtml(formatResultItem(item))}</li>`).join("")}</ul>
+          </article>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  function renderProStrategySections() {
+    const pro = state.result?.proStrategy;
+    if (!pro || typeof pro !== "object") return "";
+    const priorities = normaliseResultList(pro.recruiterPriorities, 5);
+    const shortlist = normaliseResultList(pro.shortlistReasons, 4);
+    const rejected = normaliseResultList(pro.rejectionReasons, 4);
+    const heatmap = Array.isArray(pro.tailoringPriorityHeatmap) ? pro.tailoringPriorityHeatmap : [];
+    const bullets = normaliseResultList(pro.applicationStrategy?.cvBulletIdeas, 3);
+    const hasContent = pro.hiddenRoleReality || priorities.length || shortlist.length || rejected.length || heatmap.length || pro.mostImportantMissingCvLine || pro.applicationStrategy?.positioningAngle || pro.finalDecision;
+    if (!hasContent) return "";
+    return `
+      <div class="rc-tier-extra rc-pro-strategy">
+        <h3>Pro · Full Application Strategy</h3>
+        ${pro.hiddenRoleReality ? `
+          <article>
+            <strong>Hidden role reality</strong>
+            <p>${escapeHtml(pro.hiddenRoleReality)}</p>
+          </article>
+        ` : ""}
+        ${priorities.length ? `
+          <article>
+            <strong>What the recruiter actually cares about</strong>
+            <ul>${priorities.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : ""}
+        ${shortlist.length ? `
+          <article>
+            <strong>Why you could get shortlisted</strong>
+            <ul>${shortlist.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : ""}
+        ${rejected.length ? `
+          <article>
+            <strong>Why you could get rejected</strong>
+            <ul>${rejected.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </article>
+        ` : ""}
+        ${heatmap.length ? `
+          <article>
+            <strong>Tailoring priority heatmap</strong>
+            <div class="rc-heatmap-list">
+              ${heatmap.slice(0, 6).map((item) => `
+                <div>
+                  <span>${escapeHtml(item.priority || "Important")}</span>
+                  <strong>${escapeHtml(item.area || "Profile area")}</strong>
+                  <small>${escapeHtml(item.reason || "Strengthen this if accurate.")}</small>
+                </div>
+              `).join("")}
+            </div>
+          </article>
+        ` : ""}
+        ${pro.mostImportantMissingCvLine ? `
+          <article class="rc-blocker-card">
+            <strong>Most important missing CV line</strong>
+            <p>${escapeHtml(pro.mostImportantMissingCvLine)}</p>
+          </article>
+        ` : ""}
+        ${(pro.applicationStrategy?.positioningAngle || bullets.length || pro.applicationStrategy?.linkedinMessageAngle) ? `
+          <article>
+            <strong>Application strategy</strong>
+            ${pro.applicationStrategy?.positioningAngle ? `<p>${escapeHtml(pro.applicationStrategy.positioningAngle)}</p>` : ""}
+            ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+            ${pro.applicationStrategy?.linkedinMessageAngle ? `<p>Message angle: ${escapeHtml(pro.applicationStrategy.linkedinMessageAngle)}</p>` : ""}
+          </article>
+        ` : ""}
+        ${pro.finalDecision ? `
+          <article>
+            <strong>Final decision</strong>
+            <p>${escapeHtml(finalDecisionLabel(pro.finalDecision))}</p>
+          </article>
+        ` : ""}
+      </div>
     `;
   }
 
@@ -1038,6 +1224,28 @@
       clarify_first: "Clarify key uncertainty first",
       deprioritise: "Deprioritise unless the blocker changes"
     }[String(value || "").toLowerCase()] || "Application strategy";
+  }
+
+  function effortRecommendationLabel(value = {}) {
+    if (!value || typeof value !== "object") return formatResultItem(value);
+    return [
+      value.level ? `${value.level} effort` : "",
+      value.recommended_time_investment || value.recommendedTimeInvestment || "",
+      value.reasoning || value.reason || ""
+    ].filter(Boolean).join(" - ");
+  }
+
+  function applicationRoiLabel(value = {}) {
+    if (!value || typeof value !== "object") return formatResultItem(value);
+    const score = Number(value.score ?? value.value);
+    const scoreLabel = Number.isFinite(score) ? `${Math.round(score)}/10` : "ROI score not visible";
+    return [scoreLabel, value.reasoning || value.reason || value.summary || ""].filter(Boolean).join(" - ");
+  }
+
+  function finalDecisionLabel(value = {}) {
+    if (!value || typeof value !== "object") return formatResultItem(value);
+    const confidence = value.confidence ? `Confidence: ${value.confidence}` : "";
+    return [value.decision || "Apply With Tailoring", confidence, value.reasoning || value.reason || ""].filter(Boolean).join(" - ");
   }
 
   function renderScores() {
@@ -1398,9 +1606,9 @@
 
   function renderScanControls() {
     const options = [
-      ["quick", "Quick Check", Shared.SCAN_COSTS.quick, "Fast triage", "Verdict, blocker, next action"],
-      ["full", "Profile Match", Shared.SCAN_COSTS.full, "Profile vs job", "Saved profile comparison"],
-      ["deep", "Application Strategy", Shared.SCAN_COSTS.deep, "Tailor properly", "Strategy, risks, questions"]
+      ["quick", "Starter", Shared.SCAN_COSTS.quick, "Quick Fit Check", "Verdict, blocker, next action"],
+      ["full", "Plus", Shared.SCAN_COSTS.full, "Fit + Risk Analysis", "Red flags, ROI, emphasis"],
+      ["deep", "Pro", Shared.SCAN_COSTS.deep, "Full Application Strategy", "Strategy, heatmap, final decision"]
     ];
     const usesBackend = Boolean(state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
@@ -1806,6 +2014,21 @@
     return Shared.getDecisionLabel(decisionVerdict(result));
   }
 
+  function starterDecisionLabel(result) {
+    if (Shared.getStarterDecisionLabel) return Shared.getStarterDecisionLabel(result, decisionVerdict(result));
+    const direct = String(result?.starterDecisionLabel || "");
+    return direct || decisionLabel(result);
+  }
+
+  function scanPlanBadge(scanType = state.resultScanType || state.scanType) {
+    if (Shared.scanPlanBadge) return Shared.scanPlanBadge(normalizeScanType(scanType));
+    return {
+      quick: "Quick Fit Check",
+      full: "Fit + Risk Analysis",
+      deep: "Full Application Strategy"
+    }[normalizeScanType(scanType)] || "Fit + Risk Analysis";
+  }
+
   function estimatedTimeSaved(result) {
     return result?.estimatedTimeSaved || Shared.getEstimatedTimeSaved(decisionVerdict(result));
   }
@@ -1883,7 +2106,7 @@
     if (typeof value !== "object") return cleanResultText(value);
 
     const title = firstResultText(value.point, value.title, value.risk, value.requirement, value.factor, value.name, value.text);
-    const detail = firstResultText(value.why_it_matters, value.whyItMatters, value.reason, value.summary, value.detail, value.description);
+    const detail = firstResultText(value.why_it_matters, value.whyItMatters, value.reasoning, value.reason, value.teaser, value.summary, value.detail, value.description);
     const evidence = formatEvidenceText(value.evidence || value);
     const meta = [
       value.severity ? `Severity: ${cleanResultText(value.severity)}` : "",
@@ -2067,6 +2290,18 @@
       .rc-tier-extra p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-tier-extra span { display: block; margin-top: 6px; color: #8b98aa; font-size: 10px; font-weight: 800; text-transform: uppercase; }
       .rc-tier-extra ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-locked-preview { margin: 12px 0; animation: rc-fade-up .24s ease both; }
+      .rc-locked-preview h3 { margin: 0 0 8px; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
+      .rc-locked-preview > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .rc-locked-preview article { min-width: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: linear-gradient(135deg, #f8fafc, #fff); padding: 10px; }
+      .rc-locked-preview span { display: inline-flex; margin-bottom: 6px; border-radius: 999px; background: #eef3f8; color: #64748b; padding: 3px 7px; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-locked-preview strong { display: block; color: #172033; font-size: 12px; margin-bottom: 4px; }
+      .rc-locked-preview p { margin: 0; color: #64748b; font-size: 11px; line-height: 1.35; }
+      .rc-heatmap-list { display: grid; gap: 7px; }
+      .rc-heatmap-list div { border: 1px solid #e5ebf3; border-radius: 9px; background: #fff; padding: 8px; }
+      .rc-heatmap-list span { display: inline-flex; margin: 0 0 4px; border-radius: 999px; background: #eef3f8; color: #526176; padding: 3px 7px; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-heatmap-list strong { margin-bottom: 3px; }
+      .rc-heatmap-list small { display: block; color: #64748b; font-size: 11px; line-height: 1.35; }
       .rc-deep-dive { display: grid; gap: 9px; margin: 12px 0 14px; }
       .rc-deep-dive article { border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; padding: 10px; }
       .rc-deep-dive strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
@@ -2128,7 +2363,7 @@
       @keyframes rc-spin { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
     `;
   }

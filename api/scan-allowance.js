@@ -41,6 +41,7 @@ async function handleScanAllowance(req, res) {
       privateBetaMessage: allowance.privateBetaMessage,
       privateBetaMaxLevel: allowance.privateBetaMaxLevel,
       privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+      privateBetaProfileMatchScansRemaining: allowance.privateBetaProfileMatchScansRemaining,
       privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
       betaStatus: allowance.betaStatus,
       betaActive: allowance.betaActive,
