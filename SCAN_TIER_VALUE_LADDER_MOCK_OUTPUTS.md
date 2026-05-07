@@ -14,12 +14,17 @@ Profile: final-year business student with retail/customer-facing experience, soc
   "scanType": "quick",
   "starterDecisionLabel": "High Potential",
   "overallScore": 82,
-  "summary": "This role looks worth a closer look based on visible sales and communication signals.",
+  "summary": "This role looks worth a closer look because it appears to reward client communication, resilience, and commercial curiosity, which line up with the profile's customer-facing evidence. The main uncertainty is whether the CV shows enough direct sales-process or CRM readiness for an SDR screen.",
   "topReasons": [
     "The role asks for client communication and resilience, which align with customer-facing experience.",
     "The role appears graduate-friendly and commercially focused."
   ],
   "biggestBlocker": "Limited visible CRM experience.",
+  "briefTailoringPlan": [
+    "Lead with customer-facing experience and examples of handling objections or difficult conversations.",
+    "Make any CRM, pipeline, outreach, or target-tracking exposure visible if accurate.",
+    "Use one measurable example of communication, sales, or stakeholder follow-up."
+  ],
   "recommendedNextStep": "Apply, but tailor around client-facing evidence.",
   "estimatedTimeSaved": { "range": "25-45 mins if skipped" },
   "lockedPreviews": [

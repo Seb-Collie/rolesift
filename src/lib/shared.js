@@ -359,6 +359,11 @@
       missingSkills.length ? `Address gaps directly: ${missingSkills.slice(0, 3).join(", ")}.` : "Keep the CV focused on role outcomes rather than a generic skill list.",
       "Use one short application angle that connects your profile to the job's first-90-day needs."
     ]);
+    const briefTailoringPlan = scanType === "quick" ? unique([
+      matchedSkills.length ? `Lead with visible overlap around ${matchedSkills.slice(0, 2).join(", ")}.` : "Lead with the strongest evidence that matches the role's visible responsibilities.",
+      missingSkills.length ? `If accurate, make evidence for ${missingSkills.slice(0, 2).join(", ")} easier to see.` : "Keep the CV opening specific to this role rather than generic motivation.",
+      scores.salaryRealism < 55 ? "Check salary or compensation before spending heavy tailoring time." : "Use one measurable example that proves the main role requirement."
+    ]).slice(0, 3) : [];
     const screeningRisks = scanType === "quick" ? [] : buildScreeningRisks(job, profile, {
       hasSalary,
       hasClearContract,
@@ -404,6 +409,7 @@
       scores,
       flags,
       topReasons,
+      briefTailoringPlan,
       positiveSignals: unique(positives).slice(0, scanType === "deep" ? 12 : 8),
       missingInformation: unique(missing).slice(0, scanType === "deep" ? 12 : 8),
       questionsToAsk: unique(questions).slice(0, scanType === "deep" ? 10 : 4),
@@ -805,6 +811,7 @@
     const verdict = getDecisionVerdict(safeResult);
     const topReasons = buildTopReasons(safeResult, verdict);
     const biggestBlocker = getBiggestBlocker(safeResult, verdict);
+    const briefTailoringPlan = buildBriefTailoringPlan(safeResult, verdict, biggestBlocker);
     const confidenceLevel = getConfidenceLevel(safeResult, job);
     return {
       ...safeResult,
@@ -816,6 +823,7 @@
       recommendedNextStep: getRecommendedNextStep(safeResult, verdict),
       topReasons,
       biggestBlocker,
+      briefTailoringPlan: isQuick ? briefTailoringPlan : arrayOfText(safeResult.briefTailoringPlan || safeResult.brief_tailoring_plan, 3),
       howToImproveFit: buildHowToImproveFit(safeResult, verdict, biggestBlocker),
       timeWorthiness: getTimeWorthiness(verdict),
       estimatedTimeSaved: getEstimatedTimeSaved(verdict),
@@ -964,6 +972,29 @@
     if (verdict === "apply") return "No single blocker stands out, but the application still needs tailored evidence.";
     if (verdict === "skip") return "The expected application effort looks higher than the likely value of applying.";
     return "The role needs more evidence before it deserves a full application.";
+  }
+
+  function buildBriefTailoringPlan(result, verdict = getDecisionVerdict(result), blocker = "") {
+    const direct = arrayOfText(result?.briefTailoringPlan || result?.brief_tailoring_plan, 3);
+    if (direct.length) return direct;
+    const suggestions = buildHowToImproveFit(result, verdict, blocker);
+    if (suggestions.length) return suggestions.slice(0, 3);
+    if (verdict === "apply") {
+      return [
+        "Lead with the strongest evidence that matches the role's visible responsibilities.",
+        "Keep the CV opening specific to the role outcome rather than generic motivation."
+      ];
+    }
+    if (verdict === "skip") {
+      return [
+        "Do not spend heavy tailoring time unless the blocker changes.",
+        "Save effort for roles with clearer fit or stronger evidence."
+      ];
+    }
+    return [
+      "Clarify the main blocker before spending time on a full tailored application.",
+      "If applying, make the strongest matching evidence visible early."
+    ];
   }
 
   function buildHowToImproveFit(result, verdict = getDecisionVerdict(result), blocker = "") {
@@ -1368,6 +1399,7 @@
     getRecommendedNextStep,
     buildTopReasons,
     getBiggestBlocker,
+    buildBriefTailoringPlan,
     buildHowToImproveFit,
     getTimeWorthiness,
     getEstimatedTimeSaved,

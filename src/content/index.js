@@ -3,6 +3,9 @@
   window.__ROLESIFT_LOADED__ = true;
 
   const Shared = window.RoleSiftShared;
+  const HOST_ID = "rolesift-extension-root";
+  const LEGACY_HOST_ID = "rolesift-host";
+  const DEBUG_OVERLAY = overlayDebugEnabled();
 
   const state = {
     overlayState: "idle",
@@ -31,32 +34,100 @@
     validation: createValidationState()
   };
 
-  const host = document.createElement("div");
-  host.id = "rolesift-host";
   const previewFrame = window.RoleSiftPreview ? document.querySelector(".preview-browser") : null;
-  if (previewFrame) {
-    host.className = "rolesift-preview-host";
-    host.style.cssText = "all: initial; position: absolute; inset: 42px 0 0 0; z-index: 20; pointer-events: none;";
-    previewFrame.appendChild(host);
-  } else {
-    host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; pointer-events: none;";
-    document.documentElement.appendChild(host);
-  }
-
-  const shadow = host.attachShadow({ mode: "open" });
-  const style = document.createElement("style");
-  style.textContent = getOverlayCss();
-  const app = document.createElement("div");
-  app.className = "rc-root";
-  shadow.append(style, app);
+  const host = ensureOverlayHost();
+  const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
+  const style = ensureShadowStyle(shadow);
+  const app = ensureShadowApp(shadow);
 
   const bootReady = boot();
+
+  function overlayDebugEnabled() {
+    try {
+      const searchEnabled = new URLSearchParams(window.location.search).get("rolesift_debug_overlay") === "true";
+      const localEnabled = window.localStorage?.getItem("rolesift_debug_overlay") === "true";
+      return Boolean(searchEnabled || localEnabled);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function debugOverlay(event, detail = {}) {
+    if (!DEBUG_OVERLAY) return;
+    const safeState = typeof state !== "undefined" ? state : {};
+    console.info("[RoleSift overlay]", event, {
+      reason: detail.reason || "",
+      overlayState: detail.overlayState || safeState.overlayState || "",
+      activeTab: detail.activeTab || safeState.activeTab || "",
+      host: detail.host || "",
+      jobChanged: Boolean(detail.jobChanged),
+      hasResult: Boolean(detail.hasResult ?? safeState.result),
+      panelOpen: Boolean(detail.panelOpen ?? safeState.panelOpen)
+    });
+  }
+
+  function ensureOverlayHost() {
+    const existingHost = document.getElementById(HOST_ID) || document.getElementById(LEGACY_HOST_ID);
+    const hostNode = existingHost || document.createElement("div");
+    hostNode.id = HOST_ID;
+    hostNode.dataset.rolesiftHost = "true";
+
+    if (previewFrame) {
+      hostNode.className = "rolesift-preview-host";
+      Object.assign(hostNode.style, {
+        position: "absolute",
+        inset: "0",
+        pointerEvents: "none",
+        zIndex: "20"
+      });
+      if (hostNode.parentNode !== previewFrame) previewFrame.appendChild(hostNode);
+    } else {
+      hostNode.classList.remove("rolesift-preview-host");
+      Object.assign(hostNode.style, {
+        position: "fixed",
+        inset: "0",
+        pointerEvents: "none",
+        zIndex: "2147483647"
+      });
+      if (!hostNode.isConnected || hostNode.parentNode !== document.documentElement) {
+        document.documentElement.appendChild(hostNode);
+      }
+    }
+
+    document.querySelectorAll(`#${HOST_ID}, #${LEGACY_HOST_ID}`).forEach((node) => {
+      if (node !== hostNode) node.remove();
+    });
+
+    debugOverlay(existingHost ? "host_reused" : "host_created", { host: hostNode.id });
+    return hostNode;
+  }
+
+  function ensureShadowStyle(root) {
+    let styleNode = root.querySelector("style[data-rolesift-overlay-style]");
+    if (!styleNode) {
+      styleNode = document.createElement("style");
+      styleNode.dataset.rolesiftOverlayStyle = "true";
+      root.appendChild(styleNode);
+    }
+    styleNode.textContent = getOverlayCss();
+    return styleNode;
+  }
+
+  function ensureShadowApp(root) {
+    let appNode = root.querySelector(".rc-root");
+    if (!appNode) {
+      appNode = document.createElement("div");
+      appNode.className = "rc-root";
+      root.appendChild(appNode);
+    }
+    return appNode;
+  }
 
   async function boot() {
     bindRuntimeMessages();
     await loadBootstrap();
     detectJob();
-    render();
+    render({ reason: "boot", animate: true });
     bindPageListeners();
   }
 
@@ -73,18 +144,28 @@
     document.addEventListener("selectionchange", debounce(() => {
       if (window.RoleSiftSelection?.hasSelection()) {
         state.overlayState = state.currentJob ? state.overlayState : "job_detected";
-        render();
+        render({ reason: "selectionchange", preserveScroll: true });
       }
     }, 250));
 
-    const observer = new MutationObserver(debounce(() => {
+    const observer = new MutationObserver(debounce((mutations) => {
+      if (mutations.length && mutations.every(mutationTouchesRoleSift)) return;
       const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
-      detectJob();
+      detectJob({ preserveResultJob: true });
       const afterHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
-      if (beforeHash !== afterHash) {
+      const jobChanged = shouldResetForJobChange(beforeHash, afterHash);
+      debugOverlay("page_mutation_detected", {
+        reason: "mutation",
+        jobChanged,
+        hasResult: Boolean(state.result)
+      });
+      if (jobChanged) {
         resetResult();
         resetValidation();
-        render();
+        render({ reason: "job_changed", preserveScroll: false });
+      } else if (!state.result && beforeHash !== afterHash) {
+        resetValidation();
+        render({ reason: "job_detected", preserveScroll: true });
       }
     }, 800));
     observer.observe(document.body, { childList: true, subtree: true });
@@ -95,7 +176,7 @@
         resetResult();
         resetValidation();
         state.overlayState = "job_detected";
-        render();
+        render({ reason: "preview_job_change", preserveScroll: false });
       });
     }
   }
@@ -127,7 +208,7 @@
         state.panelOpen = true;
         state.overlayState = "job_detected";
         state.validation.feedbackStatus = "Choose a scan level, then confirm to start.";
-        render();
+        render({ reason: "selected_text_job", preserveScroll: false });
       }
       return { ok: Boolean(job), detected: Boolean(job) };
     }
@@ -149,7 +230,7 @@
       await bootReady;
       detectJob();
       state.panelOpen = true;
-      render();
+      render({ reason: "open_panel", preserveScroll: true });
       return { ok: true, detected: Boolean(state.currentJob) };
     }
 
@@ -162,7 +243,7 @@
       state.validation.feedbackStatus = state.validation.decisionBefore
         ? `Confirm ${scanDisplayLabel(state.scanType)} to start.`
         : "Answer the before-scan question, then confirm the scan level.";
-      render();
+      render({ reason: "open_panel_scan_prompt", preserveScroll: true });
       return { ok: true, detected: Boolean(state.currentJob) };
     }
 
@@ -174,7 +255,7 @@
     return { ok: false, error: "Unhandled RoleSift content message." };
   }
 
-  function detectJob() {
+  function detectJob(options = {}) {
     let job = null;
     if (window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
@@ -186,10 +267,34 @@
       job = window.RoleSiftSelection.extractFromSelection();
     }
 
+    if (!job && options.preserveResultJob && state.result && state.currentJob) {
+      state.overlayState = "score_ready";
+      return state.currentJob;
+    }
+
     state.currentJob = job;
     if (state.result) state.overlayState = "score_ready";
     else if (job) state.overlayState = "job_detected";
     else state.overlayState = "idle";
+    return state.currentJob;
+  }
+
+  function mutationTouchesRoleSift(mutation) {
+    return [mutation.target, ...mutation.addedNodes, ...mutation.removedNodes].some(isRoleSiftNode);
+  }
+
+  function isRoleSiftNode(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (node === host) return true;
+    if (node.id === HOST_ID || node.id === LEGACY_HOST_ID) return true;
+    return Boolean(node.closest?.(`#${HOST_ID}, #${LEGACY_HOST_ID}`));
+  }
+
+  function shouldResetForJobChange(previousHash, nextHash) {
+    if (!nextHash) return false;
+    const anchorHash = state.resultJobHash || previousHash || "";
+    if (!anchorHash) return false;
+    return anchorHash !== nextHash;
   }
 
   async function runScan(scanType) {
@@ -202,7 +307,7 @@
         state.errorDetails = null;
         state.overlayState = "error";
         state.panelOpen = true;
-        render();
+        render({ reason: "no_job_error", preserveScroll: false });
         return;
       }
     }
@@ -213,7 +318,7 @@
       state.validation.feedbackStatus = "Choose your before-scan decision to start.";
       state.panelOpen = true;
       state.overlayState = "job_detected";
-      render();
+      render({ reason: "before_decision_required", preserveScroll: true });
       return;
     }
 
@@ -232,7 +337,7 @@
     state.errorCode = "";
     state.errorDetails = null;
     state.panelOpen = true;
-    render();
+    render({ reason: "scan_started", preserveScroll: false });
     trackRoleSiftEvent("scan_started", {
       scanType: normalizedScanType,
       decisionBefore: state.validation.decisionBefore
@@ -255,7 +360,7 @@
         scanType: normalizedScanType,
         code: response?.code || "SCAN_FAILED"
       });
-      render();
+      render({ reason: "scan_failed", preserveScroll: false });
       return;
     }
 
@@ -294,7 +399,7 @@
       verdict_label: decisionLabel(state.result),
       ...sectionPresence
     });
-    render();
+    render({ reason: "scan_completed", preserveScroll: false });
   }
 
   function scanSectionPresence(result = {}) {
@@ -319,7 +424,7 @@
       helpText: status.helpText || "",
       upgradeUrl: status.upgradeUrl || ""
     };
-    render();
+    render({ reason: "overlay_status", preserveScroll: true });
   }
 
   function resetResult() {
@@ -384,22 +489,65 @@
   }
 
   function render(options = {}) {
-    const previousPanelBody = options.preserveScroll ? app.querySelector(".rc-panel-body") : null;
-    const previousScrollTop = previousPanelBody ? previousPanelBody.scrollTop : null;
+    const snapshot = capturePanelUiState(options);
+    const stableRender = app.hasChildNodes() && options.animate !== true;
+    app.classList.toggle("rc-stable-render", stableRender);
+    app.dataset.renderReason = options.reason || "render";
     app.innerHTML = `
       ${state.panelOpen ? "" : renderPill()}
       ${state.panelOpen ? renderPanel() : ""}
     `;
-    if (previousScrollTop !== null) {
+    restorePanelUiState(snapshot);
+    debugOverlay("render", {
+      reason: options.reason || "render",
+      overlayState: state.overlayState,
+      activeTab: state.activeTab,
+      hasResult: Boolean(state.result)
+    });
+  }
+
+  function renderKeepingPanelPosition(reason = "stable_update") {
+    render({ reason, preserveScroll: true });
+  }
+
+  function capturePanelUiState(options = {}) {
+    const shouldPreserveScroll = Boolean(options.preserveScroll);
+    const panelBody = shouldPreserveScroll ? app.querySelector(".rc-panel-body") : null;
+    const activeElement = shadow.activeElement;
+    return {
+      scrollTop: panelBody ? panelBody.scrollTop : null,
+      focusedAction: activeElement?.dataset?.action || "",
+      focusedTab: activeElement?.dataset?.tab || "",
+      focusedScanType: activeElement?.dataset?.scanType || ""
+    };
+  }
+
+  function restorePanelUiState(snapshot = {}) {
+    if (snapshot.scrollTop !== null && snapshot.scrollTop !== undefined) {
       const nextPanelBody = app.querySelector(".rc-panel-body");
       if (nextPanelBody) {
-        nextPanelBody.scrollTop = Math.min(previousScrollTop, Math.max(0, nextPanelBody.scrollHeight - nextPanelBody.clientHeight));
+        nextPanelBody.scrollTop = Math.min(snapshot.scrollTop, Math.max(0, nextPanelBody.scrollHeight - nextPanelBody.clientHeight));
       }
+    }
+
+    const focusSelector = focusRestoreSelector(snapshot);
+    if (!focusSelector) return;
+    const nextFocusTarget = app.querySelector(focusSelector);
+    if (nextFocusTarget) {
+      requestAnimationFrame(() => nextFocusTarget.focus({ preventScroll: true }));
     }
   }
 
-  function renderKeepingPanelPosition() {
-    render({ preserveScroll: true });
+  function focusRestoreSelector(snapshot = {}) {
+    if (snapshot.focusedTab) return `[data-tab="${cssEscape(snapshot.focusedTab)}"]`;
+    if (snapshot.focusedScanType) return `[data-scan-type="${cssEscape(snapshot.focusedScanType)}"]`;
+    if (snapshot.focusedAction) return `[data-action="${cssEscape(snapshot.focusedAction)}"]`;
+    return "";
+  }
+
+  function cssEscape(value) {
+    if (window.CSS?.escape) return CSS.escape(value);
+    return String(value).replace(/["\\]/g, "\\$&");
   }
 
   function renderPill() {
@@ -787,12 +935,16 @@
     const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
     const topSignals = normaliseResultList(result.topReasons || Shared.buildTopReasons(result, verdict), 2);
     const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
+    const tailoringPlan = normaliseResultList(
+      result.briefTailoringPlan || result.brief_tailoring_plan || Shared.buildBriefTailoringPlan?.(result, verdict, blocker),
+      3
+    );
     return `
       <section class="rc-verdict rc-verdict-${verdict} rc-quick-verdict">
         <div>
           <span class="rc-verdict-kicker">Starter · ${escapeHtml(scanPlanBadge("quick"))}</span>
           <h2>${escapeHtml(starterDecisionLabel(result))}</h2>
-          <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
+          <p>${escapeHtml(result.summary || result.verdictExplanation)}</p>
           <small>Confidence: ${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</small>
         </div>
         <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small></strong>
@@ -808,6 +960,12 @@
           <strong>${verdict === "apply" ? "Main caution" : "Biggest blocker"}</strong>
           <p>${escapeHtml(blocker)}</p>
         </div>
+        ${tailoringPlan.length ? `
+          <div class="rc-mini-card rc-tailoring-card">
+            <strong>Brief tailoring plan</strong>
+            <ul>${tailoringPlan.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>
+          </div>
+        ` : ""}
         <div class="rc-mini-card">
           <strong>Suggested next action</strong>
           <p>${escapeHtml(recommendedNextStep(result))}</p>
@@ -1687,7 +1845,7 @@
       });
       state.validation.pendingScanType = "";
       state.validation.feedbackStatus = `Choose or confirm ${scanDisplayLabel(state.scanType)} to start.`;
-      render();
+      renderKeepingPanelPosition("decision_before");
       return;
     }
 
@@ -1714,7 +1872,7 @@
           verdict: decisionVerdict(state.result)
         });
       }
-      renderKeepingPanelPosition();
+      renderKeepingPanelPosition("decision_after");
       return;
     }
 
@@ -1727,22 +1885,22 @@
       state.validation.feedbackSubmitted = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
-      renderKeepingPanelPosition();
+      renderKeepingPanelPosition("feedback_choice");
       return;
     }
 
     if (action === "toggle-panel") {
       state.panelOpen = !state.panelOpen;
-      render();
+      render({ reason: "toggle_panel", preserveScroll: true });
     }
     if (action === "close-panel") {
       state.panelOpen = false;
       state.panelExpanded = false;
-      render();
+      render({ reason: "close_panel", preserveScroll: false });
     }
     if (action === "toggle-panel-size") {
       state.panelExpanded = !state.panelExpanded;
-      render();
+      renderKeepingPanelPosition("toggle_panel_size");
     }
     if (action === "scan") {
       startScanWithChecks(state.scanType, "primary");
@@ -1758,7 +1916,7 @@
         fromScanType,
         toScanType: nextScanType
       });
-      render();
+      renderKeepingPanelPosition("upsell_scan_selected");
       return;
     }
     if (action === "submit-feedback") {
@@ -1770,11 +1928,11 @@
     }
     if (scanType) {
       state.scanType = scanType;
-      render();
+      renderKeepingPanelPosition("scan_type_selected");
     }
     if (tab) {
       state.activeTab = tab;
-      render();
+      renderKeepingPanelPosition("result_tab_selected");
     }
   });
 
@@ -1784,7 +1942,7 @@
     if (!state.validation.decisionBefore) {
       state.validation.pendingScanType = normalizedScanType;
       state.validation.feedbackStatus = "Choose what you would do before seeing the result.";
-      render();
+      renderKeepingPanelPosition("before_decision_missing");
       return;
     }
     const selectedBlock = state.profile.backendUrl ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost.cost) : null;
@@ -1797,7 +1955,7 @@
         upgradeUrl: selectedBlock.showPricing ? "/site/pricing.html" : ""
       };
       state.error = selectedBlock.message;
-      render();
+      render({ reason: "scan_access_blocked", preserveScroll: true });
       return;
     }
     if (state.result) trackRoleSiftEvent("scan_again_clicked", { scanType: normalizedScanType, source });
@@ -1808,7 +1966,7 @@
     if (feedbackSubmitDisabled()) return;
     state.validation.feedbackStatus = "Saving scan feedback...";
     state.validation.feedbackError = "";
-    renderKeepingPanelPosition();
+    renderKeepingPanelPosition("feedback_saving");
 
     const payload = buildValidationPayload();
     const response = await sendMessage({
@@ -1819,7 +1977,7 @@
     if (!response?.ok) {
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = response?.error || "Could not save feedback.";
-      renderKeepingPanelPosition();
+      renderKeepingPanelPosition("feedback_save_failed");
       return;
     }
 
@@ -1833,7 +1991,7 @@
       resultUsefulSimple: state.validation.resultUsefulSimple || "",
       usefulnessScore: payload.usefulness_score
     });
-    renderKeepingPanelPosition();
+    renderKeepingPanelPosition("feedback_saved");
   }
 
   function simpleUsefulnessScore(value) {
@@ -2188,6 +2346,15 @@
       * { box-sizing: border-box; }
       .rc-root { --rc-ink: #111827; --rc-muted: #66758b; --rc-line: #e3e9f2; --rc-soft: #f5f7fb; --rc-blue: #3465e8; --rc-green: #54b883; --rc-amber: #f4c64f; --rc-red: #ef6b6b; --rc-shadow: 0 28px 70px rgba(15,23,42,.24); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--rc-ink); letter-spacing: 0; }
       .rc-root button:focus-visible { outline: 3px solid rgba(52,101,232,.32); outline-offset: 2px; }
+      .rc-root.rc-stable-render .rc-pill,
+      .rc-root.rc-stable-render .rc-panel,
+      .rc-root.rc-stable-render .rc-empty,
+      .rc-root.rc-stable-render .rc-loading-steps span,
+      .rc-root.rc-stable-render .rc-cache-note,
+      .rc-root.rc-stable-render .rc-section,
+      .rc-root.rc-stable-render .rc-locked-preview,
+      .rc-root.rc-stable-render .rc-validation-card,
+      .rc-root.rc-stable-render .rc-upsell-card { animation: none !important; }
       .rc-pill { pointer-events: auto; position: fixed; right: 18px; bottom: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: radial-gradient(circle at 18% 12%, rgba(84,184,131,.28), transparent 34%), linear-gradient(135deg, #111827 0, #172033 100%); color: #fff; font: 800 13px/1 Inter, system-ui, sans-serif; box-shadow: 0 18px 44px rgba(15,23,42,.26); cursor: pointer; z-index: 2147483647; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; animation: rc-soft-pop .22s ease both; }
       .rc-pill:hover { transform: translateY(-1px); box-shadow: 0 20px 46px rgba(15,23,42,.26); }
       .rc-pill:active { transform: translateY(1px) scale(.99); }
@@ -2272,7 +2439,9 @@
       .rc-positive span, .rc-tags span { padding: 5px 8px; border-radius: 999px; background: #e9f8f0; color: #197647; font-size: 11px; font-weight: 700; }
       .rc-mini-card { margin: 13px 0 4px; padding: 11px; border: 1px solid #e5ebf3; border-radius: 14px; background: rgba(255,255,255,.92); box-shadow: 0 8px 18px rgba(15,23,42,.04); }
       .rc-mini-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-mini-card p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-mini-card ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
+      .rc-tailoring-card { border-color: #bfdbfe; background: #f7fbff; }
       .rc-flag { padding: 12px; border-radius: 12px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
       .rc-flag:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(15,23,42,.06); }
       .rc-flag strong { display: block; color: #172033; font-size: 13px; margin-bottom: 4px; }

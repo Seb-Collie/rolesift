@@ -626,13 +626,15 @@ function scanTierInstructions(scanType = "full") {
   if (scanType === "quick") {
     return [
       "Starter / Quick Scan purpose: fast triage only. It should help the user decide whether this role deserves a closer look, not fully reassure them.",
-      "Answer only: verdict, match score, one-line summary, top 2 reasons, biggest blocker, suggested next step, estimated time saved, and confidence.",
+      "Answer only: verdict, match score, a sharp 2-4 sentence summary, top 2 reasons, biggest blocker, brief tailoring plan, suggested next step, estimated time saved, and confidence.",
+      "The Starter summary should feel as specific and decision-useful as the top summary of a Pro scan, but without Pro-only sections.",
+      "Brief tailoring plan means 2-3 short bullets about what to emphasise if applying. Base it on visible job requirements and any safe available evidence; do not write CV lines, cover letters, recruiter psychology, or full strategy.",
       "Use Starter verdict language: High Potential, Possible Fit, Weak Fit, or Avoid.",
       "The suggested next step must be one of: Apply, Save, Skip, or Upgrade for deeper analysis.",
       "Include a subtle upgradePrompt only when useful, e.g. 'Need more certainty? A Plus scan can show your rejection risks and recruiter red flags.'",
-      "Do not include graduateFitBreakdown, screening_risks, cv_emphasis, recruiter questions, CV tailoring, competitiveness analysis, or application_strategy.",
+      "Do not include graduateFitBreakdown, screening_risks, cv_emphasis, recruiter questions, detailed CV tailoring, competitiveness analysis, or application_strategy.",
       "Do not reveal Plus or Pro answers in Starter. Starter can tease locked sections, but must not include recruiter red flags, rejection risk, ROI, hidden role reality, or tailoring heatmap details.",
-      "Use visible job information only. Do not require or refer to saved CV/profile evidence."
+      "If profile evidence is not available in Starter, say what the application should emphasise from the role requirements rather than inventing user experience."
     ];
   }
   if (scanType === "deep") {
@@ -691,7 +693,7 @@ function outputRulesForScan(scanType = "full") {
   if (normalizedScanType === "quick") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; howToImproveFit max 1; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
+      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; briefTailoringPlan max 3; howToImproveFit max 3; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
       tierGating: "Do not include Plus/Pro analysis fields. Do not include actual recruiter red flags, rejection-risk reasoning, ROI analysis, or tailoring heatmap content."
     };
   }
@@ -1326,6 +1328,11 @@ function buildPlaceholderAnalysis(input, source) {
     overallScore: average,
     confidence: "low",
     summary: "Placeholder backend analysis returned safely. Wire ROLESIFT_USE_OPENAI, OPENAI_API_KEY, and OPENAI_MODEL server-side for model-backed analysis.",
+    briefTailoringPlan: input.scanType === "quick" ? [
+      hasClearRole ? "Mirror the clearest responsibility language from the listing." : "Keep the application light until the role scope is clearer.",
+      hasSuspiciousSignals ? "Verify the employer identity and application route before sharing personal details." : "Lead with evidence that maps to the most visible requirement.",
+      !hasSalary ? "Check salary or compensation before investing heavy tailoring time." : "Keep tailoring focused on the role outcomes, not generic motivation."
+    ].filter(Boolean).slice(0, 3) : [],
     scores,
     flags,
     positiveSignals,
@@ -1406,6 +1413,7 @@ function normalizeAnalysisResult(result, source, context = {}) {
       scamSafety
     }),
     biggestBlocker: biggestBlockerFromResult(safeResult),
+    briefTailoringPlan: normalizedScanType === "quick" ? briefTailoringPlanFromResult(safeResult) : [],
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
     timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
@@ -1806,6 +1814,13 @@ function biggestBlockerFromResult(result) {
   const lowest = lowestScore(result.scores || {});
   if (lowest) return `${lowest.label} is the weakest signal in this scan.`;
   return "No single blocker stands out, but the application still needs tailored evidence.";
+}
+
+function briefTailoringPlanFromResult(result) {
+  const direct = arrayOfText(result.briefTailoringPlan || result.brief_tailoring_plan, 3)
+    .map((item) => sentenceLimit(item, 150));
+  if (direct.length) return direct;
+  return improvementSuggestionsFromResult(result).slice(0, 3);
 }
 
 function improvementSuggestionsFromResult(result) {
@@ -2311,6 +2326,7 @@ function analysisShape(scanType = "full") {
     flags: [],
     topReasons: [],
     biggestBlocker: "",
+    briefTailoringPlan: [],
     howToImproveFit: [],
     timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
     estimatedTimeSaved: {
@@ -2511,9 +2527,15 @@ function analysisShape(scanType = "full") {
       overallScore: 0,
       confidence: "low | medium | high",
       confidenceLevel: "High | Medium | Low",
-      summary: "One concise triage summary.",
+      summary: "2-4 concise sentences: whether the role deserves a closer look, the main reason, and the main uncertainty/blocker.",
       topReasons: ["Maximum 2 short signals from the job listing."],
       biggestBlocker: "The biggest visible blocker or 'Not visible'.",
+      briefTailoringPlan: [
+        "2-3 short bullets on what to emphasise if applying.",
+        "Use visible role requirements and safe evidence only.",
+        "Do not write CV bullets, cover letters, or Pro strategy."
+      ],
+      howToImproveFit: ["Same content as briefTailoringPlan if useful. Maximum 3 short bullets."],
       positiveSignals: ["Maximum 2 short positive signals."],
       missingInformation: ["Maximum 1 missing detail to check."],
       timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
