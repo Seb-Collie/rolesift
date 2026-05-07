@@ -18,6 +18,8 @@
     panelOpen: Boolean(window.RoleSiftPreview),
     panelExpanded: false,
     panelPosition: null,
+    pillPosition: null,
+    pillSuppressClick: false,
     activeTab: "decision",
     scanType: "full",
     error: "",
@@ -553,8 +555,9 @@
   function renderPill() {
     const label = pillLabel();
     const score = state.result ? `<span class="rc-pill-score">${escapeHtml(decisionLabel(state.result))}</span>` : "";
+    const positionStyle = pillPositionStyle();
     return `
-      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleSift">
+      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleSift" title="Click to open. Drag to move." ${positionStyle ? `style="${positionStyle}"` : ""}>
         <span class="rc-dot rc-dot-${state.overlayState}"></span>
         <span>${escapeHtml(label)}</span>
         ${score}
@@ -1866,6 +1869,10 @@
     }
 
     if (action === "toggle-panel") {
+      if (state.pillSuppressClick && target.classList.contains("rc-pill")) {
+        state.pillSuppressClick = false;
+        return;
+      }
       state.panelOpen = !state.panelOpen;
       render({ reason: "toggle_panel", preserveScroll: true });
     }
@@ -1992,7 +1999,74 @@
     };
   }
 
-  app.addEventListener("pointerdown", startPanelDrag);
+  app.addEventListener("pointerdown", startOverlayDrag);
+
+  function startOverlayDrag(event) {
+    if (startPillDrag(event)) return;
+    startPanelDrag(event);
+  }
+
+  function startPillDrag(event) {
+    const pill = event.target.closest(".rc-pill");
+    if (!pill) return false;
+
+    state.pillSuppressClick = false;
+    const hostRect = getOverlayDragBounds();
+    const pillRect = pill.getBoundingClientRect();
+    const drag = {
+      startX: event.clientX,
+      startY: event.clientY,
+      originLeft: pillRect.left - hostRect.left,
+      originTop: pillRect.top - hostRect.top,
+      pillWidth: pillRect.width,
+      pillHeight: pillRect.height,
+      hostRect,
+      moved: false
+    };
+
+    pill.classList.add("rc-pill-dragging");
+    try {
+      pill.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      // Pointer capture is best-effort across extension/preview contexts.
+    }
+    window.addEventListener("pointermove", onPillDragMove);
+    window.addEventListener("pointerup", stopPillDrag);
+    window.addEventListener("pointercancel", stopPillDrag);
+    return true;
+
+    function onPillDragMove(moveEvent) {
+      moveEvent.preventDefault();
+      const deltaX = moveEvent.clientX - drag.startX;
+      const deltaY = moveEvent.clientY - drag.startY;
+      if (Math.hypot(deltaX, deltaY) > 4) drag.moved = true;
+      const nextLeft = drag.originLeft + deltaX;
+      const nextTop = drag.originTop + deltaY;
+      state.pillPosition = {
+        left: clampOverlayPosition(nextLeft, 8, drag.hostRect.width - drag.pillWidth - 8),
+        top: clampOverlayPosition(nextTop, 8, drag.hostRect.height - drag.pillHeight - 8)
+      };
+      applyPillPosition(pill);
+    }
+
+    function stopPillDrag() {
+      pill.classList.remove("rc-pill-dragging");
+      try {
+        pill.releasePointerCapture?.(event.pointerId);
+      } catch (error) {
+        // Pointer capture is best-effort across extension/preview contexts.
+      }
+      state.pillSuppressClick = drag.moved;
+      if (drag.moved) {
+        window.setTimeout(() => {
+          state.pillSuppressClick = false;
+        }, 300);
+      }
+      window.removeEventListener("pointermove", onPillDragMove);
+      window.removeEventListener("pointerup", stopPillDrag);
+      window.removeEventListener("pointercancel", stopPillDrag);
+    }
+  }
 
   function startPanelDrag(event) {
     const header = event.target.closest(".rc-panel-head");
@@ -2002,7 +2076,7 @@
     if (!panel) return;
 
     event.preventDefault();
-    const hostRect = getPanelDragBounds();
+    const hostRect = getOverlayDragBounds();
     const panelRect = panel.getBoundingClientRect();
     const drag = {
       startX: event.clientX,
@@ -2052,6 +2126,19 @@
     return `left:${state.panelPosition.left}px; top:${state.panelPosition.top}px; right:auto; bottom:auto;`;
   }
 
+  function pillPositionStyle() {
+    if (!state.pillPosition) return "";
+    return `left:${state.pillPosition.left}px; top:${state.pillPosition.top}px; right:auto; bottom:auto;`;
+  }
+
+  function applyPillPosition(pill) {
+    if (!state.pillPosition) return;
+    pill.style.left = `${state.pillPosition.left}px`;
+    pill.style.top = `${state.pillPosition.top}px`;
+    pill.style.right = "auto";
+    pill.style.bottom = "auto";
+  }
+
   function applyPanelPosition(panel) {
     if (!state.panelPosition) return;
     panel.style.left = `${state.panelPosition.left}px`;
@@ -2060,7 +2147,7 @@
     panel.style.bottom = "auto";
   }
 
-  function getPanelDragBounds() {
+  function getOverlayDragBounds() {
     if (host.classList.contains("rolesift-preview-host")) {
       const rect = host.getBoundingClientRect();
       return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
@@ -2069,6 +2156,10 @@
   }
 
   function clampPanelPosition(value, min, max) {
+    return clampOverlayPosition(value, min, max);
+  }
+
+  function clampOverlayPosition(value, min, max) {
     const safeMax = Math.max(min, max);
     return Math.max(min, Math.min(safeMax, Math.round(value)));
   }
@@ -2330,9 +2421,10 @@
       .rc-root.rc-stable-render .rc-locked-preview,
       .rc-root.rc-stable-render .rc-validation-card,
       .rc-root.rc-stable-render .rc-upsell-card { animation: none !important; }
-      .rc-pill { pointer-events: auto; position: fixed; right: 18px; bottom: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: radial-gradient(circle at 18% 12%, rgba(84,184,131,.28), transparent 34%), linear-gradient(135deg, #111827 0, #172033 100%); color: #fff; font: 800 13px/1 Inter, system-ui, sans-serif; box-shadow: 0 18px 44px rgba(15,23,42,.26); cursor: pointer; z-index: 2147483647; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; animation: rc-soft-pop .22s ease both; }
+      .rc-pill { pointer-events: auto; position: fixed; right: 18px; bottom: 96px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: radial-gradient(circle at 18% 12%, rgba(84,184,131,.28), transparent 34%), linear-gradient(135deg, #111827 0, #172033 100%); color: #fff; font: 800 13px/1 Inter, system-ui, sans-serif; box-shadow: 0 18px 44px rgba(15,23,42,.26); cursor: grab; touch-action: none; user-select: none; z-index: 2147483647; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; animation: rc-soft-pop .22s ease both; }
       .rc-pill:hover { transform: translateY(-1px); box-shadow: 0 20px 46px rgba(15,23,42,.26); }
       .rc-pill:active { transform: translateY(1px) scale(.99); }
+      .rc-pill-dragging, .rc-pill-dragging:hover, .rc-pill-dragging:active { cursor: grabbing; transform: none; box-shadow: 0 24px 58px rgba(15,23,42,.3); }
       .rc-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
       .rc-dot-job_detected { background: #3b82f6; }
       .rc-dot-scanning { background: #f59e0b; animation: rc-spin 1s linear infinite; }
@@ -2507,7 +2599,7 @@
       @keyframes rc-spin { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 12px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 84px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
     `;
   }
