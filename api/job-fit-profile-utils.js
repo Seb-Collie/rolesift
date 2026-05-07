@@ -32,7 +32,7 @@ function extractJobFitProfile(rawText = "") {
   const profile = sanitizeJobFitProfile({
     education_level: education.education_level || educationLevelFromText(lower),
     degree_subject: education.degree_subject,
-    graduation_year: graduationYearFromText(text),
+    graduation_year: education.graduation_year || graduationYearFromText(text),
     education_summary: cleanProfileArray([education.education_line]),
     experience_summary: experienceSummaryFromLines(lines),
     skills: skillsFromText(lines, lower),
@@ -111,6 +111,8 @@ function sanitizeCvFacts(input = {}) {
     unsupported_fields_removed: cleanProfileArray(raw.unsupported_fields_removed),
     field_confidence: sanitizeFieldConfidence(raw.field_confidence)
   };
+  facts.missing_cv_context = removeResolvedGraduationContext(facts.missing_cv_context, facts.graduation_year);
+  facts.missing_context = facts.missing_cv_context;
   facts.profile_completeness = profileCompleteness(facts);
   return facts;
 }
@@ -335,23 +337,37 @@ function educationFromLines(lines, candidateName = "") {
   const universityLine = lines.find((line) => /\b(university|college|school)\b/i.test(line));
   const sourceLine = degreeLine || "";
   const degreeSubject = degreeSubjectFromLine(sourceLine, candidateName);
+  const educationText = `${degreeLine || ""} ${universityLine || ""}`;
   return {
-    education_level: educationLevelFromText(`${degreeLine || ""} ${universityLine || ""}`.toLowerCase()),
+    education_level: educationLevelFromText(educationText),
     degree_subject: degreeSubject,
+    graduation_year: graduationYearFromText(educationText),
     education_line: degreeLine || universityLine || ""
   };
 }
 
-function educationLevelFromText(lower) {
-  if (lower.includes("phd") || lower.includes("doctorate")) return "Doctorate";
-  if (/\b(msc|ma|mba|masters?|postgraduate)\b/.test(lower)) return "Masters";
-  if (/\b(bsc|ba|beng|llb|bachelor|undergraduate|degree)\b/.test(lower)) return "Undergraduate degree";
+function educationLevelFromText(value = "") {
+  const lower = String(value || "").toLowerCase();
+  if (/\b(ph\.?d|doctorate)\b/.test(lower)) return "PhD";
+  if (/\bmba\b/.test(lower)) return "MBA";
+  if (/\b(m\.?sc|master of science)\b/.test(lower)) return "MSc";
+  if (/\b(m\.?a|master of arts)\b/.test(lower)) return "MA";
+  if (/\b(b\.?sc|bachelor of science)\b/.test(lower)) return "BSc";
+  if (/\b(b\.?a|bachelor of arts)\b/.test(lower)) return "BA";
+  if (/\bbeng\b|\bb\.?eng\b|bachelor of engineering/.test(lower)) return "BEng";
+  if (/\bllb\b|\bl\.?l\.?b\b|bachelor of laws/.test(lower)) return "LLB";
+  if (/\b(masters?|postgraduate)\b/.test(lower)) return "Master's";
+  if (/\b(bachelor|undergraduate|degree)\b/.test(lower)) return "Bachelor's degree";
   if (/\b(a levels?|college|sixth form)\b/.test(lower)) return "School or college";
   return "";
 }
 
 function degreeSubjectFromLine(line = "", candidateName = "") {
-  const cleanLine = cleanProfileText(line
+  const degreeOnlyLine = String(line || "")
+    .replace(/\b20[0-4]\d\b/g, " ")
+    .replace(/[,;|–—-]\s*(?:university|college|school)\b.*$/i, " ")
+    .replace(/\b(?:at|from)\s+[^,\n]*(?:university|college|school)\b.*$/i, " ");
+  const cleanLine = cleanProfileText(degreeOnlyLine
     .replace(/\b(university|college|school|of|the)\b/ig, " ")
     .replace(/\s{2,}/g, " "));
   if (!cleanLine || resemblesCandidateName(cleanLine, candidateName)) return "";
@@ -475,8 +491,16 @@ function seniorityFromText(lower, education = {}) {
 function missingCvContextFromProfile({ lower, education }) {
   const missing = [];
   if (!education?.degree_subject) missing.push("Education or degree subject");
+  if (!education?.graduation_year) missing.push("Graduation year not visible");
   if (!lower.includes("experience") && !lower.includes("intern") && !lower.includes("project")) missing.push("Work, project, or internship evidence");
   return missing;
+}
+
+function removeResolvedGraduationContext(items = [], graduationValue = "") {
+  const year = graduationYear(graduationValue);
+  const values = cleanProfileArray(items);
+  if (!year) return values;
+  return values.filter((item) => !/\b(graduation|graduate|graduating|completion|finish(?:ing)?).*\b(year|date)\b|\b(year|date).*\b(graduation|graduate|graduating|completion|finish(?:ing)?)\b/i.test(item));
 }
 
 function profileCompleteness(profile) {

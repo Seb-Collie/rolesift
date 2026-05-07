@@ -19,12 +19,12 @@
     </header>
 
     <main class="setup-shell" data-profile-setup>
-      <div class="setup-progress">
-        <span class="active" data-step-indicator="1">1 <small>Profile</small></span>
-        <span data-step-indicator="2">2 <small>Insert CV</small></span>
-        <span data-step-indicator="3">3 <small>Job Prefs</small></span>
-        <span data-step-indicator="4">4 <small>Review</small></span>
-        <span data-step-indicator="5">5 <small>Complete</small></span>
+      <div class="setup-progress" aria-label="Profile setup steps">
+        <button class="active" type="button" data-step-indicator="1" aria-current="step">1 <small>Profile</small></button>
+        <button type="button" data-step-indicator="2">2 <small>Insert CV</small></button>
+        <button type="button" data-step-indicator="3">3 <small>Job Prefs</small></button>
+        <button type="button" data-step-indicator="4">4 <small>Review</small></button>
+        <button type="button" data-step-indicator="5">5 <small>Complete</small></button>
       </div>
 
       <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile...</p>
@@ -40,19 +40,33 @@
 
       <section class="setup-card" data-setup-step="1">
         <h1>Basic profile details</h1>
-        <p>Add the basics RoleSift uses to frame job-fit checks. These fields are optional, but they improve scan guidance.</p>
+        <p>Add the few preferences RoleSift needs before your CV fills in the factual evidence. Skills and education come from extraction in the next step.</p>
         <div class="setup-grid">
-          <label class="input-label">Display name
-            <input data-profile-field="display_name" placeholder="Seb">
+          <label class="input-label">First name
+            <input data-profile-field="display_name" autocomplete="given-name" placeholder="First name">
           </label>
-          <label class="input-label">Location
-            <input data-profile-field="location" placeholder="London, UK">
+          <label class="input-label">Target industry
+            <select data-job-pref-field="target_industries" data-target-industry-select>
+              <option value="">Choose an industry</option>
+            </select>
           </label>
-          <label class="input-label">Target salary
-            <input data-profile-field="target_salary" type="number" min="0" placeholder="28000">
+          <label class="input-label">Target role
+            <select data-job-pref-field="target_roles" data-target-role-select>
+              <option value="">Choose a role</option>
+            </select>
           </label>
-          <label class="input-label">Skills
-            <input data-profile-field="skills" placeholder="JavaScript, SQL, customer research, Excel">
+          <label class="input-label">Target country
+            <select data-job-pref-field="target_locations" data-target-country-select>
+              <option value="">Choose a target country</option>
+            </select>
+          </label>
+          <label class="input-label">Work authorisation
+            <select data-job-pref-field="work_authorisation_summary">
+              <option value="">Prefer not to say</option>
+              <option value="I can work in the UK">I can work in the UK</option>
+              <option value="I require sponsorship">I require sponsorship</option>
+              <option value="Unsure / depends on role">Unsure / depends on role</option>
+            </select>
           </label>
         </div>
         <div class="setup-actions">
@@ -63,17 +77,17 @@
 
       <section class="setup-card" data-setup-step="2" hidden>
         <h1>Insert CV</h1>
-        <p>Paste CV text for best accuracy, or upload a CV file if it contains readable text. We’ll extract factual CV details first; job search preferences come in the next step.</p>
+        <p>Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.</p>
         <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleSift. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
         <div class="drop-zone">
           <span>Insert CV</span>
-          <strong>Choose a CV file or paste text below</strong>
-          <small>Paste CV text for best accuracy. PDF upload is best-effort where the file contains readable text; TXT files usually extract more reliably than designed PDFs. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
+          <strong>Upload a readable CV file</strong>
+          <small>TXT and simple text-based PDFs work best. Designed PDFs may not extract cleanly. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
         </div>
         <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
           <div class="cv-upload-copy">
-            <h2 id="cvUploadHeading">Upload CV</h2>
-            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. TXT files usually extract more reliably than designed PDFs. PDF upload is supported where the file contains readable text, but some designed or encoded PDFs may not extract cleanly.</p>
+            <h2 id="cvUploadHeading">Upload your CV</h2>
+            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. TXT files and simple text-based PDFs usually extract more reliably than designed PDFs.</p>
             <p class="dashboard-note">Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
           </div>
           <div class="cv-upload-actions">
@@ -81,9 +95,10 @@
             <input id="cvUploadFile" class="visually-hidden" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Choose CV file" aria-describedby="cvUploadHelp cvUploadStatus">
             <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
           </div>
-          <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected. You can paste text instead.</p>
+          <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected.</p>
+          <button class="button secondary light cv-paste-toggle" type="button" data-show-cv-paste>Or paste CV text instead</button>
         </section>
-        <section class="cv-paste-panel" aria-labelledby="cvPasteHeading">
+        <section class="cv-paste-panel" aria-labelledby="cvPasteHeading" data-cv-paste-panel hidden>
           <div class="cv-pdf-fallback" data-cv-fallback-actions hidden>
             <h2>This PDF could not be read clearly</h2>
             <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
@@ -117,10 +132,10 @@
           <div id="jobFitProfileWarnings" class="status-line"></div>
           <div class="setup-grid">
             <label class="input-label">Education level
-              <input data-job-fit-field="education_level">
+              <input data-job-fit-field="education_level" placeholder="e.g. MSc, BSc, BA">
             </label>
             <label class="input-label">Degree / subject
-              <input data-job-fit-field="degree_subject">
+              <input data-job-fit-field="degree_subject" placeholder="e.g. MSc Management">
             </label>
             <label class="input-label">Graduation year
               <input data-job-fit-field="graduation_year">
@@ -177,30 +192,10 @@
 
       <section class="setup-card" data-setup-step="3" hidden>
         <h1>Add job search preferences</h1>
-        <p>Your CV usually does not include everything RoleSift needs to judge whether a job is worth applying to. Add your target roles, locations, and preferences so scans are more useful.</p>
+        <p>Add optional context your CV may not show. Keep this focused on what changes whether a role is worth your time.</p>
         <div class="setup-grid">
-          <label class="input-label">Target roles
-            <input data-job-pref-field="target_roles" data-profile-field="target_roles" placeholder="Sales Development Representative, Consulting Analyst, Marketing Executive">
-          </label>
-          <label class="input-label">Target industries
-            <input data-job-pref-field="target_industries" placeholder="Technology, Consulting, Finance, Consumer goods">
-          </label>
-          <label class="input-label">Target locations
-            <input data-job-pref-field="target_locations" placeholder="London, Manchester, Remote, UK-wide">
-          </label>
-          <label class="input-label">Work authorisation
-            <select data-job-pref-field="work_authorisation_summary">
-              <option value="">Prefer not to say</option>
-              <option value="I can work in the UK">I can work in the UK</option>
-              <option value="I require sponsorship">I require sponsorship</option>
-              <option value="Unsure / depends on role">Unsure / depends on role</option>
-            </select>
-          </label>
           <label class="input-label">Availability
             <input data-job-pref-field="availability" placeholder="e.g. available from September 2026">
-          </label>
-          <label class="input-label">Salary expectation
-            <input data-job-pref-field="salary_expectation" placeholder="Optional, e.g. £28,000+">
           </label>
         </div>
         <div class="check-grid">

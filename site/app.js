@@ -18,6 +18,49 @@
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
+  const TARGET_ROLE_OPTIONS = {
+    "Marketing": ["Marketing Assistant", "Digital Marketing Executive", "Content Marketing Assistant", "Social Media Executive", "Brand Assistant", "Other / not sure yet"],
+    "Finance": ["Finance Analyst", "Investment Banking Analyst", "Audit Associate", "Tax Associate", "Risk Analyst", "Other / not sure yet"],
+    "Consulting": ["Consulting Analyst", "Strategy Analyst", "Business Analyst", "Associate Consultant", "Implementation Consultant", "Other / not sure yet"],
+    "Technology": ["Software Engineer", "Product Analyst", "Technical Support Specialist", "QA Tester", "Solutions Consultant", "Other / not sure yet"],
+    "Data & Analytics": ["Data Analyst", "Business Analyst", "Reporting Analyst", "Insights Analyst", "Analytics Consultant", "Other / not sure yet"],
+    "Sales": ["Sales Development Representative", "Business Development Representative", "Account Executive", "Customer Success Associate", "Other / not sure yet"],
+    "Operations": ["Operations Analyst", "Operations Associate", "Supply Chain Analyst", "Project Coordinator", "Business Operations Associate", "Other / not sure yet"],
+    "Human Resources": ["HR Assistant", "People Operations Associate", "Recruitment Coordinator", "Talent Acquisition Associate", "Learning and Development Assistant", "Other / not sure yet"],
+    "Product": ["Product Analyst", "Associate Product Manager", "Product Operations Associate", "Product Marketing Assistant", "Other / not sure yet"],
+    "Design": ["UX Designer", "UI Designer", "Graphic Designer", "Product Designer", "Design Research Assistant", "Other / not sure yet"],
+    "Engineering": ["Graduate Engineer", "Mechanical Engineer", "Civil Engineer", "Electrical Engineer", "Process Engineer", "Other / not sure yet"],
+    "Law": ["Trainee Solicitor", "Paralegal", "Legal Assistant", "Compliance Analyst", "Legal Operations Assistant", "Other / not sure yet"],
+    "Healthcare": ["Healthcare Assistant", "Clinical Administrator", "Public Health Assistant", "Healthcare Analyst", "Other / not sure yet"],
+    "Education": ["Teaching Assistant", "Education Coordinator", "Tutor", "Learning Support Assistant", "Graduate Teaching Programme", "Other / not sure yet"],
+    "Public Sector": ["Policy Assistant", "Civil Service Fast Stream", "Public Affairs Assistant", "Research Officer", "Programme Assistant", "Other / not sure yet"],
+    "Sustainability": ["Sustainability Analyst", "ESG Analyst", "Environmental Consultant", "Climate Research Assistant", "Sustainability Coordinator", "Other / not sure yet"],
+    "Media & Communications": ["Communications Assistant", "PR Assistant", "Editorial Assistant", "Content Producer", "Media Planner", "Other / not sure yet"],
+    "Other / not sure yet": ["Other / not sure yet"]
+  };
+  const TARGET_INDUSTRIES = Object.keys(TARGET_ROLE_OPTIONS);
+  const TARGET_COUNTRIES = [
+    "Remote / no fixed country", "United Kingdom", "United States", "Canada", "Australia", "Ireland", "Germany", "France", "Netherlands",
+    "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Austria", "Azerbaijan",
+    "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina",
+    "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi", "Cabo Verde", "Cambodia", "Cameroon", "Central African Republic",
+    "Chad", "Chile", "China", "Colombia", "Comoros", "Congo", "Costa Rica", "Cote d'Ivoire", "Croatia", "Cuba", "Cyprus", "Czechia",
+    "Democratic Republic of the Congo", "Denmark", "Djibouti", "Dominica", "Dominican Republic", "Ecuador", "Egypt", "El Salvador",
+    "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia", "Fiji", "Finland", "Gabon", "Gambia", "Georgia", "Ghana",
+    "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana", "Haiti", "Honduras", "Hungary", "Iceland", "India",
+    "Indonesia", "Iran", "Iraq", "Israel", "Italy", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kiribati", "Kuwait",
+    "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg",
+    "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Marshall Islands", "Mauritania", "Mauritius", "Mexico",
+    "Micronesia", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar", "Namibia", "Nauru", "Nepal",
+    "New Zealand", "Nicaragua", "Niger", "Nigeria", "North Korea", "North Macedonia", "Norway", "Oman", "Pakistan", "Palau",
+    "Palestine", "Panama", "Papua New Guinea", "Paraguay", "Peru", "Philippines", "Poland", "Portugal", "Qatar", "Romania",
+    "Russia", "Rwanda", "Saint Kitts and Nevis", "Saint Lucia", "Saint Vincent and the Grenadines", "Samoa", "San Marino",
+    "Sao Tome and Principe", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia",
+    "Solomon Islands", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname",
+    "Sweden", "Switzerland", "Syria", "Taiwan", "Tajikistan", "Tanzania", "Thailand", "Timor-Leste", "Togo", "Tonga",
+    "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan", "Tuvalu", "Uganda", "Ukraine", "United Arab Emirates", "Uruguay",
+    "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"
+  ];
   ensureFavicon();
 
   const API_PRICING = {
@@ -1290,6 +1333,8 @@
       extractionRequestId: 0
     };
 
+    initProfilePreferenceControls(setup);
+
     if (!state.token) {
       renderSetupStatus("Log in to load and save your profile.", true);
     } else {
@@ -1319,7 +1364,18 @@
     };
     clearLocalCvDraft();
     fillSetupForm(state.data);
+    fillJobPreferencesForm(state.jobPreferences || state.data || {});
     renderSetupStep(state);
+
+    setup.querySelectorAll("[data-step-indicator]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const nextStep = Number(button.dataset.stepIndicator);
+        if (!nextStep || nextStep === state.step) return;
+        captureCurrentSetupStepState(state);
+        state.step = Math.max(1, Math.min(state.total, nextStep));
+        renderSetupStep(state);
+      });
+    });
 
     setup.querySelectorAll("[data-setup-next]").forEach((button) => {
       button.addEventListener("click", async () => {
@@ -1356,7 +1412,13 @@
     });
 
     setup.querySelector("[data-extract-cv-paste]")?.addEventListener("click", async () => {
+      showCvPastePanel();
       await handleExtractJobFitProfile(state, { forcePaste: true });
+    });
+
+    setup.querySelector("[data-show-cv-paste]")?.addEventListener("click", () => {
+      focusCvPasteField();
+      renderCvUploadStatus("Paste CV text below when upload is not an option.");
     });
 
     setup.querySelector("[data-continue-preferences]")?.addEventListener("click", async () => {
@@ -1403,8 +1465,7 @@
         clearSelectedCvFile();
         renderCvExtractionFallbackActions(false);
         renderCvUploadState(null);
-        const cvField = setup.querySelector('[data-profile-field="cvText"]');
-        cvField?.focus();
+        focusCvPasteField();
         renderJobFitProfileStatus("Paste your CV text, then extract again. No extracted profile was saved.");
       });
     });
@@ -1424,6 +1485,59 @@
       state.step = 2;
       renderSetupStep(state);
     });
+  }
+
+  function initProfilePreferenceControls(setup) {
+    populateSelect(setup.querySelector("[data-target-industry-select]"), TARGET_INDUSTRIES, "Choose an industry");
+    populateSelect(setup.querySelector("[data-target-country-select]"), TARGET_COUNTRIES, "Choose a target country");
+    populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), "", "");
+    setup.querySelector("[data-target-industry-select]")?.addEventListener("change", (event) => {
+      populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), event.target.value, "");
+    });
+  }
+
+  function populateSelect(select, values = [], placeholder = "Choose") {
+    if (!select) return;
+    select.innerHTML = [
+      `<option value="">${escapeHtml(placeholder)}</option>`,
+      ...values.map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)
+    ].join("");
+  }
+
+  function populateTargetRoleSelect(select, industry = "", selectedRole = "") {
+    if (!select) return;
+    const roles = TARGET_ROLE_OPTIONS[industry] || TARGET_ROLE_OPTIONS["Other / not sure yet"];
+    populateSelect(select, roles, industry ? "Choose a role" : "Choose an industry first");
+    if (selectedRole) setSelectValueWithFallback(select, selectedRole);
+  }
+
+  function setSelectValueWithFallback(select, value = "") {
+    if (!select) return;
+    const cleanValue = String(value || "").trim();
+    if (!cleanValue) {
+      select.value = "";
+      return;
+    }
+    const exists = Array.from(select.options).some((option) => option.value === cleanValue);
+    if (!exists) {
+      const option = document.createElement("option");
+      option.value = cleanValue;
+      option.textContent = `${cleanValue} (saved)`;
+      select.appendChild(option);
+    }
+    select.value = cleanValue;
+  }
+
+  function firstListValue(value) {
+    if (Array.isArray(value)) return String(value[0] || "").trim();
+    return String(value || "").split(/[,;\n]/).map((item) => item.trim()).filter(Boolean)[0] || "";
+  }
+
+  function captureCurrentSetupStepState(state) {
+    if (state.step === 2 && !document.getElementById("jobFitProfileReview")?.hidden) {
+      state.cvFacts = collectJobFitProfileReview();
+    }
+    state.jobPreferences = collectJobPreferences();
   }
 
   function fillSetupForm(data) {
@@ -1655,13 +1769,25 @@
   }
 
   function focusCvPasteField() {
+    showCvPastePanel();
     const field = document.querySelector('[data-profile-field="cvText"]');
     if (!field) return;
     field.scrollIntoView({ behavior: "smooth", block: "center" });
     window.setTimeout(() => field.focus(), 250);
   }
 
+  function showCvPastePanel(options = {}) {
+    const panel = document.querySelector("[data-cv-paste-panel]");
+    if (!panel) return;
+    panel.hidden = false;
+    if (options.focus) {
+      const field = panel.querySelector('[data-profile-field="cvText"]');
+      field?.focus({ preventScroll: true });
+    }
+  }
+
   function renderCvExtractionFallbackActions(show = false) {
+    if (show) showCvPastePanel();
     document.querySelectorAll("[data-cv-fallback-actions]").forEach((target) => {
       target.hidden = !show;
     });
@@ -1726,7 +1852,7 @@
     const removeButton = document.querySelector("[data-remove-cv-file]");
     if (removeButton) removeButton.hidden = !file;
     if (!file) {
-      renderCvUploadStatus("No file selected. You can paste text instead.");
+      renderCvUploadStatus("No file selected.");
       return;
     }
     const hasError = file.size === 0 || file.size > MAX_CV_UPLOAD_BYTES || !isSupportedCvUploadFile(file);
@@ -1734,7 +1860,7 @@
   }
 
   function selectedCvFileStatus(file) {
-    if (!file) return "No file selected. You can paste text instead.";
+    if (!file) return "No file selected.";
     if (file.size === 0) return "Selected file is empty. Choose another file or paste the CV text.";
     if (file.size > MAX_CV_UPLOAD_BYTES) return "File is too large. Upload a CV file up to 5MB.";
     if (!isSupportedCvUploadFile(file)) return "Unsupported file type. Upload a PDF, DOCX, or TXT CV.";
@@ -1899,6 +2025,16 @@
     document.querySelectorAll("[data-job-pref-field]").forEach((field) => {
       const key = field.dataset.jobPrefField;
       const value = prefs[key];
+      if (field.tagName === "SELECT") {
+        const cleanValue = firstListValue(value);
+        if (field.hasAttribute("data-target-industry-select")) {
+          setSelectValueWithFallback(field, cleanValue);
+          populateTargetRoleSelect(document.querySelector("[data-target-role-select]"), cleanValue, firstListValue(prefs.target_roles));
+          return;
+        }
+        setSelectValueWithFallback(field, cleanValue);
+        return;
+      }
       field.value = Array.isArray(value) ? value.join(", ") : value || "";
     });
     document.querySelectorAll("[data-job-pref-role]").forEach((field) => {
@@ -2120,6 +2256,11 @@
       const step = Number(indicator.dataset.stepIndicator);
       indicator.classList.toggle("active", step === state.step);
       indicator.classList.toggle("complete", step < state.step);
+      if (step === state.step) {
+        indicator.setAttribute("aria-current", "step");
+      } else {
+        indicator.removeAttribute("aria-current");
+      }
     });
     const focusTarget = document.querySelector(`[data-setup-step="${state.step}"] input, [data-setup-step="${state.step}"] textarea, [data-setup-step="${state.step}"] select`);
     focusTarget?.focus({ preventScroll: true });

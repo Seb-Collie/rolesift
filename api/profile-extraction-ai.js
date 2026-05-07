@@ -138,7 +138,10 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       "Do not infer career preferences, target industries, target locations, right-to-work status, availability, salary expectations, or preferred work style. Those preferences are collected from the user in a separate step, so leave them out of the extracted CV facts even if the CV hints at them.",
       "Only extract fields that are directly evidenced in the submitted text. Do not use account data, file names, previous conversations, or common student-profile assumptions.",
       "Never infer exact degrees, degree subjects, institutions, employers, job titles, certifications, dates, locations, or work authorisation unless directly supported by the text.",
-      "If the text says MSc Management, return MSc Management. Do not add BSc Economics unless the submitted text explicitly says BSc Economics.",
+      "Preserve exact academic qualification labels where visible. If the text says MSc Management, set education_level to MSc and degree_subject to MSc Management or Management as directly shown; do not collapse it to only Master's.",
+      "If the text says BSc Economics, set education_level to BSc and degree_subject to BSc Economics or Economics as directly shown. Do not add BSc Economics unless the submitted text explicitly says it.",
+      "If only a broad phrase such as Master's degree is visible, a broad education_level such as Master's is acceptable.",
+      "If a graduation year or date is visible in the same education area, put it in graduation_year and do not add missing_cv_context such as unclear graduation year.",
       "If education details are missing or ambiguous, leave the field empty or unknown and add the missing item to missing_cv_context.",
       "Never put the candidate's name into degree_subject.",
       "Never put a candidate name into skills or tools_platforms.",
@@ -152,16 +155,16 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       "Put academic/coursework/portfolio/dissertation evidence into project_experience.",
       "Put society, sports, mentoring, volunteering, team, or committee evidence into leadership_examples where relevant.",
       "Do not output target roles, target industries, target locations, right-to-work summaries, role preferences, work-style preferences, availability, or salary expectations as CV facts.",
-      "Add missing_cv_context for important missing CV evidence such as unclear education, graduation year, skills evidence, or work/project evidence gaps.",
+      "Add missing_cv_context for important missing CV evidence such as unclear education, graduation year not visible, skills evidence, or work/project evidence gaps. Do not mark graduation year missing if graduation_year is populated.",
       "Add extraction_warnings if the input looked messy, incomplete, low-quality, or appeared to include sensitive details that should be excluded.",
       extractionQuality.status === "partial"
         ? "The backend marked the source CV text as partial. Be extra conservative: leave any unsupported exact field empty, avoid exact education/employer/location claims unless plainly present, and add extraction_warnings for uncertainty."
         : "If the source text is incomplete or ambiguous, preserve uncertainty instead of guessing."
     ],
     requiredJsonShape: {
-      education_level: "string",
-      degree_subject: "string",
-      graduation_year: "string",
+      education_level: "string, preferably exact visible qualification type such as MSc, MA, BSc, BA, MBA, PhD when supported",
+      degree_subject: "string, preserve the visible degree/subject wording where supported, e.g. MSc Management",
+      graduation_year: "string, use the visible year/date only when supported",
       education_summary: ["string"],
       experience_summary: ["string"],
       skills: ["string"],

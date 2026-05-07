@@ -1306,14 +1306,29 @@ footer a:hover {
   margin-bottom: 18px;
 }
 
-.setup-progress span {
+.setup-progress span,
+.setup-progress button {
   display: grid;
   place-items: center;
   min-height: 66px;
   border-radius: var(--radius-md);
+  border: 0;
   background: #e9eef6;
   color: #78869a;
   font-weight: 900;
+  font: inherit;
+  cursor: pointer;
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease;
+}
+
+.setup-progress button:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-soft);
+}
+
+.setup-progress button:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, .35);
+  outline-offset: 3px;
 }
 
 .setup-progress .active {
@@ -1527,6 +1542,10 @@ footer a:hover {
 
 .cv-picker-button {
   cursor: pointer;
+}
+
+.cv-paste-toggle {
+  margin-top: 10px;
 }
 
 .cv-paste-panel {
