@@ -85,8 +85,8 @@
   const DEFAULT_PLANS = [
     {
       key: "free",
-      name: "Free / Trial",
-      outcome: "Try the workflow",
+      name: "Free",
+      outcome: "Try RoleSift",
       price: "£0",
       allowance: "4 free Quick Check scans",
       equivalent: "8 lifetime credits",
@@ -102,7 +102,7 @@
     {
       key: "starter",
       name: "Starter",
-      outcome: "Quick Fit Checks",
+      outcome: "Quick Checks",
       price: "£4.99/mo",
       allowance: "20 credits weekly",
       equivalent: "Up to 10 Quick Check / 4 Profile Match / no Application Strategy",
@@ -110,7 +110,7 @@
       monthlyCredits: 87,
       decision: "Quickly filter obvious poor-fit jobs before tailoring starts.",
       bestFor: "Light weekly searches and first-pass triage.",
-      unlocked: ["Quick Check", "Some Profile Match"],
+      unlocked: ["Quick Check", "Limited Profile Match"],
       locked: ["Full Application Strategy"],
       note: "Profile Match is available within credits. Application Strategy is locked.",
       featured: false
@@ -127,7 +127,7 @@
       decision: "Decide whether you are genuinely competitive before investing more effort.",
       bestFor: "Active graduate applicants building a stronger shortlist.",
       unlocked: ["Quick Check", "Profile Match", "Limited Application Strategy"],
-      locked: ["Full weekly Pro volume"],
+      locked: ["Higher weekly strategy volume"],
       note: "Includes deeper fit/risk analysis and a small Application Strategy allowance.",
       featured: true
     },

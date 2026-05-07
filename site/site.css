@@ -2865,15 +2865,21 @@ footer a:hover {
 
 .locked-preview-grid article {
   position: relative;
-  min-height: 112px;
+  min-height: 104px;
   border-style: dashed;
   background: linear-gradient(135deg, rgba(248,250,252,.92), rgba(255,255,255,.78));
 }
 
 .locked-preview-grid.large {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-top: 14px;
   padding: 0;
+}
+
+@media (min-width: 901px) {
+  .scan-preview-card .locked-preview-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .locked-preview-grid article::after {
@@ -2916,7 +2922,7 @@ footer a:hover {
 .dashboard-mini-card {
   width: min(86%, 310px);
   justify-self: start;
-  margin: -72px 0 0 14px;
+  margin: -24px 0 0 14px;
   border-radius: 24px;
   padding: 18px;
   transform: rotate(-3deg);
@@ -3359,7 +3365,7 @@ footer a:hover {
 }
 
 .trust-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .founder-section .landing-section-head,
@@ -3815,6 +3821,16 @@ footer a:hover {
     width: 100%;
     max-width: 100%;
     margin: 0;
+  }
+
+  .hero-product-stage {
+    max-height: 390px;
+    overflow: hidden;
+    border-radius: 24px;
+  }
+
+  .hero-product-stage .dashboard-mini-card {
+    display: none;
   }
 
   .scan-preview-card {
