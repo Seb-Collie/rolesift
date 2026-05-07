@@ -12,6 +12,8 @@
       return null;
     }
 
+    expandLinkedInJobDetails();
+
     const title =
       readFirstText([
         ".job-details-jobs-unified-top-card__job-title",
@@ -34,24 +36,27 @@
       ]) || parseLocation(text);
 
     const description =
-      readFirstText([
+      readRichestText([
         ".jobs-description-content__text",
         ".jobs-box__html-content",
-        "#job-details"
+        "#job-details",
+        ".jobs-description",
+        ".jobs-details__main-content"
       ]) || text;
+    const rawText = mergeText(text, description);
 
-    const salaryRange = window.RoleSiftShared.extractSalary(text);
+    const salaryRange = window.RoleSiftShared.extractSalary(rawText);
 
     return window.RoleSiftShared.makeExtractedJob({
       title,
       company,
       location: locationText,
       salaryRange,
-      contractType: window.RoleSiftShared.inferContractType(text),
-      remoteSignal: window.RoleSiftShared.inferRemoteSignal(text),
+      contractType: window.RoleSiftShared.inferContractType(rawText),
+      remoteSignal: window.RoleSiftShared.inferRemoteSignal(rawText),
       description,
-      rawText: text,
-      postingAge: parsePostingAge(text),
+      rawText,
+      postingAge: parsePostingAge(rawText),
       applicationUrl: location.href,
       sourceUrl: location.href,
       extractorId: "linkedin-jobs"
@@ -65,6 +70,50 @@
       if (text) return text;
     }
     return "";
+  }
+
+  function readRichestText(selectors) {
+    const candidates = [];
+    selectors.forEach((selector) => {
+      document.querySelectorAll(selector).forEach((node) => {
+        candidates.push(nodeText(node));
+      });
+    });
+    return candidates
+      .map(window.RoleSiftShared.cleanText)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)[0] || "";
+  }
+
+  function nodeText(node) {
+    if (!node) return "";
+    const visibleText = node.innerText || "";
+    const fullDomText = node.textContent || "";
+    return fullDomText.length > visibleText.length ? fullDomText : visibleText;
+  }
+
+  function mergeText(...values) {
+    return window.RoleSiftShared.cleanText(values.filter(Boolean).join("\n\n"));
+  }
+
+  function expandLinkedInJobDetails() {
+    const buttons = Array.from(document.querySelectorAll("button, [role='button']"));
+    buttons.forEach((button) => {
+      const label = window.RoleSiftShared.cleanText([
+        button.getAttribute("aria-label"),
+        button.innerText,
+        button.textContent
+      ].filter(Boolean).join(" "));
+      const looksLikeJobDetailsToggle = /show more|see more|more details|read more/i.test(label) &&
+        Boolean(button.closest(".jobs-description, #job-details, .jobs-details__main-content, .jobs-search__job-details"));
+      if (!looksLikeJobDetailsToggle) return;
+      if (button.getAttribute("aria-expanded") === "true") return;
+      try {
+        button.click();
+      } catch (error) {
+        // Best-effort only; textContent fallback still catches content LinkedIn leaves in the DOM.
+      }
+    });
   }
 
   function parseLine(text, index) {

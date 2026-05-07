@@ -142,6 +142,7 @@
 
   function bindPageListeners() {
     document.addEventListener("selectionchange", debounce(() => {
+      if (state.result || state.overlayState === "scanning") return;
       if (window.RoleSiftSelection?.hasSelection()) {
         state.overlayState = state.currentJob ? state.overlayState : "job_detected";
         render({ reason: "selectionchange", preserveScroll: true });
@@ -263,13 +264,12 @@
     if (!job && window.RoleSiftExtractors?.extractGoogleJob) {
       job = window.RoleSiftExtractors.extractGoogleJob();
     }
-    if (!job && window.RoleSiftSelection?.hasSelection()) {
-      job = window.RoleSiftSelection.extractFromSelection();
-    }
-
     if (!job && options.preserveResultJob && state.result && state.currentJob) {
       state.overlayState = "score_ready";
       return state.currentJob;
+    }
+    if (!job && !state.result && window.RoleSiftSelection?.hasSelection()) {
+      job = window.RoleSiftSelection.extractFromSelection();
     }
 
     state.currentJob = job;
@@ -814,7 +814,6 @@
         ${renderResultNotice()}
         ${renderValidationFeedback()}
         ${renderResultUpsell()}
-        ${renderScanControls()}
         <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
       `;
     }
@@ -826,7 +825,6 @@
       ${renderTabs()}
       ${renderTabContent()}
       ${renderResultUpsell()}
-      ${renderScanControls()}
       <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
     `;
   }
@@ -1911,12 +1909,11 @@
       const fromScanType = state.resultScanType || state.scanType;
       state.scanType = nextScanType;
       state.validation.pendingScanType = "";
-      state.validation.feedbackStatus = `Selected ${scanDisplayLabel(nextScanType)}. Confirm the scan below before credits are used.`;
       trackRoleSiftEvent("deeper_scan_cta_clicked", {
         fromScanType,
         toScanType: nextScanType
       });
-      renderKeepingPanelPosition("upsell_scan_selected");
+      startScanWithChecks(nextScanType, "upsell");
       return;
     }
     if (action === "submit-feedback") {
