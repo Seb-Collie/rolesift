@@ -364,6 +364,13 @@
       missingSkills.length ? `If accurate, make evidence for ${missingSkills.slice(0, 2).join(", ")} easier to see.` : "Keep the CV opening specific to this role rather than generic motivation.",
       scores.salaryRealism < 55 ? "Check salary or compensation before spending heavy tailoring time." : "Use one measurable example that proves the main role requirement."
     ]).slice(0, 3) : [];
+    const summaryCautions = unique([
+      flags[0]?.title ? `${flags[0].title}: ${flags[0].detail || "Check this before applying."}` : "",
+      missing[0] ? `Not visible: ${missing[0]}` : "",
+      scores.salaryRealism < 55 ? "Salary or compensation clarity is weak." : "",
+      scores.roleExpectationClarity < 55 ? "Role responsibilities may need clarification." : "",
+      scores.cvFit < 55 ? "Visible CV-to-role fit needs stronger proof." : ""
+    ]).slice(0, 3);
     const screeningRisks = scanType === "quick" ? [] : buildScreeningRisks(job, profile, {
       hasSalary,
       hasClearContract,
@@ -409,6 +416,7 @@
       scores,
       flags,
       topReasons,
+      summaryCautions,
       briefTailoringPlan,
       positiveSignals: unique(positives).slice(0, scanType === "deep" ? 12 : 8),
       missingInformation: unique(missing).slice(0, scanType === "deep" ? 12 : 8),
@@ -811,6 +819,7 @@
     const verdict = getDecisionVerdict(safeResult);
     const topReasons = buildTopReasons(safeResult, verdict);
     const biggestBlocker = getBiggestBlocker(safeResult, verdict);
+    const summaryCautions = buildSummaryCautions(safeResult, verdict, biggestBlocker);
     const briefTailoringPlan = buildBriefTailoringPlan(safeResult, verdict, biggestBlocker);
     const confidenceLevel = getConfidenceLevel(safeResult, job);
     return {
@@ -823,6 +832,7 @@
       recommendedNextStep: getRecommendedNextStep(safeResult, verdict),
       topReasons,
       biggestBlocker,
+      summaryCautions,
       briefTailoringPlan: isQuick ? briefTailoringPlan : arrayOfText(safeResult.briefTailoringPlan || safeResult.brief_tailoring_plan, 3),
       howToImproveFit: buildHowToImproveFit(safeResult, verdict, biggestBlocker),
       timeWorthiness: getTimeWorthiness(verdict),
@@ -972,6 +982,51 @@
     if (verdict === "apply") return "No single blocker stands out, but the application still needs tailored evidence.";
     if (verdict === "skip") return "The expected application effort looks higher than the likely value of applying.";
     return "The role needs more evidence before it deserves a full application.";
+  }
+
+  function buildSummaryCautions(result, verdict = getDecisionVerdict(result), blocker = "") {
+    const direct = arrayOfText(result?.summaryCautions || result?.summary_cautions, 3)
+      .map((item) => sentenceLimit(item, 140));
+    if (direct.length) return direct;
+
+    const cautions = [];
+    if (blocker && !/no single blocker/i.test(blocker)) cautions.push(blocker);
+
+    const flags = Array.isArray(result?.flags) ? result.flags : [];
+    flags.forEach((flagItem) => {
+      const title = cleanText(flagItem?.title || flagItem?.risk || "");
+      const detail = cleanText(flagItem?.detail || flagItem?.reason || flagItem?.summary || "");
+      const text = title && detail ? `${title}: ${detail}` : title || detail;
+      if (text) cautions.push(text);
+    });
+
+    const screeningRisks = Array.isArray(result?.screeningRisks)
+      ? result.screeningRisks
+      : Array.isArray(result?.screening_risks)
+        ? result.screening_risks
+        : [];
+    screeningRisks.forEach((riskItem) => {
+      const risk = cleanText(riskItem?.risk || riskItem?.title || "");
+      const why = cleanText(riskItem?.why_it_matters || riskItem?.whyItMatters || riskItem?.summary || riskItem?.detail || "");
+      const text = risk && why ? `${risk}: ${why}` : risk || why;
+      if (text) cautions.push(text);
+    });
+
+    arrayOfText(result?.missingInformation || result?.missingRequirements || result?.cvGaps, 3)
+      .forEach((item) => cautions.push(`Not visible: ${item}`));
+
+    const lowest = lowestScore(result?.scores || {});
+    if (lowest && Number(lowest.value) < 60) {
+      cautions.push(`${lowest.label} is still uncertain in this scan.`);
+    }
+
+    if (!cautions.length && verdict === "apply") cautions.push("Still tailor the application around evidence that directly matches the role.");
+    if (!cautions.length && verdict === "skip") cautions.push("Only revisit this if the main fit or clarity issue changes.");
+    if (!cautions.length) cautions.push("Clarify the biggest unknown before investing heavy application time.");
+
+    return unique(cautions)
+      .map((item) => sentenceLimit(item, 140))
+      .slice(0, 3);
   }
 
   function buildBriefTailoringPlan(result, verdict = getDecisionVerdict(result), blocker = "") {
@@ -1399,6 +1454,7 @@
     getRecommendedNextStep,
     buildTopReasons,
     getBiggestBlocker,
+    buildSummaryCautions,
     buildBriefTailoringPlan,
     buildHowToImproveFit,
     getTimeWorthiness,

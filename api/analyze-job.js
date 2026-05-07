@@ -626,8 +626,9 @@ function scanTierInstructions(scanType = "full") {
   if (scanType === "quick") {
     return [
       "Starter / Quick Scan purpose: fast triage only. It should help the user decide whether this role deserves a closer look, not fully reassure them.",
-      "Answer only: verdict, match score, a sharp 2-4 sentence summary, top 2 reasons, biggest blocker, brief tailoring plan, suggested next step, estimated time saved, and confidence.",
+      "Answer only: verdict, match score, a sharp 3-5 sentence summary, top 2 reasons, 2-3 visible summary cautions, biggest blocker, brief tailoring plan, suggested next step, estimated time saved, and confidence.",
       "The Starter summary should feel as specific and decision-useful as the top summary of a Pro scan, but without Pro-only sections.",
+      "Starter summary cautions should be visible listing uncertainties or broad application blockers, such as missing salary, unclear seniority, vague responsibilities, location/right-to-work ambiguity, or weak visible fit. Do not include recruiter psychology, rejection-risk reasoning, ROI, or strategy.",
       "Brief tailoring plan means 2-3 short bullets about what to emphasise if applying. Base it on visible job requirements and any safe available evidence; do not write CV lines, cover letters, recruiter psychology, or full strategy.",
       "Use Starter verdict language: High Potential, Possible Fit, Weak Fit, or Avoid.",
       "The suggested next step must be one of: Apply, Save, Skip, or Upgrade for deeper analysis.",
@@ -641,6 +642,7 @@ function scanTierInstructions(scanType = "full") {
     return [
       "Pro / Application Strategy purpose: full application decision support in one model call.",
       "Include everything in Plus / Profile Match, then add full strategic guidance: hidden role reality, recruiter priorities, shortlist reasons, rejection reasons, tailoring priority heatmap, the most important missing CV line, application strategy, and final decision confidence.",
+      "Keep the shared Summary fields concise and consistent with lower tiers: summary, topReasons, summaryCautions, recommendedNextStep, and howToImproveFit. Put Pro-only value in the Pro fields and extra tabs.",
       "Translate the job description into what the recruiter likely cares about, but avoid fake certainty. Use 'appears', 'likely', and 'based on the provided role/profile'.",
       "Application strategy must include a positioning angle, 3 concise CV bullet ideas, and 1 short LinkedIn/message angle where relevant. Do not generate a cover letter or rewrite a full CV.",
       "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
@@ -655,6 +657,7 @@ function scanTierInstructions(scanType = "full") {
   return [
     "Plus / Profile Match purpose: deeper fit and risk analysis using the user's structured CV/profile evidence.",
     "Answer the user's next doubt after Starter: 'Am I actually competitive for this, and how much effort should I spend?'",
+    "Keep the shared Summary fields concise and consistent with Starter: summary, topReasons, summaryCautions, recommendedNextStep, and howToImproveFit. Put Plus-only value in the Plus fields and extra tabs.",
     "Add recruiter red flags, biggest rejection risk, effort recommendation with time investment, application ROI score out of 10, role style/culture tags inferred from the listing, and 3 concise things to emphasise if applying.",
     "Also include CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
     "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
@@ -693,20 +696,20 @@ function outputRulesForScan(scanType = "full") {
   if (normalizedScanType === "quick") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 2; flags max 2; positiveSignals max 2; missingInformation max 1; briefTailoringPlan max 3; howToImproveFit max 3; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
+      listLimits: "topReasons max 2; summaryCautions max 3; flags max 2; positiveSignals max 2; missingInformation max 2; briefTailoringPlan max 3; howToImproveFit max 3; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
       tierGating: "Do not include Plus/Pro analysis fields. Do not include actual recruiter red flags, rejection-risk reasoning, ROI analysis, or tailoring heatmap content."
     };
   }
   if (normalizedScanType === "deep") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; pro_strategy CV bullet ideas max 3; shortlist/rejection reasons max 4 each; heatmap max 6 items; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
+      listLimits: "topReasons max 3; summaryCautions max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; pro_strategy CV bullet ideas max 3; shortlist/rejection reasons max 4 each; heatmap max 6 items; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
       hardCap: "The complete JSON must fit comfortably under the output token limit. Prioritize specific useful bullets over exhaustive coverage."
     };
   }
   return {
     ...baseRules,
-    listLimits: "topReasons max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each.",
+    listLimits: "topReasons max 3; summaryCautions max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each.",
     tierGating: "Do not include Pro-only hidden role reality, tailoring heatmap, full strategy, shortlist/rejection reasoning, or final decision fields."
   };
 }
@@ -1328,6 +1331,11 @@ function buildPlaceholderAnalysis(input, source) {
     overallScore: average,
     confidence: "low",
     summary: "Placeholder backend analysis returned safely. Wire ROLESIFT_USE_OPENAI, OPENAI_API_KEY, and OPENAI_MODEL server-side for model-backed analysis.",
+    summaryCautions: [
+      !hasSalary ? "Salary or compensation is not clear enough for confident prioritisation." : "",
+      hasSuspiciousSignals ? "Resolve visible trust or application-route signals before sharing personal details." : "",
+      !hasClearRole ? "Role responsibilities are still too vague for a confident application decision." : ""
+    ].filter(Boolean).slice(0, 3),
     briefTailoringPlan: input.scanType === "quick" ? [
       hasClearRole ? "Mirror the clearest responsibility language from the listing." : "Keep the application light until the role scope is clearer.",
       hasSuspiciousSignals ? "Verify the employer identity and application route before sharing personal details." : "Lead with evidence that maps to the most visible requirement.",
@@ -1413,6 +1421,7 @@ function normalizeAnalysisResult(result, source, context = {}) {
       scamSafety
     }),
     biggestBlocker: biggestBlockerFromResult(safeResult),
+    summaryCautions: summaryCautionsFromResult(safeResult),
     briefTailoringPlan: normalizedScanType === "quick" ? briefTailoringPlanFromResult(safeResult) : [],
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
     timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
@@ -1814,6 +1823,53 @@ function biggestBlockerFromResult(result) {
   const lowest = lowestScore(result.scores || {});
   if (lowest) return `${lowest.label} is the weakest signal in this scan.`;
   return "No single blocker stands out, but the application still needs tailored evidence.";
+}
+
+function summaryCautionsFromResult(result) {
+  const direct = arrayOfText(result.summaryCautions || result.summary_cautions, 3)
+    .map((item) => sentenceLimit(item, 140));
+  if (direct.length) return direct;
+
+  const cautions = [];
+  const blocker = biggestBlockerFromResult(result);
+  if (blocker && !/no single blocker/i.test(blocker)) cautions.push(blocker);
+
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  flags.forEach((flagItem) => {
+    const title = cleanText(flagItem?.title || flagItem?.risk || "");
+    const detail = cleanText(flagItem?.detail || flagItem?.reason || flagItem?.summary || "");
+    const text = title && detail ? `${title}: ${detail}` : title || detail;
+    if (text) cautions.push(text);
+  });
+
+  const screeningRisks = Array.isArray(result.screeningRisks)
+    ? result.screeningRisks
+    : Array.isArray(result.screening_risks)
+      ? result.screening_risks
+      : [];
+  screeningRisks.forEach((riskItem) => {
+    const risk = cleanText(riskItem?.risk || riskItem?.title || "");
+    const why = cleanText(riskItem?.why_it_matters || riskItem?.whyItMatters || riskItem?.summary || riskItem?.detail || "");
+    const text = risk && why ? `${risk}: ${why}` : risk || why;
+    if (text) cautions.push(text);
+  });
+
+  arrayOfText(result.missingInformation || result.missingRequirements || result.cvGaps, 3)
+    .forEach((item) => cautions.push(`Not visible: ${item}`));
+
+  const lowest = lowestScore(result.scores || {});
+  if (lowest && Number(lowest.value) < 60) {
+    cautions.push(`${lowest.label} is still uncertain in this scan.`);
+  }
+
+  const verdict = decisionVerdictFromResult(result, result.overallVerdict, result.overallScore);
+  if (!cautions.length && verdict === "apply") cautions.push("Still tailor the application around evidence that directly matches the role.");
+  if (!cautions.length && verdict === "skip") cautions.push("Only revisit this if the main fit or clarity issue changes.");
+  if (!cautions.length) cautions.push("Clarify the biggest unknown before investing heavy application time.");
+
+  return unique(cautions)
+    .map((item) => sentenceLimit(item, 140))
+    .slice(0, 3);
 }
 
 function briefTailoringPlanFromResult(result) {
@@ -2326,6 +2382,7 @@ function analysisShape(scanType = "full") {
     flags: [],
     topReasons: [],
     biggestBlocker: "",
+    summaryCautions: [],
     briefTailoringPlan: [],
     howToImproveFit: [],
     timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
@@ -2527,9 +2584,12 @@ function analysisShape(scanType = "full") {
       overallScore: 0,
       confidence: "low | medium | high",
       confidenceLevel: "High | Medium | Low",
-      summary: "2-4 concise sentences: whether the role deserves a closer look, the main reason, and the main uncertainty/blocker.",
+      summary: "3-5 concise sentences: whether the role deserves a closer look, the main reason, and the main uncertainties/blockers.",
       topReasons: ["Maximum 2 short signals from the job listing."],
       biggestBlocker: "The biggest visible blocker or 'Not visible'.",
+      summaryCautions: [
+        "2-3 visible cautions or uncertainties. Keep them Starter-level; do not reveal Plus/Pro analysis."
+      ],
       briefTailoringPlan: [
         "2-3 short bullets on what to emphasise if applying.",
         "Use visible role requirements and safe evidence only.",

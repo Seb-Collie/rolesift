@@ -1,15 +1,15 @@
 # Current Issue Prompt
 
-Implement a Chrome extension fix for RoleSift LinkedIn scanning:
+Implement a RoleSift scan-tier consistency improvement:
 
-1. LinkedIn job scans must read the complete job description where possible, including content hidden behind LinkedIn "show more" / "see more" controls. If the full text is present in the DOM but not visibly expanded, the extractor should prefer the richest available description text rather than the first truncated visible block.
-2. After a scan completes, users must be able to click, select, highlight, and copy text from the RoleSift result panel without accidentally starting another scan or causing the completed result to be replaced by selected text.
-3. A deeper scan CTA may still start an intentional upgrade scan, but routine report interaction should never trigger a rescan.
+1. Starter / Quick Check should have a slightly stronger Summary experience. It should include a concise overall summary, top signals, more than one visible caution where available, next action, and light tailoring/improvement guidance.
+2. Plus / Profile Match and Pro / Application Strategy should keep the same Summary format as Starter, with higher-tier context improving the content where profile evidence is available.
+3. Higher-tier scans must keep their extra tabs and value. The tier system should feel consistent: Starter shows the shared Summary, while Plus and Pro unlock additional tabs and deeper analysis.
 
 Implementation constraints:
 
-- Keep OpenAI calls server-side only.
-- Do not change scan costs or credit rules.
-- Preserve existing scan type values: `quick`, `full`, `deep`.
-- Keep the fix scoped to extension content/extractor behavior unless backend evidence proves otherwise.
-- Verify extension syntax with the existing check/build scripts.
+- Preserve scan type values: `quick`, `full`, `deep`.
+- Do not change scan costs, credit logic, auth, or backend billing behaviour.
+- Do not reveal Plus-only or Pro-only analysis inside Starter; Starter cautions should stay at visible listing uncertainty / broad blocker level.
+- Keep old cached scan results renderable by deriving summary cautions when the model does not provide them.
+- Verify syntax/build with the existing project scripts.

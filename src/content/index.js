@@ -808,22 +808,13 @@
       `;
     }
 
-    if (isQuickScanResult()) {
-      return `
-        ${renderQuickResult()}
-        ${renderResultNotice()}
-        ${renderValidationFeedback()}
-        ${renderResultUpsell()}
-        <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
-      `;
-    }
-
     return `
       ${renderVerdict()}
       ${renderResultNotice()}
       ${renderValidationFeedback()}
       ${renderTabs()}
       ${renderTabContent()}
+      ${isQuickScanResult() ? renderLockedPreviewCards() : ""}
       ${renderResultUpsell()}
       <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
     `;
@@ -913,11 +904,12 @@
     const timeSaved = estimatedTimeSaved(result);
     const score = Number(result.overallScore ?? result.fitScore);
     const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
+    const heading = isQuickScanResult() ? starterDecisionLabel(result) : decisionLabel(result);
     return `
       <section class="rc-verdict rc-verdict-${verdict}">
         <div>
-          <span class="rc-verdict-kicker">${escapeHtml(scanPlanBadge())}</span>
-          <h2>${escapeHtml(decisionLabel(result))}</h2>
+          <span class="rc-verdict-kicker">${escapeHtml(tierSummaryKicker())}</span>
+          <h2>${escapeHtml(heading)}</h2>
           <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
           <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
         </div>
@@ -926,55 +918,13 @@
     `;
   }
 
-  function renderQuickResult() {
-    const result = state.result;
-    const verdict = decisionVerdict(result);
-    const score = Number(result.overallScore ?? result.fitScore);
-    const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
-    const topSignals = normaliseResultList(result.topReasons || Shared.buildTopReasons(result, verdict), 2);
-    const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
-    const tailoringPlan = normaliseResultList(
-      result.briefTailoringPlan || result.brief_tailoring_plan || Shared.buildBriefTailoringPlan?.(result, verdict, blocker),
-      3
-    );
-    return `
-      <section class="rc-verdict rc-verdict-${verdict} rc-quick-verdict">
-        <div>
-          <span class="rc-verdict-kicker">Starter · ${escapeHtml(scanPlanBadge("quick"))}</span>
-          <h2>${escapeHtml(starterDecisionLabel(result))}</h2>
-          <p>${escapeHtml(result.summary || result.verdictExplanation)}</p>
-          <small>Confidence: ${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</small>
-        </div>
-        <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small></strong>
-      </section>
-      <section class="rc-section rc-quick-section">
-        ${topSignals.length ? `
-          <div class="rc-mini-card">
-            <strong>Top signals</strong>
-            <ul>${topSignals.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
-          </div>
-        ` : ""}
-        <div class="rc-mini-card rc-blocker-card">
-          <strong>${verdict === "apply" ? "Main caution" : "Biggest blocker"}</strong>
-          <p>${escapeHtml(blocker)}</p>
-        </div>
-        ${tailoringPlan.length ? `
-          <div class="rc-mini-card rc-tailoring-card">
-            <strong>Brief tailoring plan</strong>
-            <ul>${tailoringPlan.map((point) => `<li>${escapeHtml(point)}</li>`).join("")}</ul>
-          </div>
-        ` : ""}
-        <div class="rc-mini-card">
-          <strong>Suggested next action</strong>
-          <p>${escapeHtml(recommendedNextStep(result))}</p>
-        </div>
-        <div class="rc-mini-card">
-          <strong>Estimated time saved</strong>
-          <p>${escapeHtml((result.estimatedTimeSaved || estimatedTimeSaved(result)).range || "25-45 mins if skipped")}</p>
-        </div>
-      </section>
-      ${renderLockedPreviewCards()}
-    `;
+  function tierSummaryKicker() {
+    const scanType = normalizeScanType(state.resultScanType || state.scanType);
+    return {
+      quick: `Starter · ${scanPlanBadge("quick")}`,
+      full: `Plus · ${scanPlanBadge("full")}`,
+      deep: `Pro · ${scanPlanBadge("deep")}`
+    }[scanType] || scanPlanBadge(scanType);
   }
 
   function renderResultUpsell() {
@@ -1062,7 +1012,16 @@
   function renderDecision() {
     const result = state.result;
     const timeSaved = estimatedTimeSaved(result);
-    const improvements = normaliseResultList(result.howToImproveFit || Shared.buildHowToImproveFit(result, decisionVerdict(result), result.biggestBlocker), 4);
+    const verdict = decisionVerdict(result);
+    const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
+    const summary = result.summary || result.verdictExplanation || "";
+    const improvements = normaliseResultList(
+      isQuickScanResult()
+        ? result.briefTailoringPlan || result.brief_tailoring_plan || result.howToImproveFit || Shared.buildBriefTailoringPlan?.(result, verdict, blocker)
+        : result.howToImproveFit || Shared.buildHowToImproveFit(result, verdict, blocker),
+      4
+    );
+    const cautions = summaryCautionsForResult(result, blocker);
     return `
       <section class="rc-section rc-decision-section">
         <div class="rc-value-grid">
@@ -1080,21 +1039,40 @@
             <strong>${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</strong>
           </article>
         </div>
+        ${summary ? `
+          <div class="rc-mini-card">
+            <strong>Overall read</strong>
+            <p>${escapeHtml(summary)}</p>
+          </div>
+        ` : ""}
         <div class="rc-next-step">
           <strong>Recommended next step</strong>
           <p>${escapeHtml(recommendedNextStep(result))}</p>
         </div>
         ${renderTopReasons()}
-        <div class="rc-mini-card rc-blocker-card">
-          <strong>${decisionVerdict(result) === "apply" ? "Main caution" : "Biggest blocker"}</strong>
-          <p>${escapeHtml(result.biggestBlocker || Shared.getBiggestBlocker(result))}</p>
-        </div>
+        ${cautions.length ? `
+          <div class="rc-mini-card rc-blocker-card">
+            <strong>Key cautions</strong>
+            <ul>${cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </div>
+        ` : ""}
         <div class="rc-mini-card">
-          <strong>How to improve fit</strong>
+          <strong>What to improve or emphasise</strong>
           <ul>${improvements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
         </div>
       </section>
     `;
+  }
+
+  function summaryCautionsForResult(result, blocker = "") {
+    const verdict = decisionVerdict(result);
+    return normaliseResultList(
+      result.summaryCautions ||
+        result.summary_cautions ||
+        Shared.buildSummaryCautions?.(result, verdict, blocker) ||
+        (blocker ? [blocker] : []),
+      3
+    );
   }
 
   function renderTierValueSections() {
@@ -1483,7 +1461,7 @@
     if (!reasons.length) return "";
     return `
       <div class="rc-mini-card">
-        <strong>Top reasons</strong>
+        <strong>Top signals</strong>
         <ul>${reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
       </div>
     `;
