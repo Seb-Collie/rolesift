@@ -2049,8 +2049,7 @@
         };
         applyPillPosition(pill);
       } catch (error) {
-        stopPillDrag();
-        if (!isExtensionContextInvalidatedError(error)) throw error;
+        handleOverlayDragError(error, stopPillDrag);
       }
     }
 
@@ -2067,9 +2066,9 @@
           state.pillSuppressClick = false;
         }, 300);
       }
-      window.removeEventListener("pointermove", onPillDragMove);
-      window.removeEventListener("pointerup", stopPillDrag);
-      window.removeEventListener("pointercancel", stopPillDrag);
+      safeRemoveWindowListener("pointermove", onPillDragMove);
+      safeRemoveWindowListener("pointerup", stopPillDrag);
+      safeRemoveWindowListener("pointercancel", stopPillDrag);
     }
   }
 
@@ -2109,16 +2108,15 @@
         };
         applyPanelPosition(panel);
       } catch (error) {
-        stopPanelDrag();
-        if (!isExtensionContextInvalidatedError(error)) throw error;
+        handleOverlayDragError(error, stopPanelDrag);
       }
     }
 
     function stopPanelDrag() {
       safeRemoveClass(panel, "rc-panel-dragging");
-      window.removeEventListener("pointermove", onPanelDragMove);
-      window.removeEventListener("pointerup", stopPanelDrag);
-      window.removeEventListener("pointercancel", stopPanelDrag);
+      safeRemoveWindowListener("pointermove", onPanelDragMove);
+      safeRemoveWindowListener("pointerup", stopPanelDrag);
+      safeRemoveWindowListener("pointercancel", stopPanelDrag);
     }
   }
 
@@ -2182,8 +2180,30 @@
     }
   }
 
+  function safeRemoveWindowListener(type, handler) {
+    try {
+      window.removeEventListener(type, handler);
+    } catch (error) {
+      if (!isExtensionContextInvalidatedError(error)) throw error;
+    }
+  }
+
+  function handleOverlayDragError(error, cleanup) {
+    const extensionContextInvalidated = isExtensionContextInvalidatedError(error);
+    try {
+      cleanup?.();
+    } catch (cleanupError) {
+      if (!isExtensionContextInvalidatedError(cleanupError)) throw cleanupError;
+    }
+    if (!extensionContextInvalidated) throw error;
+  }
+
   function isExtensionContextInvalidatedError(error) {
-    return /extension context invalidated/i.test(String(error?.message || error || ""));
+    try {
+      return /extension context invalidated/i.test(String(error?.message || error || ""));
+    } catch (readError) {
+      return true;
+    }
   }
 
   function hasChromeRuntime() {
