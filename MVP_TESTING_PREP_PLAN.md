@@ -134,8 +134,8 @@ Vercel environment variables to verify by name only:
 - `STRIPE_SECRET_KEY`
 - `STRIPE_WEBHOOK_SECRET`
 - `STRIPE_STARTER_PRICE_ID`
-- `STRIPE_PRO_PRICE_ID`
-- `STRIPE_SPRINT_PRICE_ID`
+- `STRIPE_PLUS_PRICE_ID`
+- `STRIPE_PRO_PLAN_PRICE_ID`
 
 Do not print or share their values.
 

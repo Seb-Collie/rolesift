@@ -49,8 +49,9 @@ body {
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 24px;
   background:
-    radial-gradient(circle at 12% 10%, rgba(84, 184, 131, .22), transparent 34%),
-    linear-gradient(135deg, #111827 0, #172033 58%, #22314a 100%);
+    radial-gradient(circle at 12% 10%, rgba(36, 240, 245, .18), transparent 34%),
+    radial-gradient(circle at 92% 12%, rgba(124, 92, 255, .18), transparent 32%),
+    linear-gradient(135deg, #070b1c 0, #101a3a 58%, #152a66 100%);
   box-shadow: 0 22px 54px rgba(15, 23, 42, .16);
   animation: options-fade-up .28s ease both;
 }
@@ -61,10 +62,18 @@ body {
   display: grid;
   place-items: center;
   border-radius: 14px;
-  background: rgba(255, 255, 255, .98);
-  color: #111827;
-  font-weight: 950;
+  background: #091126 url("../assets/rolesift-mark.svg") center / 100% 100% no-repeat;
+  color: transparent;
+  font-size: 0;
+  overflow: hidden;
   box-shadow: 0 12px 28px rgba(0, 0, 0, .18);
+}
+
+.brand-mark {
+  background: #091126 url("../assets/rolesift-mark.svg") center / 100% 100% no-repeat;
+  color: transparent;
+  font-size: 0;
+  overflow: hidden;
 }
 
 h1,

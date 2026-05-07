@@ -30,6 +30,18 @@
   }
 }
 
+@keyframes popup-star-pulse {
+  0%,
+  100% {
+    opacity: .72;
+    transform: translate(-50%, -50%) scale(.86) rotate(0deg);
+  }
+  48% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.15) rotate(45deg);
+  }
+}
+
 html,
 body {
   width: 420px;
@@ -64,8 +76,9 @@ body {
   border: 1px solid rgba(255, 255, 255, .14);
   border-radius: 18px;
   background:
-    radial-gradient(circle at 16% 12%, rgba(84, 184, 131, .24), transparent 34%),
-    linear-gradient(135deg, #111827 0%, #172033 58%, #22314a 100%);
+    radial-gradient(circle at 16% 12%, rgba(36, 240, 245, .2), transparent 34%),
+    radial-gradient(circle at 90% 12%, rgba(124, 92, 255, .18), transparent 32%),
+    linear-gradient(135deg, #070b1c 0%, #101a3a 58%, #152a66 100%);
   box-shadow: 0 20px 46px rgba(15, 23, 42, .2);
 }
 
@@ -87,9 +100,10 @@ body {
   display: grid;
   place-items: center;
   border-radius: 13px;
-  background: rgba(255, 255, 255, .98);
-  color: #111827;
-  font-weight: 950;
+  background: #091126 url("../assets/rolesift-mark.svg") center / 100% 100% no-repeat;
+  color: transparent;
+  font-size: 0;
+  overflow: hidden;
   box-shadow: 0 12px 28px rgba(0, 0, 0, .18);
 }
 
@@ -397,11 +411,11 @@ button:focus-visible {
 
 .actions .primary {
   background:
-    radial-gradient(circle at 14% 12%, rgba(84, 184, 131, .28), transparent 34%),
-    linear-gradient(135deg, #111827 0, #172033 100%);
+    radial-gradient(circle at 14% 12%, rgba(36, 240, 245, .2), transparent 34%),
+    linear-gradient(135deg, #071126 0, #183ead 62%, #7c5cff 100%);
   border-color: #111827;
   color: #fff;
-  box-shadow: 0 18px 36px rgba(15, 23, 42, .18);
+  box-shadow: 0 18px 36px rgba(49, 92, 255, .2);
 }
 
 .actions .primary small {
@@ -588,18 +602,15 @@ button:focus-visible {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  border: 2px solid rgba(255, 255, 255, .45);
-  border-top-color: #fff;
-  border-radius: 999px;
-  animation: popup-spin .7s linear infinite;
+  width: 19px;
+  height: 19px;
+  background: #fff;
+  clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%);
+  animation: popup-star-pulse .9s ease-in-out infinite;
 }
 
 .actions button.is-loading:not(.primary)::after {
-  border-color: rgba(17, 24, 39, .18);
-  border-top-color: #111827;
+  background: linear-gradient(135deg, #24f0f5, #7c5cff);
 }
 
 .status {

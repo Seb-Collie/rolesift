@@ -1,68 +1,25 @@
 # Current Issue Prompt
 
-Implement scan timing instrumentation for RoleSift so we can identify why scans feel slow before optimizing models or prompts.
+Implement the new RoleSift logo and loading identity across the website and Chrome extension.
+
+Reference direction:
+- Use the supplied logo image as the brand direction: deep navy base, electric blue/cyan/purple gradients, stacked cards, and the four-point star cutout on the front card.
+- Keep the existing RoleSift name and product positioning, but make the visual identity feel closer to the supplied logo.
+- Use the small app-icon version from the reference for compact logo placements.
+- Use the star/card symbol as the animated loading symbol during scans, loading states, and extension UI waiting states.
 
 Goals:
-
-1. Add structured, privacy-safe timing data for each scan across extension and backend.
-2. Measure extension-side timing: job detection, scan click to background response, result render, and total perceived scan time.
-3. Measure background timing: bootstrap/auth/profile/cache/API request stages where applicable.
-4. Measure backend timing in `api/analyze-job.js`: request validation, auth/access/profile/cache lookup, OpenAI request, JSON parse, result normalization, credit recording, cache write, and total backend duration.
-5. Return timing data to the extension in existing response metadata where possible, using `response.timing` / `roleSiftMeta.debugTiming` rather than inventing a separate format.
-6. Do not log raw job text, raw CV/profile text, prompts, model responses, or personal data. Only log durations, scan type, cache hit/miss, input character counts, request IDs, and coarse status codes.
-7. Make timings visible in dev/debug logs only, not normal user-facing UI, unless there is already a debug timing surface.
-8. Preserve scan behavior, credit behavior, caching behavior, auth behavior, and result shape compatibility.
-
-Suggested timing shape:
-
-```json
-{
-  "requestId": "scan_...",
-  "scanType": "quick | full | deep",
-  "totalMs": 0,
-  "extension": {
-    "detectJobMs": 0,
-    "messageRoundTripMs": 0,
-    "renderResultMs": 0,
-    "perceivedTotalMs": 0
-  },
-  "background": {
-    "totalMs": 0,
-    "authMs": 0,
-    "profileMs": 0,
-    "cacheLookupMs": 0,
-    "apiRequestMs": 0,
-    "cacheWriteMs": 0
-  },
-  "backend": {
-    "totalMs": 0,
-    "validationMs": 0,
-    "authMs": 0,
-    "accessCheckMs": 0,
-    "profileMs": 0,
-    "cacheLookupMs": 0,
-    "openaiMs": 0,
-    "parseMs": 0,
-    "normalizeMs": 0,
-    "creditRecordMs": 0,
-    "cacheWriteMs": 0
-  },
-  "input": {
-    "jobChars": 0,
-    "profilePresent": true,
-    "cvChars": 0
-  },
-  "cache": {
-    "hit": false,
-    "stored": null
-  }
-}
-```
+1. Replace the old single-letter `R` mark in website navigation, extension popup, extension options, LinkedIn overlay, favicon, and generated extension icons.
+2. Add reusable logo assets rather than pasting the supplied raster image into every surface.
+3. Keep the website colourway aligned with the reference: navy, blue, cyan, violet, and controlled purple accents.
+4. Preserve the current product copy, routes, auth, payments, dashboard, extension scan behaviour, and privacy/legal pages.
+5. Update scan/loading affordances so the RoleSift star/card mark animates instead of generic circular spinners where practical.
+6. Keep all assets lightweight and local. Do not add new dependencies or environment variables.
+7. Preserve accessibility: decorative marks should be `aria-hidden`, and text labels should remain available where needed.
 
 Implementation notes:
-
-- Prefer small helper functions such as `nowMs()`, `elapsedSince(start)`, and `withTiming(timing, key, fn)` if they fit existing style.
-- Keep added code scoped and reviewable.
-- Timing failures must never fail a scan.
-- Use existing debug overlay/logging conventions if present.
+- Prefer SVG/CSS for website and extension UI marks.
+- Continue using generated PNGs for Chrome manifest icons.
+- If backend/payment identifiers exist, do not touch them.
+- Keep changes scoped and easy to review.
 - Verify with `npm run check` and `npm run build:extension:private`.

@@ -42,7 +42,7 @@ console.log("Load that folder with chrome://extensions -> Load unpacked for priv
 function copySiteAssets() {
   const siteOutputDir = path.join(outputDir, "site");
   fs.mkdirSync(siteOutputDir, { recursive: true });
-  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js"]) {
+  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-mark.svg"]) {
     copyFile(path.join(rootDir, "site", file), path.join(siteOutputDir, file));
   }
 }

@@ -40,40 +40,108 @@ function makePng(size) {
 }
 
 function pixel(size, x, y) {
-  const nx = x / (size - 1);
-  const ny = y / (size - 1);
-  const radius = 0.18;
-  const dx = nx < radius ? radius - nx : nx > 1 - radius ? nx - (1 - radius) : 0;
-  const dy = ny < radius ? radius - ny : ny > 1 - radius ? ny - (1 - radius) : 0;
-  if (dx * dx + dy * dy > radius * radius) return [0, 0, 0, 0];
-
-  const bg = gradient(nx, ny);
-  if (isRoleSiftMark(nx, ny)) return [255, 255, 255, 255];
-  if (isAccentCut(nx, ny)) return [96, 165, 250, 255];
-  return bg;
+  const samples = size < 48 ? 3 : 2;
+  const accum = [0, 0, 0, 0];
+  for (let sampleY = 0; sampleY < samples; sampleY += 1) {
+    for (let sampleX = 0; sampleX < samples; sampleX += 1) {
+      const nx = (x + (sampleX + 0.5) / samples) / size;
+      const ny = (y + (sampleY + 0.5) / samples) / size;
+      const rgba = samplePixel(nx, ny);
+      accum[0] += rgba[0];
+      accum[1] += rgba[1];
+      accum[2] += rgba[2];
+      accum[3] += rgba[3];
+    }
+  }
+  const count = samples * samples;
+  return accum.map((value) => Math.round(value / count));
 }
 
-function gradient(nx, ny) {
-  const mix = Math.max(0, Math.min(1, nx * 0.55 + ny * 0.35));
+function samplePixel(nx, ny) {
+  if (!insideRoundedRect(nx - 0.5, ny - 0.5, 0.94, 0.94, 0.22)) return [0, 0, 0, 0];
+
+  let color = tileGradient(nx, ny);
+  const cards = [
+    { cx: 0.32, cy: 0.62, width: 0.36, height: 0.54, radius: 0.07, angle: -14, from: [31, 182, 255], to: [36, 72, 216], alpha: 0.96 },
+    { cx: 0.47, cy: 0.56, width: 0.36, height: 0.56, radius: 0.07, angle: -7, from: [119, 184, 255], to: [124, 60, 255], alpha: 0.97 },
+    { cx: 0.64, cy: 0.49, width: 0.37, height: 0.59, radius: 0.07, angle: 7, from: [36, 240, 245], to: [136, 77, 255], alpha: 1, front: true }
+  ];
+
+  for (const card of cards) {
+    const local = rotatePoint(nx - card.cx, ny - card.cy, -card.angle);
+    if (!insideRoundedRect(local.x, local.y, card.width, card.height, card.radius)) continue;
+    color = blend(cardGradient(card, local.x, local.y), color, card.alpha);
+    if (card.front && isSparkCutout(local.x, local.y, card)) {
+      color = [7, 17, 38, 255];
+    }
+  }
+
+  return color;
+}
+
+function tileGradient(nx, ny) {
+  const baseMix = clamp(nx * 0.34 + ny * 0.52);
+  let color = lerpColor([7, 11, 28], [21, 42, 102], baseMix);
+  color = addGlow(color, nx, ny, 0.87, 0.18, [32, 199, 211], 0.26);
+  color = addGlow(color, nx, ny, 0.18, 0.12, [124, 92, 255], 0.18);
+  return [...color, 255];
+}
+
+function cardGradient(card, localX, localY) {
+  const diagonal = clamp((localX / card.width + localY / card.height + 1) / 2);
+  return [...lerpColor(card.from, card.to, diagonal), 255];
+}
+
+function isSparkCutout(localX, localY, card) {
+  const x = localX - card.width * 0.03;
+  const y = localY + card.height * 0.01;
+  const vertical = Math.abs(x) / (card.width * 0.075) + Math.abs(y) / (card.height * 0.21) <= 1;
+  const horizontal = Math.abs(x) / (card.width * 0.21) + Math.abs(y) / (card.height * 0.075) <= 1;
+  return vertical || horizontal;
+}
+
+function insideRoundedRect(localX, localY, width, height, radius) {
+  const dx = Math.abs(localX) - width / 2 + radius;
+  const dy = Math.abs(localY) - height / 2 + radius;
+  if (dx <= 0 && dy <= 0) return true;
+  return Math.max(dx, 0) ** 2 + Math.max(dy, 0) ** 2 <= radius ** 2;
+}
+
+function rotatePoint(x, y, degrees) {
+  const radians = degrees * Math.PI / 180;
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  return {
+    x: x * cos - y * sin,
+    y: x * sin + y * cos
+  };
+}
+
+function blend(foreground, background, alpha) {
   return [
-    Math.round(15 + mix * 19),
-    Math.round(23 + mix * 61),
-    Math.round(42 + mix * 111),
+    Math.round(foreground[0] * alpha + background[0] * (1 - alpha)),
+    Math.round(foreground[1] * alpha + background[1] * (1 - alpha)),
+    Math.round(foreground[2] * alpha + background[2] * (1 - alpha)),
     255
   ];
 }
 
-function isRoleSiftMark(nx, ny) {
-  const vertical = nx >= 0.24 && nx <= 0.34 && ny >= 0.22 && ny <= 0.78;
-  const top = nx >= 0.30 && nx <= 0.66 && ny >= 0.22 && ny <= 0.32;
-  const bowlRight = nx >= 0.60 && nx <= 0.70 && ny >= 0.28 && ny <= 0.48;
-  const middle = nx >= 0.30 && nx <= 0.64 && ny >= 0.46 && ny <= 0.56;
-  const diagonal = nx >= 0.45 && nx <= 0.74 && ny >= 0.54 && ny <= 0.80 && Math.abs(ny - (0.33 + nx * 0.63)) < 0.055;
-  return vertical || top || bowlRight || middle || diagonal;
+function lerpColor(from, to, amount) {
+  return [
+    Math.round(from[0] + (to[0] - from[0]) * amount),
+    Math.round(from[1] + (to[1] - from[1]) * amount),
+    Math.round(from[2] + (to[2] - from[2]) * amount)
+  ];
 }
 
-function isAccentCut(nx, ny) {
-  return nx >= 0.68 && nx <= 0.78 && ny >= 0.18 && ny <= 0.82;
+function addGlow(color, nx, ny, gx, gy, glowColor, strength) {
+  const distance = Math.hypot(nx - gx, ny - gy);
+  const amount = clamp((0.62 - distance) / 0.62) * strength;
+  return lerpColor(color, glowColor, amount);
+}
+
+function clamp(value) {
+  return Math.max(0, Math.min(1, value));
 }
 
 function ihdr(size) {

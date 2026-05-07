@@ -94,6 +94,7 @@
       monthlyCredits: 8,
       decision: "See whether RoleSift changes how you shortlist before paying.",
       bestFor: "Students testing the decision workflow.",
+      exampleUsage: "Example: 4 Quick Checks.",
       unlocked: ["Quick Check"],
       locked: ["Fit + Risk Analysis", "Full Application Strategy"],
       note: "Confirm email first. Upgrade when your free scans are used.",
@@ -110,6 +111,7 @@
       monthlyCredits: 87,
       decision: "Quickly filter obvious poor-fit jobs before tailoring starts.",
       bestFor: "Light weekly searches and first-pass triage.",
+      exampleUsage: "Example: up to 10 Quick Checks per week.",
       unlocked: ["Quick Check", "Limited Profile Match"],
       locked: ["Full Application Strategy"],
       note: "Profile Match is available within credits. Application Strategy is locked.",
@@ -126,6 +128,7 @@
       monthlyCredits: 217,
       decision: "Decide whether you are genuinely competitive before investing more effort.",
       bestFor: "Active graduate applicants building a stronger shortlist.",
+      exampleUsage: "Example week: 15 Quick Checks + 4 Profile Match scans.",
       unlocked: ["Quick Check", "Profile Match", "Limited Application Strategy"],
       locked: ["Higher weekly strategy volume"],
       note: "Includes deeper fit/risk analysis and a small Application Strategy allowance.",
@@ -142,6 +145,7 @@
       monthlyCredits: 435,
       decision: "Build a full application strategy for roles worth serious tailoring.",
       bestFor: "Peak application season and high-value roles.",
+      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Full Strategy scans.",
       unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
       locked: [],
       note: "Application Strategy is available within credits.",
@@ -225,8 +229,10 @@
             <small>${escapeHtml(plan.name)}</small>
             <h3>${escapeHtml(plan.outcome || plan.name)}</h3>
             <strong>${escapeHtml(plan.price)}</strong>
+            <span class="plan-allowance">${escapeHtml(plan.allowance)}</span>
             <p class="plan-decision">${escapeHtml(plan.decision || plan.note || "")}</p>
             <span class="plan-best">${escapeHtml(plan.bestFor || "")}</span>
+            <p class="plan-example">${escapeHtml(plan.exampleUsage || plan.equivalent || "")}</p>
             ${renderPlanDepthList(plan)}
             <details class="credit-note-details">
               <summary>Credits and limits</summary>
@@ -2875,6 +2881,7 @@
     const routes = getNavRoutes();
     dashboard.innerHTML = `
       <section class="auth-wall">
+        <span class="rolesift-loading-mark" aria-hidden="true"></span>
         <span class="eyebrow">Internal dashboard</span>
         <h1>Loading validation outcomes...</h1>
         <p>RoleSift is checking your Supabase session and admin access before loading tester data.</p>

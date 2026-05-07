@@ -5,15 +5,15 @@ const { buildSiteUrl, isLocalUrl } = require("./base-url");
 const MAX_BODY_BYTES = 10_000;
 
 const PLAN_PRICE_ENV = {
-  starter: "STRIPE_STARTER_PRICE_ID",
-  pro: "STRIPE_PRO_PRICE_ID",
-  sprint: "STRIPE_SPRINT_PRICE_ID"
+  starter: ["STRIPE_STARTER_PRICE_ID"],
+  pro: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
+  sprint: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
 };
 
 const PLAN_NAMES = {
   starter: "Starter",
-  pro: "Pro",
-  sprint: "Sprint"
+  pro: "Plus",
+  sprint: "Pro"
 };
 
 const PLAN_ORDER = {
@@ -135,14 +135,14 @@ function normalizeAbsoluteReturnUrl(value) {
 }
 
 function getPlanPriceId(plan) {
-  const envName = PLAN_PRICE_ENV[plan];
-  const priceId = String(process.env[envName] || "").trim();
-  if (!priceId) {
-    const error = new Error(`${envName} is not configured.`);
-    error.statusCode = 503;
-    throw error;
+  const envNames = PLAN_PRICE_ENV[plan] || [];
+  for (const envName of envNames) {
+    const priceId = String(process.env[envName] || "").trim();
+    if (priceId) return priceId;
   }
-  return priceId;
+  const error = new Error(`${envNames.join(" or ")} is not configured.`);
+  error.statusCode = 503;
+  throw error;
 }
 
 function assertPlanCanCheckout(currentPlan, requestedPlan) {
