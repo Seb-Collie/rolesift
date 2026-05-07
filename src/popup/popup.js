@@ -423,6 +423,15 @@ function scanBlockInfo(scanType, accountStatus) {
     };
   }
 
+  if (accountStatus?.private_beta_blocked) {
+    return {
+      code: accountStatus.private_beta_status === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
+      message: accountStatus.private_beta_message || "RoleSift is currently in private beta. This account has not been approved for tester access yet.",
+      helpText: "Use the approved tester email or join the waitlist.",
+      showPricing: false
+    };
+  }
+
   if (!isAllowedScanType(normalizedScanType, accountStatus)) {
     return {
       code: "SCAN_TYPE_NOT_ALLOWED",
@@ -540,6 +549,7 @@ function isProDeepLimitReached(scanType, accountStatus) {
 function disallowedScanMessage(plan, scanType) {
   const currentPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
+  if (currentPlan === "beta" && normalizedScanType !== "quick") return "This private beta account is approved for Quick Check scans only.";
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
   if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
@@ -614,12 +624,13 @@ function creditWindowLabel(windowName) {
 
 function normalizePlan(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  return ["free", "starter", "beta_pro", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
+  return ["free", "beta", "starter", "beta_pro", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
 }
 
 function formatPlanName(plan) {
   return {
     free: "Free",
+    beta: "Private Beta",
     starter: "Starter",
     beta_pro: "Beta Pro Trial",
     pro: "Pro",

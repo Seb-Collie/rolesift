@@ -88,6 +88,7 @@
 
   const PLAN_ORDER = {
     free: 0,
+    beta: 0,
     starter: 1,
     beta_pro: 2,
     pro: 2,
@@ -187,6 +188,11 @@
 
     if (pricingAccountState.status === "loading") {
       return disabledPlanAction("Checking account...", "");
+    }
+
+    if (!isPaidCheckoutLive()) {
+      if (key === "free") return disabledPlanAction("Private beta only", "blocked-plan-card");
+      return disabledPlanAction("Paid plans not live yet", "blocked-plan-card");
     }
 
     if (pricingAccountState.status === "logged_out") {
@@ -305,6 +311,10 @@
   }
 
   async function startCheckout(plan, button) {
+    if (!isPaidCheckoutLive()) {
+      showCheckoutStatus("Paid plans are not live yet. RoleSift is currently in private beta.", true);
+      return;
+    }
     const cleanPlan = String(plan || "").trim().toLowerCase();
     if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
       showCheckoutStatus("Choose Starter, Pro, or Sprint.", true);
@@ -357,6 +367,12 @@
   }
 
   function checkoutGateForPlan(plan) {
+    if (!isPaidCheckoutLive()) {
+      return {
+        allowed: false,
+        message: "Paid plans are not live yet. RoleSift is currently in private beta."
+      };
+    }
     if (pricingAccountState.status === "logged_out") {
       return {
         allowed: false,
@@ -860,6 +876,15 @@
   }
 
   function accountAllowanceLabel(allowance) {
+    if (allowance.privateBetaBlocked || allowance.private_beta_blocked) {
+      return allowance.privateBetaStatus === "expired" || allowance.private_beta_status === "expired"
+        ? "Beta access expired"
+        : "Private beta approval required";
+    }
+    if (allowance.currentPlan === "beta") {
+      const remaining = remainingCredits(allowance);
+      return `${remaining} beta ${remaining === 1 ? "scan" : "scans"} remaining`;
+    }
     if (allowance.currentPlan === "free") {
       const remaining = remainingCredits(allowance);
       if (remaining === 0) return "No free scans remaining";
@@ -882,7 +907,7 @@
   }
 
   function formatPlanName(plan) {
-    const names = { free: "Free", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Pro", sprint: "Sprint" };
+    const names = { free: "Free", beta: "Private Beta", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Pro", sprint: "Sprint" };
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
@@ -900,6 +925,12 @@
 
   function pricingStatusMessage(account) {
     const currentPlan = normalizeSitePlan(account?.plan);
+    if (!isPaidCheckoutLive()) {
+      return "Paid plans are not live yet. RoleSift is currently in private beta.";
+    }
+    if (currentPlan === "beta") {
+      return "Private beta access is active. Paid plans are not needed for beta testing.";
+    }
     if (currentPlan === "beta_pro") {
       return "Beta Pro Trial is active. It includes Pro-level beta credits without automatic billing; you can choose a paid plan when you are ready.";
     }
@@ -914,7 +945,12 @@
   }
 
   function checkoutComparablePlan(plan) {
-    return normalizeSitePlan(plan) === "beta_pro" ? "free" : normalizeSitePlan(plan);
+    const normalized = normalizeSitePlan(plan);
+    return normalized === "beta_pro" || normalized === "beta" ? "free" : normalized;
+  }
+
+  function isPaidCheckoutLive() {
+    return false;
   }
 
   function formatAllowedScanTypes(types = []) {
@@ -944,6 +980,7 @@
   }
 
   function accountCreditWindowLabel(account) {
+    if (normalizeSitePlan(account?.plan) === "beta") return "Private beta";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
   }
 
@@ -2400,6 +2437,7 @@
         <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
       </section>
 
+      ${renderBetaAccessNotice(account)}
       ${renderProfileSetupCta(summary.job_fit_profile, routes)}
 
       <section class="metric-grid">
@@ -2482,6 +2520,28 @@
       </section>
     `;
     await initLogin();
+  }
+
+  function renderBetaAccessNotice(account = {}) {
+    if (normalizeSitePlan(account.plan) !== "beta") return "";
+    if (Number(account.credits_remaining || 0) > 0) {
+      return `
+        <section class="dashboard-card wide">
+          <h2>Private beta access is active</h2>
+          <p>You have ${escapeHtml(account.credits_remaining)} beta ${Number(account.credits_remaining) === 1 ? "scan" : "scans"} remaining. Paid plans are not live during this beta.</p>
+        </section>
+      `;
+    }
+    return `
+      <section class="dashboard-card wide">
+        <h2>You have used your beta scan allowance</h2>
+        <p>Please submit feedback or contact Seb for more access. Your account and dashboard remain available.</p>
+        <div class="hero-actions">
+          <a class="button primary dark" href="${getNavRoutes().feedback}">Submit beta feedback</a>
+          <a class="button secondary light" href="${getNavRoutes().contact}">Contact Seb</a>
+        </div>
+      </section>
+    `;
   }
 
   function renderAdminHomeDashboard(dashboard, { session, token, adminSummary, account }) {
@@ -3094,6 +3154,7 @@
 
   function dashboardCreditWindowLabel(account) {
     const windowName = String(account?.credit_window || "").toLowerCase();
+    if (windowName === "private_beta") return "Private beta";
     if (windowName === "lifetime") return "Lifetime";
     if (windowName === "weekly") return "Weekly";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";

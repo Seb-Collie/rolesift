@@ -332,6 +332,7 @@ async function unauthenticatedAccountStatusIsReachable(backendUrl) {
 function formatPlanName(plan) {
   return {
     free: "Free",
+    beta: "Private Beta",
     starter: "Starter",
     beta_pro: "Beta Pro Trial",
     pro: "Pro",
@@ -776,6 +777,9 @@ function scanAllowanceFromAccountStatus(accountStatus) {
     betaStatus: accountStatus.beta_status || null,
     betaActive: Boolean(accountStatus.beta_active),
     betaExpired: Boolean(accountStatus.beta_expired),
+    privateBetaBlocked: Boolean(accountStatus.private_beta_blocked),
+    privateBetaStatus: accountStatus.private_beta_status || null,
+    privateBetaMessage: accountStatus.private_beta_message || "",
     betaExpiresAt: accountStatus.beta_expires_at || null,
     betaDaysRemaining: accountStatus.beta_days_remaining ?? null,
     allowedScanTypes: accountStatus.allowed_scan_types || [],

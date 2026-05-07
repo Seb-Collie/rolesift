@@ -519,6 +519,15 @@
       };
     }
 
+    if (usage.privateBetaBlocked || usage.private_beta_blocked) {
+      return {
+        code: usage.privateBetaStatus === "expired" || usage.private_beta_status === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
+        message: usage.privateBetaMessage || usage.private_beta_message || "RoleSift is currently in private beta. This account has not been approved for tester access yet.",
+        helpText: "Use the approved tester email or join the waitlist.",
+        showPricing: false
+      };
+    }
+
     if (!serverAllowsScanType(normalizedScanType, usage)) {
       return {
         code: "SCAN_TYPE_NOT_ALLOWED",
@@ -568,6 +577,7 @@
   }
 
   function disallowedScanMessage(plan, scanType, usage = null) {
+    if (plan === "beta" && scanType !== "quick") return "This private beta account is approved for Quick Check scans only.";
     if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
@@ -578,6 +588,7 @@
   function formatPlanName(plan) {
     return {
       free: "Free",
+      beta: "Private Beta",
       starter: "Starter",
       beta_pro: "Beta Pro Trial",
       pro: "Pro",

@@ -34,10 +34,11 @@ async function handleDashboardSummary(req, res) {
     const summary = await buildDashboardSummary(context);
     sendJson(res, 200, summary);
   } catch (error) {
-    sendJson(res, error.statusCode === 401 ? 401 : 500, {
+    const statusCode = error.statusCode === 401 || error.statusCode === 403 ? error.statusCode : 500;
+    sendJson(res, statusCode, {
       ok: false,
-      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "DASHBOARD_SUMMARY_ERROR",
-      message: error.statusCode === 401 ? "Log in to view dashboard data." : "Could not load dashboard data."
+      error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "DASHBOARD_SUMMARY_ERROR"),
+      message: statusCode === 401 ? "Log in to view dashboard data." : error.message || "Could not load dashboard data."
     });
   }
 }
@@ -98,6 +99,12 @@ async function buildDashboardSummary(context) {
   const scanTypeBreakdown = mergeBreakdowns(usageBreakdown, historyBreakdown);
   const metrics = buildMetrics(usageEvents, history.scans, validationEvents);
   const commonRiskFlags = commonFlags(history.scans);
+  if (allowance.privateBetaBlocked) {
+    const error = new Error(allowance.privateBetaMessage || "RoleSift is currently in private beta. This account has not been approved for tester access yet.");
+    error.statusCode = 403;
+    error.code = allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED";
+    throw error;
+  }
 
   return {
     ok: true,
@@ -126,14 +133,23 @@ async function buildDashboardSummary(context) {
       beta_application_strategy_cap: allowance.betaApplicationStrategyCap,
       allowed_scan_types: allowance.allowedScanTypes,
       scan_costs: {
-        quick: getScanCreditCost("quick"),
-        full_cv: getScanCreditCost("full_cv"),
-        deep: getScanCreditCost("deep")
+        quick: allowance.scanCreditCosts?.quick ?? getScanCreditCost("quick"),
+        full_cv: allowance.scanCreditCosts?.full_cv ?? getScanCreditCost("full_cv"),
+        deep: allowance.scanCreditCosts?.deep ?? getScanCreditCost("deep")
       },
       deep_scans_used: allowance.deepScansUsed,
       deep_scans_allowed: allowance.deepScansAllowed,
       deep_scans_remaining: allowance.deepScansRemaining,
-      email_confirmed: allowance.emailConfirmed
+      email_confirmed: allowance.emailConfirmed,
+      private_beta_required: allowance.privateBetaRequired,
+      private_beta_approved: allowance.privateBetaApproved,
+      private_beta_blocked: allowance.privateBetaBlocked,
+      private_beta_status: allowance.privateBetaStatus,
+      private_beta_expires_at: allowance.privateBetaExpiresAt,
+      private_beta_message: allowance.privateBetaMessage,
+      private_beta_max_level: allowance.privateBetaMaxLevel,
+      private_beta_quick_scan_credits: allowance.privateBetaQuickScanCredits,
+      private_beta_deep_scan_credits: allowance.privateBetaDeepScanCredits
     },
     profile: {
       display_name: cleanText(profile?.display_name || ""),

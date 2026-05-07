@@ -47,6 +47,15 @@ async function handleAccountStatus(req, res) {
       requires_confirmed_email: allowance.requiresConfirmedEmail,
       credit_ledger_status: allowance.creditLedgerStatus || "unknown",
       allowed_scan_types: allowance.allowedScanTypes,
+      private_beta_required: allowance.privateBetaRequired,
+      private_beta_approved: allowance.privateBetaApproved,
+      private_beta_blocked: allowance.privateBetaBlocked,
+      private_beta_status: allowance.privateBetaStatus,
+      private_beta_expires_at: allowance.privateBetaExpiresAt,
+      private_beta_message: allowance.privateBetaMessage,
+      private_beta_max_level: allowance.privateBetaMaxLevel,
+      private_beta_quick_scan_credits: allowance.privateBetaQuickScanCredits,
+      private_beta_deep_scan_credits: allowance.privateBetaDeepScanCredits,
       beta_status: allowance.betaStatus,
       beta_active: allowance.betaActive,
       beta_expired: allowance.betaExpired,
@@ -60,9 +69,9 @@ async function handleAccountStatus(req, res) {
       application_strategy_scans_remaining: allowance.deepScansRemaining,
       deep_scans_remaining_if_applicable: deepScansRemainingIfApplicable(allowance),
       scan_costs: {
-        quick: getScanCreditCost("quick"),
-        full_cv: getScanCreditCost("full_cv"),
-        deep: getScanCreditCost("deep")
+        quick: allowance.scanCreditCosts?.quick ?? getScanCreditCost("quick"),
+        full_cv: allowance.scanCreditCosts?.full_cv ?? getScanCreditCost("full_cv"),
+        deep: allowance.scanCreditCosts?.deep ?? getScanCreditCost("deep")
       }
     });
   } catch (error) {

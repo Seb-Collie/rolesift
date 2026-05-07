@@ -8,12 +8,16 @@ const SCAN_CREDIT_COSTS = {
 };
 
 const BETA_PRO_PLAN = "beta_pro";
+const PRIVATE_BETA_PLAN = "beta";
 const BETA_PRO_TRIAL_DAYS = 7;
 const BETA_PRO_WEEKLY_CREDITS = 50;
 const BETA_PRO_APPLICATION_STRATEGY_CAP = 2;
+const PRIVATE_BETA_QUICK_SCAN_COST = 1;
+const PRIVATE_BETA_DEEP_SCAN_COST = 1;
 
 const PLAN_LIMITS = {
   free: { creditsAllowed: 8, window: "lifetime" },
+  beta: { creditsAllowed: 0, window: "private_beta" },
   starter: { creditsAllowed: 20, window: "week" },
   beta_pro: { creditsAllowed: BETA_PRO_WEEKLY_CREDITS, window: "week" },
   pro: { creditsAllowed: 50, window: "week" },
@@ -25,6 +29,11 @@ const PLAN_SCAN_RULES = {
     allowedScanTypes: ["quick"],
     deepScansAllowed: 0,
     requiresConfirmedEmail: true
+  },
+  beta: {
+    allowedScanTypes: ["quick"],
+    deepScansAllowed: 0,
+    requiresConfirmedEmail: false
   },
   starter: {
     allowedScanTypes: ["quick", "full"],
@@ -70,8 +79,8 @@ async function getAuthenticatedUser(req) {
   };
 }
 
-async function getUserPlan(userId, accessToken) {
-  const resolution = await resolveUserPlan(userId, accessToken);
+async function getUserPlan(userOrId, accessToken) {
+  const resolution = await resolveUserPlan(userOrId, accessToken);
   return resolution.currentPlan;
 }
 
@@ -88,12 +97,15 @@ async function getUserSubscription(userId, accessToken) {
   }
 }
 
-async function resolveUserPlan(userId, accessToken) {
-  const [subscription, betaTrial] = await Promise.all([
+async function resolveUserPlan(userOrId, accessToken) {
+  const userId = getUserId(userOrId);
+  const [subscription, betaTrial, betaAccessRow] = await Promise.all([
     getUserSubscription(userId, accessToken),
-    getUserBetaTrial(userId)
+    getUserBetaTrial(userId),
+    getUserBetaAccess(userOrId, accessToken)
   ]);
   const beta = normalizeBetaTrial(betaTrial);
+  const betaAccess = normalizeBetaAccess(betaAccessRow);
 
   if (beta.shouldMarkExpired) {
     markBetaExpired(userId).catch(() => {});
@@ -104,24 +116,37 @@ async function resolveUserPlan(userId, accessToken) {
       currentPlan: normalizePlan(subscription.plan),
       planSource: "subscription",
       subscription,
-      betaTrial: beta
+      betaTrial: beta,
+      betaAccess
     };
   }
 
-  if (beta.active) {
+  if (betaAccess.active) {
+    return {
+      currentPlan: PRIVATE_BETA_PLAN,
+      planSource: "beta_access",
+      subscription,
+      betaTrial: beta,
+      betaAccess
+    };
+  }
+
+  if (beta.active && betaAccess.active) {
     return {
       currentPlan: BETA_PRO_PLAN,
       planSource: "beta",
       subscription,
-      betaTrial: beta
+      betaTrial: beta,
+      betaAccess
     };
   }
 
   return {
     currentPlan: "free",
-    planSource: beta.exists ? "expired_beta" : "free",
+    planSource: betaAccess.exists ? "private_beta_blocked" : beta.exists ? "expired_beta" : "private_beta_unapproved",
     subscription,
-    betaTrial: beta
+    betaTrial: beta,
+    betaAccess
   };
 }
 
@@ -134,6 +159,53 @@ async function getUserBetaTrial(userId) {
   } catch (error) {
     if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return null;
     throw error;
+  }
+}
+
+async function getUserBetaAccess(userOrId, accessToken) {
+  const email = await resolveUserEmail(userOrId, accessToken);
+  if (!email) return null;
+  try {
+    const rows = await supabaseServiceRest(
+      `beta_access?email=eq.${encodeValue(cleanEmail(email))}&select=id,email,approved,plan,quick_scan_credits,deep_scan_credits,max_level,expires_at,notes,created_at,updated_at&limit=1`
+    );
+    return rows[0] || null;
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) {
+      return {
+        lookup_failed: true,
+        status: isMissingTableError(error) ? "table_missing" : "service_unavailable",
+        email: cleanEmail(email)
+      };
+    }
+    throw error;
+  }
+}
+
+async function resolveUserEmail(userOrId, accessToken) {
+  const direct = getUserEmail(userOrId);
+  if (direct) return direct;
+  const userId = getUserId(userOrId);
+  if (!userId) return "";
+
+  try {
+    const rows = await supabaseServiceRest(
+      `profiles?user_id=eq.${encodeValue(userId)}&select=email&limit=1`
+    );
+    if (rows[0]?.email) return rows[0].email;
+  } catch (error) {
+    if (!isMissingTableError(error) && !isServiceRoleUnavailable(error)) throw error;
+  }
+
+  if (!accessToken) return "";
+  try {
+    const rows = await supabaseRest(
+      accessToken,
+      `profiles?user_id=eq.${encodeValue(userId)}&select=email&limit=1`
+    );
+    return rows[0]?.email || "";
+  } catch {
+    return "";
   }
 }
 
@@ -246,9 +318,15 @@ async function getLegacyDeepScanUsage(userId, accessToken) {
 async function getCreditAllowance(userOrId, accessToken) {
   const userId = getUserId(userOrId);
   const emailConfirmed = isEmailConfirmed(userOrId);
-  const planResolution = await resolveUserPlan(userId, accessToken);
+  const planResolution = await resolveUserPlan(userOrId, accessToken);
   const subscription = planResolution.subscription;
   const currentPlan = planResolution.currentPlan;
+  if (currentPlan === PRIVATE_BETA_PLAN) {
+    return addLegacyAllowanceAliases(privateBetaAllowance({
+      planResolution,
+      emailConfirmed
+    }));
+  }
   const [creditUsage, deepUsage] = await Promise.all([
     getCreditUsageDetails(userId, currentPlan, accessToken),
     getDeepScanUsageDetails(userId, currentPlan, accessToken)
@@ -279,6 +357,15 @@ async function getCreditAllowance(userOrId, accessToken) {
     planSource: planResolution.planSource,
     planLabel: planDisplayName(currentPlan),
     subscriptionStatus: subscription?.status || "none",
+    privateBetaRequired: true,
+    privateBetaApproved: planResolution.betaAccess.active,
+    privateBetaBlocked: !planResolution.betaAccess.active && !isActiveSubscription(subscription),
+    privateBetaStatus: planResolution.betaAccess.status,
+    privateBetaExpiresAt: planResolution.betaAccess.expiresAt,
+    privateBetaMessage: privateBetaStatusMessage(planResolution.betaAccess),
+    privateBetaMaxLevel: planResolution.betaAccess.maxLevel,
+    privateBetaQuickScanCredits: planResolution.betaAccess.quickScanCredits,
+    privateBetaDeepScanCredits: planResolution.betaAccess.deepScanCredits,
     betaStatus: planResolution.betaTrial.status,
     betaActive: planResolution.betaTrial.active,
     betaExpired: planResolution.betaTrial.expired,
@@ -296,10 +383,116 @@ async function getCreditAllowance(userOrId, accessToken) {
   });
 }
 
+function privateBetaAllowance({ planResolution, emailConfirmed }) {
+  const betaAccess = planResolution.betaAccess;
+  const allowedScanTypes = privateBetaAllowedScanTypes(betaAccess.maxLevel);
+  const deepScansAllowed = betaAccess.maxLevel >= 3 ? betaAccess.deepScanCredits : 0;
+  return {
+    allowed: betaAccess.quickScanCredits > 0 || betaAccess.deepScanCredits > 0,
+    currentPlan: PRIVATE_BETA_PLAN,
+    emailConfirmed,
+    creditsUsed: 0,
+    creditsAllowed: betaAccess.quickScanCredits,
+    baseCreditsAllowed: betaAccess.quickScanCredits,
+    creditsGranted: 0,
+    testCreditGrant: 0,
+    creditsRemaining: betaAccess.quickScanCredits,
+    creditWindow: "private_beta",
+    creditLedgerStatus: "beta_access",
+    planSource: "beta_access",
+    planLabel: "Private Beta",
+    subscriptionStatus: planResolution.subscription?.status || "none",
+    privateBetaRequired: true,
+    privateBetaApproved: true,
+    privateBetaBlocked: false,
+    privateBetaStatus: "active",
+    privateBetaExpiresAt: betaAccess.expiresAt,
+    privateBetaMessage: "",
+    privateBetaMaxLevel: betaAccess.maxLevel,
+    privateBetaQuickScanCredits: betaAccess.quickScanCredits,
+    privateBetaDeepScanCredits: betaAccess.deepScanCredits,
+    betaStatus: planResolution.betaTrial.status,
+    betaActive: false,
+    betaExpired: false,
+    betaStartedAt: null,
+    betaExpiresAt: betaAccess.expiresAt,
+    betaDaysRemaining: betaAccess.daysRemaining,
+    betaWeeklyCredits: null,
+    betaApplicationStrategyCap: betaAccess.maxLevel >= 3 ? betaAccess.deepScanCredits : 0,
+    scanCreditCosts: privateBetaScanCreditCosts(),
+    allowedScanTypes,
+    deepScansUsed: 0,
+    deepScansAllowed,
+    deepScansRemaining: deepScansAllowed,
+    requiresConfirmedEmail: false
+  };
+}
+
+function privateBetaAllowedScanTypes(maxLevel) {
+  const level = clampBetaMaxLevel(maxLevel);
+  if (level >= 3) return ["quick", "full_cv", "deep"];
+  if (level >= 2) return ["quick", "full_cv"];
+  return ["quick"];
+}
+
+function privateBetaScanCreditCosts() {
+  return {
+    quick: PRIVATE_BETA_QUICK_SCAN_COST,
+    full_cv: PRIVATE_BETA_QUICK_SCAN_COST,
+    deep: PRIVATE_BETA_DEEP_SCAN_COST
+  };
+}
+
+function getScanCreditCostForAllowance(allowance, scanType) {
+  const normalizedScanType = normalizeScanType(scanType);
+  if (allowance?.currentPlan === PRIVATE_BETA_PLAN) {
+    return normalizedScanType === "deep" ? PRIVATE_BETA_DEEP_SCAN_COST : PRIVATE_BETA_QUICK_SCAN_COST;
+  }
+  return getScanCreditCost(normalizedScanType);
+}
+
+function creditsRemainingForScan(allowance, scanType) {
+  if (allowance?.creditsAllowed === null) return null;
+  const normalizedScanType = normalizeScanType(scanType);
+  if (allowance?.currentPlan === PRIVATE_BETA_PLAN && normalizedScanType === "deep") {
+    return Number(allowance.privateBetaDeepScanCredits || 0);
+  }
+  return Number(allowance?.creditsRemaining ?? 0);
+}
+
+function allowanceAllowsScanType(allowance, scanType) {
+  const allowed = Array.isArray(allowance?.allowedScanTypes) ? allowance.allowedScanTypes : [];
+  if (!allowed.length) return isScanTypeAllowedForPlan(allowance?.currentPlan, scanType);
+  const publicType = normalizeScanType(scanType) === "full" ? "full_cv" : normalizeScanType(scanType);
+  return allowed.includes(publicType);
+}
+
+function privateBetaBlockReason(allowance) {
+  if (allowance?.privateBetaStatus === "expired") return "PRIVATE_BETA_EXPIRED";
+  if (allowance?.privateBetaStatus === "unavailable" || allowance?.privateBetaStatus === "table_missing" || allowance?.privateBetaStatus === "service_unavailable") {
+    return "PRIVATE_BETA_ACCESS_UNAVAILABLE";
+  }
+  return "PRIVATE_BETA_NOT_APPROVED";
+}
+
 async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOverride = null) {
   const allowance = await getCreditAllowance(userOrId, accessToken);
   const normalizedScanType = normalizeScanType(scanType);
-  const scanCreditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
+  const scanCreditCost = allowance.currentPlan === PRIVATE_BETA_PLAN
+    ? getScanCreditCostForAllowance(allowance, normalizedScanType)
+    : normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
+
+  if (allowance.privateBetaBlocked) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: privateBetaBlockReason(allowance),
+      error: privateBetaBlockReason(allowance),
+      message: allowance.privateBetaMessage || "RoleSift is currently in private beta. This account has not been approved for tester access yet."
+    });
+  }
 
   if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
     return addLegacyAllowanceAliases({
@@ -313,7 +506,7 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
     });
   }
 
-  if (!isScanTypeAllowedForPlan(allowance.currentPlan, normalizedScanType)) {
+  if (!allowanceAllowsScanType(allowance, normalizedScanType)) {
     return addLegacyAllowanceAliases({
       ...allowance,
       allowed: false,
@@ -352,7 +545,8 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
     });
   }
 
-  if (allowance.creditsRemaining < scanCreditCost) {
+  const availableCreditsForScan = creditsRemainingForScan(allowance, normalizedScanType);
+  if (availableCreditsForScan !== null && availableCreditsForScan < scanCreditCost) {
     return addLegacyAllowanceAliases({
       ...allowance,
       allowed: false,
@@ -362,6 +556,8 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       error: "SCAN_LIMIT_REACHED",
       message: allowance.currentPlan === BETA_PRO_PLAN
         ? "You do not have enough credits for this scan."
+        : allowance.currentPlan === PRIVATE_BETA_PLAN
+          ? "You've used your beta scan allowance. Please submit feedback or contact Seb for more access."
         : allowance.betaExpired
           ? "Your Beta Pro Trial has ended. You do not have enough free credits for this scan."
           : "You do not have enough credits for this scan."
@@ -379,6 +575,9 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
 async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
+  if (String(source || "").includes("private-beta")) {
+    return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
+  }
   const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source)
     .catch((error) => {
       if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
@@ -432,6 +631,40 @@ async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalize
     method: "POST",
     prefer: "return=representation",
     body: payload
+  });
+  return rows[0] || null;
+}
+
+async function recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType) {
+  const betaAccess = await consumePrivateBetaScanCredit(userId, normalizedScanType);
+  try {
+    const rows = await supabaseRest(accessToken, "usage_events", {
+      method: "POST",
+      prefer: "return=representation",
+      body: [{
+        user_id: userId,
+        event_type: `scan_completed_${normalizedScanType}`,
+        scan_id: scanId || null
+      }, {
+        user_id: userId,
+        event_type: "beta_scan_completed",
+        scan_id: scanId || null
+      }]
+    });
+    return rows[0] || { beta_access_recorded: true, betaAccess };
+  } catch {
+    return { beta_access_recorded: true, usage_event_recorded: false, betaAccess };
+  }
+}
+
+async function consumePrivateBetaScanCredit(userId, normalizedScanType) {
+  const rows = await supabaseServiceRest("rpc/consume_beta_access_scan", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      target_user_id: userId,
+      target_scan_type: normalizedScanType
+    }
   });
   return rows[0] || null;
 }
@@ -714,6 +947,84 @@ function normalizeBetaTrial(row) {
   };
 }
 
+function normalizeBetaAccess(row) {
+  if (!row || typeof row !== "object") {
+    return {
+      exists: false,
+      active: false,
+      expired: false,
+      approved: false,
+      status: "not_approved",
+      plan: PRIVATE_BETA_PLAN,
+      email: "",
+      quickScanCredits: 0,
+      deepScanCredits: 0,
+      maxLevel: 1,
+      expiresAt: null,
+      daysRemaining: null
+    };
+  }
+
+  if (row.lookup_failed) {
+    return {
+      exists: false,
+      active: false,
+      expired: false,
+      approved: false,
+      status: row.status || "unavailable",
+      plan: PRIVATE_BETA_PLAN,
+      email: cleanEmail(row.email || ""),
+      quickScanCredits: 0,
+      deepScanCredits: 0,
+      maxLevel: 1,
+      expiresAt: null,
+      daysRemaining: null
+    };
+  }
+
+  const expiresAt = row.expires_at || null;
+  const expiresMs = expiresAt ? new Date(expiresAt).getTime() : NaN;
+  const expired = Number.isFinite(expiresMs) && expiresMs <= Date.now();
+  const approved = row.approved === true;
+  const active = approved && !expired;
+  return {
+    exists: true,
+    active,
+    expired,
+    approved,
+    status: active ? "active" : expired ? "expired" : "not_approved",
+    plan: cleanBetaAccessPlan(row.plan),
+    email: cleanEmail(row.email || ""),
+    quickScanCredits: Math.max(0, Math.floor(Number(row.quick_scan_credits || 0))),
+    deepScanCredits: Math.max(0, Math.floor(Number(row.deep_scan_credits || 0))),
+    maxLevel: clampBetaMaxLevel(row.max_level),
+    expiresAt,
+    daysRemaining: active && expiresAt ? daysRemainingUntil(expiresAt) : null
+  };
+}
+
+function cleanBetaAccessPlan(plan) {
+  const cleanPlan = String(plan || PRIVATE_BETA_PLAN).trim().toLowerCase();
+  return cleanPlan === BETA_PRO_PLAN ? BETA_PRO_PLAN : PRIVATE_BETA_PLAN;
+}
+
+function clampBetaMaxLevel(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return 1;
+  return Math.max(1, Math.min(3, Math.floor(numeric)));
+}
+
+function privateBetaStatusMessage(betaAccess) {
+  if (betaAccess.active) return "";
+  if (betaAccess.status === "expired") {
+    return "Your beta access has expired. Join the waitlist or contact Seb if you were expecting continued access.";
+  }
+  if (betaAccess.status === "table_missing" || betaAccess.status === "service_unavailable" || betaAccess.status === "unavailable") {
+    return "Private beta access could not be verified. Please try again later or contact Seb.";
+  }
+  return "RoleSift is currently in private beta. This account has not been approved for tester access yet.";
+}
+
 function daysRemainingUntil(value) {
   const expiresMs = new Date(value || "").getTime();
   if (!Number.isFinite(expiresMs)) return 0;
@@ -723,6 +1034,7 @@ function daysRemainingUntil(value) {
 function planDisplayName(plan) {
   return {
     free: "Free",
+    beta: "Private Beta",
     starter: "Starter",
     beta_pro: "Beta Pro Trial",
     pro: "Pro",
@@ -734,6 +1046,15 @@ function getUserId(userOrId) {
   if (typeof userOrId === "string") return userOrId;
   if (userOrId?.id) return userOrId.id;
   return "";
+}
+
+function getUserEmail(userOrId) {
+  if (!userOrId || typeof userOrId === "string") return "";
+  return cleanEmail(userOrId.email || userOrId.user_metadata?.email || "");
+}
+
+function cleanEmail(value) {
+  return String(value || "").trim().toLowerCase().slice(0, 254);
 }
 
 function isEmailConfirmed(userOrId) {
@@ -823,9 +1144,12 @@ function encodeValue(value) {
 
 module.exports = {
   BETA_PRO_PLAN,
+  PRIVATE_BETA_PLAN,
   BETA_PRO_TRIAL_DAYS,
   BETA_PRO_WEEKLY_CREDITS,
   BETA_PRO_APPLICATION_STRATEGY_CAP,
+  PRIVATE_BETA_QUICK_SCAN_COST,
+  PRIVATE_BETA_DEEP_SCAN_COST,
   PLAN_LIMITS,
   PLAN_SCAN_RULES,
   SCAN_CREDIT_COSTS,

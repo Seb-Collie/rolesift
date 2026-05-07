@@ -12,7 +12,15 @@
 
     const loginPath = document.body.dataset.loginPath || "login.html";
     const user = await window.RoleSiftAuth.requireAuth(loginPath);
-    if (user) document.body.classList.add("auth-ready");
+    if (!user) return;
+
+    const betaState = await privateBetaState();
+    if (betaState?.blocked && !isPrivateBetaPage()) {
+      window.location.href = `private-beta.html?reason=${encodeURIComponent(betaState.reason || "not_approved")}`;
+      return;
+    }
+
+    document.body.classList.add("auth-ready");
   });
 
   function hasDeveloperSession() {
@@ -22,5 +30,33 @@
     } catch {
       return false;
     }
+  }
+
+  async function privateBetaState() {
+    try {
+      const token = await window.RoleSiftAuth.getAccessToken();
+      if (!token) return { blocked: false };
+      const response = await fetch("/api/account-status", {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const account = await response.json().catch(() => null);
+      if (!account?.ok) return { blocked: false };
+      if (account.private_beta_blocked) {
+        return {
+          blocked: true,
+          reason: account.private_beta_status || "not_approved"
+        };
+      }
+    } catch {
+      return { blocked: false };
+    }
+    return { blocked: false };
+  }
+
+  function isPrivateBetaPage() {
+    return /(?:^|\/)private-beta\.html$/i.test(window.location.pathname || "");
   }
 })();

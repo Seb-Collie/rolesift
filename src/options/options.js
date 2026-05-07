@@ -320,6 +320,8 @@ async function sendRuntimeMessage(message) {
 function formatPlanName(plan) {
   return {
     free: "Free",
+    beta: "Private Beta",
+    beta_pro: "Beta Pro Trial",
     starter: "Starter",
     pro: "Pro",
     sprint: "Sprint"

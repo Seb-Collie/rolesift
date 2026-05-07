@@ -41,7 +41,13 @@ async function handleCreateCheckoutSession(req, res) {
     const user = await getAuthenticatedUser(req);
     const payload = parseJsonBody(await readRequestBody(req));
     const plan = validatePlan(payload.plan);
-    const currentPlan = await getUserPlan(user.id, user.accessToken);
+    if (!isCheckoutEnabled()) {
+      const error = new Error("Paid plans are not live yet. RoleSift is currently in private beta.");
+      error.statusCode = 403;
+      error.code = "CHECKOUT_DISABLED_FOR_BETA";
+      throw error;
+    }
+    const currentPlan = await getUserPlan(user, user.accessToken);
     assertPlanCanCheckout(currentPlan, plan);
     const priceId = getPlanPriceId(plan);
     const stripe = getStripeClient();
@@ -83,6 +89,10 @@ async function handleCreateCheckoutSession(req, res) {
       requestedPlan: error.requestedPlan
     });
   }
+}
+
+function isCheckoutEnabled() {
+  return ["1", "true", "yes", "on"].includes(String(process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT || "").trim().toLowerCase());
 }
 
 function getStripeClient() {

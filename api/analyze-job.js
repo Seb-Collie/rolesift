@@ -100,6 +100,21 @@ async function handleAnalyzeJob(req, res) {
     const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
       const allowance = await timedStage(timing, "allowanceMs", () => getCreditAllowance(user, user.accessToken));
+      if (allowance.privateBetaBlocked) {
+        sendJson(res, scanBlockStatus({
+          ...allowance,
+          reason: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED"
+        }), withDebugTiming(req, timing, scanBlockPayload({
+          ...allowance,
+          allowed: false,
+          scanType: input.scanType,
+          scanCreditCost: 0,
+          reason: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
+          error: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
+          message: allowance.privateBetaMessage
+        }), { cacheHit: true, scanType: input.scanType }));
+        return;
+      }
       sendJson(res, 200, withDebugTiming(req, timing, {
         ok: true,
         cached: true,
@@ -118,7 +133,10 @@ async function handleAnalyzeJob(req, res) {
       sendJson(res, scanBlockStatus(allowance), withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType }));
       return;
     }
-    if (allowance.currentPlan === "beta_pro") {
+    const creditsToCharge = Number.isFinite(Number(allowance.scanCreditCost))
+      ? Math.max(0, Number(allowance.scanCreditCost))
+      : Math.max(0, Number(upgradeContext.creditsCharged || 0));
+    if (allowance.currentPlan === "beta_pro" || allowance.currentPlan === "beta") {
       betaScanStarted = true;
       recordBetaUsageEvent(user.id, "beta_scan_started").catch(() => {});
       recordBetaUsageEvent(user.id, "beta_scan_depth_selected").catch(() => {});
@@ -141,16 +159,16 @@ async function handleAnalyzeJob(req, res) {
       user.accessToken,
       null,
       input.scanType,
-      upgradeContext.creditsCharged,
+      creditsToCharge,
       creditLedgerSource(allowance, upgradeContext)
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
-      storeScanResult(user.accessToken, user.id, result, cacheKey, upgradeContext.creditsCharged).catch(() => null)
+      storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
     );
     sendJson(res, 200, withDebugTiming(req, timing, {
       ok: true,
       cached: false,
-      credits_charged: upgradeContext.creditsCharged,
+      credits_charged: creditsToCharge,
       upgrade: upgradeResponse(upgradeContext),
       cache_stored: Boolean(storedScan),
       scan_result_id: storedScan?.id || null,
@@ -175,7 +193,7 @@ async function handleAnalyzeJob(req, res) {
 }
 
 async function recordBetaBlockEvent(userId, allowance) {
-  if (allowance?.currentPlan !== "beta_pro") return;
+  if (allowance?.currentPlan !== "beta_pro" && allowance?.currentPlan !== "beta") return;
   if (allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED") {
     await recordBetaUsageEvent(userId, "beta_application_strategy_cap_reached");
     return;
@@ -187,6 +205,7 @@ async function recordBetaBlockEvent(userId, allowance) {
 
 function scanBlockStatus(allowance) {
   if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
+  if (String(allowance.reason || "").startsWith("PRIVATE_BETA_")) return 403;
   if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
   if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
   if (
@@ -212,6 +231,12 @@ function scanBlockPayload(allowance) {
     scanCreditCost: allowance.scanCreditCost,
     scanType: allowance.scanType,
     allowedScanTypes: allowance.allowedScanTypes,
+    privateBetaApproved: allowance.privateBetaApproved,
+    privateBetaBlocked: allowance.privateBetaBlocked,
+    privateBetaStatus: allowance.privateBetaStatus,
+    privateBetaMessage: allowance.privateBetaMessage,
+    privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansRemaining,
@@ -240,6 +265,11 @@ function usageAfterSuccessfulScan(allowance) {
     scanType: allowance.scanType,
     emailConfirmed: allowance.emailConfirmed,
     allowedScanTypes: allowance.allowedScanTypes,
+    privateBetaApproved: allowance.privateBetaApproved,
+    privateBetaBlocked: allowance.privateBetaBlocked,
+    privateBetaStatus: allowance.privateBetaStatus,
+    privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.scanType === "deep" ? allowance.deepScansUsed + 1 : allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansAllowed === null
@@ -271,6 +301,11 @@ function usageSnapshot(allowance, scanType = "full") {
     scanType: normalizedScanType,
     emailConfirmed: allowance.emailConfirmed,
     allowedScanTypes: allowance.allowedScanTypes,
+    privateBetaApproved: allowance.privateBetaApproved,
+    privateBetaBlocked: allowance.privateBetaBlocked,
+    privateBetaStatus: allowance.privateBetaStatus,
+    privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
+    privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansRemaining,
@@ -288,6 +323,7 @@ function usageSnapshot(allowance, scanType = "full") {
 
 function creditLedgerSource(allowance, upgradeContext) {
   const parts = ["analyze-job"];
+  if (allowance?.currentPlan === "beta") parts.push("private-beta");
   if (allowance?.currentPlan === "beta_pro") parts.push("beta");
   if (upgradeContext?.applied) parts.push("upgrade");
   return parts.join("-");

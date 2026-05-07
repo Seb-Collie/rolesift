@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleSift private beta access status.">
+    <title>RoleSift Private Beta</title>
+    <link rel="stylesheet" href="site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="login.html">
+    <header class="top-nav">
+      <a class="brand" href="index.html" aria-label="RoleSift home">
+        <span class="brand-mark">R</span>
+        <span>
+          <strong>RoleSift</strong>
+          <small>Private beta</small>
+        </span>
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation"></nav>
+    </header>
+
+    <main class="dashboard-shell">
+      <section class="auth-wall" id="privateBetaMessage">
+        <span class="eyebrow">Private beta</span>
+        <h1>RoleSift is currently in private beta.</h1>
+        <p>This account has not been approved for tester access yet. Join the waitlist or use the email you were approved with.</p>
+        <div class="hero-actions">
+          <a class="button primary dark" href="contact-support.html">Join the waitlist</a>
+          <a class="button secondary light" href="login.html">Use a different email</a>
+        </div>
+      </section>
+    </main>
+
+    <script src="supabase-client.js"></script>
+    <script src="page-guard.js"></script>
+    <script src="app.js"></script>
+    <script>
+      (function () {
+        const params = new URLSearchParams(window.location.search);
+        const reason = params.get("reason");
+        const target = document.getElementById("privateBetaMessage");
+        if (!target || reason !== "expired") return;
+        target.querySelector("h1").textContent = "Your beta access has expired.";
+        target.querySelector("p").textContent = "Join the waitlist or contact Seb if you were expecting continued access.";
+      })();
+    </script>
+  </body>
+</html>

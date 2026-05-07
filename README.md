@@ -1053,6 +1053,49 @@ Private tester QA states:
 - Paid plan: Starter/Pro/Sprint plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
 - Cached scan: scanning the same job with the same scan type should show the cached/no-charge notice in the overlay when the backend returns `cached: true`.
 
+## Private Beta Access
+
+RoleSift private beta access is controlled by `public.beta_access`, not by hidden frontend buttons or user-selectable free plans. A tester must create and confirm a Supabase Auth account with the approved email, then an admin can whitelist that email in Supabase.
+
+Approve one tester in the Supabase SQL editor:
+
+```sql
+insert into public.beta_access (email, approved, plan, quick_scan_credits, deep_scan_credits, max_level, expires_at, notes)
+values (lower('student@example.com'), true, 'beta', 30, 0, 1, now() + interval '30 days', 'Private beta tester')
+on conflict (email)
+do update set
+  approved = true,
+  plan = 'beta',
+  quick_scan_credits = excluded.quick_scan_credits,
+  deep_scan_credits = excluded.deep_scan_credits,
+  max_level = excluded.max_level,
+  expires_at = excluded.expires_at,
+  notes = excluded.notes,
+  updated_at = now();
+```
+
+Approve all confirmed users at once:
+
+```sql
+insert into public.beta_access (email, approved, plan, quick_scan_credits, deep_scan_credits, max_level, expires_at, notes)
+select lower(email), true, 'beta', 30, 0, 1, now() + interval '30 days', 'Bulk private beta cohort'
+from auth.users
+where email_confirmed_at is not null
+  and email is not null
+on conflict (email)
+do update set
+  approved = true,
+  plan = 'beta',
+  quick_scan_credits = excluded.quick_scan_credits,
+  deep_scan_credits = excluded.deep_scan_credits,
+  max_level = excluded.max_level,
+  expires_at = excluded.expires_at,
+  notes = excluded.notes,
+  updated_at = now();
+```
+
+During private beta, paid checkout is disabled unless `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true` is deliberately set server-side. Do not use Stripe to grant beta access.
+
 ## Chrome Web Store Draft Checklist
 
 Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prepare a draft listing first:
