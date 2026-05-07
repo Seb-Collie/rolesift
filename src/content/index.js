@@ -2036,21 +2036,26 @@
     return true;
 
     function onPillDragMove(moveEvent) {
-      moveEvent.preventDefault();
-      const deltaX = moveEvent.clientX - drag.startX;
-      const deltaY = moveEvent.clientY - drag.startY;
-      if (Math.hypot(deltaX, deltaY) > 4) drag.moved = true;
-      const nextLeft = drag.originLeft + deltaX;
-      const nextTop = drag.originTop + deltaY;
-      state.pillPosition = {
-        left: clampOverlayPosition(nextLeft, 8, drag.hostRect.width - drag.pillWidth - 8),
-        top: clampOverlayPosition(nextTop, 8, drag.hostRect.height - drag.pillHeight - 8)
-      };
-      applyPillPosition(pill);
+      try {
+        moveEvent.preventDefault();
+        const deltaX = moveEvent.clientX - drag.startX;
+        const deltaY = moveEvent.clientY - drag.startY;
+        if (Math.hypot(deltaX, deltaY) > 4) drag.moved = true;
+        const nextLeft = drag.originLeft + deltaX;
+        const nextTop = drag.originTop + deltaY;
+        state.pillPosition = {
+          left: clampOverlayPosition(nextLeft, 8, drag.hostRect.width - drag.pillWidth - 8),
+          top: clampOverlayPosition(nextTop, 8, drag.hostRect.height - drag.pillHeight - 8)
+        };
+        applyPillPosition(pill);
+      } catch (error) {
+        stopPillDrag();
+        if (!isExtensionContextInvalidatedError(error)) throw error;
+      }
     }
 
     function stopPillDrag() {
-      pill.classList.remove("rc-pill-dragging");
+      safeRemoveClass(pill, "rc-pill-dragging");
       try {
         pill.releasePointerCapture?.(event.pointerId);
       } catch (error) {
@@ -2094,18 +2099,23 @@
     window.addEventListener("pointercancel", stopPanelDrag);
 
     function onPanelDragMove(moveEvent) {
-      moveEvent.preventDefault();
-      const nextLeft = drag.originLeft + moveEvent.clientX - drag.startX;
-      const nextTop = drag.originTop + moveEvent.clientY - drag.startY;
-      state.panelPosition = {
-        left: clampPanelPosition(nextLeft, 8, drag.hostRect.width - drag.panelWidth - 8),
-        top: clampPanelPosition(nextTop, 8, drag.hostRect.height - drag.panelHeight - 8)
-      };
-      applyPanelPosition(panel);
+      try {
+        moveEvent.preventDefault();
+        const nextLeft = drag.originLeft + moveEvent.clientX - drag.startX;
+        const nextTop = drag.originTop + moveEvent.clientY - drag.startY;
+        state.panelPosition = {
+          left: clampPanelPosition(nextLeft, 8, drag.hostRect.width - drag.panelWidth - 8),
+          top: clampPanelPosition(nextTop, 8, drag.hostRect.height - drag.panelHeight - 8)
+        };
+        applyPanelPosition(panel);
+      } catch (error) {
+        stopPanelDrag();
+        if (!isExtensionContextInvalidatedError(error)) throw error;
+      }
     }
 
     function stopPanelDrag() {
-      panel.classList.remove("rc-panel-dragging");
+      safeRemoveClass(panel, "rc-panel-dragging");
       window.removeEventListener("pointermove", onPanelDragMove);
       window.removeEventListener("pointerup", stopPanelDrag);
       window.removeEventListener("pointercancel", stopPanelDrag);
@@ -2162,6 +2172,18 @@
   function clampOverlayPosition(value, min, max) {
     const safeMax = Math.max(min, max);
     return Math.max(min, Math.min(safeMax, Math.round(value)));
+  }
+
+  function safeRemoveClass(node, className) {
+    try {
+      node?.classList?.remove(className);
+    } catch (error) {
+      if (!isExtensionContextInvalidatedError(error)) throw error;
+    }
+  }
+
+  function isExtensionContextInvalidatedError(error) {
+    return /extension context invalidated/i.test(String(error?.message || error || ""));
   }
 
   function hasChromeRuntime() {
