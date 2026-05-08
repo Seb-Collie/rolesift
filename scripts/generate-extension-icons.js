@@ -181,4 +181,4 @@ if (require.main === module) {
   console.log(`Generated extension icons in ${path.relative(rootDir, iconDir)}`);
 }
 
-module.exports = { generateExtensionIcons };
+module.exports = { generateExtensionIcons, makePng };

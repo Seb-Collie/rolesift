@@ -3758,11 +3758,20 @@
   function ensureFavicon() {
     if (typeof document === "undefined") return;
     if (document.querySelector("link[rel~='icon']")) return;
-    const favicon = document.createElement("link");
-    favicon.rel = "icon";
-    favicon.type = "image/svg+xml";
-    favicon.href = "/favicon.svg";
-    document.head.appendChild(favicon);
+    const links = [
+      { rel: "icon", href: "/site/favicon.ico" },
+      { rel: "icon", type: "image/png", sizes: "48x48", href: "/site/favicon-48x48.png" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: "/site/favicon-192x192.png" },
+      { rel: "apple-touch-icon", href: "/site/apple-touch-icon.png" },
+      { rel: "manifest", href: "/site/site.webmanifest" }
+    ];
+    links.forEach((attrs) => {
+      const link = document.createElement("link");
+      Object.entries(attrs).forEach(([key, value]) => {
+        link.setAttribute(key, value);
+      });
+      document.head.appendChild(link);
+    });
   }
 
   function readJson(key, fallback) {

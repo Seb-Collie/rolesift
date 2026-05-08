@@ -12,8 +12,7 @@ const legacyOutputPaths = [
 ];
 
 const copyEntries = [
-  "src",
-  "favicon.svg"
+  "src"
 ];
 
 generateExtensionIcons();
@@ -42,7 +41,7 @@ console.log("Load that folder with chrome://extensions -> Load unpacked for priv
 function copySiteAssets() {
   const siteOutputDir = path.join(outputDir, "site");
   fs.mkdirSync(siteOutputDir, { recursive: true });
-  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-mark.svg"]) {
+  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-mark.svg", "favicon.ico", "favicon-48x48.png", "favicon-192x192.png", "apple-touch-icon.png", "site.webmanifest"]) {
     copyFile(path.join(rootDir, "site", file), path.join(siteOutputDir, file));
   }
 }
