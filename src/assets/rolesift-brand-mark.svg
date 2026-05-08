@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 64" role="img" aria-label="RoleSift">
+  <defs>
+    <linearGradient id="rs-brand-back" x1="7" y1="19" x2="33" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1fb6ff"/>
+      <stop offset="1" stop-color="#2448d8"/>
+    </linearGradient>
+    <linearGradient id="rs-brand-mid" x1="20" y1="13" x2="45" y2="51" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#77b8ff"/>
+      <stop offset=".55" stop-color="#6f4dff"/>
+      <stop offset="1" stop-color="#7c3cff"/>
+    </linearGradient>
+    <linearGradient id="rs-brand-front" x1="32" y1="8" x2="58" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#24f0f5"/>
+      <stop offset=".52" stop-color="#32a9ff"/>
+      <stop offset="1" stop-color="#884dff"/>
+    </linearGradient>
+    <filter id="rs-brand-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="9" stdDeviation="5" flood-color="#020617" flood-opacity=".22"/>
+    </filter>
+  </defs>
+  <g filter="url(#rs-brand-shadow)">
+    <rect x="9" y="20" width="24" height="35" rx="6" fill="url(#rs-brand-back)" transform="rotate(-14 21 37.5)"/>
+    <rect x="20" y="15" width="25" height="37" rx="6" fill="url(#rs-brand-mid)" transform="rotate(-7 32.5 33.5)"/>
+    <rect x="32" y="9" width="26" height="39" rx="6" fill="url(#rs-brand-front)" transform="rotate(7 45 28.5)"/>
+    <path fill="#071126" d="M44.1 23.6c.95 3.85 1.7 4.6 5.55 5.55-3.85.95-4.6 1.7-5.55 5.55-.95-3.85-1.7-4.6-5.55-5.55 3.85-.95 4.6-1.7 5.55-5.55Z"/>
+  </g>
+</svg>

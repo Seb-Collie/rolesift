@@ -15,8 +15,8 @@
   <body class="features-page">
     <header class="top-nav">
       <a class="brand" href="index.html" aria-label="RoleSift home">
-        <span class="brand-mark">R</span>
-        <span><strong>RoleSift</strong></span>
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name" aria-hidden="true"><span class="brand-name-role">Role</span><span class="brand-name-sift">Sift</span></span>
       </a>
       <nav class="main-menu" aria-label="Primary navigation"></nav>
     </header>
@@ -145,7 +145,17 @@
         </ol>
       </section>
 
-      <section class="section feature-trust-section" data-animate>
+      <section class="section feature-final-cta" data-animate>
+        <span class="eyebrow">RoleSift for Chrome</span>
+        <h2>Scan the next job before it drains another hour.</h2>
+        <p>Start with a quick check, then go deeper only when the role deserves serious tailoring time.</p>
+        <div class="hero-actions">
+          <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          <a class="button secondary light" href="pricing.html">View pricing</a>
+        </div>
+      </section>
+
+      <section class="section feature-trust-section bottom-trust-section" data-animate>
         <div class="section-head compact-section-head">
           <span class="eyebrow">Trust and limits</span>
           <h2>Built for careful job-search decisions.</h2>
@@ -157,21 +167,11 @@
           <article><strong>User control</strong><p>Export or delete account data from Settings where supported.</p></article>
         </div>
       </section>
-
-      <section class="section feature-final-cta" data-animate>
-        <span class="eyebrow">RoleSift for Chrome</span>
-        <h2>Scan the next job before it drains another hour.</h2>
-        <p>Start with a quick check, then go deeper only when the role deserves serious tailoring time.</p>
-        <div class="hero-actions">
-          <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
-          <a class="button secondary light" href="pricing.html">View pricing</a>
-        </div>
-      </section>
     </main>
 
     <footer>
       <strong>RoleSift</strong>
-      <span>Privacy and legal</span>
+      <p class="footer-assurance">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible, and review export or deletion controls in Settings.</p>
       <a href="/site/privacy-policy.html">Privacy Policy</a>
       <a href="/site/terms.html">Terms</a>
       <a href="/site/cookie-policy.html">Cookie Policy</a>

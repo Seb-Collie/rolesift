@@ -70,7 +70,7 @@ body {
 }
 
 .brand-mark {
-  background: #091126 url("../assets/rolesift-mark.svg") center / 100% 100% no-repeat;
+  background: transparent url("../assets/rolesift-brand-mark.svg") center / contain no-repeat;
   color: transparent;
   font-size: 0;
   overflow: hidden;
