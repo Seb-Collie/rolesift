@@ -1,5 +1,6 @@
 const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
 const {
+  PLAN_CONFIG: SHARED_PLAN_CONFIG,
   normalizePlanKey,
   planDisplayName: sharedPlanDisplayName
 } = require("../src/lib/shared");
@@ -21,12 +22,12 @@ const PRIVATE_BETA_PROFILE_MATCH_SCAN_COST = 1;
 const PRIVATE_BETA_DEEP_SCAN_COST = 1;
 
 const PLAN_LIMITS = {
-  free: { creditsAllowed: 8, window: "lifetime" },
+  free: { creditsAllowed: SHARED_PLAN_CONFIG.free.lifetimeCredits, window: "lifetime" },
   beta: { creditsAllowed: 0, window: "private_beta" },
-  starter: { creditsAllowed: 20, window: "week" },
+  starter: { creditsAllowed: SHARED_PLAN_CONFIG.starter.weeklyCredits, window: "week" },
   beta_pro: { creditsAllowed: BETA_PRO_WEEKLY_CREDITS, window: "week" },
-  plus: { creditsAllowed: 50, window: "week" },
-  pro: { creditsAllowed: 100, window: "week" }
+  plus: { creditsAllowed: SHARED_PLAN_CONFIG.plus.weeklyCredits, window: "week" },
+  pro: { creditsAllowed: SHARED_PLAN_CONFIG.pro.weeklyCredits, window: "week" }
 };
 
 const PLAN_SCAN_RULES = {

@@ -4,39 +4,44 @@
     free: {
       key: "free",
       displayName: "Free",
-      paid: false
+      paid: false,
+      lifetimeCredits: 8
     },
     starter: {
       key: "starter",
       displayName: "Starter",
-      paid: true
+      paid: true,
+      weeklyCredits: 30
     },
     plus: {
       key: "plus",
       displayName: "Plus",
-      paid: true
+      paid: true,
+      weeklyCredits: 60
     },
     pro: {
       key: "pro",
       displayName: "Pro",
-      paid: true
+      paid: true,
+      weeklyCredits: 100
     },
     beta_pro: {
       key: "beta_pro",
       displayName: "Beta Pro Trial",
       paid: false,
-      trialDays: 7
+      trialDays: 7,
+      weeklyCredits: 50
     }
   };
   const LEGACY_PLAN_KEY_MAP = {
     sprint: "pro"
   };
   const PLAN_LIMITS = {
-    free: 8,
-    starter: 20,
-    beta_pro: 50,
-    plus: 50,
-    pro: 100
+    free: PLAN_CONFIG.free.lifetimeCredits,
+    starter: PLAN_CONFIG.starter.weeklyCredits,
+    beta_pro: PLAN_CONFIG.beta_pro.weeklyCredits,
+    plus: PLAN_CONFIG.plus.weeklyCredits,
+    pro: PLAN_CONFIG.pro.weeklyCredits
   };
 
   const PRODUCTION_APP_URL = "https://rolesift.com";

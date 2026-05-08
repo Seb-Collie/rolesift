@@ -743,6 +743,8 @@
     const sizeLabel = state.panelExpanded ? "Compact" : "Expand";
     const sizeActionLabel = state.panelExpanded ? "Collapse report" : "Expand report";
     const positionStyle = panelPositionStyle();
+    const planLabel = scanPlanLabel();
+    const creditLabel = scanCreditLabel();
     return `
       <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleSift review panel">
         <header class="rc-panel-head">
@@ -753,9 +755,9 @@
               <div class="rc-subtitle">${state.currentJob ? escapeHtml(shortJobLine(state.currentJob)) : "Graduate job-fit scanner"}</div>
             </div>
           </div>
-          <div class="rc-head-status" title="${escapeHtml(scanAllowanceLabel())}">
-            <span>${escapeHtml(scanPlanLabel())}</span>
-            <small>${escapeHtml(scanCreditLabel())}</small>
+          <div class="rc-head-status" aria-label="Current plan ${escapeHtml(planLabel)}, ${escapeHtml(creditLabel)}" title="${escapeHtml(scanAllowanceLabel())}">
+            <span>${escapeHtml(planLabel)}</span>
+            <small>${escapeHtml(creditLabel)}</small>
           </div>
           <div class="rc-head-actions">
             <button class="rc-size-btn" data-action="toggle-panel-size" aria-label="${sizeActionLabel}" title="${sizeActionLabel}">${sizeLabel}</button>
@@ -2811,14 +2813,14 @@
       .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
       .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
       .rc-brand > div { min-width: 0; }
-      .rc-shield { position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; color: transparent; font-size: 0; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
-      .rc-shield::before, .rc-shield::after, .rc-outline-shield::before, .rc-outline-shield::after { content: none; }
+      .rc-shield { --rc-logo-x: -4px; --rc-logo-y: -1px; position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; border-radius: 16px; background: #091126; color: transparent; font-size: 0; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
+      .rc-shield::before, .rc-outline-shield::before, .rc-spinner::before { content: ""; position: absolute; inset: 0; background: transparent url("${logoUrl}") center / 100% 100% no-repeat; transform: translate(var(--rc-logo-x, 0), var(--rc-logo-y, 0)); transform-origin: center; pointer-events: none; }
       .rc-title { font-size: 15px; font-weight: 950; color: #fff; }
       .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #cbd5e1; margin-top: 3px; }
-      .rc-head-status { min-width: 0; max-width: 160px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: rgba(255,255,255,.1); color: #e2e8f0; padding: 7px 10px; line-height: 1.15; cursor: default; }
+      .rc-head-status { min-width: 0; max-width: 154px; justify-self: end; align-self: center; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; border: 0; border-radius: 0; background: transparent; color: #e2e8f0; padding: 0 2px; line-height: 1.12; cursor: default; box-shadow: none; }
       .rc-head-status span, .rc-head-status small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .rc-head-status span { color: #fff; font-size: 11px; font-weight: 900; }
-      .rc-head-status small { margin-top: 1px; color: #cbd5e1; font-size: 10px; font-weight: 700; }
+      .rc-head-status span { color: #f8fbff; font-size: 11px; font-weight: 900; letter-spacing: .01em; }
+      .rc-head-status small { color: rgba(203,213,225,.76); font-size: 10px; font-weight: 750; }
       .rc-head-actions { display: flex; align-items: center; gap: 7px; flex: 0 0 auto; }
       .rc-size-btn { min-height: 30px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; background: rgba(255,255,255,.1); color: #fff; padding: 0 10px; font-size: 11px; font-weight: 900; cursor: pointer; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, color .16s ease, background-color .16s ease; }
       .rc-size-btn:hover { border-color: rgba(255,255,255,.6); background: rgba(255,255,255,.16); color: #fff; }
@@ -2828,9 +2830,9 @@
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; animation: rc-fade-up .22s ease both; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
-      .rc-outline-shield { position: relative; width: 54px; height: 54px; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: transparent; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 0; overflow: hidden; isolation: isolate; }
-      .rc-spinner { position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
-      .rc-spinner::before { content: ""; position: absolute; inset: 3px; border-radius: 18px; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(36,240,245,.92); border-right-color: rgba(124,92,255,.74); animation: rc-spinner-ring .85s linear infinite; }
+      .rc-outline-shield { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 54px; height: 54px; margin: 0 auto; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: transparent; background: #091126; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 0; overflow: hidden; isolation: isolate; }
+      .rc-spinner { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #091126; box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
+      .rc-spinner::after { content: ""; position: absolute; inset: 3px; border-radius: 18px; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(36,240,245,.92); border-right-color: rgba(124,92,255,.74); animation: rc-spinner-ring .85s linear infinite; pointer-events: none; }
       .rc-loading-state { min-height: 330px; }
       .rc-loading-steps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
       .rc-loading-steps span { border: 1px solid #dce6f1; border-radius: 999px; background: #fff; padding: 6px 8px; color: #526176; font-size: 11px; font-weight: 800; box-shadow: 0 8px 16px rgba(15,23,42,.04); animation: rc-soft-pop .42s ease both; }

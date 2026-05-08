@@ -808,8 +808,8 @@ Expected response shape:
 - Temporary plan source of truth is `public.profiles.plan`; frontend/extension plan values are ignored by the backend.
 - Server scan limits are:
   - `free`: 8 lifetime credits, equal to 4 free Quick scans.
-  - `starter`: 20 credits per week.
-  - `plus`: 50 credits per week.
+  - `starter`: 30 credits per week.
+  - `plus`: 60 credits per week.
   - `pro`: 100 credits per week.
 - Stripe Checkout accepts only plan keys `starter`, `plus`, and `pro`; raw Stripe price IDs are never accepted from the client.
 - Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
@@ -977,8 +977,8 @@ Authenticated backend scans do not trust those local counters. Backend scan allo
 Current backend scan plans are:
 
 - Free: email confirmation required, Quick only, 8 lifetime credits, equal to 4 free Quick scans.
-- Starter: Quick and Full + CV, 20 credits weekly.
-- Plus: Quick, Full + CV, Deep, 50 credits weekly, max 2 Deep scans weekly.
+- Starter: Quick and Full + CV, 30 credits weekly.
+- Plus: Quick, Full + CV, Deep, 60 credits weekly, max 2 Deep scans weekly.
 - Pro: Quick, Full + CV, Deep, 100 credits weekly.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:

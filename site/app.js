@@ -105,13 +105,13 @@
       name: "Starter",
       outcome: "Quick Checks",
       price: "£4.99/mo",
-      allowance: "20 credits weekly",
-      equivalent: "Up to 10 Quick Check / 4 Profile Match / no Application Strategy",
-      weeklyCredits: 20,
-      monthlyCredits: 87,
+      allowance: "30 credits weekly",
+      equivalent: "Up to 15 Quick Check / 6 Profile Match / no Application Strategy",
+      weeklyCredits: 30,
+      monthlyCredits: 130,
       decision: "Quickly filter obvious poor-fit jobs before tailoring starts.",
       bestFor: "Light weekly searches and first-pass triage.",
-      exampleUsage: "Example: up to 10 Quick Checks per week.",
+      exampleUsage: "Example: up to 15 Quick Checks per week.",
       unlocked: ["Quick Check", "Limited Profile Match"],
       locked: ["Full Application Strategy"],
       note: "Profile Match is available within credits. Application Strategy is locked.",
@@ -122,13 +122,13 @@
       name: "Plus",
       outcome: "Fit + Risk Analysis",
       price: "£8.99/mo",
-      allowance: "50 credits weekly",
-      equivalent: "Up to 25 Quick Check / 10 Profile Match / 2 Application Strategy weekly",
-      weeklyCredits: 50,
-      monthlyCredits: 217,
+      allowance: "60 credits weekly",
+      equivalent: "Up to 30 Quick Check / 12 Profile Match / 2 Application Strategy weekly",
+      weeklyCredits: 60,
+      monthlyCredits: 260,
       decision: "Decide whether you are genuinely competitive before investing more effort.",
       bestFor: "Active graduate applicants building a stronger shortlist.",
-      exampleUsage: "Example week: 15 Quick Checks + 4 Profile Match scans.",
+      exampleUsage: "Example week: 10 Quick Checks + 4 Profile Match scans + 2 Application Strategy scans.",
       unlocked: ["Quick Check", "Profile Match", "Limited Application Strategy"],
       locked: ["Higher weekly strategy volume"],
       note: "Includes deeper fit/risk analysis and a small Application Strategy allowance.",
@@ -510,7 +510,7 @@
     if (!nav) return;
     const routes = getNavRoutes();
     nav.innerHTML = `
-      <!-- rolesift-navbar-fix-v3 -->
+      <!-- rolesift-navbar-production-polish-v1 -->
       <div class="nav-desktop" aria-label="Primary navigation">
         <div class="nav-center">
           <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
@@ -643,6 +643,7 @@
     if (state.authenticated) {
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
+        <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_account_clicked">Account</a>
         <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
       `;
     }

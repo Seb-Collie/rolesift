@@ -204,8 +204,8 @@ function loadAnalyzeJobWithMockAuth() {
         allowed: true,
         currentPlan: "starter",
         creditsUsed: 0,
-        creditsAllowed: 20,
-        creditsRemaining: 20,
+        creditsAllowed: 30,
+        creditsRemaining: 30,
         creditWindow: "week",
         subscriptionStatus: "active",
         scanCreditCost: scanCost(scanType),
@@ -216,15 +216,15 @@ function loadAnalyzeJobWithMockAuth() {
         deepScansAllowed: 0,
         deepScansRemaining: 0,
         scansUsed: 0,
-        scansAllowed: 20,
-        scansRemaining: 20
+        scansAllowed: 30,
+        scansRemaining: 30
       }),
       checkScanRateLimit: () => ({ allowed: true }),
       getCreditAllowance: async () => ({
         currentPlan: "starter",
         creditsUsed: 0,
-        creditsAllowed: 20,
-        creditsRemaining: 20,
+        creditsAllowed: 30,
+        creditsRemaining: 30,
         scanCreditCost: 0,
         scanType: "quick",
         emailConfirmed: true,
@@ -233,8 +233,8 @@ function loadAnalyzeJobWithMockAuth() {
         deepScansAllowed: 0,
         deepScansRemaining: 0,
         scansUsed: 0,
-        scansAllowed: 20,
-        scansRemaining: 20,
+        scansAllowed: 30,
+        scansRemaining: 30,
         creditWindow: "week"
       }),
       getAuthenticatedUser: async () => ({

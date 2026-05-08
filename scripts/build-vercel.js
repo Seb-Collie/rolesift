@@ -51,7 +51,7 @@ function copyRecursive(source, destination) {
 }
 
 function verifyNavbarFixMarker() {
-  const marker = "rolesift-navbar-fix-v3";
+  const marker = "rolesift-navbar-production-polish-v1";
   const requiredFiles = [
     "site/index.html",
     "site/features.html",

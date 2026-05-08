@@ -55,8 +55,8 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 ## Credits And Scan Limits
 
 - [ ] Free user gets 8 lifetime credits and Quick Check only.
-- [ ] Starter gets 20 weekly credits and cannot run Application Strategy.
-- [ ] Plus gets 50 weekly credits and the configured Application Strategy cap.
+- [ ] Starter gets 30 weekly credits and cannot run Application Strategy.
+- [ ] Plus gets 60 weekly credits and the configured Application Strategy cap.
 - [ ] Pro gets 100 weekly credits and full scan depth access.
 - [ ] Beta Pro Trial gets the intended beta allowance and expiry behaviour.
 - [ ] Quick Check deducts 2 credits.

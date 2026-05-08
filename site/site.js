@@ -69,6 +69,7 @@ if (deepScanDemo) {
       const active = button.dataset.deepTab === tabName;
       button.classList.toggle("is-active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
+      button.setAttribute("aria-selected", active ? "true" : "false");
     });
     deepPanels.forEach((panel) => {
       const active = panel.dataset.deepPanel === tabName;

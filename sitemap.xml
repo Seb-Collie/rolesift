@@ -28,4 +28,16 @@
     <loc>https://rolesift.com/site/trust-security.html</loc>
     <priority>0.4</priority>
   </url>
+  <url>
+    <loc>https://rolesift.com/site/contact-support.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/cookie-policy.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/cancellation-refund.html</loc>
+    <priority>0.4</priority>
+  </url>
 </urlset>
