@@ -1,5 +1,3 @@
-const Stripe = require("stripe");
-
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
 const KNOWN_PLANS = new Set(["starter", "plus", "pro", "beta_pro"]);
@@ -8,6 +6,8 @@ const PLAN_PRICE_ENV = {
   plus: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
   pro: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
 };
+
+let StripeConstructor = null;
 
 async function handleStripeWebhook(req, res) {
   if (req.method !== "POST") {
@@ -148,7 +148,21 @@ function readRawBody(req) {
 }
 
 function getStripeClient() {
+  const Stripe = loadStripeSdk();
   return new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"));
+}
+
+function loadStripeSdk() {
+  if (StripeConstructor) return StripeConstructor;
+  try {
+    StripeConstructor = require("stripe");
+    return StripeConstructor;
+  } catch {
+    const error = new Error("Stripe billing is temporarily unavailable because the Stripe SDK could not be loaded.");
+    error.statusCode = 503;
+    error.code = "STRIPE_SDK_UNAVAILABLE";
+    throw error;
+  }
 }
 
 function getRequiredEnv(name) {

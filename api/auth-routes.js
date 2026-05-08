@@ -174,8 +174,7 @@ async function createUserProfileIfMissing(config, user, accessToken) {
       },
       body: JSON.stringify({
         user_id: user.id,
-        email: user.email || "",
-        plan: "free"
+        email: user.email || ""
       })
     });
     const createdData = await created.json().catch(() => ({}));

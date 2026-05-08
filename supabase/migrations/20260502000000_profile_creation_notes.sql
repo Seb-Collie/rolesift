@@ -13,8 +13,8 @@
 -- Optional one-time manual backfill for test users that were created before
 -- app-level profile creation was fixed:
 --
--- insert into public.profiles (user_id, email, plan)
--- values ('AUTH_USER_ID_HERE', 'USER_EMAIL_HERE', 'free')
+-- insert into public.profiles (user_id, email)
+-- values ('AUTH_USER_ID_HERE', 'USER_EMAIL_HERE')
 -- on conflict (user_id) do nothing;
 --
 -- Replace the placeholders manually from Supabase Authentication -> Users.

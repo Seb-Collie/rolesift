@@ -275,6 +275,9 @@
     if (!job && window.RoleSiftExtractors?.extractGoogleJob) {
       job = window.RoleSiftExtractors.extractGoogleJob();
     }
+    if (!job && window.RoleSiftExtractors?.extractGenericJobBoard) {
+      job = window.RoleSiftExtractors.extractGenericJobBoard();
+    }
     if (!job && options.preserveResultJob && state.result && state.currentJob) {
       state.overlayState = "score_ready";
       return state.currentJob;

@@ -230,26 +230,85 @@
     const rawText = cleanText(overrides.rawText || overrides.description || "");
     const description = cleanText(overrides.description || rawText);
     const combined = `${overrides.title || ""}\n${overrides.company || ""}\n${overrides.location || ""}\n${rawText}`;
+    const sourceUrl = overrides.sourceUrl || overrides.pageUrl || (typeof location !== "undefined" ? location.href : "");
+    const pageUrl = overrides.pageUrl || sourceUrl;
+    const title = cleanText(overrides.title || overrides.jobTitle) || "Unknown role";
+    const company = cleanText(overrides.company || overrides.companyName) || "Unknown company";
+    const locationText = cleanText(overrides.location) || "Unknown location";
+    const salaryRange = cleanText(overrides.salaryRange || overrides.salary) || extractSalary(combined);
+    const jobType = cleanText(overrides.jobType) || overrides.contractType || inferContractType(combined);
 
     return {
-      title: cleanText(overrides.title) || "Unknown role",
-      company: cleanText(overrides.company) || "Unknown company",
-      location: cleanText(overrides.location) || "Unknown location",
-      salaryRange: cleanText(overrides.salaryRange) || extractSalary(combined),
+      sourceSite: cleanText(overrides.sourceSite) || sourceSiteFromUrl(sourceUrl),
+      sourceLabel: cleanText(overrides.sourceLabel) || sourceLabelFromSite(overrides.sourceSite || sourceSiteFromUrl(sourceUrl)),
+      pageUrl,
+      jobTitle: title,
+      companyName: company,
+      salary: salaryRange,
+      deadline: cleanText(overrides.deadline) || "",
+      jobType,
+      descriptionText: description,
+      requirementsText: cleanText(overrides.requirementsText) || "",
+      applicationProcessText: cleanText(overrides.applicationProcessText) || "",
+      rawExtractedText: rawText,
+      extractionConfidence: normalizeExtractionConfidence(overrides.extractionConfidence),
+      extractionWarnings: normalizeExtractionWarnings(overrides.extractionWarnings),
+      title,
+      company,
+      location: locationText,
+      salaryRange,
       contractType: overrides.contractType || inferContractType(combined),
       remoteSignal: overrides.remoteSignal || inferRemoteSignal(combined),
       description,
       benefits: overrides.benefits || inferBenefits(combined),
       requiredSkills: overrides.requiredSkills || extractSkills(combined),
       yearsExperience: overrides.yearsExperience || inferYearsExperience(combined),
-      applicationUrl: overrides.applicationUrl || location.href,
+      applicationUrl: overrides.applicationUrl || pageUrl,
       postingAge: cleanText(overrides.postingAge) || "",
       recruiterSignals: overrides.recruiterSignals || [],
-      sourceUrl: overrides.sourceUrl || location.href,
+      sourceUrl,
       rawText,
       extractedAt: Date.now(),
       extractorId: overrides.extractorId || "unknown"
     };
+  }
+
+  function sourceSiteFromUrl(value) {
+    try {
+      const host = new URL(value || "").hostname.replace(/^www\./i, "").toLowerCase();
+      if (host.includes("linkedin.com")) return "linkedin";
+      if (host.includes("google.")) return "google_jobs";
+      if (host.includes("brightnetwork.co.uk")) return "brightnetwork";
+      if (host.includes("targetjobs.co.uk")) return "targetjobs";
+      if (host.includes("prospects.ac.uk")) return "prospects";
+      if (host.includes("milkround.com")) return "milkround";
+      return host || "unknown";
+    } catch {
+      return "unknown";
+    }
+  }
+
+  function sourceLabelFromSite(value) {
+    const site = String(value || "").toLowerCase();
+    return {
+      linkedin: "LinkedIn",
+      google_jobs: "Google Jobs",
+      brightnetwork: "Bright Network",
+      targetjobs: "targetjobs",
+      prospects: "Prospects",
+      milkround: "Milkround"
+    }[site] || "Job listing";
+  }
+
+  function normalizeExtractionConfidence(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return null;
+    return Math.max(0, Math.min(1, numeric));
+  }
+
+  function normalizeExtractionWarnings(value) {
+    if (!Array.isArray(value)) return [];
+    return unique(value.map(cleanText)).slice(0, 8);
   }
 
   function inferBenefits(text) {

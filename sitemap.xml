@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://rolesift.com/</loc>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/features.html</loc>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/pricing.html</loc>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/download-extension.html</loc>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/privacy-policy.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/terms.html</loc>
+    <priority>0.4</priority>
+  </url>
+  <url>
+    <loc>https://rolesift.com/site/trust-security.html</loc>
+    <priority>0.4</priority>
+  </url>
+</urlset>

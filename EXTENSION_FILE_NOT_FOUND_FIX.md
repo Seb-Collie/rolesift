@@ -20,7 +20,7 @@ Load this folder in `chrome://extensions`:
 dist/rolesift-private-test
 ```
 
-Do not load an old `dist/rolecheck-private-test` folder or any renamed/deleted generated folder.
+Do not load any old pre-rename generated folder or any renamed/deleted generated folder.
 
 ## Correct Build Commands
 

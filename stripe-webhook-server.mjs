@@ -1,5 +1,4 @@
 import express from "express";
-import Stripe from "stripe";
 import dotenv from "dotenv";
 
 dotenv.config({ path: ".env.local" });
@@ -8,7 +7,9 @@ const app = express();
 const PORT = Number(process.env.STRIPE_WEBHOOK_PORT || 4242);
 const HOST = process.env.STRIPE_WEBHOOK_HOST || "127.0.0.1";
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
-const KNOWN_PLANS = new Set(["starter", "pro", "sprint"]);
+const KNOWN_PLANS = new Set(["starter", "plus", "pro", "beta_pro"]);
+let stripeClient = null;
+let stripeConstructorPromise = null;
 
 logStartupEnvStatus();
 
@@ -20,7 +21,8 @@ app.post(
     let event;
 
     try {
-      event = getStripeClient().webhooks.constructEvent(
+      const stripe = await getStripeClient();
+      event = stripe.webhooks.constructEvent(
         req.body,
         signature,
         process.env.STRIPE_WEBHOOK_SECRET
@@ -69,7 +71,8 @@ async function handleCheckoutSessionCompleted(session) {
     return;
   }
 
-  const subscription = await getStripeClient().subscriptions.retrieve(session.subscription);
+  const stripe = await getStripeClient();
+  const subscription = await stripe.subscriptions.retrieve(session.subscription);
   await upsertSubscriptionForUser(userId, plan, subscription);
 }
 
@@ -141,8 +144,26 @@ async function supabaseServiceFetch(path, options = {}) {
   return data;
 }
 
-function getStripeClient() {
-  return new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"));
+async function getStripeClient() {
+  if (stripeClient) return stripeClient;
+  const Stripe = await loadStripeSdk();
+  stripeClient = new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"));
+  return stripeClient;
+}
+
+async function loadStripeSdk() {
+  if (!stripeConstructorPromise) {
+    stripeConstructorPromise = import("stripe")
+      .then((module) => module.default || module)
+      .catch((error) => {
+        stripeConstructorPromise = null;
+        const wrapped = new Error("Stripe billing is temporarily unavailable because the Stripe SDK could not be loaded.");
+        wrapped.statusCode = 503;
+        wrapped.cause = error;
+        throw wrapped;
+      });
+  }
+  return stripeConstructorPromise;
 }
 
 function getRequiredEnv(name) {
@@ -157,6 +178,7 @@ function getRequiredEnv(name) {
 
 function normalizePlan(value) {
   const plan = String(value || "").trim().toLowerCase();
+  if (plan === "sprint") return "pro";
   return KNOWN_PLANS.has(plan) ? plan : "";
 }
 

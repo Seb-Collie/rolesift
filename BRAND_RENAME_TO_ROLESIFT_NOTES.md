@@ -15,7 +15,7 @@ Do not use similarly spelled alternatives.
 
 - The production extension/backend origin is now `https://rolesift.com`. Legacy preview-origin compatibility is handled in code without exposing the old brand in user-facing manifests.
 - The first Supabase migration keeps the same timestamp/version but now uses the RoleSift filename suffix: `supabase/migrations/20260501000000_create_rolesift_user_data.sql`.
-- Historical scan result compatibility still reads the legacy `roleCheckMeta` result key through dynamic fallback code, while new results write `roleSiftMeta`.
+- Historical scan result compatibility still reads the legacy pre-rename result metadata key through dynamic fallback code, while new results write `roleSiftMeta`.
 - Legacy browser/extension storage keys are read and migrated to new `rolesift_*` keys where practical, so existing testers are not forced through a hard reset.
 - Old generated build artifacts with the previous brand are removed by the private-extension build script. Re-run the extension package command to generate `dist/rolesift-private-test*`.
 

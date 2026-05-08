@@ -14,8 +14,11 @@
     { "src": "src/**", "use": "@vercel/static" },
     { "src": "favicon.ico", "use": "@vercel/static" },
     { "src": "favicon-48x48.png", "use": "@vercel/static" },
+    { "src": "favicon-96x96.png", "use": "@vercel/static" },
     { "src": "favicon-192x192.png", "use": "@vercel/static" },
     { "src": "apple-touch-icon.png", "use": "@vercel/static" },
+    { "src": "robots.txt", "use": "@vercel/static" },
+    { "src": "sitemap.xml", "use": "@vercel/static" },
     { "src": "googlefa94edf2a95c40a0.html", "use": "@vercel/static" },
     { "src": "index.html", "use": "@vercel/static" },
     { "src": "manifest.json", "use": "@vercel/static" }
@@ -29,8 +32,11 @@
     { "src": "/src/(.*)", "dest": "/src/$1" },
     { "src": "/favicon.ico", "dest": "/favicon.ico" },
     { "src": "/favicon-48x48.png", "dest": "/favicon-48x48.png" },
+    { "src": "/favicon-96x96.png", "dest": "/favicon-96x96.png" },
     { "src": "/favicon-192x192.png", "dest": "/favicon-192x192.png" },
     { "src": "/apple-touch-icon.png", "dest": "/apple-touch-icon.png" },
+    { "src": "/robots.txt", "dest": "/robots.txt" },
+    { "src": "/sitemap.xml", "dest": "/sitemap.xml" },
     { "src": "/googlefa94edf2a95c40a0.html", "dest": "/googlefa94edf2a95c40a0.html" },
     { "src": "/manifest.json", "dest": "/manifest.json" },
     { "src": "/index.html", "dest": "/index.html" }

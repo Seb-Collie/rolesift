@@ -51,6 +51,7 @@ async function sendSelectionToTab(tabId, message) {
         "src/lib/shared.js",
         "src/content/extractors/linkedinJobs.js",
         "src/content/extractors/googleJobs.js",
+        "src/content/extractors/genericJobBoards.js",
         "src/content/extractors/genericSelection.js",
         "src/content/index.js"
       ]

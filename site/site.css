@@ -146,24 +146,24 @@ body {
 
 .top-nav {
   position: sticky;
-  top: 12px;
-  z-index: 30;
+  top: 10px;
+  z-index: 100;
   width: min(calc(100% - 32px), 1220px);
-  min-height: 76px;
+  min-height: 68px;
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) auto minmax(190px, 1fr);
+  grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
   align-items: center;
-  gap: 16px;
-  margin: 14px auto 0;
-  padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, .68);
-  border-radius: 24px;
+  gap: 12px;
+  margin: 10px auto 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, .72);
+  border-radius: 20px;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, .78), rgba(248, 250, 252, .66)),
     radial-gradient(circle at 5% 0, rgba(36, 217, 240, .16), transparent 30%),
     radial-gradient(circle at 92% 0, rgba(124, 92, 255, .14), transparent 30%);
   backdrop-filter: blur(20px);
-  box-shadow: 0 18px 50px rgba(15, 23, 42, .08);
+  box-shadow: 0 14px 38px rgba(15, 23, 42, .075);
 }
 
 .brand {
@@ -173,27 +173,61 @@ body {
   align-items: center;
   justify-content: center;
   justify-self: start;
-  gap: 0;
-  width: 56px;
-  height: 56px;
+  gap: 10px;
+  width: auto;
+  height: 50px;
   border-radius: 18px;
   min-width: 0;
-  background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%);
-  box-shadow: 0 16px 32px rgba(15, 23, 42, .15);
+  padding: 4px 12px 4px 5px;
+  color: #081226;
+  background: rgba(255, 255, 255, .42);
+  box-shadow: inset 0 0 0 1px rgba(52, 101, 232, .08);
+  transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
 .brand-icon {
   display: block;
-  width: 50px;
-  height: 50px;
-  border-radius: 16px;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
   object-fit: cover;
   flex: 0 0 auto;
+  background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, .13);
   transition: transform .18s ease, filter .18s ease;
 }
 
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  letter-spacing: 0;
+  font-size: 22px;
+  font-weight: 850;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.brand-wordmark-role {
+  color: #081226;
+}
+
+.brand-wordmark-sift {
+  background: linear-gradient(135deg, #19c7f0 0, #2774ff 48%, #7c5cff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand:hover {
+  background: rgba(255, 255, 255, .68);
+  box-shadow:
+    inset 0 0 0 1px rgba(52, 101, 232, .13),
+    0 10px 24px rgba(15, 23, 42, .06);
+  transform: translateY(-1px);
+}
+
 .brand:hover .brand-icon {
-  transform: translateY(-1px) scale(1.02);
+  transform: scale(1.02);
   filter: saturate(1.06);
 }
 
@@ -258,9 +292,9 @@ body {
   min-width: 0;
   width: 100%;
   display: grid;
-  grid-template-columns: minmax(190px, 1fr) auto minmax(190px, 1fr);
+  grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .nav-desktop {
@@ -284,7 +318,7 @@ body {
   grid-column: 3;
   flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 
 .top-nav nav::-webkit-scrollbar {
@@ -296,15 +330,15 @@ body {
 .nav-trigger,
 .nav-cta {
   flex: 0 0 auto;
-  min-height: 40px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 14px;
-  padding: 0 12px;
+  padding: 0 11px;
   color: #25324a;
-  font-size: 13px;
-  font-weight: 800;
+  font-size: 13.5px;
+  font-weight: 700;
   font-family: inherit;
   line-height: 1;
   white-space: nowrap;
@@ -321,7 +355,7 @@ body {
   position: absolute;
   left: 12px;
   right: 12px;
-  bottom: 5px;
+  bottom: 2px;
   height: 2px;
   border-radius: 999px;
   background: linear-gradient(90deg, #24d9f0, #7c5cff);
@@ -355,22 +389,23 @@ body {
   border: 1px solid rgba(52, 101, 232, .24);
   background: rgba(255, 255, 255, .5);
   color: #152a66;
-  padding-inline: 15px;
+  min-height: 38px;
+  padding-inline: 14px;
 }
 
 .nav-cta {
-  min-height: 42px;
+  min-height: 40px;
   border-radius: 999px;
-  padding-inline: 17px;
+  padding-inline: 16px;
   border: 1px solid rgba(7, 17, 38, .88);
   background: linear-gradient(135deg, #071126 0, #183ead 62%, #7c5cff 100%);
   color: #fff;
-  box-shadow: 0 14px 28px rgba(49, 92, 255, .2);
+  box-shadow: 0 10px 22px rgba(49, 92, 255, .18);
 }
 
 .nav-cta:hover {
   transform: translateY(-1px);
-  box-shadow: 0 18px 34px rgba(49, 92, 255, .26);
+  box-shadow: 0 14px 28px rgba(49, 92, 255, .24);
 }
 
 .nav-link.active,
@@ -383,12 +418,12 @@ body {
 
 .mobile-menu-toggle {
   display: none;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   place-items: center;
   gap: 4px;
   border: 1px solid rgba(52, 101, 232, .16);
-  border-radius: 15px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, .68);
   color: #172033;
   cursor: pointer;
@@ -417,7 +452,7 @@ body {
 
 .mobile-nav-panel {
   position: absolute;
-  top: calc(100% + 10px);
+  top: calc(100% + 8px);
   left: 0;
   right: 0;
   display: grid;
@@ -591,6 +626,10 @@ main {
   max-width: 1160px;
   margin: 0 auto;
   padding: 28px 18px 56px;
+}
+
+section[id] {
+  scroll-margin-top: 96px;
 }
 
 .hero-copy > * {
@@ -2980,7 +3019,7 @@ footer a:hover {
 
 .landing-main {
   max-width: 1220px;
-  padding-top: 20px;
+  padding-top: 10px;
 }
 
 .landing-hero {
@@ -4802,22 +4841,27 @@ body.features-page .section.feature-final-cta {
 @media (max-width: 860px) {
   .top-nav {
     width: min(calc(100% - 24px), 720px);
-    min-height: 68px;
+    min-height: 60px;
     grid-template-columns: auto 1fr;
-    padding: 8px 10px;
-    border-radius: 22px;
+    padding: 6px 8px;
+    border-radius: 18px;
   }
 
   .brand {
-    width: 52px;
-    height: 52px;
-    border-radius: 17px;
+    height: 48px;
+    gap: 8px;
+    padding: 4px 10px 4px 5px;
+    border-radius: 15px;
   }
 
   .brand-icon {
-    width: 46px;
-    height: 46px;
-    border-radius: 15px;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
+  .brand-wordmark {
+    font-size: 20px;
   }
 
   .nav-desktop {
@@ -4843,24 +4887,29 @@ body.features-page .section.feature-final-cta {
   .top-nav {
     top: 8px;
     width: calc(100% - 18px);
-    min-height: 62px;
+    min-height: 56px;
     align-items: center;
-    gap: 8px;
-    padding: 7px 8px;
-    border-radius: 20px;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: 18px;
   }
 
   .brand {
     flex: 0 0 auto;
-    width: 48px;
-    height: 48px;
-    border-radius: 16px;
+    height: 46px;
+    gap: 7px;
+    padding: 4px 9px 4px 5px;
+    border-radius: 14px;
   }
 
   .brand-icon {
-    width: 42px;
-    height: 42px;
-    border-radius: 14px;
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+  }
+
+  .brand-wordmark {
+    font-size: 19px;
   }
 
   .top-nav nav {
@@ -4890,7 +4939,7 @@ body.features-page .section.feature-final-cta {
   }
 
   .landing-main {
-    padding-top: 12px;
+    padding-top: 8px;
   }
 
   .landing-hero {
@@ -5267,6 +5316,17 @@ body.features-page .section.feature-final-cta {
     grid-column: auto;
     grid-row: auto;
     justify-self: start;
+  }
+}
+
+@media (max-width: 430px) {
+  .brand {
+    width: 46px;
+    padding: 4px;
+  }
+
+  .brand-wordmark {
+    display: none;
   }
 }
 

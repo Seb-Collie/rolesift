@@ -186,8 +186,7 @@
         prefer: "return=minimal",
         body: {
           user_id: user.id,
-          email: user.email || "",
-          plan: "free"
+          email: user.email || ""
         }
       });
       return { ok: true, created: true };

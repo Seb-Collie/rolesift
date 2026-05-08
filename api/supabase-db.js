@@ -23,8 +23,7 @@ async function createUserProfileIfMissing(req) {
       prefer: "return=representation",
       body: {
         user_id: user.id,
-        email: cleanOptionalText(user.email, MAX_TEXT_CHARS),
-        plan: "free"
+        email: cleanOptionalText(user.email, MAX_TEXT_CHARS)
       }
     });
     return inserted[0] || null;

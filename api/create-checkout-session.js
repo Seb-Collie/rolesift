@@ -1,4 +1,3 @@
-const Stripe = require("stripe");
 const { getAuthenticatedUser, getUserPlan, normalizePlan } = require("./scan-access");
 const { buildSiteUrl, isLocalUrl } = require("./base-url");
 
@@ -22,6 +21,8 @@ const PLAN_ORDER = {
   plus: 2,
   pro: 3
 };
+
+let StripeConstructor = null;
 
 async function handleCreateCheckoutSession(req, res) {
   setCorsHeaders(req, res);
@@ -101,7 +102,21 @@ function getStripeClient() {
     error.statusCode = 503;
     throw error;
   }
+  const Stripe = loadStripeSdk();
   return new Stripe(process.env.STRIPE_SECRET_KEY);
+}
+
+function loadStripeSdk() {
+  if (StripeConstructor) return StripeConstructor;
+  try {
+    StripeConstructor = require("stripe");
+    return StripeConstructor;
+  } catch {
+    const error = new Error("Stripe billing is temporarily unavailable because the Stripe SDK could not be loaded.");
+    error.statusCode = 503;
+    error.code = "STRIPE_SDK_UNAVAILABLE";
+    throw error;
+  }
 }
 
 function buildCheckoutReturnUrl(req, status) {
