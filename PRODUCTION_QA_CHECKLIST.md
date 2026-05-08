@@ -104,6 +104,12 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 - [ ] `/api/analyze-job` enforces credits server-side.
 - [ ] `/api/create-checkout-session` requires auth and rejects disabled checkout.
 - [ ] `/api/stripe-webhook` rejects invalid signatures.
+- [ ] Stripe webhook delivery creates a `stripe_webhook_events` row before applying side effects.
+- [ ] Replaying the same Stripe event returns success without re-applying subscription changes.
+- [ ] Failed/stale Stripe webhook events can be retried and update attempts/status safely.
+- [ ] Scan failures create privacy-safe `operational_error_events` rows.
+- [ ] Webhook failures create privacy-safe `operational_error_events` rows.
+- [ ] Unexpected API exceptions create privacy-safe `operational_error_events` rows.
 - [ ] CORS allows only intended website and extension origins.
 - [ ] No service role key is bundled into website or extension assets.
 - [ ] No Stripe secret or OpenAI key is exposed to browser code.
@@ -118,6 +124,7 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 - [ ] Confirm authenticated clients cannot update `profiles.plan`.
 - [ ] Confirm service-role webhook updates can still update plan/subscription rows.
 - [ ] Confirm `profiles.plan` and `subscriptions.plan` contain only allowed current plan keys.
+- [ ] Confirm `stripe_webhook_events` and `operational_error_events` exist with RLS enabled and no anon/authenticated grants.
 - [ ] Run the two-user RLS test script with safe test accounts.
 
 ## Legal, SEO, And Store Readiness

@@ -1,23 +1,40 @@
-const { Readable } = require("node:stream");
+const { spawn } = require("node:child_process");
+const net = require("node:net");
 const path = require("node:path");
+const { Readable } = require("node:stream");
 
-const DEFAULT_BASE_URL = "http://127.0.0.1:4173";
-const baseUrl = String(process.env.ROLESIFT_SMOKE_BASE_URL || process.env["ROLE" + "CHECK_SMOKE_BASE_URL"] || DEFAULT_BASE_URL).replace(/\/$/, "");
+const PROJECT_ROOT = path.resolve(__dirname, "..");
+const DEFAULT_HOST = "127.0.0.1";
+const DEFAULT_PORT = 4173;
+const EXPLICIT_BASE_URL = String(process.env.ROLESIFT_SMOKE_BASE_URL || process.env["ROLE" + "CHECK_SMOKE_BASE_URL"] || "").trim();
+
+if (!process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING) {
+  process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING = "true";
+}
+
+let baseUrl = (EXPLICIT_BASE_URL || `http://${DEFAULT_HOST}:${DEFAULT_PORT}`).replace(/\/$/, "");
+let smokeServer = null;
 const results = [];
 
-run().catch((error) => {
-  console.error(`Smoke harness failed: ${error.message || error}`);
-  process.exitCode = 1;
-});
-
-async function run() {
-  await test("GET /api/account-status unauthenticated returns 401", async () => {
-    const response = await requestJson("/api/account-status");
-    expectStatus(response, 401);
-    expectError(response, "AUTHENTICATION_REQUIRED");
+run()
+  .catch((error) => {
+    console.error(`Smoke harness failed: ${error.message || error}`);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await stopSmokeServer();
   });
 
-  await test("POST /api/analyze-job unauthenticated returns 401", async () => {
+async function run() {
+  await prepareSmokeTarget();
+
+  await test("GET /api/account-status unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/account-status");
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("POST /api/analyze-job unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/analyze-job", {
       method: "POST",
       body: {
@@ -26,7 +43,7 @@ async function run() {
       }
     });
     expectStatus(response, 401);
-    expectError(response, "AUTHENTICATION_REQUIRED");
+    expectAuthError(response);
   });
 
   await test("POST /api/analyze-job invalid job_text returns NO_JOB_TEXT", async () => {
@@ -43,7 +60,15 @@ async function run() {
 
   await test("POST /api/analyze-job missing OpenAI config returns AI_BACKEND_NOT_CONFIGURED without deducting credits", async () => {
     const harness = loadAnalyzeJobWithMockAuth();
-    const env = preserveOpenAiEnv();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "OPENAI_MODEL_FULL",
+      "OPENAI_MODEL_DEEP"
+    ]);
     try {
       process.env.ROLESIFT_USE_OPENAI = "false";
       delete process.env["ROLE" + "CHECK_USE_OPENAI"];
@@ -61,17 +86,69 @@ async function run() {
       expectError(response, "AI_BACKEND_NOT_CONFIGURED");
       expectNoCreditDeduction(harness);
     } finally {
-      restoreOpenAiEnv(env);
+      restoreEnv(env);
       harness.restore();
     }
   });
 
-  await test("GET /api/create-checkout-session returns method not allowed", async () => {
+  await test("GET /api/create-checkout-session unsupported method returns METHOD_NOT_ALLOWED JSON", async () => {
     const response = await requestJson("/api/create-checkout-session");
     expectStatus(response, 405);
+    expectError(response, "METHOD_NOT_ALLOWED");
+  });
+
+  await test("POST /api/create-checkout-session unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/create-checkout-session", {
+      method: "POST",
+      body: { plan: "starter" }
+    });
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("POST /api/create-checkout-session missing Stripe config returns STRIPE_NOT_CONFIGURED", async () => {
+    const harness = loadCheckoutWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_STARTER_PRICE_ID",
+      "STRIPE_PLUS_PRICE_ID",
+      "STRIPE_PRO_PRICE_ID",
+      "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_SPRINT_PRICE_ID"
+    ]);
+    try {
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      delete process.env.STRIPE_SECRET_KEY;
+      delete process.env.STRIPE_STARTER_PRICE_ID;
+      delete process.env.STRIPE_PLUS_PRICE_ID;
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_PRO_PLAN_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "starter" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_NOT_CONFIGURED");
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
   });
 
   printSummary();
+}
+
+async function prepareSmokeTarget() {
+  if (EXPLICIT_BASE_URL) {
+    await assertJsonApiTarget(baseUrl);
+    console.log(`Smoke target: ${baseUrl} (external server from ROLESIFT_SMOKE_BASE_URL).`);
+    return;
+  }
+
+  const port = await findOpenPort(DEFAULT_PORT);
+  baseUrl = `http://${DEFAULT_HOST}:${port}`;
+  smokeServer = await startSmokeServer(port);
+  console.log(`Smoke target: ${baseUrl} (auto-started server.js).`);
 }
 
 async function test(name, fn) {
@@ -87,21 +164,25 @@ async function test(name, fn) {
 }
 
 async function requestJson(pathname, options = {}) {
-  const response = await fetch(`${baseUrl}${pathname}`, {
-    method: options.method || "GET",
+  const method = options.method || "GET";
+  const url = `${baseUrl}${pathname}`;
+  const response = await fetch(url, {
+    method,
     headers: {
       "Accept": "application/json",
       ...(options.body ? { "Content-Type": "application/json" } : {})
     },
     body: options.body ? JSON.stringify(options.body) : undefined
   }).catch((error) => {
-    throw new Error(`Could not reach ${baseUrl}. Start the RoleSift dev server with npm run dev. ${error.message || ""}`.trim());
+    throw new Error(`Could not reach ${baseUrl}. Run npm run smoke without ROLESIFT_SMOKE_BASE_URL to auto-start server.js, or point ROLESIFT_SMOKE_BASE_URL at the Node server. ${error.message || ""}`.trim());
   });
 
   const text = await response.text();
-  const json = text ? parseJson(text, pathname) : {};
+  const contentType = response.headers.get("content-type") || "";
+  const json = text ? parseJson(text, `${method} ${pathname}`, contentType, url) : {};
   return {
     status: response.status,
+    contentType,
     json
   };
 }
@@ -166,6 +247,8 @@ function loadAnalyzeJobWithMockAuth() {
       }),
       getScanCreditCost: scanCost,
       normalizeScanType,
+      planDisplayName: () => "Starter",
+      recordBetaUsageEvent: async () => false,
       recordSuccessfulScan: async (...args) => {
         recordCalls.push(args);
         return { id: "smoke-usage-event" };
@@ -176,30 +259,65 @@ function loadAnalyzeJobWithMockAuth() {
   const { handleAnalyzeJob } = require(analyzeJobPath);
   return {
     recordCalls,
-    postAnalyze: (body) => invokeHandler(handleAnalyzeJob, body),
+    postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
     restore() {
-      if (originalScanAccess) require.cache[scanAccessPath] = originalScanAccess;
-      else delete require.cache[scanAccessPath];
-      if (originalAnalyzeJob) require.cache[analyzeJobPath] = originalAnalyzeJob;
-      else delete require.cache[analyzeJobPath];
+      restoreRequireCache(scanAccessPath, originalScanAccess);
+      restoreRequireCache(analyzeJobPath, originalAnalyzeJob);
     }
   };
 }
 
-function invokeHandler(handler, body) {
+function loadCheckoutWithMockAuth() {
+  const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
+  const checkoutPath = require.resolve(path.join("..", "api", "create-checkout-session"));
+  const originalScanAccess = require.cache[scanAccessPath];
+  const originalCheckout = require.cache[checkoutPath];
+
+  delete require.cache[checkoutPath];
+  require.cache[scanAccessPath] = {
+    id: scanAccessPath,
+    filename: scanAccessPath,
+    loaded: true,
+    exports: {
+      getAuthenticatedUser: async () => ({
+        id: "smoke-user",
+        email: "smoke@example.com",
+        accessToken: "smoke-access-token",
+        email_confirmed_at: new Date().toISOString(),
+        confirmed_at: new Date().toISOString(),
+        user_metadata: {}
+      }),
+      getUserPlan: async () => "free",
+      normalizePlan: normalizeCheckoutPlan
+    }
+  };
+
+  const { handleCreateCheckoutSession } = require(checkoutPath);
+  return {
+    postCheckout: (body) => invokePostHandler(handleCreateCheckoutSession, "/api/create-checkout-session", body),
+    restore() {
+      restoreRequireCache(scanAccessPath, originalScanAccess);
+      restoreRequireCache(checkoutPath, originalCheckout);
+    }
+  };
+}
+
+function invokePostHandler(handler, url, body) {
   return new Promise((resolve, reject) => {
     const req = Readable.from([Buffer.from(JSON.stringify(body || {}))]);
     req.method = "POST";
-    req.url = "/api/analyze-job";
+    req.url = url;
     req.headers = {
       "content-type": "application/json",
-      "authorization": "Bearer smoke-access-token"
+      "authorization": "Bearer smoke-access-token",
+      "host": "127.0.0.1"
     };
 
     const chunks = [];
     const headers = {};
     const res = {
       statusCode: 200,
+      headersSent: false,
       setHeader(name, value) {
         headers[String(name).toLowerCase()] = value;
       },
@@ -208,6 +326,7 @@ function invokeHandler(handler, body) {
       },
       writeHead(statusCode, nextHeaders = {}) {
         this.statusCode = statusCode;
+        this.headersSent = true;
         Object.entries(nextHeaders).forEach(([name, value]) => this.setHeader(name, value));
       },
       write(chunk) {
@@ -218,13 +337,114 @@ function invokeHandler(handler, body) {
         const text = Buffer.concat(chunks).toString("utf8");
         resolve({
           status: this.statusCode,
-          json: text ? parseJson(text, "in-process /api/analyze-job") : {}
+          contentType: headers["content-type"] || "",
+          json: text ? parseJson(text, `in-process ${url}`, headers["content-type"] || "", url) : {}
         });
       }
     };
 
     Promise.resolve(handler(req, res)).catch(reject);
   });
+}
+
+async function startSmokeServer(port) {
+  const child = spawn(process.execPath, ["server.js"], {
+    cwd: PROJECT_ROOT,
+    env: {
+      ...process.env,
+      HOST: DEFAULT_HOST,
+      PORT: String(port),
+      ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true"
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const output = [];
+  child.stdout.on("data", (chunk) => pushProcessOutput(output, chunk));
+  child.stderr.on("data", (chunk) => pushProcessOutput(output, chunk));
+
+  await waitForJsonApiTarget(`http://${DEFAULT_HOST}:${port}`, child, output);
+  return child;
+}
+
+async function stopSmokeServer() {
+  if (!smokeServer) return;
+  const child = smokeServer;
+  smokeServer = null;
+  if (child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  await new Promise((resolve) => {
+    const timeout = setTimeout(resolve, 1_500);
+    child.once("exit", () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+  });
+  if (child.exitCode === null) child.kill("SIGKILL");
+}
+
+async function assertJsonApiTarget(url) {
+  try {
+    await probeJsonApiTarget(url);
+  } catch (error) {
+    throw new Error(`Smoke target ${url} is not returning JSON from /api/supabase-config. ${error.message || error}`);
+  }
+}
+
+async function waitForJsonApiTarget(url, child, output) {
+  const deadline = Date.now() + 10_000;
+  let lastError = null;
+
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`Smoke server exited before it was ready. Output: ${output.slice(-8).join("\n")}`);
+    }
+
+    try {
+      await probeJsonApiTarget(url);
+      return;
+    } catch (error) {
+      lastError = error;
+      await sleep(150);
+    }
+  }
+
+  throw new Error(`Timed out waiting for RoleSift API server at ${url}. Last error: ${lastError?.message || lastError || "unknown"}. Output: ${output.slice(-8).join("\n")}`);
+}
+
+async function probeJsonApiTarget(url) {
+  const target = `${url.replace(/\/$/, "")}/api/supabase-config`;
+  const response = await fetch(target, { headers: { "Accept": "application/json" } });
+  const text = await response.text();
+  const contentType = response.headers.get("content-type") || "";
+  parseJson(text || "{}", "GET /api/supabase-config", contentType, target);
+}
+
+async function findOpenPort(preferredPort) {
+  try {
+    return await reservePort(preferredPort);
+  } catch {
+    return reservePort(0);
+  }
+}
+
+function reservePort(port) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", reject);
+    server.listen({ host: DEFAULT_HOST, port }, () => {
+      const address = server.address();
+      const resolvedPort = typeof address === "object" && address ? address.port : port;
+      server.close(() => resolve(resolvedPort));
+    });
+  });
+}
+
+function pushProcessOutput(output, chunk) {
+  const text = String(chunk || "").trim();
+  if (!text) return;
+  output.push(...text.split(/\r?\n/).slice(-20));
+  if (output.length > 40) output.splice(0, output.length - 40);
 }
 
 function expectStatus(response, status) {
@@ -239,17 +459,28 @@ function expectError(response, code) {
   }
 }
 
+function expectAuthError(response) {
+  const code = response.json?.error || response.json?.code;
+  if (!["AUTHENTICATION_REQUIRED", "UNAUTHENTICATED"].includes(code)) {
+    throw new Error(`Expected auth error, received ${code || "(missing)"}: ${JSON.stringify(response.json)}`);
+  }
+}
+
 function expectNoCreditDeduction(harness) {
   if (harness.recordCalls.length !== 0) {
     throw new Error(`Expected no credit deduction, but recordSuccessfulScan was called ${harness.recordCalls.length} time(s).`);
   }
 }
 
-function parseJson(text, label) {
+function parseJson(text, label, contentType = "", url = "") {
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`${label} did not return JSON. Body: ${text.slice(0, 160)}`);
+    const body = text.slice(0, 180).replace(/\s+/g, " ").trim();
+    const htmlHint = /<!doctype html|<html[\s>]/i.test(text) || /text\/html/i.test(contentType)
+      ? " This usually means the smoke test hit the static site or the wrong port instead of the RoleSift Node API server."
+      : "";
+    throw new Error(`${label} did not return JSON${url ? ` from ${url}` : ""}. Content-Type: ${contentType || "unknown"}.${htmlHint} Body: ${body}`);
   }
 }
 
@@ -266,6 +497,13 @@ function normalizeScanType(scanType) {
   return ["quick", "full", "deep"].includes(clean) ? clean : "full";
 }
 
+function normalizeCheckoutPlan(plan) {
+  const clean = String(plan || "free").trim().toLowerCase();
+  if (clean === "sprint") return "pro";
+  if (["free", "starter", "plus", "pro", "beta_pro"].includes(clean)) return clean;
+  return "free";
+}
+
 function scanCost(scanType) {
   return {
     quick: 2,
@@ -275,22 +513,27 @@ function scanCost(scanType) {
   }[String(scanType || "").toLowerCase()] || 5;
 }
 
-function preserveOpenAiEnv() {
-  return {
-    ROLESIFT_USE_OPENAI: process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"],
-    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
-    OPENAI_MODEL: process.env.OPENAI_MODEL,
-    OPENAI_MODEL_QUICK: process.env.OPENAI_MODEL_QUICK,
-    OPENAI_MODEL_FULL: process.env.OPENAI_MODEL_FULL,
-    OPENAI_MODEL_DEEP: process.env.OPENAI_MODEL_DEEP
-  };
+function preserveEnv(keys) {
+  return keys.reduce((env, key) => {
+    env[key] = process.env[key];
+    return env;
+  }, {});
 }
 
-function restoreOpenAiEnv(env) {
+function restoreEnv(env) {
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   }
+}
+
+function restoreRequireCache(resolvedPath, cacheEntry) {
+  if (cacheEntry) require.cache[resolvedPath] = cacheEntry;
+  else delete require.cache[resolvedPath];
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function printSummary() {

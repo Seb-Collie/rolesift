@@ -12,16 +12,16 @@ Top blockers:
 
 1. Production Node runtime must be pinned to Node 22.x and billing routes retested. The local Node 24 runtime fails when loading the Stripe SDK.
 2. Supabase migration `20260508030000_lock_profile_plan_client_writes.sql` must be applied and verified so clients cannot self-edit billing-sensitive plan state.
-3. Stripe live checkout/webhook/customer portal settings need end-to-end verification before paid launch.
+3. Stripe live checkout/webhook/customer portal settings need end-to-end verification before paid launch, including the new webhook idempotency table.
 4. Chrome extension version `0.1.4` adds new supported job-board host permissions and needs Chrome Web Store QA/submission.
-5. Production monitoring is thin: no dedicated exception tracking, webhook event audit table, or alerting path is visible in the repo.
+5. Production monitoring now has service-role Supabase storage for scan/API/webhook failures, but external alerting is still not configured.
 
 Top recommended fixes:
 
 1. Apply the new Supabase permission migration and run a two-user RLS test.
 2. Set Vercel/runtime Node to 22.x, then run build, smoke, Stripe test checkout, and webhook replay in staging.
-3. Add webhook event idempotency storage before relying on live subscriptions at scale.
-4. Add structured production error monitoring for scan failures, API exceptions, and webhook failures.
+3. Apply and verify the operational reliability migration before relying on live subscriptions at scale.
+4. Add external alerting on top of the new structured operational error records.
 5. Complete real-site extension QA on LinkedIn, Bright Network, targetjobs, Prospects, Milkround, and selected-text fallback.
 
 ## Architecture Map
@@ -101,6 +101,7 @@ Required manual action:
 
 - Test each plan in Stripe test mode.
 - Verify webhook endpoint/signature in production.
+- Verify duplicate Stripe events are stored once in `stripe_webhook_events` and do not re-apply side effects.
 - Confirm product names, portal settings, statement descriptor, and cancellation/refund policy.
 
 ### 4. Chrome Web Store Permissions Changed
@@ -120,17 +121,23 @@ Required manual action:
 
 ### 5. Monitoring Gap
 
-Finding: Vercel/Supabase/Stripe logs are available, and lightweight analytics hooks exist, but no dedicated production exception tracking or alerting path is visible.
+Finding: Vercel/Supabase/Stripe logs are available, lightweight analytics hooks exist, and RoleSift now writes privacy-safe scan/API/webhook failure records to Supabase. No dedicated external alerting path is visible.
+
+Fix applied:
+
+- Added `operational_error_events` table for service-role-only structured operational error records.
+- Added `api/monitoring.js` for sanitized error persistence and structured console output.
+- Added scan failure, webhook failure, and unhandled API exception monitoring.
 
 Required manual action:
 
-- Add monitoring/alerting before wider launch, especially for scan failures and Stripe webhook failures.
+- Add alerting/triage workflows before wider launch, especially for scan failures and Stripe webhook failures.
 
 ## High-Priority Issues
 
 - CORS allows any `chrome-extension://` origin for several API endpoints. This is practical during beta but should be narrowed to the published extension ID for production.
 - API rate limiting is in memory. It helps locally but is weak across serverless instances and redeploys.
-- Stripe webhook handling is not backed by a visible event-id deduplication/audit table. Upserts reduce damage, but idempotency should be explicit.
+- Stripe webhook handling is now backed by event-id storage, but replay behaviour must be verified with Stripe CLI before live launch.
 - Root `/manifest.json` is the Chrome extension manifest while website pages link `/site/site.webmanifest`. This is workable but can confuse web-app validators.
 - Real-site extraction for newly added job boards is heuristic and requires manual QA against current DOMs.
 - Some compatibility code and migration docs still reference legacy plan keys. That is expected, but should stay out of normal UI.
@@ -161,6 +168,8 @@ Fixed:
 
 - Billing-sensitive profile plan writes are now protected by a new migration.
 - Stripe modules are lazy-loaded so billing SDK/runtime failures do not break unrelated routes.
+- Stripe webhook event idempotency storage has been added in `stripe_webhook_events`.
+- Privacy-safe structured operational error storage has been added in `operational_error_events`.
 - No tracked `.env` files, service role key, Stripe secret, or OpenAI key were found.
 - Extension/site code uses anon/public Supabase config only.
 
@@ -168,7 +177,7 @@ Needs work:
 
 - Narrow Chrome extension CORS origins before public scale.
 - Add durable rate limiting for scan endpoints.
-- Add webhook event idempotency/audit storage.
+- Verify webhook event idempotency/audit storage with Stripe CLI before relying on live subscriptions.
 - Verify RLS after applying the new migration.
 - Review production logs to ensure raw CV/profile/job text is never written.
 
@@ -256,8 +265,10 @@ Needs work:
 Supabase:
 
 - Apply all migrations through `20260508030000_lock_profile_plan_client_writes.sql`.
+- Apply `20260508040000_create_operational_reliability_tables.sql`.
 - Verify `profiles.plan` and `subscriptions.plan` contain only current public keys.
 - Verify authenticated users cannot update plan/subscription fields.
+- Verify `stripe_webhook_events` and `operational_error_events` are service-role-only.
 - Verify Auth Site URL and redirect URLs include `https://rolesift.com` and intended localhost URLs.
 - Run the two-user RLS test with safe accounts.
 
@@ -268,6 +279,7 @@ Stripe:
 - Configure and verify webhook endpoint/signing secret.
 - Test checkout for Starter, Plus, and Pro.
 - Test subscription updated/deleted events.
+- Replay the same Stripe event and confirm it is treated as a duplicate.
 - Configure customer portal and cancellation behaviour.
 
 Vercel:
@@ -316,12 +328,14 @@ Not run during this audit:
 - Stripe CLI webhook replay.
 - Browser visual QA: attempted through the Codex in-app browser, but no active browser pane was available to the automation runtime.
 - Real job-board extraction QA.
+- Live webhook replay/idempotency verification against Supabase.
 
 ## Files Changed
 
 - `.nvmrc`
 - `api/auth-routes.js`
 - `api/create-checkout-session.js`
+- `api/monitoring.js`
 - `api/stripe-webhook.js`
 - `api/supabase-db.js`
 - `BRAND_RENAME_TO_ROLESIFT_NOTES.md`
@@ -353,11 +367,15 @@ Not run during this audit:
 - `stripe-webhook-server.mjs`
 - `supabase/migrations/20260502000000_profile_creation_notes.sql`
 - `supabase/migrations/20260508030000_lock_profile_plan_client_writes.sql`
+- `supabase/migrations/20260508040000_create_operational_reliability_tables.sql`
 - `vercel.json`
+- `WEBHOOK_MONITORING_IMPLEMENTATION_PROMPT.md`
 
 ## Production Launch Checklist
 
 - [ ] Apply Supabase migrations in staging.
+- [ ] Verify Stripe webhook idempotency records in staging.
+- [ ] Verify operational error records in staging.
 - [ ] Run RLS verification.
 - [ ] Set Vercel Node to 22.x.
 - [ ] Build and deploy staging.

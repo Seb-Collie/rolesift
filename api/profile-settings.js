@@ -36,7 +36,7 @@ async function handleProfileSettings(req, res) {
       return;
     }
 
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
   } catch (error) {
     const statusCode = error.statusCode === 401 ? 401 : error.statusCode === 400 ? 400 : migrationLikelyRequired(error) ? 424 : 500;
     sendJson(res, statusCode, {

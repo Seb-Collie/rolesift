@@ -2,7 +2,9 @@
 
 RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It injects a compact overlay into job pages and reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit.
 
-This version is intentionally no-build: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately.
+This version is intentionally no-bundler: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately. `npm run build` copies static assets into `public/` for Vercel; it does not compile a frontend framework.
+
+For the current local testing, extension packaging, and Vercel deployment command flow, see [`DEVELOPMENT_AND_DEPLOYMENT.md`](DEVELOPMENT_AND_DEPLOYMENT.md).
 
 ## What Is Included
 

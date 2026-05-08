@@ -34,7 +34,7 @@ async function handleCreateCheckoutSession(req, res) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 
@@ -100,6 +100,7 @@ function getStripeClient() {
   if (!process.env.STRIPE_SECRET_KEY) {
     const error = new Error("STRIPE_SECRET_KEY is not configured.");
     error.statusCode = 503;
+    error.code = "STRIPE_NOT_CONFIGURED";
     throw error;
   }
   const Stripe = loadStripeSdk();
@@ -157,6 +158,7 @@ function getPlanPriceId(plan) {
   }
   const error = new Error(`${envNames.join(" or ")} is not configured.`);
   error.statusCode = 503;
+  error.code = "STRIPE_NOT_CONFIGURED";
   throw error;
 }
 

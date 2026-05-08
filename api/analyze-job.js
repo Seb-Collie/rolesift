@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
+const { recordOperationalError } = require("./monitoring");
 
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
@@ -86,7 +87,7 @@ async function handleAnalyzeJob(req, res) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 
@@ -198,8 +199,40 @@ async function handleAnalyzeJob(req, res) {
     };
     if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
     if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
+    await recordScanFailure(req, timing, scanUserId, error, payload, status).catch(() => {});
     sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false, statusCode: status }));
   }
+}
+
+async function recordScanFailure(req, timing, userId, error, payload, status) {
+  const meta = timing?.meta || {};
+  await recordOperationalError({
+    source: "api/analyze-job",
+    eventType: "scan_failure",
+    severity: status >= 500 ? "error" : "warning",
+    requestId: meta.requestId || requestIdFromRequest(req),
+    userId,
+    statusCode: status,
+    errorCode: payload.error,
+    errorCategory: payload.error_category,
+    message: payload.message,
+    path: req.url,
+    method: req.method,
+    metadata: {
+      scanType: meta.scanType,
+      providerStatus: error.providerStatus,
+      providerErrorType: error.providerErrorType,
+      jobChars: meta.jobChars,
+      cvChars: meta.cvChars,
+      profilePresent: meta.profilePresent,
+      totalMs: timing?.startedAt ? roundTimingMs(Date.now() - timing.startedAt) : 0,
+      model: meta.model,
+      cacheStageMs: timing?.stages?.cacheLookupMs,
+      openAiMs: timing?.stages?.openAiMs,
+      parseMs: timing?.stages?.parseMs,
+      creditRecordMs: timing?.stages?.creditRecordMs
+    }
+  });
 }
 
 async function recordBetaBlockEvent(userId, allowance) {

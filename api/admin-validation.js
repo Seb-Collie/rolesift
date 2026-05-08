@@ -20,7 +20,7 @@ async function handleAdminValidation(req, res) {
   }
 
   if (req.method !== "GET") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 
@@ -58,7 +58,7 @@ async function handleAdminGrantTestCredits(req, res) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 

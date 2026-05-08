@@ -14,7 +14,7 @@ async function handleExportData(req, res) {
   }
 
   if (req.method !== "GET") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 
@@ -39,7 +39,7 @@ async function handleDeleteScanHistory(req, res) {
   }
 
   if (req.method !== "DELETE") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 
@@ -65,7 +65,7 @@ async function handleDeleteProfileData(req, res) {
   }
 
   if (req.method !== "DELETE") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 

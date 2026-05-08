@@ -13,7 +13,7 @@ async function handleAuthRoute(req, res, action) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "Method not allowed." });
+    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
 

@@ -2,6 +2,45 @@
 
 This checklist is for small university/course-based private MVP tests. The goal is to learn whether students change their application decision after one scan.
 
+## Local Production Smoke Tests
+
+Use the Node API server for API testing. Static file servers can render the website, but they cannot handle `/api/*` and will often return HTML fallback pages.
+
+The default smoke command starts `server.js` itself on a free local port, runs API contract checks, then shuts the server down:
+
+```bash
+npm run smoke
+```
+
+To test an already-running local or deployed server instead, set:
+
+```bash
+ROLESIFT_SMOKE_BASE_URL=http://127.0.0.1:4173 npm run smoke
+```
+
+Smoke checks that can run without real service secrets:
+
+- protected endpoints return `401` JSON when unauthenticated;
+- unsupported API methods return JSON `METHOD_NOT_ALLOWED`;
+- invalid scan input returns JSON `NO_JOB_TEXT`;
+- missing OpenAI config returns JSON `AI_BACKEND_NOT_CONFIGURED` without recording credits;
+- missing Stripe checkout config returns JSON `STRIPE_NOT_CONFIGURED`.
+
+For full end-to-end billing and AI scans, configure test-mode/local environment variables before running manual QA:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ROLESIFT_USE_OPENAI=true`
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL` or scan-specific OpenAI model vars
+- `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true`
+- `STRIPE_SECRET_KEY`
+- `STRIPE_STARTER_PRICE_ID`
+- `STRIPE_PLUS_PRICE_ID`
+- `STRIPE_PRO_PLAN_PRICE_ID`
+- `STRIPE_WEBHOOK_SECRET`
+
 ## Manual Test Checklist
 
 - User can open `/site/index.html`.

@@ -10,9 +10,8 @@ const TABLE_NAME = "operational_error_events";
 
 async function recordOperationalError(input = {}) {
   const payload = buildOperationalErrorPayload(input);
-  logOperationalError(payload);
-
   if (monitoringDisabled()) return null;
+  logOperationalError(payload);
   if (!canPersistMonitoring()) return null;
 
   try {

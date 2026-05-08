@@ -21,6 +21,7 @@ const { handleScanAllowance } = require("./api/scan-allowance");
 const { handleScanFeedback } = require("./api/scan-feedback");
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
+const { recordOperationalError } = require("./api/monitoring");
 
 logStartupEnvStatus();
 
@@ -32,6 +33,24 @@ const server = http.createServer(handleRequest);
 async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
 
+  try {
+    await routeRequest(req, res, url);
+  } catch (error) {
+    await recordUnhandledApiException(req, res, url, error).catch(() => {});
+    if (!res.headersSent) {
+      res.writeHead(error.statusCode || 500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({
+        ok: false,
+        error: error.code || "API_EXCEPTION",
+        message: "RoleSift could not complete that request."
+      }));
+      return;
+    }
+    res.end();
+  }
+}
+
+async function routeRequest(req, res, url) {
   if (url.pathname === "/") {
     serveStatic("/site/index.html", req, res);
     return;
@@ -149,10 +168,11 @@ async function handleRequest(req, res) {
   }
 
   if (url.pathname.startsWith("/api/")) {
-    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
+    res.writeHead(404, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
     res.end(JSON.stringify({
       ok: false,
-      error: "API route not found. Start the RoleSift Node server with `node server.js`; the Python static server cannot handle API routes."
+      error: "API_ROUTE_NOT_FOUND",
+      message: "API route not found. Start the RoleSift Node server with `node server.js`; the Python static server cannot handle API routes."
     }));
     return;
   }
@@ -164,6 +184,26 @@ async function handleRequest(req, res) {
   }
 
   serveStatic(url.pathname, req, res);
+}
+
+async function recordUnhandledApiException(req, res, url, error) {
+  const statusCode = Number(error.statusCode || 500);
+  await recordOperationalError({
+    source: "server",
+    eventType: "api_exception",
+    severity: statusCode >= 500 ? "error" : "warning",
+    requestId: requestIdFromHeaders(req),
+    statusCode,
+    errorCode: error.code || "API_EXCEPTION",
+    errorCategory: "api_exception",
+    message: error.message || "Unhandled API exception.",
+    path: url?.pathname || req.url,
+    method: req.method,
+    metadata: {
+      apiRoute: String(url?.pathname || "").startsWith("/api/"),
+      headersSent: Boolean(res?.headersSent)
+    }
+  });
 }
 
 if (require.main === module) {
@@ -216,6 +256,12 @@ function safePath(pathname) {
 function normalizeApiPath(pathname) {
   if (pathname === "/") return pathname;
   return pathname.replace(/\/+$/, "");
+}
+
+function requestIdFromHeaders(req) {
+  return String(req?.headers?.["x-rolesift-request-id"] || req?.headers?.["x-request-id"] || "")
+    .replace(/[^a-zA-Z0-9_.:-]/g, "")
+    .slice(0, 120);
 }
 
 function contentType(filePath) {
