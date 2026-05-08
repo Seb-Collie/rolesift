@@ -3,6 +3,7 @@ const {
   getSupabasePublicConfig,
   requireSupabaseUser
 } = require("./supabase-auth");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_BODY_BYTES = 24_000;
 const SCALE_MIN = 1;
@@ -38,8 +39,21 @@ async function handleBetaFeedback(req, res) {
     return;
   }
 
+  if (!enforceRateLimit(req, res, {
+    namespace: "beta-feedback:ip",
+    windowMs: 10 * 60_000,
+    max: 30
+  })) return;
+
   try {
     const user = await requireSupabaseUser(req);
+    if (!enforceRateLimit(req, res, {
+      namespace: "beta-feedback:user",
+      key: user.id,
+      windowMs: 10 * 60_000,
+      max: 10
+    })) return;
+
     const accessToken = extractBearerToken(req);
     const input = parseJsonBody(await readRequestBody(req));
     const row = buildBetaFeedbackRow(input, user);

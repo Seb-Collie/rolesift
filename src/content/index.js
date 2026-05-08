@@ -1,11 +1,30 @@
 (function () {
-  if (window.__ROLESIFT_LOADED__) return;
-  window.__ROLESIFT_LOADED__ = true;
-
-  const Shared = window.RoleSiftShared;
+  const CONTENT_SCRIPT_VERSION = "0.1.4";
   const HOST_ID = "rolesift-extension-root";
   const LEGACY_HOST_ID = "rolesift-host";
+
+  if (window.__ROLESIFT_LOADED__) {
+    if (typeof window.__ROLESIFT_DISPOSE__ === "function") {
+      try {
+        window.__ROLESIFT_DISPOSE__("content script reinjected");
+      } catch {
+        removeStaleRoleSiftHosts();
+      }
+    } else {
+      removeStaleRoleSiftHosts();
+    }
+  }
+  window.__ROLESIFT_LOADED__ = true;
+  window.__ROLESIFT_LOADED_VERSION__ = CONTENT_SCRIPT_VERSION;
+
+  const Shared = window.RoleSiftShared;
   const DEBUG_OVERLAY = overlayDebugEnabled();
+  let rolesiftDisposed = false;
+  let rolesiftDisposedLogWritten = false;
+  let rolesiftRuntimeMessageListener = null;
+  const rolesiftTimeouts = new Set();
+  const rolesiftObservers = new Set();
+  const rolesiftListeners = new Set();
 
   const state = {
     overlayState: "idle",
@@ -45,7 +64,15 @@
   const style = ensureShadowStyle(shadow);
   const app = ensureShadowApp(shadow);
 
-  const bootReady = boot();
+  window.__ROLESIFT_DISPOSE__ = markContentScriptDisposed;
+
+  const bootReady = boot().catch((error) => {
+    if (isExtensionInvalidatedError(error)) {
+      markContentScriptDisposed("extension context invalidated during boot");
+      return null;
+    }
+    throw error;
+  });
 
   function overlayDebugEnabled() {
     try {
@@ -85,6 +112,7 @@
     const hostNode = existingHost || document.createElement("div");
     hostNode.id = HOST_ID;
     hostNode.dataset.rolesiftHost = "true";
+    hostNode.dataset.rolesiftOverlayVersion = CONTENT_SCRIPT_VERSION;
 
     if (previewFrame) {
       hostNode.className = "rolesift-preview-host";
@@ -138,24 +166,34 @@
   }
 
   async function boot() {
+    if (isContentScriptInactive()) return;
     bindRuntimeMessages();
-    await loadBootstrap();
     detectJob();
     render({ reason: "boot", animate: true });
     bindPageListeners();
+    loadBootstrap()
+      .then((updated) => {
+        if (!updated || isContentScriptInactive()) return;
+        render({ reason: "bootstrap_refreshed", preserveScroll: true });
+      })
+      .catch((error) => handleKnownExtensionError(error, "bootstrap"));
   }
 
   async function loadBootstrap() {
     const response = await sendMessage({ type: "GET_BOOTSTRAP" });
+    if (isContentScriptInactive()) return false;
     if (response?.ok) {
       state.profile = { ...Shared.DEFAULT_PROFILE, ...(response.profile || {}) };
       state.credits = { ...Shared.DEFAULT_CREDITS, ...(response.credits || {}) };
       state.serverUsage = response.scanAllowance || null;
+      return true;
     }
+    return false;
   }
 
   function bindPageListeners() {
-    document.addEventListener("selectionchange", debounce(() => {
+    addTrackedEventListener(document, "selectionchange", debounce(() => {
+      if (isContentScriptInactive()) return;
       if (state.result || state.overlayState === "scanning") return;
       if (window.RoleSiftSelection?.hasSelection()) {
         state.overlayState = state.currentJob ? state.overlayState : "job_detected";
@@ -164,6 +202,7 @@
     }, 250));
 
     const observer = new MutationObserver(debounce((mutations) => {
+      if (isContentScriptInactive()) return;
       if (mutations.length && mutations.every(mutationTouchesRoleSift)) return;
       const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
       detectJob({ preserveResultJob: true });
@@ -186,11 +225,13 @@
       }
     }, 800));
     observer.observe(document.body, { childList: true, subtree: true });
+    trackObserver(observer);
 
     bindLocationChangeListeners();
 
     if (window.RoleSiftPreview) {
-      window.addEventListener("rolesift-preview-job-change", () => {
+      addTrackedEventListener(window, "rolesift-preview-job-change", () => {
+        if (isContentScriptInactive()) return;
         detectJob();
         resetResult();
         resetValidation();
@@ -202,24 +243,40 @@
   }
 
   function bindRuntimeMessages() {
-    if (!hasChromeRuntime()) return;
-    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!isExtensionContextValid()) return;
+    rolesiftRuntimeMessageListener = (message, sender, sendResponse) => {
       handleRuntimeMessage(message)
         .then((response) => {
           if (response !== undefined) sendResponse(response);
         })
         .catch((error) => {
+          if (isExtensionInvalidatedError(error)) {
+            markContentScriptDisposed("runtime message handler invalidated");
+            sendResponse({ ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" });
+            return;
+          }
           sendResponse({ ok: false, error: error.message || "RoleSift content script error." });
         });
       return true;
-    });
+    };
+    try {
+      chrome.runtime.onMessage.addListener(rolesiftRuntimeMessageListener);
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("runtime listener unavailable");
+        return;
+      }
+      throw error;
+    }
   }
 
   async function handleRuntimeMessage(message) {
+    if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
     if (!message?.type) return { ok: false, error: "Missing RoleSift content message type." };
 
     if (message.type === "SCAN_SELECTED_TEXT") {
       await bootReady;
+      if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
       const job = window.RoleSiftSelection.extractFromText(message.text, message.sourceUrl);
       if (job) {
         state.currentJob = job;
@@ -236,6 +293,7 @@
 
     if (message.type === "GET_SCAN_CONTEXT") {
       await bootReady;
+      if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
       detectJob();
       return {
         ok: true,
@@ -249,6 +307,7 @@
 
     if (message.type === "OPEN_PANEL") {
       await bootReady;
+      if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
       detectJob();
       state.panelOpen = true;
       render({ reason: "open_panel", preserveScroll: true });
@@ -257,6 +316,7 @@
 
     if (message.type === "SCAN_CURRENT_JOB" || message.type === "OPEN_OVERLAY_AND_START_SCAN") {
       await bootReady;
+      if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
       detectJob();
       state.panelOpen = true;
       state.panelExpanded = message.type === "OPEN_OVERLAY_AND_START_SCAN" ? true : state.panelExpanded;
@@ -270,13 +330,22 @@
 
     if (message.type === "OPEN_OVERLAY_STATUS") {
       await bootReady;
+      if (isContentScriptInactive()) return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
       showOverlayStatus(message.status || {});
+      return { ok: true };
+    }
+    if (message.type === "ROLESIFT_ACCOUNT_STATUS_UPDATED") {
+      const nextState = message.state || {};
+      state.serverUsage = nextState.scanAllowance || state.serverUsage;
+      if (nextState.profile) state.profile = { ...Shared.DEFAULT_PROFILE, ...(nextState.profile || {}) };
+      render({ reason: "account_status_updated", preserveScroll: true });
       return { ok: true };
     }
     return { ok: false, error: "Unhandled RoleSift content message." };
   }
 
   function detectJob(options = {}) {
+    if (isContentScriptInactive()) return null;
     let job = null;
     if (window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
@@ -322,6 +391,7 @@
 
   function bindLocationChangeListeners() {
     const checkUrlChange = debounce((reason) => {
+      if (isContentScriptInactive()) return;
       if (window.location.href === lastKnownPageUrl) return;
       const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
       lastKnownPageUrl = window.location.href;
@@ -344,38 +414,33 @@
       if (typeof original !== "function" || original.__rolesiftPatched) return;
       const patched = function patchedHistoryState(...args) {
         const result = original.apply(this, args);
-        checkUrlChange(method);
+        if (!isContentScriptInactive()) checkUrlChange(method);
         return result;
       };
       patched.__rolesiftPatched = true;
       window.history[method] = patched;
     });
 
-    window.addEventListener("popstate", () => checkUrlChange("popstate"));
-    window.addEventListener("hashchange", () => checkUrlChange("hashchange"));
+    addTrackedEventListener(window, "popstate", () => checkUrlChange("popstate"));
+    addTrackedEventListener(window, "hashchange", () => checkUrlChange("hashchange"));
   }
 
   const notifyJobContextChanged = debounce((reason) => {
-    if (!hasChromeRuntime()) return;
+    if (isContentScriptInactive()) return;
     const signature = jobContextSignature();
     if (signature === lastBroadcastJobSignature) return;
     lastBroadcastJobSignature = signature;
-    try {
-      const response = chrome.runtime.sendMessage({
-        type: "ROLESIFT_JOB_CONTEXT_CHANGED",
-        reason,
-        url: window.location.href,
-        detected: Boolean(state.currentJob),
-        title: state.currentJob?.title || "",
-        company: state.currentJob?.company || "",
-        location: state.currentJob?.location || "",
-        jobHash: state.currentJob ? Shared.computeJobHash(state.currentJob) : "",
-        hasSelection: Boolean(window.RoleSiftSelection?.hasSelection())
-      });
-      if (response && typeof response.catch === "function") response.catch(() => {});
-    } catch {
-      // Job refresh signals are best-effort and must never affect the page.
-    }
+    void safeRuntimeMessage({
+      type: "ROLESIFT_JOB_CONTEXT_CHANGED",
+      reason,
+      url: window.location.href,
+      detected: Boolean(state.currentJob),
+      title: state.currentJob?.title || "",
+      company: state.currentJob?.company || "",
+      location: state.currentJob?.location || "",
+      jobHash: state.currentJob ? Shared.computeJobHash(state.currentJob) : "",
+      hasSelection: Boolean(window.RoleSiftSelection?.hasSelection())
+    }).catch(handleKnownExtensionError);
   }, 250);
 
   function jobContextSignature() {
@@ -390,6 +455,7 @@
   }
 
   async function runScan(scanType) {
+    if (isContentScriptInactive()) return;
     const normalizedScanType = normalizeScanType(scanType);
     const scanStartedAt = nowMs();
     const requestId = createScanRequestId();
@@ -468,6 +534,7 @@
       scanType: normalizedScanType,
       profile: state.profile
     }));
+    if (isContentScriptInactive()) return;
 
     if (!response?.ok) {
       state.overlayState = "error";
@@ -657,6 +724,7 @@
   }
 
   function render(options = {}) {
+    if (isContentScriptInactive()) return;
     const snapshot = capturePanelUiState(options);
     const stableRender = app.hasChildNodes() && options.animate !== true;
     app.classList.toggle("rc-stable-render", stableRender);
@@ -691,6 +759,7 @@
   }
 
   function restorePanelUiState(snapshot = {}) {
+    if (isContentScriptInactive()) return;
     if (snapshot.scrollTop !== null && snapshot.scrollTop !== undefined) {
       const nextPanelBody = app.querySelector(".rc-panel-body");
       if (nextPanelBody) {
@@ -702,7 +771,9 @@
     if (!focusSelector) return;
     const nextFocusTarget = app.querySelector(focusSelector);
     if (nextFocusTarget) {
-      requestAnimationFrame(() => nextFocusTarget.focus({ preventScroll: true }));
+      safeRequestAnimationFrame(() => {
+        if (!isContentScriptInactive()) nextFocusTarget.focus({ preventScroll: true });
+      });
     }
   }
 
@@ -1985,7 +2056,8 @@
     return ` · ${isUpgrade ? "+" : ""}${buttonCost} credits`;
   }
 
-  app.addEventListener("click", (event) => {
+  addTrackedEventListener(app, "click", (event) => {
+    if (isContentScriptInactive()) return;
     const target = event.target.closest("button");
     if (!target) return;
 
@@ -2090,7 +2162,7 @@
       return;
     }
     if (action === "submit-feedback") {
-      submitValidationFeedback();
+      void submitValidationFeedback().catch(handleKnownExtensionError);
       return;
     }
     if (action === "open-upgrade") {
@@ -2129,10 +2201,11 @@
       return;
     }
     if (state.result) trackRoleSiftEvent("scan_again_clicked", { scanType: normalizedScanType, source });
-    runScan(normalizedScanType);
+    void runScan(normalizedScanType).catch(handleKnownExtensionError);
   }
 
   async function submitValidationFeedback() {
+    if (isContentScriptInactive()) return;
     if (feedbackSubmitDisabled()) return;
     state.validation.feedbackStatus = "Saving scan feedback...";
     state.validation.feedbackError = "";
@@ -2144,6 +2217,7 @@
       type: "SUBMIT_SCAN_FEEDBACK",
       feedback: payload
     });
+    if (isContentScriptInactive()) return;
 
     if (!response?.ok) {
       state.validation.feedbackStatus = "";
@@ -2190,9 +2264,10 @@
     };
   }
 
-  app.addEventListener("pointerdown", startOverlayDrag);
+  addTrackedEventListener(app, "pointerdown", startOverlayDrag);
 
   function startOverlayDrag(event) {
+    if (isContentScriptInactive()) return;
     if (startPillDrag(event)) return;
     startPanelDrag(event);
   }
@@ -2253,7 +2328,8 @@
       }
       state.pillSuppressClick = drag.moved;
       if (drag.moved) {
-        window.setTimeout(() => {
+        trackedSetTimeout(() => {
+          if (isContentScriptInactive()) return;
           state.pillSuppressClick = false;
         }, 300);
       }
@@ -2373,6 +2449,165 @@
     return Math.max(min, Math.min(safeMax, Math.round(value)));
   }
 
+  function removeStaleRoleSiftHosts() {
+    try {
+      document.querySelectorAll(`#${HOST_ID}, #${LEGACY_HOST_ID}, [data-rolesift-host="true"]`).forEach((node) => {
+        try {
+          node.remove();
+        } catch {
+          // Stale overlay cleanup is best-effort.
+        }
+      });
+    } catch {
+      // Stale overlay cleanup must never block content-script boot.
+    }
+  }
+
+  function isExtensionContextValid() {
+    if (state?.previewMode || window.RoleSiftPreview) return true;
+    try {
+      return Boolean(
+        typeof chrome !== "undefined" &&
+        chrome.runtime &&
+        chrome.runtime.id
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isContentScriptInactive() {
+    if (rolesiftDisposed) return true;
+    if (!isExtensionContextValid()) {
+      markContentScriptDisposed("extension context unavailable");
+      return true;
+    }
+    return false;
+  }
+
+  function markContentScriptDisposed(reason = "extension context invalidated") {
+    if (rolesiftDisposed) return;
+    rolesiftDisposed = true;
+    clearTrackedTimeouts();
+    disconnectTrackedObservers();
+    removeTrackedEventListeners();
+    removeRuntimeMessageListener();
+    if (DEBUG_OVERLAY && !rolesiftDisposedLogWritten) {
+      rolesiftDisposedLogWritten = true;
+      try {
+        console.info("RoleSift content script disposed: extension context invalidated", { reason });
+      } catch {
+        // Debug logging must never affect page behaviour.
+      }
+    }
+  }
+
+  function clearTrackedTimeouts() {
+    rolesiftTimeouts.forEach((timeoutId) => {
+      try {
+        clearTimeout(timeoutId);
+      } catch {
+        // Ignore teardown errors.
+      }
+    });
+    rolesiftTimeouts.clear();
+  }
+
+  function disconnectTrackedObservers() {
+    rolesiftObservers.forEach((observer) => {
+      try {
+        observer.disconnect();
+      } catch {
+        // Ignore teardown errors.
+      }
+    });
+    rolesiftObservers.clear();
+  }
+
+  function removeTrackedEventListeners() {
+    rolesiftListeners.forEach((listener) => {
+      try {
+        listener.node?.removeEventListener?.(listener.type, listener.handler, listener.options);
+      } catch {
+        // Ignore teardown errors.
+      }
+    });
+    rolesiftListeners.clear();
+  }
+
+  function removeRuntimeMessageListener() {
+    if (!rolesiftRuntimeMessageListener) return;
+    try {
+      if (typeof chrome !== "undefined" && chrome.runtime?.onMessage?.removeListener) {
+        chrome.runtime.onMessage.removeListener(rolesiftRuntimeMessageListener);
+      }
+    } catch {
+      // Runtime may already be invalidated.
+    }
+    rolesiftRuntimeMessageListener = null;
+  }
+
+  function addTrackedEventListener(node, type, handler, options) {
+    try {
+      node?.addEventListener?.(type, handler, options);
+      if (node) rolesiftListeners.add({ node, type, handler, options });
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("listener registration invalidated");
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function trackObserver(observer) {
+    if (observer) rolesiftObservers.add(observer);
+  }
+
+  function trackedSetTimeout(callback, delay) {
+    if (rolesiftDisposed) return null;
+    const timeoutId = setTimeout(() => {
+      rolesiftTimeouts.delete(timeoutId);
+      if (isContentScriptInactive()) return;
+      callback();
+    }, delay);
+    rolesiftTimeouts.add(timeoutId);
+    return timeoutId;
+  }
+
+  function clearTrackedTimeout(timeoutId) {
+    if (!timeoutId) return;
+    try {
+      clearTimeout(timeoutId);
+    } catch {
+      // Ignore teardown errors.
+    }
+    rolesiftTimeouts.delete(timeoutId);
+  }
+
+  function safeRequestAnimationFrame(callback) {
+    if (isContentScriptInactive()) return;
+    try {
+      requestAnimationFrame(() => {
+        if (!isContentScriptInactive()) callback();
+      });
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("animation frame invalidated");
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function handleKnownExtensionError(error) {
+    if (isExtensionInvalidatedError(error)) {
+      markContentScriptDisposed("async flow invalidated");
+      return;
+    }
+    throw error;
+  }
+
   function safeRemoveClass(node, className) {
     try {
       node?.classList?.remove(className);
@@ -2384,45 +2619,71 @@
   function safeAddElementListener(node, type, handler) {
     try {
       node?.addEventListener?.(type, handler);
+      if (node) rolesiftListeners.add({ node, type, handler, options: undefined });
     } catch (error) {
-      if (!isExtensionContextInvalidatedError(error)) throw error;
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("element listener registration invalidated");
+        return;
+      }
+      throw error;
     }
   }
 
   function safeRemoveElementListener(node, type, handler) {
     try {
       node?.removeEventListener?.(type, handler);
+      for (const listener of rolesiftListeners) {
+        if (listener.node === node && listener.type === type && listener.handler === handler) {
+          rolesiftListeners.delete(listener);
+        }
+      }
     } catch (error) {
-      if (!isExtensionContextInvalidatedError(error)) throw error;
+      if (!isExtensionInvalidatedError(error)) throw error;
     }
   }
 
   function handleOverlayDragError(error, cleanup) {
-    const extensionContextInvalidated = isExtensionContextInvalidatedError(error);
+    const extensionContextInvalidated = isExtensionInvalidatedError(error);
     try {
       cleanup?.();
     } catch (cleanupError) {
-      if (!isExtensionContextInvalidatedError(cleanupError)) throw cleanupError;
+      if (!isExtensionInvalidatedError(cleanupError)) throw cleanupError;
     }
-    if (!extensionContextInvalidated) throw error;
+    if (extensionContextInvalidated) {
+      markContentScriptDisposed("overlay drag invalidated");
+      return;
+    }
+    throw error;
   }
 
-  function isExtensionContextInvalidatedError(error) {
+  function isExtensionInvalidatedError(error) {
     try {
-      return /extension context invalidated/i.test(String(error?.message || error || ""));
+      const message = String(error?.message || error || "").toLowerCase();
+      return (
+        message.includes("extension context invalidated") ||
+        message.includes("extension context was invalidated") ||
+        message.includes("receiving end does not exist") ||
+        message.includes("the message port closed before a response was received")
+      );
     } catch (readError) {
       return true;
     }
   }
 
+  function isExtensionContextInvalidatedError(error) {
+    return isExtensionInvalidatedError(error);
+  }
+
   function hasChromeRuntime() {
-    return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+    return isExtensionContextValid() && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
   }
 
   function extensionAssetUrl(path) {
+    if (!isExtensionContextValid()) return path;
     try {
       return chrome.runtime.getURL(path);
-    } catch {
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) markContentScriptDisposed("asset url invalidated");
       return path;
     }
   }
@@ -2452,6 +2713,12 @@
     const startedAt = nowMs();
     try {
       return await action();
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("timed async action invalidated");
+        return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED", code: "EXTENSION_CONTEXT_INVALIDATED" };
+      }
+      throw error;
     } finally {
       setContentTiming(timing, key, nowMs() - startedAt);
     }
@@ -2544,10 +2811,24 @@
   }
 
   function sendMessage(message) {
-    if (hasChromeRuntime()) {
-      return chrome.runtime.sendMessage(message);
-    }
+    if (hasChromeRuntime()) return safeRuntimeMessage(message);
     return previewMessage(message);
+  }
+
+  async function safeRuntimeMessage(message) {
+    if (!isExtensionContextValid()) {
+      markContentScriptDisposed("runtime unavailable");
+      return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED", code: "EXTENSION_CONTEXT_INVALIDATED" };
+    }
+    try {
+      return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markContentScriptDisposed("runtime invalidated");
+        return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED", code: "EXTENSION_CONTEXT_INVALIDATED" };
+      }
+      throw error;
+    }
   }
 
   async function previewMessage(message) {
@@ -2769,12 +3050,20 @@
   function debounce(fn, delay) {
     let timeout = null;
     return (...args) => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => fn(...args), delay);
+      clearTrackedTimeout(timeout);
+      timeout = trackedSetTimeout(() => {
+        if (isContentScriptInactive()) return;
+        try {
+          fn(...args);
+        } catch (error) {
+          handleKnownExtensionError(error);
+        }
+      }, delay);
     };
   }
 
   function trackRoleSiftEvent(name, detail = {}) {
+    if (rolesiftDisposed) return;
     if (!name) return;
     window.dispatchEvent(new CustomEvent("rolesift:analytics", {
       detail: { name, detail, created_at: new Date().toISOString() }

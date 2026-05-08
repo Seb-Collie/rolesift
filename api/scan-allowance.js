@@ -1,4 +1,5 @@
 const { getCreditAllowance, getAuthenticatedUser } = require("./scan-access");
+const { enforceRateLimit } = require("./rate-limit");
 
 async function handleScanAllowance(req, res) {
   setCorsHeaders(req, res);
@@ -14,8 +15,21 @@ async function handleScanAllowance(req, res) {
     return;
   }
 
+  if (!enforceRateLimit(req, res, {
+    namespace: "scan-allowance:ip",
+    windowMs: 5 * 60_000,
+    max: 60
+  })) return;
+
   try {
     const user = await getAuthenticatedUser(req);
+    if (!enforceRateLimit(req, res, {
+      namespace: "scan-allowance:user",
+      key: user.id,
+      windowMs: 5 * 60_000,
+      max: 60
+    })) return;
+
     const allowance = await getCreditAllowance(user, user.accessToken);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     sendJson(res, 200, {
@@ -99,7 +113,10 @@ function allowedCorsOrigin(origin) {
 }
 
 function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
   res.end(JSON.stringify(payload));
 }
 

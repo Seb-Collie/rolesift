@@ -5,12 +5,15 @@ const ApiClient = self.RoleSiftApiClient;
 const Auth = self.RoleSiftSupabaseAuth;
 
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
+const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
   credits: "rolesift_credits",
   permissions: "rolesift_permissions",
-  cache: "rolesift_scan_cache"
+  cache: "rolesift_scan_cache",
+  accountStatus: "rolesift_account_status"
 };
 const LEGACY_STORAGE_KEYS = {
   [STORAGE_KEYS.profile]: "role" + "check_profile",
@@ -76,8 +79,10 @@ async function handleMessage(message) {
   if (!message || !message.type) return { ok: false, error: "Missing message type" };
 
   if (message.type === "GET_BOOTSTRAP") {
-    const [profile, credits, auth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
-    const backendState = await loadBackendAccountState(profile.backendUrl);
+    const [profile, credits, initialAuth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
+    let auth = initialAuth;
+    const backendState = await loadBackendAccountStateForBootstrap(profile, auth);
+    if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
     return {
       ok: true,
       profile,
@@ -90,7 +95,34 @@ async function handleMessage(message) {
       backendError: backendState.backendError,
       backendMessage: backendState.backendMessage,
       backendStatusCode: backendState.backendStatusCode,
-      backendUrl: profile.backendUrl || ""
+      backendUrl: profile.backendUrl || "",
+      backendRefreshing: Boolean(backendState.backendRefreshing),
+      accountStatusCached: Boolean(backendState.accountStatusCached),
+      accountStatusFetchedAt: backendState.accountStatusFetchedAt || 0
+    };
+  }
+
+  if (message.type === "REFRESH_ACCOUNT_STATUS") {
+    const [profile, initialAuth] = await Promise.all([getProfile(), Auth.getAuthState()]);
+    let auth = initialAuth;
+    const backendState = auth?.authenticated
+      ? await refreshBackendAccountState(profile.backendUrl, "popup_refresh")
+      : await loadBackendAccountState(profile.backendUrl);
+    if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
+    return {
+      ok: true,
+      profile,
+      auth,
+      scanAllowance: backendState.scanAllowance,
+      accountStatus: backendState.accountStatus,
+      backendAvailable: backendState.backendAvailable,
+      backendError: backendState.backendError,
+      backendMessage: backendState.backendMessage,
+      backendStatusCode: backendState.backendStatusCode,
+      backendUrl: profile.backendUrl || "",
+      backendRefreshing: Boolean(backendState.backendRefreshing),
+      accountStatusCached: Boolean(backendState.accountStatusCached),
+      accountStatusFetchedAt: backendState.accountStatusFetchedAt || 0
     };
   }
 
@@ -107,6 +139,7 @@ async function handleMessage(message) {
 
   if (message.type === "CLEAR_SITE_AUTH_SESSION") {
     const auth = await Auth.clearSyncedSessionFromSite(message.backendUrl);
+    if (!auth?.authenticated) await clearAccountStatusCache();
     return { ok: true, auth };
   }
 
@@ -129,6 +162,7 @@ async function handleMessage(message) {
       backendUrlMode: backendUrlModeFor(nextBackendUrl, message.backendUrlMode)
     };
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
+    await clearAccountStatusCache();
     return { ok: true, profile: nextProfile };
   }
 
@@ -153,6 +187,7 @@ async function handleMessage(message) {
   if (message.type === "AUTH_LOGOUT") {
     const profile = await getProfile();
     const auth = await Auth.signOut(message.backendUrl || profile.backendUrl);
+    await clearAccountStatusCache();
     return { ok: true, auth };
   }
 
@@ -207,6 +242,68 @@ async function submitScanFeedback(feedback) {
   }
 }
 
+async function loadBackendAccountStateForBootstrap(profile, auth) {
+  const backendUrl = String(profile?.backendUrl || "").replace(/\/$/, "");
+  if (!backendUrl || !auth?.authenticated) return loadBackendAccountState(backendUrl);
+
+  const cachedState = await getCachedAccountStatusState(backendUrl);
+  const refreshPromise = refreshBackendAccountState(backendUrl, "bootstrap").catch((error) => ({
+    scanAllowance: null,
+    accountStatus: null,
+    backendAvailable: false,
+    backendError: error?.code || "BACKEND_UNAVAILABLE",
+    backendMessage: error?.message || "Backend unavailable.",
+    backendStatusCode: error?.statusCode || 0,
+    backendRefreshing: false
+  }));
+
+  if (cachedState?.accountStatus?.ok) {
+    refreshPromise.then(() => {}).catch(() => {});
+    return {
+      ...cachedState,
+      backendRefreshing: true,
+      accountStatusCached: true,
+      backendMessage: cachedState.backendMessage || "Showing cached account status while refreshing."
+    };
+  }
+
+  const freshState = await promiseWithTimeout(refreshPromise, ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS, null);
+  if (freshState) return freshState;
+
+  return {
+    scanAllowance: null,
+    accountStatus: null,
+    backendAvailable: true,
+    backendError: "ACCOUNT_STATUS_REFRESHING",
+    backendMessage: "Checking account status.",
+    backendStatusCode: 0,
+    backendRefreshing: true
+  };
+}
+
+async function refreshBackendAccountState(backendUrl, reason = "refresh") {
+  const state = await loadBackendAccountState(backendUrl);
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  const nextState = {
+    ...state,
+    backendRefreshing: false,
+    accountStatusFetchedAt: Date.now()
+  };
+
+  if (nextState.accountStatus?.ok) {
+    await saveAccountStatusCache(cleanBackendUrl, nextState);
+    broadcastRuntimeMessage({
+      type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
+      reason,
+      state: nextState
+    });
+  } else if (["AUTHENTICATION_REQUIRED", "BACKEND_URL_MISSING"].includes(nextState.backendError)) {
+    await clearAccountStatusCache();
+  }
+
+  return nextState;
+}
+
 async function loadBackendAccountState(backendUrl) {
   const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
   const state = {
@@ -228,6 +325,7 @@ async function loadBackendAccountState(backendUrl) {
 
   const accessToken = await Auth.getAccessToken(cleanBackendUrl);
   if (!accessToken) {
+    await clearAccountStatusCache();
     return {
       ...state,
       backendError: "AUTHENTICATION_REQUIRED",
@@ -246,6 +344,7 @@ async function loadBackendAccountState(backendUrl) {
   } catch (error) {
     if (error.statusCode === 401 || error.code === "AUTHENTICATION_REQUIRED") {
       await Auth.clearSession();
+      await clearAccountStatusCache();
       return {
         ...state,
         backendAvailable: true,
@@ -263,6 +362,24 @@ async function loadBackendAccountState(backendUrl) {
         backendStatusCode: error.statusCode || 500
       };
     }
+    if (error.code === "REQUEST_TIMEOUT") {
+      return {
+        ...state,
+        backendAvailable: true,
+        backendError: "REQUEST_TIMEOUT",
+        backendMessage: error.message || "Account status timed out.",
+        backendStatusCode: 0
+      };
+    }
+    if (error.code === "NON_JSON_RESPONSE") {
+      return {
+        ...state,
+        backendAvailable: false,
+        backendError: "NON_JSON_RESPONSE",
+        backendMessage: error.message || "Account status returned a non-JSON response.",
+        backendStatusCode: error.statusCode || 0
+      };
+    }
     return {
       ...state,
       backendAvailable: false,
@@ -270,6 +387,66 @@ async function loadBackendAccountState(backendUrl) {
       backendMessage: error.message || "Backend unavailable.",
       backendStatusCode: error.statusCode || 0
     };
+  }
+}
+
+async function getCachedAccountStatusState(backendUrl) {
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  if (!cleanBackendUrl) return null;
+
+  try {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.accountStatus);
+    const cached = data[STORAGE_KEYS.accountStatus] || null;
+    const fetchedAt = Number(cached?.fetchedAt || 0);
+    if (!cached?.accountStatus?.ok || cached.backendUrl !== cleanBackendUrl) return null;
+    if (!fetchedAt || Date.now() - fetchedAt > ACCOUNT_STATUS_CACHE_MAX_AGE_MS) return null;
+    return {
+      scanAllowance: cached.scanAllowance || scanAllowanceFromAccountStatus(cached.accountStatus),
+      accountStatus: cached.accountStatus,
+      backendAvailable: true,
+      backendError: "",
+      backendMessage: "",
+      backendStatusCode: 0,
+      accountStatusCached: true,
+      accountStatusFetchedAt: fetchedAt
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function saveAccountStatusCache(backendUrl, state) {
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  if (!cleanBackendUrl || !state?.accountStatus?.ok) return;
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.accountStatus]: {
+      backendUrl: cleanBackendUrl,
+      fetchedAt: Date.now(),
+      accountStatus: state.accountStatus,
+      scanAllowance: state.scanAllowance || scanAllowanceFromAccountStatus(state.accountStatus)
+    }
+  });
+}
+
+async function clearAccountStatusCache() {
+  await chrome.storage.local.remove(STORAGE_KEYS.accountStatus);
+}
+
+function promiseWithTimeout(promise, timeoutMs, fallbackValue) {
+  let timeoutId = null;
+  const timeoutPromise = new Promise((resolve) => {
+    timeoutId = setTimeout(() => resolve(fallbackValue), Math.max(0, Number(timeoutMs || 0)));
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
+function broadcastRuntimeMessage(message) {
+  try {
+    chrome.runtime.sendMessage(message).catch(() => {});
+  } catch {
+    // No listeners are expected when the popup is closed.
   }
 }
 
@@ -837,9 +1014,20 @@ async function migrateStoredBackendUrl() {
 
 function shouldMigrateBackendToProduction(rawProfile, profile) {
   if (isLegacyProductionOrigin(profile.backendUrl)) return true;
+  if (isLocalOrigin(profile.backendUrl) && !extensionAllowsLocalBackend()) return true;
   const mode = String(rawProfile?.backendUrlMode || "").toLowerCase();
   if (["local", "custom"].includes(mode)) return false;
   return isLocalOrigin(profile.backendUrl);
+}
+
+function extensionAllowsLocalBackend() {
+  try {
+    const manifest = chrome.runtime.getManifest();
+    const hostPermissions = Array.isArray(manifest?.host_permissions) ? manifest.host_permissions : [];
+    return hostPermissions.some((pattern) => /^http:\/\/(localhost|127\.0\.0\.1)\//i.test(String(pattern || "")));
+  } catch {
+    return false;
+  }
 }
 
 function isLegacyProductionOrigin(url) {

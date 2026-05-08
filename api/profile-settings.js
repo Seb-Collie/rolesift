@@ -2,6 +2,7 @@ const {
   getProfileSettings,
   saveProfileSettings
 } = require("./supabase-db");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_BODY_BYTES = 25_000;
 
@@ -16,6 +17,11 @@ async function handleProfileSettings(req, res) {
 
   try {
     if (req.method === "GET") {
+      if (!enforceRateLimit(req, res, {
+        namespace: "profile-settings:get",
+        windowMs: 5 * 60_000,
+        max: 60
+      })) return;
       const settings = await getProfileSettings(req);
       sendJson(res, 200, {
         ok: true,
@@ -25,6 +31,11 @@ async function handleProfileSettings(req, res) {
     }
 
     if (req.method === "POST") {
+      if (!enforceRateLimit(req, res, {
+        namespace: "profile-settings:post",
+        windowMs: 10 * 60_000,
+        max: 20
+      })) return;
       await getProfileSettings(req);
       const input = parseJsonBody(await readRequestBody(req));
       const settings = await saveProfileSettings(req, input);

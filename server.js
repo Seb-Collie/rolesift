@@ -32,6 +32,7 @@ const server = http.createServer(handleRequest);
 
 async function handleRequest(req, res) {
   const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
+  setBaseSecurityHeaders(res);
 
   try {
     await routeRequest(req, res, url);
@@ -48,6 +49,14 @@ async function handleRequest(req, res) {
     }
     res.end();
   }
+}
+
+function setBaseSecurityHeaders(res) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  res.setHeader("Content-Security-Policy", "object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
 }
 
 async function routeRequest(req, res, url) {

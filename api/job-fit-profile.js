@@ -3,6 +3,7 @@ const {
   getJobFitProfile,
   saveJobFitProfile
 } = require("./supabase-db");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_BODY_BYTES = 40_000;
 
@@ -17,6 +18,11 @@ async function handleJobFitProfile(req, res) {
 
   try {
     if (req.method === "GET") {
+      if (!enforceRateLimit(req, res, {
+        namespace: "job-fit-profile:get",
+        windowMs: 5 * 60_000,
+        max: 60
+      })) return;
       const profile = await getJobFitProfile(req);
       sendJson(res, 200, {
         ok: true,
@@ -27,6 +33,11 @@ async function handleJobFitProfile(req, res) {
     }
 
     if (req.method === "POST") {
+      if (!enforceRateLimit(req, res, {
+        namespace: "job-fit-profile:post",
+        windowMs: 10 * 60_000,
+        max: 10
+      })) return;
       const input = parseJsonBody(await readRequestBody(req));
       if (input.consent_confirmed !== true && input.consentConfirmed !== true) {
         sendJson(res, 400, {
@@ -47,6 +58,11 @@ async function handleJobFitProfile(req, res) {
     }
 
     if (req.method === "DELETE") {
+      if (!enforceRateLimit(req, res, {
+        namespace: "job-fit-profile:delete",
+        windowMs: 10 * 60_000,
+        max: 10
+      })) return;
       const result = await deleteJobFitProfile(req);
       sendJson(res, 200, {
         ok: true,

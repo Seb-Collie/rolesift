@@ -3,6 +3,7 @@ const {
   deleteScanHistory,
   exportUserData
 } = require("./supabase-db");
+const { enforceRateLimit } = require("./rate-limit");
 
 async function handleExportData(req, res) {
   setCorsHeaders(req, res, "GET, OPTIONS");
@@ -17,6 +18,12 @@ async function handleExportData(req, res) {
     sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
+
+  if (!enforceRateLimit(req, res, {
+    namespace: "privacy:export",
+    windowMs: 10 * 60_000,
+    max: 10
+  })) return;
 
   try {
     const exportData = await exportUserData(req);
@@ -43,6 +50,12 @@ async function handleDeleteScanHistory(req, res) {
     return;
   }
 
+  if (!enforceRateLimit(req, res, {
+    namespace: "privacy:delete-scan-history",
+    windowMs: 10 * 60_000,
+    max: 5
+  })) return;
+
   try {
     const deleted = await deleteScanHistory(req);
     sendJson(res, 200, {
@@ -68,6 +81,12 @@ async function handleDeleteProfileData(req, res) {
     sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
+
+  if (!enforceRateLimit(req, res, {
+    namespace: "privacy:delete-profile",
+    windowMs: 10 * 60_000,
+    max: 5
+  })) return;
 
   try {
     const deleted = await deleteProfileData(req);

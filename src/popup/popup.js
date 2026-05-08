@@ -37,35 +37,20 @@ let activeTabId = 0;
 let activeTabUrl = "";
 let activeContextSignature = "";
 let refreshTimer = null;
+let accountRefreshTimer = null;
 
 init();
 
-async function init() {
-  try {
-    const bootstrap = await chrome.runtime.sendMessage({ type: "GET_BOOTSTRAP" });
-    if (bootstrap?.ok) {
-      currentProfile = bootstrap.profile || {};
-      currentAuth = bootstrap.auth || {};
-      currentAccountStatus = bootstrap.accountStatus?.ok ? bootstrap.accountStatus : null;
-      currentAllowance = bootstrap.scanAllowance || allowanceFromAccountStatus(currentAccountStatus);
-      backendAvailable = Boolean(bootstrap.backendAvailable);
-      currentBackendError = bootstrap.backendError || "";
-      currentBackendMessage = bootstrap.backendMessage || "";
-      currentBackendStatusCode = Number(bootstrap.backendStatusCode || 0);
+function init() {
+  renderLoadingShell();
+  bindPopupControls();
+  bindPopupRefreshListeners();
+  loadInitialState().catch((error) => {
+    renderUnavailableState(accountStatusErrorCopy(error?.code || "", error?.message || "Could not load RoleSift status."));
+  });
+}
 
-      renderAccount(currentAuth, currentAccountStatus, backendAvailable);
-      renderCredits(currentAuth, currentAccountStatus, backendAvailable);
-      renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
-      currentTabContext = await loadActiveTabScanContext();
-      activeContextSignature = scanContextSignature(currentTabContext);
-      renderPopupState();
-    } else {
-      renderUnavailableState(bootstrap?.error || "Could not load RoleSift status.");
-    }
-  } catch (error) {
-    renderUnavailableState("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleSift dev server.");
-  }
-
+function bindPopupControls() {
   document.getElementById("optionsButton").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
   });
@@ -92,8 +77,101 @@ async function init() {
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => selectScanType(button.dataset.scan));
   });
+}
 
-  bindPopupRefreshListeners();
+async function loadInitialState() {
+  let bootstrap = null;
+  try {
+    bootstrap = await sendRuntimeMessageWithTimeout({ type: "GET_BOOTSTRAP" }, 2500);
+  } catch (error) {
+    renderUnavailableState(accountStatusErrorCopy(error?.code || "", error?.message || "Could not load RoleSift status."));
+    return;
+  }
+
+  if (!bootstrap?.ok) {
+    renderUnavailableState(accountStatusErrorCopy(bootstrap?.code || "", bootstrap?.error || "Could not load RoleSift status."));
+    return;
+  }
+
+  applyBootstrapState(bootstrap);
+  renderAllAccountState();
+  refreshAccountStatusSoon(bootstrap.backendRefreshing ? 250 : 900);
+
+  currentTabContext = await loadActiveTabScanContext();
+  activeContextSignature = scanContextSignature(currentTabContext);
+  renderPopupState();
+}
+
+function renderLoadingShell() {
+  currentProfile = {};
+  currentAuth = {};
+  currentAccountStatus = null;
+  currentAllowance = null;
+  backendAvailable = true;
+  currentBackendError = "ACCOUNT_STATUS_REFRESHING";
+  currentBackendMessage = "Checking account status.";
+  currentBackendStatusCode = 0;
+  accountNameEl.textContent = "Checking account";
+  accountStateEl.textContent = "Checking account...";
+  setPlanBadge("Checking", "blocked");
+  creditsRemaining.textContent = "-- / --";
+  creditsPlan.textContent = "Checking account";
+  statusEl.textContent = "";
+  statusPill.textContent = "Checking";
+  renderScanButtons(null, false, false);
+  renderPopupState();
+}
+
+function applyBootstrapState(bootstrap) {
+  currentProfile = bootstrap.profile || {};
+  currentAuth = bootstrap.auth || {};
+  applyBackendState(bootstrap);
+}
+
+function applyBackendState(state = {}) {
+  currentAccountStatus = state.accountStatus?.ok ? state.accountStatus : null;
+  currentAllowance = state.scanAllowance || allowanceFromAccountStatus(currentAccountStatus);
+  backendAvailable = Boolean(state.backendAvailable);
+  currentBackendError = state.backendError || "";
+  currentBackendMessage = state.backendMessage || "";
+  currentBackendStatusCode = Number(state.backendStatusCode || 0);
+  if (state.profile) currentProfile = state.profile;
+  if (state.auth) currentAuth = state.auth;
+}
+
+function renderAllAccountState() {
+  renderAccount(currentAuth, currentAccountStatus, backendAvailable);
+  renderCredits(currentAuth, currentAccountStatus, backendAvailable);
+  renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
+}
+
+function refreshAccountStatusSoon(delayMs = 0) {
+  clearTimeout(accountRefreshTimer);
+  accountRefreshTimer = setTimeout(() => {
+    refreshAccountStatus().catch(() => {});
+  }, Math.max(0, Number(delayMs || 0)));
+}
+
+async function refreshAccountStatus() {
+  if (!currentAuth?.authenticated) return;
+  const response = await sendRuntimeMessageWithTimeout({ type: "REFRESH_ACCOUNT_STATUS" }, 6500);
+  if (!response?.ok) {
+    currentBackendError = response?.code || "REQUEST_TIMEOUT";
+    currentBackendMessage = response?.error || "Account status refresh failed.";
+    backendAvailable = currentBackendError !== "BACKEND_UNAVAILABLE";
+    renderAllAccountState();
+    return;
+  }
+  applyBackendState(response);
+  renderAllAccountState();
+}
+
+async function sendRuntimeMessageWithTimeout(message, timeoutMs = 4000) {
+  return promiseWithTimeout(chrome.runtime.sendMessage(message), timeoutMs, {
+    ok: false,
+    code: "REQUEST_TIMEOUT",
+    error: "RoleSift took too long to respond."
+  });
 }
 
 async function loadActiveTabScanContext() {
@@ -104,10 +182,11 @@ async function loadActiveTabScanContext() {
     activeTabUrl = tab.url || "";
     let response;
     try {
-      response = await chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" });
+      response = await promiseWithTimeout(chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" }), 900, null);
+      if (!response) throw new Error("Content script did not respond before timeout.");
     } catch {
       if (!isSupportedJobUrl(tab.url)) return { detected: false, reachable: false };
-      await chrome.scripting.executeScript({
+      await promiseWithTimeout(chrome.scripting.executeScript({
         target: { tabId: tab.id },
         files: [
           "src/lib/shared.js",
@@ -117,8 +196,8 @@ async function loadActiveTabScanContext() {
           "src/content/extractors/genericSelection.js",
           "src/content/index.js"
         ]
-      });
-      response = await chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" });
+      }), 1800, null);
+      response = await promiseWithTimeout(chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" }), 1200, null);
     }
     return {
       detected: Boolean(response?.detected),
@@ -148,6 +227,10 @@ function bindPopupRefreshListeners() {
   chrome.runtime.onMessage.addListener((message) => {
     if (message?.type === "ROLESIFT_JOB_CONTEXT_CHANGED") {
       scheduleContextRefresh("content_job_context_changed");
+    }
+    if (message?.type === "ROLESIFT_ACCOUNT_STATUS_UPDATED" && message.state) {
+      applyBackendState(message.state);
+      renderAllAccountState();
     }
   });
 
@@ -200,17 +283,21 @@ function scanContextSignature(context = {}) {
 function renderPopupState() {
   const signedIn = Boolean(currentAuth?.authenticated);
   const accountReady = Boolean(currentAccountStatus?.ok);
+  const checkingAccount = isAccountChecking();
   const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady);
   const jobDetected = Boolean(currentTabContext?.detected);
 
-  setVisibility(signedOutPanel, !signedIn);
-  setVisibility(connectionPanel, signedIn && blocked);
-  setVisibility(signedInSummary, signedIn && !blocked);
-  setVisibility(noJobPanel, signedIn && !blocked && !jobDetected);
-  setVisibility(scanPanel, signedIn && !blocked && jobDetected);
+  setVisibility(signedOutPanel, !signedIn && !checkingAccount);
+  setVisibility(connectionPanel, signedIn && blocked && !checkingAccount);
+  setVisibility(signedInSummary, checkingAccount || signedIn && !blocked);
+  setVisibility(noJobPanel, signedIn && !blocked && !jobDetected && !checkingAccount);
+  setVisibility(scanPanel, signedIn && !blocked && jobDetected && !checkingAccount);
   authStatusEl.hidden = true;
 
-  if (!signedIn) {
+  if (checkingAccount) {
+    statusPill.textContent = "Checking";
+    document.body.dataset.popupState = "checking";
+  } else if (!signedIn) {
     statusPill.textContent = "Signed out";
     document.body.dataset.popupState = "signed-out";
   } else if (blocked) {
@@ -273,6 +360,13 @@ function renderAccount(auth, accountStatus, backendReady) {
   const accountReady = Boolean(accountStatus?.ok);
   const displayName = cleanDisplayName(accountStatus?.user?.display_name || auth?.displayName);
 
+  if (isAccountChecking()) {
+    accountNameEl.textContent = signedIn ? (displayName || "Signed in") : "Checking account";
+    accountStateEl.textContent = "Checking account...";
+    setPlanBadge(accountStatus?.planDisplayName || "Checking", accountReady ? "paid" : "blocked");
+    return;
+  }
+
   accountNameEl.textContent = signedIn ? (displayName || "Signed in") : "Not signed in";
   accountStateEl.textContent = accountStateLabel(signedIn, accountReady, backendReady);
 
@@ -295,6 +389,19 @@ function renderCredits(auth, accountStatus, backendReady) {
   const accountReady = Boolean(accountStatus?.ok);
 
   creditsRemaining.classList.remove("scan-statement");
+
+  if (isAccountChecking()) {
+    if (accountReady) {
+      const allowance = creditAllowance(accountStatus);
+      const remaining = creditsLeft(accountStatus);
+      creditsRemaining.textContent = allowance === null ? "Unlimited" : `${remaining} / ${allowance}`;
+      creditsPlan.textContent = "Refreshing account";
+    } else {
+      creditsRemaining.textContent = "-- / --";
+      creditsPlan.textContent = "Checking account";
+    }
+    return;
+  }
 
   if (!signedIn) {
     creditsRemaining.textContent = "-- / --";
@@ -335,15 +442,18 @@ function renderCredits(auth, accountStatus, backendReady) {
 function renderAuthStatus(auth, accountStatus, backendReady) {
   const signedIn = Boolean(auth?.authenticated);
   const accountReady = Boolean(accountStatus?.ok);
-  requiresLogin = !signedIn;
-  requiresBackend = signedIn && (!currentProfile?.backendUrl || !backendReady || !accountReady);
+  const checkingAccount = isAccountChecking();
+  requiresLogin = !signedIn && !checkingAccount;
+  requiresBackend = signedIn && !checkingAccount && (!currentProfile?.backendUrl || !backendReady || !accountReady);
 
   const remaining = accountStatus ? creditsLeft(accountStatus) : null;
   const hasNoCredits = signedIn && accountReady && remaining === 0;
   const hasSomeInsufficientScans = signedIn && accountReady && hasInsufficientScan(accountStatus);
   const needsEmailConfirmation = signedIn && accountReady && requiresConfirmedEmail(accountStatus);
 
-  if (!signedIn) {
+  if (checkingAccount) {
+    authStatusEl.textContent = "Checking account...";
+  } else if (!signedIn) {
     authStatusEl.textContent = "Sign in to start scanning jobs.";
   } else if (!currentProfile?.backendUrl) {
     authStatusEl.textContent = "Set your backend URL in Settings.";
@@ -387,6 +497,10 @@ function renderScanButtons(accountStatus, signedIn, backendReady) {
 
 function handleScanClick(scanType) {
   const scanButton = document.querySelector(`[data-scan="${scanType}"]`);
+  if (isAccountChecking()) {
+    statusEl.textContent = "Checking account status. Try again in a moment.";
+    return;
+  }
   if (requiresLogin) {
     statusEl.textContent = "Log in to scan this job.";
     sendToActiveTab({
@@ -474,8 +588,8 @@ function scanBlockInfo(scanType, accountStatus) {
   if (!accountStatus) {
     return {
       code: "ACCOUNT_STATUS_UNAVAILABLE",
-      message: "Account status unavailable.",
-      helpText: "Check the backend URL in Extension Settings.",
+      message: isAccountChecking() ? "Checking account status." : accountStatusErrorCopy(currentBackendError, currentBackendMessage),
+      helpText: accountStatusHelpText(currentBackendError),
       showPricing: false
     };
   }
@@ -544,6 +658,7 @@ function hasInsufficientScan(accountStatus) {
 function scanButtonTitle(scanType, signedIn, backendReady, accountStatus) {
   if (!signedIn) return "Log in to scan jobs.";
   if (!currentProfile?.backendUrl) return "Set your backend URL in Settings.";
+  if (isAccountChecking()) return "Checking account status.";
   if (currentBackendError === "ACCOUNT_STATUS_ERROR") return accountStatusErrorMessage();
   if (!backendReady || !accountStatus?.ok) return backendUnavailableMessage();
   const block = scanBlockInfo(scanType, accountStatus);
@@ -557,25 +672,51 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
   }
   if (!currentProfile?.backendUrl) return "Backend URL missing";
   if (accountReady && backendReady) return "Account connected";
+  if (isAccountChecking()) return "Checking account...";
   if (currentBackendError === "AUTHENTICATION_REQUIRED") return "Please log in again";
   if (currentBackendError === "ACCOUNT_STATUS_ERROR") return "Account status error";
+  if (currentBackendError === "REQUEST_TIMEOUT") return "Account check timed out";
+  if (currentBackendError === "NON_JSON_RESPONSE") return "API routing issue";
   if (!backendReady) return "Backend unavailable";
   return "Account status unavailable";
 }
 
 function backendUnavailableMessage() {
+  if (isAccountChecking()) return "Checking account status. Try again in a moment.";
+  if (currentBackendError === "AUTHENTICATION_REQUIRED") return "Sign in to RoleSift to load your plan and credits.";
+  if (currentBackendError === "REQUEST_TIMEOUT") return "RoleSift account status took too long to respond. Try again in a moment.";
+  if (currentBackendError === "NON_JSON_RESPONSE") return "RoleSift returned a webpage instead of account data. Check the API base URL in Settings.";
   const backendUrl = appBaseUrl();
   if (isLocalBackendUrl(backendUrl)) {
     return `Using local backend URL at ${backendUrl}. Open Settings to switch to production, or start the local RoleSift dev server.`;
   }
-  return `Backend unavailable at ${backendUrl}. Check the backend URL in Settings. For local development, start the RoleSift dev server.`;
+  return `Could not reach RoleSift at ${backendUrl}. Check your connection and try again.`;
 }
 
 function accountStatusErrorMessage() {
   const suffix = currentBackendStatusCode ? ` (${currentBackendStatusCode})` : "";
-  return currentBackendMessage
-    ? `Account status error${suffix}: ${currentBackendMessage}`
-    : `Account status error${suffix}. Check the backend logs.`;
+  return accountStatusErrorCopy(currentBackendError, currentBackendMessage, suffix);
+}
+
+function accountStatusErrorCopy(code = "", message = "", suffix = "") {
+  const cleanCode = String(code || "").toUpperCase();
+  if (cleanCode === "AUTHENTICATION_REQUIRED") return "Sign in to RoleSift to load your plan and credits.";
+  if (cleanCode === "REQUEST_TIMEOUT") return "RoleSift account status took too long to respond. Try again in a moment.";
+  if (cleanCode === "NON_JSON_RESPONSE") return "RoleSift returned a webpage instead of account data. Check the API base URL in Settings.";
+  if (cleanCode === "BACKEND_URL_MISSING") return "Open Settings to confirm the RoleSift backend connection.";
+  if (cleanCode === "ACCOUNT_STATUS_REFRESHING") return "Checking account status...";
+  if (cleanCode === "BACKEND_UNAVAILABLE") return "Could not reach RoleSift. Check your connection and try again.";
+  if (message) return `Account status error${suffix}: ${message}`;
+  return `Account status temporarily unavailable${suffix}. Try again shortly.`;
+}
+
+function accountStatusHelpText(code = "") {
+  const cleanCode = String(code || "").toUpperCase();
+  if (cleanCode === "AUTHENTICATION_REQUIRED") return "Open RoleSift login, then return to this job page.";
+  if (cleanCode === "REQUEST_TIMEOUT") return "Try again in a moment. Recent account data may appear while RoleSift refreshes.";
+  if (cleanCode === "NON_JSON_RESPONSE") return "Open Extension Settings and confirm the backend URL is https://rolesift.com.";
+  if (cleanCode === "BACKEND_UNAVAILABLE") return "Check your connection or open Extension Settings.";
+  return "Try again, or open Extension Settings to confirm the backend connection.";
 }
 
 function setPlanBadge(label, state) {
@@ -793,4 +934,18 @@ function appBaseUrl() {
 
 function isLocalBackendUrl(url) {
   return /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(url || ""));
+}
+
+function isAccountChecking() {
+  return currentBackendError === "ACCOUNT_STATUS_REFRESHING";
+}
+
+function promiseWithTimeout(promise, timeoutMs, fallbackValue) {
+  let timeoutId = null;
+  const timeoutPromise = new Promise((resolve) => {
+    timeoutId = setTimeout(() => resolve(fallbackValue), Math.max(0, Number(timeoutMs || 0)));
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
 }

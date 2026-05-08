@@ -1,10 +1,11 @@
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 
 async function handleAuthRoute(req, res, action) {
-  setJsonHeaders(res);
+  setJsonHeaders(req, res);
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -16,6 +17,13 @@ async function handleAuthRoute(req, res, action) {
     sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
+
+  if (!enforceRateLimit(req, res, {
+    namespace: `auth:${action}`,
+    windowMs: 10 * 60_000,
+    max: ["login", "signup", "resend"].includes(action) ? 10 : 30,
+    message: "Too many auth requests. Please wait before trying again."
+  })) return;
 
   try {
     const body = await readJsonBody(req);
@@ -309,15 +317,35 @@ function readJsonBody(req) {
   });
 }
 
-function setJsonHeaders(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+function setJsonHeaders(req, res) {
+  const origin = req.headers.origin || "";
+  const allowedOrigin = allowedCorsOrigin(origin);
+  if (allowedOrigin) {
+    res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
+function allowedCorsOrigin(origin) {
+  if (!origin) return "*";
+  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (configured.length && configured.includes(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
+  return "";
+}
+
 function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
   res.end(JSON.stringify(payload));
 }
 

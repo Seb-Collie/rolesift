@@ -5,8 +5,10 @@ const {
   planDisplayName
 } = require("./scan-access");
 const { getProfileSettings } = require("./supabase-db");
+const { enforceRateLimit } = require("./rate-limit");
 
 async function handleAccountStatus(req, res) {
+  const startedAt = Date.now();
   setCorsHeaders(req, res);
 
   if (req.method === "OPTIONS") {
@@ -20,11 +22,24 @@ async function handleAccountStatus(req, res) {
     return;
   }
 
+  if (!enforceRateLimit(req, res, {
+    namespace: "account-status:ip",
+    windowMs: 5 * 60_000,
+    max: 60
+  })) return;
+
   try {
-    const user = await getAuthenticatedUser(req);
+    const user = await timeAccountStage("auth", () => getAuthenticatedUser(req), startedAt);
+    if (!enforceRateLimit(req, res, {
+      namespace: "account-status:user",
+      key: user.id,
+      windowMs: 5 * 60_000,
+      max: 60
+    })) return;
+
     const [allowance, profileSettings] = await Promise.all([
-      getCreditAllowance(user, user.accessToken),
-      getProfileSettings(req).catch(() => null)
+      timeAccountStage("allowance", () => getCreditAllowance(user, user.accessToken), startedAt),
+      timeAccountStage("profile", () => getProfileSettings(req).catch(() => null), startedAt)
     ]);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     const planDisplayNameValue = allowance.currentPlan === "beta"
@@ -84,13 +99,38 @@ async function handleAccountStatus(req, res) {
       }
     });
   } catch (error) {
-    const statusCode = error.statusCode === 401 ? 401 : 500;
+    const statusCode = error.statusCode === 401 ? 401 : error.statusCode === 503 ? 503 : 500;
     sendJson(res, statusCode, {
       ok: false,
-      error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "ACCOUNT_STATUS_ERROR",
-      message: statusCode === 401 ? "Log in to view account status." : "Could not load account status."
+      error: statusCode === 401
+        ? "AUTHENTICATION_REQUIRED"
+        : statusCode === 503
+          ? "SUPABASE_NOT_CONFIGURED"
+          : "ACCOUNT_STATUS_ERROR",
+      message: statusCode === 401
+        ? "Log in to view account status."
+        : statusCode === 503
+          ? "RoleSift account service is not configured."
+          : "Could not load account status."
     });
+  } finally {
+    logAccountTiming("total", Date.now() - startedAt);
   }
+}
+
+async function timeAccountStage(stage, fn, requestStartedAt) {
+  const startedAt = Date.now();
+  try {
+    return await fn();
+  } finally {
+    logAccountTiming(stage, Date.now() - startedAt, Date.now() - requestStartedAt);
+  }
+}
+
+function logAccountTiming(stage, durationMs, totalMs = null) {
+  if (process.env.ROLESIFT_DEBUG_TIMING !== "true") return;
+  const totalPart = Number.isFinite(totalMs) ? ` total=${totalMs}ms` : "";
+  console.info(`[rolesift:account-status] ${stage}=${durationMs}ms${totalPart}`);
 }
 
 function planDisplayNameFromAllowance(allowance) {

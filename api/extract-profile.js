@@ -9,6 +9,7 @@ const {
   MAX_EXTRACTION_INPUT_CHARS,
   extractJobFitProfile
 } = require("./job-fit-profile-utils");
+const { enforceRateLimit } = require("./rate-limit");
 const {
   extractJobFitProfileWithAI,
   profileAIAvailable,
@@ -44,7 +45,19 @@ async function handleExtractProfile(req, res) {
   }
 
   try {
-    await requireSupabaseUser(req);
+    if (!enforceRateLimit(req, res, {
+      namespace: "extract-profile:ip",
+      windowMs: 10 * 60_000,
+      max: 30
+    })) return;
+    const user = await requireSupabaseUser(req);
+    if (!enforceRateLimit(req, res, {
+      namespace: "extract-profile:user",
+      key: user.id,
+      windowMs: 10 * 60_000,
+      max: 10
+    })) return;
+
     const body = parseExtractionBody(req, await readRequestBody(req));
     parsedBody = body;
     if (body.processing_consent !== true && body.processingConsent !== true) {

@@ -1,5 +1,6 @@
 const { getAuthenticatedUser, getUserPlan, normalizePlan } = require("./scan-access");
 const { buildSiteUrl, isLocalUrl } = require("./base-url");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_BODY_BYTES = 10_000;
 
@@ -38,8 +39,21 @@ async function handleCreateCheckoutSession(req, res) {
     return;
   }
 
+  if (!enforceRateLimit(req, res, {
+    namespace: "checkout:ip",
+    windowMs: 10 * 60_000,
+    max: 30
+  })) return;
+
   try {
     const user = await getAuthenticatedUser(req);
+    if (!enforceRateLimit(req, res, {
+      namespace: "checkout:user",
+      key: user.id,
+      windowMs: 10 * 60_000,
+      max: 10
+    })) return;
+
     const payload = parseJsonBody(await readRequestBody(req));
     const plan = validatePlan(payload.plan);
     if (!isCheckoutEnabled()) {

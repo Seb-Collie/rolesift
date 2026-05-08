@@ -91,6 +91,21 @@ async function run() {
     }
   });
 
+  await test("shared rate limiter blocks after configured limit", async () => {
+    const { checkRateLimit } = require(path.join("..", "api", "rate-limit"));
+    const req = {
+      headers: { "x-forwarded-for": `203.0.113.${Math.floor(Math.random() * 200) + 1}` },
+      socket: { remoteAddress: "203.0.113.10" }
+    };
+    const namespace = `smoke:rate-limit:${Date.now()}:${Math.random()}`;
+    const first = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    const second = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    const third = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    if (!first.allowed || !second.allowed || third.allowed || third.retryAfterSeconds < 1) {
+      throw new Error(`Rate limiter did not block as expected: ${JSON.stringify({ first, second, third })}`);
+    }
+  });
+
   await test("GET /api/create-checkout-session unsupported method returns METHOD_NOT_ALLOWED JSON", async () => {
     const response = await requestJson("/api/create-checkout-session");
     expectStatus(response, 405);

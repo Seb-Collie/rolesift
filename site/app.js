@@ -189,7 +189,16 @@
     await renderUserDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
-    await renderProfileMenu();
+    // Marketing pages should render immediately; account/nav enrichment can finish after paint.
+    renderProfileMenu().catch(() => {
+      setMarketingNavAuthState({
+        label: "Log in",
+        email: "Not signed in",
+        plan: "Free account available",
+        allowance: "Create an account to start scanning",
+        authenticated: false
+      });
+    });
   });
 
   function initLightweightAnalyticsHooks() {

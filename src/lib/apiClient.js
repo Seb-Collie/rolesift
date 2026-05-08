@@ -52,21 +52,28 @@
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl || !accessToken) return null;
 
-    return authenticatedJsonFetch(`${baseUrl}/api/scan-allowance`, accessToken, "SCAN_ALLOWANCE_ERROR");
+    return authenticatedJsonFetch(`${baseUrl}/api/scan-allowance`, accessToken, "SCAN_ALLOWANCE_ERROR", {
+      timeoutMs: 6000
+    });
   }
 
   async function getAccountStatus(backendUrl, accessToken = "") {
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl || !accessToken) return null;
 
-    return authenticatedJsonFetch(`${baseUrl}/api/account-status`, accessToken, "ACCOUNT_STATUS_ERROR");
+    return authenticatedJsonFetch(`${baseUrl}/api/account-status`, accessToken, "ACCOUNT_STATUS_ERROR", {
+      timeoutMs: 5000,
+      retries: 1
+    });
   }
 
   async function getJobFitProfile(backendUrl, accessToken = "") {
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl || !accessToken) return null;
 
-    return authenticatedJsonFetch(`${baseUrl}/api/job-fit-profile`, accessToken, "JOB_FIT_PROFILE_ERROR");
+    return authenticatedJsonFetch(`${baseUrl}/api/job-fit-profile`, accessToken, "JOB_FIT_PROFILE_ERROR", {
+      timeoutMs: 6000
+    });
   }
 
   async function submitScanFeedback(backendUrl, accessToken = "", feedback = {}) {
@@ -97,26 +104,92 @@
     return data;
   }
 
-  async function authenticatedJsonFetch(url, accessToken, fallbackCode) {
+  async function authenticatedJsonFetch(url, accessToken, fallbackCode, options = {}) {
+    const retries = Math.max(0, Number(options.retries || 0));
+    let lastError = null;
+
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        return await authenticatedJsonFetchOnce(url, accessToken, fallbackCode, options);
+      } catch (error) {
+        lastError = error;
+        if (!shouldRetryJsonFetch(error) || attempt >= retries) break;
+      }
+    }
+
+    throw lastError || apiClientError("RoleSift API request failed.", 0, fallbackCode);
+  }
+
+  async function authenticatedJsonFetchOnce(url, accessToken, fallbackCode, options = {}) {
+    const timeoutMs = Number(options.timeoutMs || 0);
+    let timeoutId = null;
+    const controller = typeof AbortController !== "undefined" && timeoutMs > 0
+      ? new AbortController()
+      : null;
+
+    if (controller) {
+      timeoutId = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch {
+          // Ignore abort errors; the fetch catch block maps them to a controlled API error.
+        }
+      }, timeoutMs);
+    }
+
     let response;
     try {
       response = await fetch(url, {
         method: "GET",
+        signal: controller?.signal,
         headers: {
           "Accept": "application/json",
           "Authorization": `Bearer ${accessToken}`
         }
       });
     } catch (error) {
-      throw apiClientError("Backend unavailable. Check the backend URL in Settings. For local development, start the RoleSift dev server.", 0, "BACKEND_UNAVAILABLE", { cause: error.message || "" });
+      const aborted = error?.name === "AbortError";
+      throw apiClientError(
+        aborted
+          ? "RoleSift account status took too long to respond."
+          : "Backend unavailable. Check the backend URL in Settings. For local development, start the RoleSift dev server.",
+        0,
+        aborted ? "REQUEST_TIMEOUT" : "BACKEND_UNAVAILABLE",
+        { cause: error.message || "", timeoutMs }
+      );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
-    const data = await response.json().catch(() => ({}));
+
+    const data = await parseJsonResponse(response, fallbackCode);
     if (!response.ok) {
       const code = data.error || (response.status === 401 ? "AUTHENTICATION_REQUIRED" : fallbackCode);
       const message = data.message || data.error || (response.status === 401 ? "Please log in again." : `Backend responded with ${response.status}.`);
       throw apiClientError(message, response.status, code, data);
     }
     return data;
+  }
+
+  async function parseJsonResponse(response, fallbackCode) {
+    const contentType = response.headers?.get?.("content-type") || "";
+    if (contentType && !/application\/json/i.test(contentType)) {
+      const body = await response.text().catch(() => "");
+      throw apiClientError(
+        "RoleSift returned a non-JSON response. Check the API base URL and deployment routing.",
+        response.status || 0,
+        "NON_JSON_RESPONSE",
+        {
+          fallbackCode,
+          contentType,
+          bodyPreview: String(body || "").replace(/\s+/g, " ").slice(0, 160)
+        }
+      );
+    }
+    return response.json().catch(() => ({}));
+  }
+
+  function shouldRetryJsonFetch(error) {
+    return ["BACKEND_UNAVAILABLE", "REQUEST_TIMEOUT", "NON_JSON_RESPONSE"].includes(error?.code || "");
   }
 
   function apiClientError(message, statusCode, code, details = {}) {

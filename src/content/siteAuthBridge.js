@@ -1,5 +1,11 @@
 (function () {
-  if (window.__ROLESIFT_SITE_AUTH_BRIDGE__) return;
+  if (window.__ROLESIFT_SITE_AUTH_BRIDGE__ && typeof window.__ROLESIFT_SITE_AUTH_BRIDGE_DISPOSE__ === "function") {
+    try {
+      window.__ROLESIFT_SITE_AUTH_BRIDGE_DISPOSE__("site auth bridge reinjected");
+    } catch {
+      // Existing bridge cleanup is best-effort.
+    }
+  }
   window.__ROLESIFT_SITE_AUTH_BRIDGE__ = true;
 
   const SESSION_KEY = "rolesift_supabase_session";
@@ -17,18 +23,34 @@
   let lastFingerprint = "";
   let lastProfileContextFingerprint = "";
   let syncInFlight = false;
+  let bridgeDisposed = false;
+  let bridgeDisposedLogWritten = false;
+  let bridgeIntervalId = null;
+  const bridgeListeners = new Set();
 
-  syncAuthSession();
-  window.addEventListener("focus", syncAuthSession);
-  window.addEventListener("rolesift-local-profile-context-updated", syncAuthSession);
-  document.addEventListener("visibilitychange", syncAuthSession);
-  window.setInterval(syncAuthSession, SYNC_INTERVAL_MS);
+  window.__ROLESIFT_SITE_AUTH_BRIDGE_DISPOSE__ = markBridgeDisposed;
+
+  scheduleSyncAuthSession();
+  addBridgeEventListener(window, "focus", scheduleSyncAuthSession);
+  addBridgeEventListener(window, "rolesift-local-profile-context-updated", scheduleSyncAuthSession);
+  addBridgeEventListener(document, "visibilitychange", scheduleSyncAuthSession);
+  bridgeIntervalId = window.setInterval(scheduleSyncAuthSession, SYNC_INTERVAL_MS);
+
+  function scheduleSyncAuthSession() {
+    if (bridgeDisposed) return;
+    void syncAuthSession().catch(handleBridgeError);
+  }
 
   async function syncAuthSession() {
-    if (syncInFlight) return;
+    if (bridgeDisposed || syncInFlight) return;
+    if (!isExtensionContextValid()) {
+      markBridgeDisposed("runtime unavailable before auth sync");
+      return;
+    }
     syncInFlight = true;
     try {
       if (!await isRoleSiftSite()) return;
+      if (bridgeDisposed) return;
 
       const session = readSiteSession();
       if (!session?.access_token) {
@@ -59,6 +81,12 @@
         backendUrl: window.location.origin,
         session: safeSession
       });
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markBridgeDisposed("auth sync invalidated");
+        return;
+      }
+      throw error;
     } finally {
       syncInFlight = false;
     }
@@ -96,12 +124,16 @@
   }
 
   async function configuredBackendOrigin() {
-    if (typeof chrome === "undefined" || !chrome.storage?.local) return "";
+    if (!isExtensionContextValid() || typeof chrome === "undefined" || !chrome.storage?.local) {
+      markBridgeDisposed("storage unavailable");
+      return "";
+    }
     try {
       const data = await chrome.storage.local.get([PROFILE_KEY, LEGACY_PROFILE_KEY]);
       const backendUrl = data?.[PROFILE_KEY]?.backendUrl || data?.[LEGACY_PROFILE_KEY]?.backendUrl || "";
       return new URL(backendUrl).origin.replace(/\/$/, "");
-    } catch {
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) markBridgeDisposed("storage invalidated");
       return "";
     }
   }
@@ -172,7 +204,115 @@
   }
 
   function sendRuntimeMessage(message) {
-    if (typeof chrome === "undefined" || !chrome.runtime?.sendMessage) return;
-    chrome.runtime.sendMessage(message).catch(() => {});
+    void safeRuntimeMessage(message).catch(handleBridgeError);
+  }
+
+  async function safeRuntimeMessage(message) {
+    if (!isExtensionContextValid() || typeof chrome === "undefined" || !chrome.runtime?.sendMessage) {
+      markBridgeDisposed("runtime unavailable");
+      return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
+    }
+    try {
+      return await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markBridgeDisposed("runtime message invalidated");
+        return { ok: false, error: "EXTENSION_CONTEXT_INVALIDATED" };
+      }
+      throw error;
+    }
+  }
+
+  function addBridgeEventListener(node, type, handler) {
+    try {
+      node?.addEventListener?.(type, handler);
+      if (node) bridgeListeners.add({ node, type, handler });
+    } catch (error) {
+      if (isExtensionInvalidatedError(error)) {
+        markBridgeDisposed("bridge listener invalidated");
+        return;
+      }
+      throw error;
+    }
+  }
+
+  function removeBridgeEventListeners() {
+    bridgeListeners.forEach((listener) => {
+      try {
+        listener.node?.removeEventListener?.(listener.type, listener.handler);
+      } catch {
+        // Ignore teardown errors.
+      }
+    });
+    bridgeListeners.clear();
+  }
+
+  function markBridgeDisposed(reason = "extension context invalidated") {
+    if (bridgeDisposed) return;
+    bridgeDisposed = true;
+    if (bridgeIntervalId !== null) {
+      try {
+        window.clearInterval(bridgeIntervalId);
+      } catch {
+        // Ignore teardown errors.
+      }
+    }
+    bridgeIntervalId = null;
+    removeBridgeEventListeners();
+    window.__ROLESIFT_SITE_AUTH_BRIDGE__ = false;
+    if (bridgeDebugEnabled() && !bridgeDisposedLogWritten) {
+      bridgeDisposedLogWritten = true;
+      try {
+        console.info("RoleSift content script disposed: extension context invalidated", { reason });
+      } catch {
+        // Debug logging must never affect page behaviour.
+      }
+    }
+  }
+
+  function handleBridgeError(error) {
+    if (isExtensionInvalidatedError(error)) {
+      markBridgeDisposed("bridge async flow invalidated");
+      return;
+    }
+    try {
+      console.warn("[RoleSift] Site auth bridge error", error);
+    } catch {
+      // Ignore logging errors.
+    }
+  }
+
+  function isExtensionContextValid() {
+    try {
+      return Boolean(
+        typeof chrome !== "undefined" &&
+        chrome.runtime &&
+        chrome.runtime.id
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isExtensionInvalidatedError(error) {
+    try {
+      const message = String(error?.message || error || "").toLowerCase();
+      return (
+        message.includes("extension context invalidated") ||
+        message.includes("extension context was invalidated") ||
+        message.includes("receiving end does not exist") ||
+        message.includes("the message port closed before a response was received")
+      );
+    } catch {
+      return true;
+    }
+  }
+
+  function bridgeDebugEnabled() {
+    try {
+      return window.localStorage?.getItem("rolesift_debug_overlay") === "true";
+    } catch {
+      return false;
+    }
   }
 })();
