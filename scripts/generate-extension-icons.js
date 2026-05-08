@@ -4,9 +4,13 @@ const path = require("node:path");
 const rootDir = path.resolve(__dirname, "..");
 const iconDir = path.join(rootDir, "src", "icons");
 const brandIconDir = path.join(rootDir, "src", "assets", "brand");
+const chromeStoreIconPath = path.join(rootDir, "chrome-web-store-assets", "rolesift-store-icon-128.png");
+const { generateBrandIcons } = require("./generate-brand-icons");
 const sizes = [16, 32, 48, 128];
 
-function generateExtensionIcons() {
+async function generateExtensionIcons() {
+  await generateBrandIcons();
+
   fs.mkdirSync(iconDir, { recursive: true });
   for (const size of sizes) {
     const sourcePath = path.join(brandIconDir, `rolesift-icon-${size}.png`);
@@ -16,11 +20,20 @@ function generateExtensionIcons() {
     }
     fs.copyFileSync(sourcePath, outputPath);
   }
+
+  fs.mkdirSync(path.dirname(chromeStoreIconPath), { recursive: true });
+  fs.copyFileSync(path.join(brandIconDir, "rolesift-icon-128.png"), chromeStoreIconPath);
 }
 
 if (require.main === module) {
-  generateExtensionIcons();
-  console.log(`Synced final RoleSift extension icons into ${path.relative(rootDir, iconDir)}`);
+  generateExtensionIcons()
+    .then(() => {
+      console.log(`Synced final RoleSift extension icons into ${path.relative(rootDir, iconDir)}`);
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    });
 }
 
 module.exports = { generateExtensionIcons };

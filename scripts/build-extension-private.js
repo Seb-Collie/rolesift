@@ -15,33 +15,40 @@ const copyEntries = [
   "src"
 ];
 
-generateExtensionIcons();
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-for (const legacyPath of legacyOutputPaths) {
-  fs.rmSync(legacyPath, { recursive: true, force: true });
+async function main() {
+  await generateExtensionIcons();
+
+  for (const legacyPath of legacyOutputPaths) {
+    fs.rmSync(legacyPath, { recursive: true, force: true });
+  }
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  copyFile(
+    path.join(rootDir, "manifest.private-test.json"),
+    path.join(outputDir, "manifest.json")
+  );
+
+  for (const entry of copyEntries) {
+    copyRecursive(path.join(rootDir, entry), path.join(outputDir, entry));
+  }
+
+  copySiteAssets();
+  rewritePackagedOptionsLinks();
+
+  console.log(`RoleSift private-test extension copied to ${path.relative(rootDir, outputDir)}`);
+  console.log("Load that folder with chrome://extensions -> Load unpacked for private tester QA.");
 }
-fs.rmSync(outputDir, { recursive: true, force: true });
-fs.mkdirSync(outputDir, { recursive: true });
-
-copyFile(
-  path.join(rootDir, "manifest.private-test.json"),
-  path.join(outputDir, "manifest.json")
-);
-
-for (const entry of copyEntries) {
-  copyRecursive(path.join(rootDir, entry), path.join(outputDir, entry));
-}
-
-copySiteAssets();
-rewritePackagedOptionsLinks();
-
-console.log(`RoleSift private-test extension copied to ${path.relative(rootDir, outputDir)}`);
-console.log("Load that folder with chrome://extensions -> Load unpacked for private tester QA.");
 
 function copySiteAssets() {
   const siteOutputDir = path.join(outputDir, "site");
   fs.mkdirSync(siteOutputDir, { recursive: true });
-  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-logo-wordmark.png", "favicon.ico", "favicon-48x48.png", "favicon-96x96.png", "favicon-192x192.png", "apple-touch-icon.png", "site.webmanifest"]) {
+  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-logo-wordmark.png", "favicon.ico", "favicon-16x16.png", "favicon-32x32.png", "favicon-48x48.png", "favicon-96x96.png", "favicon-192x192.png", "apple-touch-icon.png", "android-chrome-192x192.png", "android-chrome-512x512.png", "site.webmanifest"]) {
     copyFile(path.join(rootDir, "site", file), path.join(siteOutputDir, file));
   }
   copyRecursive(path.join(rootDir, "site", "assets"), path.join(siteOutputDir, "assets"));

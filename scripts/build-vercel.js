@@ -8,35 +8,47 @@ const outputDir = path.join(rootDir, "public");
 const entries = [
   "index.html",
   "favicon.ico",
+  "favicon-16x16.png",
+  "favicon-32x32.png",
   "favicon-48x48.png",
   "favicon-96x96.png",
   "favicon-192x192.png",
   "apple-touch-icon.png",
+  "android-chrome-192x192.png",
+  "android-chrome-512x512.png",
+  "favicons",
   "robots.txt",
   "sitemap.xml",
   "googlefa94edf2a95c40a0.html",
-  "manifest.json",
+  "site.webmanifest",
   "site",
   "preview",
   "src"
 ];
 
-fs.mkdirSync(outputDir, { recursive: true });
-generateSiteFavicons();
+generateSiteFavicons()
+  .then(() => {
+    fs.rmSync(outputDir, { recursive: true, force: true });
+    fs.mkdirSync(outputDir, { recursive: true });
 
-for (const entry of entries) {
-  const source = path.join(rootDir, entry);
-  const destination = path.join(outputDir, entry);
-  if (!fs.existsSync(source)) {
-    throw new Error(`Missing Vercel static source: ${entry}`);
-  }
-  fs.rmSync(destination, { recursive: true, force: true });
-  copyRecursive(source, destination);
-}
+    for (const entry of entries) {
+      const source = path.join(rootDir, entry);
+      const destination = path.join(outputDir, entry);
+      if (!fs.existsSync(source)) {
+        throw new Error(`Missing Vercel static source: ${entry}`);
+      }
+      fs.rmSync(destination, { recursive: true, force: true });
+      copyRecursive(source, destination);
+    }
 
-verifyNavbarFixMarker();
+    verifyNavbarFixMarker();
 
-console.log(`RoleSift static files copied to ${path.relative(rootDir, outputDir)}`);
+    console.log(`RoleSift static files copied to ${path.relative(rootDir, outputDir)}`);
+  })
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 
 function copyRecursive(source, destination) {
   const stats = fs.statSync(source);

@@ -3864,12 +3864,13 @@
     if (typeof document === "undefined") return;
     if (document.querySelector("link[rel~='icon']")) return;
     const links = [
-      { rel: "icon", href: "/favicon.ico" },
-      { rel: "icon", type: "image/png", sizes: "48x48", href: "/favicon-48x48.png" },
-      { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicon-96x96.png" },
-      { rel: "icon", type: "image/png", sizes: "192x192", href: "/favicon-192x192.png" },
+      { rel: "icon", type: "image/png", sizes: "48x48", href: "/favicons/rolesift-icon-v2-48.png" },
+      { rel: "icon", type: "image/png", sizes: "96x96", href: "/favicons/rolesift-icon-v2-96.png" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: "/favicons/rolesift-icon-v2-192.png" },
+      { rel: "icon", type: "image/png", sizes: "512x512", href: "/favicons/rolesift-icon-v2-512.png" },
+      { rel: "shortcut icon", href: "/favicon.ico" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
-      { rel: "manifest", href: "/site/site.webmanifest" }
+      { rel: "manifest", href: "/site.webmanifest" }
     ];
     links.forEach((attrs) => {
       const link = document.createElement("link");
