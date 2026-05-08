@@ -146,18 +146,18 @@ body {
 
 .top-nav {
   position: sticky;
-  top: 10px;
+  top: 8px;
   z-index: 100;
   width: min(calc(100% - 32px), 1220px);
-  min-height: 68px;
+  min-height: 64px;
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
+  grid-template-columns: minmax(190px, 1fr) auto minmax(190px, 1fr);
   align-items: center;
-  gap: 12px;
-  margin: 10px auto 0;
-  padding: 7px 10px;
+  gap: 14px;
+  margin: 8px auto 0;
+  padding: 6px 8px;
   border: 1px solid rgba(255, 255, 255, .72);
-  border-radius: 20px;
+  border-radius: 18px;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, .78), rgba(248, 250, 252, .66)),
     radial-gradient(circle at 5% 0, rgba(36, 217, 240, .16), transparent 30%),
@@ -169,14 +169,15 @@ body {
 .brand {
   position: relative;
   z-index: 2;
+  grid-column: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   justify-self: start;
   gap: 10px;
   width: auto;
-  height: 50px;
-  border-radius: 18px;
+  height: 48px;
+  border-radius: 16px;
   min-width: 0;
   padding: 4px 12px 4px 5px;
   color: #081226;
@@ -187,9 +188,9 @@ body {
 
 .brand-icon {
   display: block;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
   object-fit: cover;
   flex: 0 0 auto;
   background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%);
@@ -201,7 +202,7 @@ body {
   display: inline-flex;
   align-items: baseline;
   letter-spacing: 0;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 850;
   line-height: 1;
   white-space: nowrap;
@@ -286,15 +287,8 @@ body {
 }
 
 .main-menu {
-  position: relative;
   z-index: 1;
-  grid-column: 1 / -1;
-  min-width: 0;
-  width: 100%;
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) auto minmax(220px, 1fr);
-  align-items: center;
-  gap: 12px;
+  display: contents;
 }
 
 .nav-desktop {
@@ -2477,6 +2471,7 @@ footer a:hover {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 16px;
+  min-width: 0;
 }
 
 .profile-setup-callout {
@@ -2510,6 +2505,7 @@ footer a:hover {
 }
 
 .metric-grid article {
+  min-width: 0;
   border: 1px solid rgba(15, 23, 42, .08);
   border-radius: var(--radius-md);
   background: linear-gradient(145deg, rgba(255, 255, 255, .98), rgba(248, 250, 252, .9));
@@ -2528,14 +2524,26 @@ footer a:hover {
 
 .metric-grid span {
   display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-size: 30px;
   line-height: 1;
   font-weight: 900;
   color: #152a66;
 }
 
+.metric-grid.compact span {
+  font-size: clamp(22px, 2.1vw, 30px);
+  line-height: 1.05;
+}
+
 .metric-grid small {
   display: block;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-top: 6px;
   color: var(--muted);
   font-size: 12px;
@@ -2686,8 +2694,22 @@ footer a:hover {
 .stack-list div {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
   color: #526176;
   font-size: 13px;
+}
+
+.stack-list span,
+.stack-list b {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.stack-list b {
+  text-align: right;
 }
 
 .score-ring {
@@ -3722,20 +3744,35 @@ footer a:hover {
   padding-bottom: 14px;
 }
 
-.deep-tab-rail span {
+.deep-tab-rail button {
   border: 1px solid rgba(15, 23, 42, .08);
   border-radius: 999px;
   background: #fff;
   color: #334155;
   padding: 8px 10px;
+  font: inherit;
   font-size: 12px;
   font-weight: 900;
+  cursor: pointer;
+  transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease, color .16s ease, background-color .16s ease;
 }
 
-.deep-tab-rail span:first-child {
+.deep-tab-rail button:hover,
+.deep-tab-rail button:focus-visible {
+  border-color: rgba(49, 92, 255, .28);
+  background: #f8fbff;
+  color: #2448d8;
+}
+
+.deep-tab-rail button:active {
+  transform: translateY(1px);
+}
+
+.deep-tab-rail button.is-active {
   border-color: rgba(49, 92, 255, .28);
   background: #eef4ff;
   color: #2448d8;
+  box-shadow: 0 10px 22px rgba(49, 92, 255, .12);
 }
 
 .deep-insight-grid {
@@ -3751,6 +3788,23 @@ footer a:hover {
   border-radius: 20px;
   background: rgba(255,255,255,.82);
   padding: 18px;
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  scroll-margin-top: 104px;
+}
+
+.deep-insight-card.is-tab-focus {
+  border-color: rgba(49, 92, 255, .34);
+  box-shadow: 0 22px 54px rgba(49, 92, 255, .13);
+  transform: translateY(-2px);
+}
+
+.deep-insight-card:focus {
+  outline: none;
+}
+
+.deep-insight-card:focus-visible {
+  outline: 3px solid rgba(49, 92, 255, .24);
+  outline-offset: 3px;
 }
 
 .deep-insight-card ul {
@@ -4869,6 +4923,7 @@ body.features-page .section.feature-final-cta {
   }
 
   .main-menu {
+    position: static;
     grid-column: 2;
     display: flex;
     align-items: center;

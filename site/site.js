@@ -52,6 +52,36 @@ document.querySelectorAll("[data-tabs]").forEach((tabs) => {
   });
 });
 
+const deepScanDemo = document.querySelector(".deep-scan-demo");
+if (deepScanDemo) {
+  const deepTabs = [...deepScanDemo.querySelectorAll("[data-deep-tab]")];
+  const deepPanels = [...deepScanDemo.querySelectorAll("[data-deep-panel]")];
+
+  deepTabs.forEach((button) => {
+    button.addEventListener("click", () => activateDeepScanTab(button.dataset.deepTab, true));
+  });
+
+  activateDeepScanTab(deepTabs.find((button) => button.classList.contains("is-active"))?.dataset.deepTab || deepTabs[0]?.dataset.deepTab, false);
+
+  function activateDeepScanTab(tabName, shouldFocusPanel) {
+    if (!tabName) return;
+    deepTabs.forEach((button) => {
+      const active = button.dataset.deepTab === tabName;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    deepPanels.forEach((panel) => {
+      const active = panel.dataset.deepPanel === tabName;
+      panel.classList.toggle("is-tab-focus", active);
+      panel.setAttribute("aria-current", active ? "true" : "false");
+      if (active && shouldFocusPanel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+        panel.focus({ preventScroll: true });
+      }
+    });
+  }
+}
+
 function renderExample(example) {
   return `
     <article class="example-card">

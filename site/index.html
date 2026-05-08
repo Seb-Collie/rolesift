@@ -19,7 +19,32 @@
         <img class="brand-icon" src="/site/favicon-192x192.png" alt="" aria-hidden="true">
         <span class="brand-wordmark" aria-hidden="true"><span class="brand-wordmark-role">Role</span><span class="brand-wordmark-sift">Sift</span></span>
       </a>
-      <nav class="main-menu" aria-label="Primary navigation"></nav>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <!-- rolesift-navbar-fix-v3 -->
+        <div class="nav-desktop" aria-label="Primary navigation">
+          <div class="nav-center">
+            <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+            <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+            <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          </div>
+          <div class="nav-actions" data-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+        <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+          <span></span><span></span><span></span>
+        </button>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+          <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+          <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+          <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          <div class="mobile-nav-actions" data-mobile-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta mobile-primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+      </nav>
     </header>
 
     <main class="landing-main">
@@ -237,14 +262,14 @@
               <strong>82%</strong>
             </div>
             <div class="deep-tab-rail" aria-label="Deeper scan sections">
-              <span>Quick Verdict</span>
-              <span>Recruiter Concerns</span>
-              <span>Application ROI</span>
-              <span>Tailoring Strategy</span>
-              <span>Hidden Role Reality</span>
+              <button type="button" class="is-active" data-deep-tab="quick-verdict" aria-pressed="true">Quick Verdict</button>
+              <button type="button" data-deep-tab="recruiter-concerns" aria-pressed="false">Recruiter Concerns</button>
+              <button type="button" data-deep-tab="application-roi" aria-pressed="false">Application ROI</button>
+              <button type="button" data-deep-tab="tailoring-strategy" aria-pressed="false">Tailoring Strategy</button>
+              <button type="button" data-deep-tab="hidden-role-reality" aria-pressed="false">Hidden Role Reality</button>
             </div>
             <div class="deep-insight-grid">
-              <article class="deep-insight-card featured-deep-card">
+              <article class="deep-insight-card featured-deep-card is-tab-focus" id="deep-tab-quick-verdict" data-deep-panel="quick-verdict" tabindex="-1">
                 <span>Quick Verdict</span>
                 <dl>
                   <div><dt>Verdict</dt><dd>High Potential</dd></div>
@@ -253,7 +278,7 @@
                   <div><dt>Main blocker</dt><dd>Limited CRM evidence.</dd></div>
                 </dl>
               </article>
-              <article class="deep-insight-card">
+              <article class="deep-insight-card" id="deep-tab-recruiter-concerns" data-deep-panel="recruiter-concerns" tabindex="-1">
                 <span>Recruiter Concerns</span>
                 <ul>
                   <li>Your profile may not clearly prove experience with sales tools or pipeline tracking.</li>
@@ -261,7 +286,7 @@
                   <li>Client-facing experience is relevant, but needs stronger measurable outcomes.</li>
                 </ul>
               </article>
-              <article class="deep-insight-card">
+              <article class="deep-insight-card" id="deep-tab-application-roi" data-deep-panel="application-roi" tabindex="-1">
                 <span>Application ROI</span>
                 <ul>
                   <li>Worth applying if you can tailor quickly.</li>
@@ -269,7 +294,7 @@
                   <li>ROI: High if this is a target sector; Medium if applying casually.</li>
                 </ul>
               </article>
-              <article class="deep-insight-card">
+              <article class="deep-insight-card" id="deep-tab-tailoring-strategy" data-deep-panel="tailoring-strategy" tabindex="-1">
                 <span>Tailoring Strategy</span>
                 <ul>
                   <li>Lead with customer-facing experience.</li>
@@ -277,7 +302,7 @@
                   <li>Add one line showing willingness to work in a KPI-led sales environment.</li>
                 </ul>
               </article>
-              <article class="deep-insight-card hidden-reality-card">
+              <article class="deep-insight-card hidden-reality-card" id="deep-tab-hidden-role-reality" data-deep-panel="hidden-role-reality" tabindex="-1">
                 <span>Hidden Role Reality</span>
                 <p>This appears to be less about general graduate potential and more about resilience, outbound communication, and comfort with rejection.</p>
               </article>

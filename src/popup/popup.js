@@ -33,6 +33,10 @@ let requiresLogin = false;
 let requiresBackend = false;
 let selectedScanType = "full";
 let currentTabContext = { detected: false };
+let activeTabId = 0;
+let activeTabUrl = "";
+let activeContextSignature = "";
+let refreshTimer = null;
 
 init();
 
@@ -53,6 +57,7 @@ async function init() {
       renderCredits(currentAuth, currentAccountStatus, backendAvailable);
       renderAuthStatus(currentAuth, currentAccountStatus, backendAvailable);
       currentTabContext = await loadActiveTabScanContext();
+      activeContextSignature = scanContextSignature(currentTabContext);
       renderPopupState();
     } else {
       renderUnavailableState(bootstrap?.error || "Could not load RoleSift status.");
@@ -87,12 +92,16 @@ async function init() {
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => selectScanType(button.dataset.scan));
   });
+
+  bindPopupRefreshListeners();
 }
 
 async function loadActiveTabScanContext() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) return { detected: false, reachable: false };
+    activeTabId = tab.id;
+    activeTabUrl = tab.url || "";
     let response;
     try {
       response = await chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" });
@@ -104,6 +113,7 @@ async function loadActiveTabScanContext() {
           "src/lib/shared.js",
           "src/content/extractors/linkedinJobs.js",
           "src/content/extractors/googleJobs.js",
+          "src/content/extractors/genericJobBoards.js",
           "src/content/extractors/genericSelection.js",
           "src/content/index.js"
         ]
@@ -113,6 +123,7 @@ async function loadActiveTabScanContext() {
     return {
       detected: Boolean(response?.detected),
       reachable: Boolean(response?.ok),
+      url: tab.url || "",
       title: cleanDisplayName(response?.title || ""),
       company: cleanDisplayName(response?.company || ""),
       location: cleanDisplayName(response?.location || ""),
@@ -126,7 +137,64 @@ async function loadActiveTabScanContext() {
 function isSupportedJobUrl(url = "") {
   const value = String(url || "");
   return /^https:\/\/www\.linkedin\.com\/jobs\//i.test(value) ||
-    /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(value);
+    /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(value) ||
+    /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(value) ||
+    /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(value) ||
+    /^https:\/\/(www\.)?prospects\.ac\.uk\//i.test(value) ||
+    /^https:\/\/(www\.)?milkround\.com\//i.test(value);
+}
+
+function bindPopupRefreshListeners() {
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message?.type === "ROLESIFT_JOB_CONTEXT_CHANGED") {
+      scheduleContextRefresh("content_job_context_changed");
+    }
+  });
+
+  chrome.tabs.onActivated.addListener(() => {
+    scheduleContextRefresh("active_tab_changed");
+  });
+
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (activeTabId && tabId !== activeTabId) return;
+    if (changeInfo.url || changeInfo.status === "complete") {
+      scheduleContextRefresh(changeInfo.url ? "active_tab_url_changed" : "active_tab_loaded");
+    }
+  });
+}
+
+function scheduleContextRefresh(reason) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    refreshActiveTabContext(reason).catch(() => {});
+  }, 250);
+}
+
+async function refreshActiveTabContext(reason = "refresh") {
+  if (requiresLogin || requiresBackend) return;
+  const previousSignature = activeContextSignature;
+  statusPill.textContent = "Refreshing";
+  const nextContext = await loadActiveTabScanContext();
+  const nextSignature = scanContextSignature(nextContext);
+  currentTabContext = nextContext;
+  activeContextSignature = nextSignature;
+  renderPopupState();
+  if (nextSignature !== previousSignature) {
+    statusEl.textContent = nextContext.detected ? "Updated to the current job listing." : "";
+  } else if (reason === "active_tab_loaded") {
+    statusEl.textContent = "";
+  }
+}
+
+function scanContextSignature(context = {}) {
+  return [
+    context.url || activeTabUrl || "",
+    context.detected ? "detected" : "missing",
+    context.title || "",
+    context.company || "",
+    context.location || "",
+    context.hasSelection ? "selection" : ""
+  ].join("|");
 }
 
 function renderPopupState() {

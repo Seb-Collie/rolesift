@@ -36,6 +36,9 @@
     validation: createValidationState()
   };
 
+  let lastKnownPageUrl = window.location.href;
+  let lastBroadcastJobSignature = "";
+
   const previewFrame = window.RoleSiftPreview ? document.querySelector(".preview-browser") : null;
   const host = ensureOverlayHost();
   const shadow = host.shadowRoot || host.attachShadow({ mode: "open" });
@@ -175,12 +178,16 @@
         resetResult();
         resetValidation();
         render({ reason: "job_changed", preserveScroll: false });
+        notifyJobContextChanged("dom_job_changed");
       } else if (!state.result && beforeHash !== afterHash) {
         resetValidation();
         render({ reason: "job_detected", preserveScroll: true });
+        notifyJobContextChanged("dom_job_detected");
       }
     }, 800));
     observer.observe(document.body, { childList: true, subtree: true });
+
+    bindLocationChangeListeners();
 
     if (window.RoleSiftPreview) {
       window.addEventListener("rolesift-preview-job-change", () => {
@@ -189,6 +196,7 @@
         resetValidation();
         state.overlayState = "job_detected";
         render({ reason: "preview_job_change", preserveScroll: false });
+        notifyJobContextChanged("preview_job_change");
       });
     }
   }
@@ -221,6 +229,7 @@
         state.overlayState = "job_detected";
         state.validation.feedbackStatus = "Choose a scan level, then confirm to start.";
         render({ reason: "selected_text_job", preserveScroll: false });
+        notifyJobContextChanged("selected_text_job");
       }
       return { ok: Boolean(job), detected: Boolean(job) };
     }
@@ -311,6 +320,75 @@
     return anchorHash !== nextHash;
   }
 
+  function bindLocationChangeListeners() {
+    const checkUrlChange = debounce((reason) => {
+      if (window.location.href === lastKnownPageUrl) return;
+      const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+      lastKnownPageUrl = window.location.href;
+      detectJob({ preserveResultJob: true });
+      const afterHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
+      const jobChanged = shouldResetForJobChange(beforeHash, afterHash);
+      if (jobChanged) {
+        resetResult();
+        resetValidation();
+        render({ reason: "url_job_changed", preserveScroll: false });
+      } else if (!state.result && beforeHash !== afterHash) {
+        resetValidation();
+        render({ reason: "url_job_detected", preserveScroll: true });
+      }
+      notifyJobContextChanged(reason || "url_changed");
+    }, 350);
+
+    ["pushState", "replaceState"].forEach((method) => {
+      const original = window.history?.[method];
+      if (typeof original !== "function" || original.__rolesiftPatched) return;
+      const patched = function patchedHistoryState(...args) {
+        const result = original.apply(this, args);
+        checkUrlChange(method);
+        return result;
+      };
+      patched.__rolesiftPatched = true;
+      window.history[method] = patched;
+    });
+
+    window.addEventListener("popstate", () => checkUrlChange("popstate"));
+    window.addEventListener("hashchange", () => checkUrlChange("hashchange"));
+  }
+
+  const notifyJobContextChanged = debounce((reason) => {
+    if (!hasChromeRuntime()) return;
+    const signature = jobContextSignature();
+    if (signature === lastBroadcastJobSignature) return;
+    lastBroadcastJobSignature = signature;
+    try {
+      const response = chrome.runtime.sendMessage({
+        type: "ROLESIFT_JOB_CONTEXT_CHANGED",
+        reason,
+        url: window.location.href,
+        detected: Boolean(state.currentJob),
+        title: state.currentJob?.title || "",
+        company: state.currentJob?.company || "",
+        location: state.currentJob?.location || "",
+        jobHash: state.currentJob ? Shared.computeJobHash(state.currentJob) : "",
+        hasSelection: Boolean(window.RoleSiftSelection?.hasSelection())
+      });
+      if (response && typeof response.catch === "function") response.catch(() => {});
+    } catch {
+      // Job refresh signals are best-effort and must never affect the page.
+    }
+  }, 250);
+
+  function jobContextSignature() {
+    return [
+      window.location.href,
+      state.currentJob ? Shared.computeJobHash(state.currentJob) : "",
+      state.currentJob?.title || "",
+      state.currentJob?.company || "",
+      state.currentJob?.location || "",
+      window.RoleSiftSelection?.hasSelection() ? "selection" : ""
+    ].join("|");
+  }
+
   async function runScan(scanType) {
     const normalizedScanType = normalizeScanType(scanType);
     const scanStartedAt = nowMs();
@@ -369,6 +447,7 @@
       pendingScanType: "",
       feedbackStatus: "",
       feedbackError: "",
+      feedbackSubmitting: false,
       feedbackSubmitted: false
     };
     state.overlayState = "scanning";
@@ -537,6 +616,7 @@
       pendingScanType: "",
       feedbackStatus: "",
       feedbackError: "",
+      feedbackSubmitting: false,
       feedbackSubmitted: false
     };
   }
@@ -1749,6 +1829,14 @@
 
   function renderValidationFeedback() {
     if (!state.result) return "";
+    if (state.validation.feedbackSubmitted) {
+      return `
+        <section class="rc-validation-card rc-feedback-card rc-feedback-card-submitted" aria-live="polite">
+          <strong>Thanks — feedback submitted.</strong>
+          <p>Your scan feedback has been saved.</p>
+        </section>
+      `;
+    }
     const afterChoices = [
       ["apply", "Prioritise"],
       ["maybe", "Consider after checking gaps"],
@@ -1766,7 +1854,7 @@
           `).join("")}
         </div>
         ${renderChoicePicker("useful-simple", "Was this result useful?", state.validation.resultUsefulSimple, [["yes", "Yes"], ["somewhat", "Somewhat"], ["no", "No"]])}
-        <button class="rc-primary rc-feedback-submit" data-action="submit-feedback" ${feedbackSubmitDisabled() ? "disabled" : ""}>${state.validation.feedbackSubmitted ? "Feedback saved" : "Save feedback"}</button>
+        <button class="rc-primary rc-feedback-submit" data-action="submit-feedback" ${feedbackSubmitDisabled() ? "disabled" : ""}>${state.validation.feedbackSubmitting ? "Saving feedback..." : "Save feedback"}</button>
         ${renderFeedbackStatus()}
       </section>
     `;
@@ -1794,7 +1882,8 @@
   }
 
   function feedbackSubmitDisabled() {
-    return state.validation.feedbackSubmitted ||
+    return state.validation.feedbackSubmitting ||
+      state.validation.feedbackSubmitted ||
       !state.validation.decisionBefore ||
       !state.validation.decisionAfter;
   }
@@ -1926,6 +2015,7 @@
     if (decisionAfter) {
       state.validation.decisionAfter = decisionAfter;
       state.validation.feedbackSubmitted = false;
+      state.validation.feedbackSubmitting = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
       trackRoleSiftEvent("decision_after_submitted", {
@@ -1957,6 +2047,7 @@
         state.validation.usefulnessScore = simpleUsefulnessScore(value);
       }
       state.validation.feedbackSubmitted = false;
+      state.validation.feedbackSubmitting = false;
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = "";
       renderKeepingPanelPosition("feedback_choice");
@@ -2043,6 +2134,7 @@
     if (feedbackSubmitDisabled()) return;
     state.validation.feedbackStatus = "Saving scan feedback...";
     state.validation.feedbackError = "";
+    state.validation.feedbackSubmitting = true;
     renderKeepingPanelPosition("feedback_saving");
 
     const payload = buildValidationPayload();
@@ -2054,12 +2146,14 @@
     if (!response?.ok) {
       state.validation.feedbackStatus = "";
       state.validation.feedbackError = response?.error || "Could not save feedback.";
+      state.validation.feedbackSubmitting = false;
       renderKeepingPanelPosition("feedback_save_failed");
       return;
     }
 
     state.validation.feedbackSubmitted = true;
-    state.validation.feedbackStatus = "Feedback saved. Thank you.";
+    state.validation.feedbackSubmitting = false;
+    state.validation.feedbackStatus = "Thanks — feedback submitted.";
     state.validation.feedbackError = "";
     trackRoleSiftEvent("feedback_submitted", {
       scanType: payload.scan_type,
@@ -2321,6 +2415,14 @@
 
   function hasChromeRuntime() {
     return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+  }
+
+  function extensionAssetUrl(path) {
+    try {
+      return chrome.runtime.getURL(path);
+    } catch {
+      return path;
+    }
   }
 
   function nowMs() {
@@ -2678,6 +2780,7 @@
   }
 
   function getOverlayCss() {
+    const logoUrl = extensionAssetUrl("src/assets/rolesift-mark.svg").replace(/"/g, "%22");
     return `
       :host { all: initial; }
       * { box-sizing: border-box; }
@@ -2708,9 +2811,8 @@
       .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
       .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
       .rc-brand > div { min-width: 0; }
-      .rc-shield { --rc-logo-card-offset-1: -13px; --rc-logo-card-offset-2: -7px; position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%); color: transparent; font-size: 0; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
-      .rc-shield::before, .rc-outline-shield::before, .rc-spinner::before { content: ""; position: absolute; left: 54%; top: 50%; width: 38%; height: 60%; border-radius: 18%; background: linear-gradient(135deg, #24f0f5 0, #32a9ff 52%, #884dff 100%); box-shadow: var(--rc-logo-card-offset-1) 8px 0 -2px #2448d8, var(--rc-logo-card-offset-2) 4px 0 -1px #6f4dff, 0 12px 18px rgba(2,6,23,.18); transform: translate(-50%, -50%) rotate(7deg); }
-      .rc-shield::after, .rc-outline-shield::after, .rc-spinner::after { content: ""; position: absolute; left: 54%; top: 49%; width: 32%; height: 32%; background: #071126; clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%); transform: translate(-50%, -50%); }
+      .rc-shield { position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-flex; align-items: center; justify-content: center; border-radius: 16px; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; color: transparent; font-size: 0; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
+      .rc-shield::before, .rc-shield::after, .rc-outline-shield::before, .rc-outline-shield::after { content: none; }
       .rc-title { font-size: 15px; font-weight: 950; color: #fff; }
       .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #cbd5e1; margin-top: 3px; }
       .rc-head-status { min-width: 0; max-width: 160px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; background: rgba(255,255,255,.1); color: #e2e8f0; padding: 7px 10px; line-height: 1.15; cursor: default; }
@@ -2726,9 +2828,9 @@
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; animation: rc-fade-up .22s ease both; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
-      .rc-outline-shield { --rc-logo-card-offset-1: -16px; --rc-logo-card-offset-2: -8px; position: relative; width: 54px; height: 54px; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: transparent; background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%); box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 0; overflow: hidden; isolation: isolate; }
-      .rc-spinner { --rc-logo-card-offset-1: -17px; --rc-logo-card-offset-2: -9px; position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%); box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
-      .rc-spinner::after { animation: rc-star-pulse .98s ease-in-out infinite; }
+      .rc-outline-shield { position: relative; width: 54px; height: 54px; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: transparent; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 0; overflow: hidden; isolation: isolate; }
+      .rc-spinner { position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #091126 url("${logoUrl}") center / 100% 100% no-repeat; box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
+      .rc-spinner::before { content: ""; position: absolute; inset: 3px; border-radius: 18px; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(36,240,245,.92); border-right-color: rgba(124,92,255,.74); animation: rc-spinner-ring .85s linear infinite; }
       .rc-loading-state { min-height: 330px; }
       .rc-loading-steps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
       .rc-loading-steps span { border: 1px solid #dce6f1; border-radius: 999px; background: #fff; padding: 6px 8px; color: #526176; font-size: 11px; font-weight: 800; box-shadow: 0 8px 16px rgba(15,23,42,.04); animation: rc-soft-pop .42s ease both; }
@@ -2823,6 +2925,8 @@
       .rc-validation-card p { margin: 8px 0 0; color: #64748b; font-size: 11px; line-height: 1.4; }
       .rc-feedback-card { margin: 12px 0 14px; background: linear-gradient(135deg, #fffdf5 0, #fff9e8 100%); border-color: #f6d365; box-shadow: 0 14px 28px rgba(146,100,0,.09); }
       .rc-feedback-card > p { margin: -2px 0 10px; color: #7c5f16; }
+      .rc-feedback-card-submitted { background: linear-gradient(135deg, #f0fdf4 0, #ecfeff 100%); border-color: rgba(27,191,117,.34); box-shadow: 0 14px 30px rgba(27,191,117,.1); }
+      .rc-feedback-card-submitted > p { margin: 7px 0 0; color: #197647; }
       .rc-choice-row { display: flex; flex-wrap: wrap; gap: 7px; }
       .rc-choice-row-wide .rc-choice { flex: 1 1 110px; }
       .rc-choice-row-small .rc-choice { flex: 1 1 auto; min-height: 30px; padding: 0 8px; font-size: 10px; }
@@ -2874,6 +2978,7 @@
       @keyframes rc-star-pulse { 0%, 100% { opacity: .72; transform: translate(-50%, -50%) scale(.86) rotate(0deg); } 48% { opacity: 1; transform: translate(-50%, -50%) scale(1.16) rotate(45deg); } }
       @keyframes rc-star-dot-pulse { 0%, 100% { opacity: .72; transform: scale(.86) rotate(0deg); } 48% { opacity: 1; transform: scale(1.16) rotate(45deg); } }
       @keyframes rc-loader-float { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-3px) rotate(2deg); } }
+      @keyframes rc-spinner-ring { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
       @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 84px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }

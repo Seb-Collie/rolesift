@@ -510,6 +510,7 @@
     if (!nav) return;
     const routes = getNavRoutes();
     nav.innerHTML = `
+      <!-- rolesift-navbar-fix-v3 -->
       <div class="nav-desktop" aria-label="Primary navigation">
         <div class="nav-center">
           <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
@@ -641,8 +642,7 @@
     const routes = getNavRoutes();
     if (state.authenticated) {
       return `
-        <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}">Dashboard</a>
-        <a class="nav-link nav-account-link ${isCurrentPage("settings.html") || isCurrentPage("setup.html") ? "active" : ""}" href="${routes.settings}">Account</a>
+        <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
         <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
       `;
     }
@@ -2586,7 +2586,7 @@
       return;
     }
     target.innerHTML = `
-      <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
+      <article title="${escapeHtml(user.email || "Signed in")}"><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
       <article><span>${escapeHtml(account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
       <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>

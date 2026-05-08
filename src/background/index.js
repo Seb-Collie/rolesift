@@ -168,6 +168,10 @@ async function handleMessage(message) {
     return submitScanFeedback(message.feedback || {});
   }
 
+  if (message.type === "ROLESIFT_JOB_CONTEXT_CHANGED") {
+    return { ok: true };
+  }
+
   return { ok: false, error: `Unhandled message type: ${message.type}` };
 }
 

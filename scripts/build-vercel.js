@@ -32,6 +32,8 @@ for (const entry of entries) {
   copyRecursive(source, destination);
 }
 
+verifyNavbarFixMarker();
+
 console.log(`RoleSift static files copied to ${path.relative(rootDir, outputDir)}`);
 
 function copyRecursive(source, destination) {
@@ -46,4 +48,28 @@ function copyRecursive(source, destination) {
 
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   fs.copyFileSync(source, destination);
+}
+
+function verifyNavbarFixMarker() {
+  const marker = "rolesift-navbar-fix-v3";
+  const requiredFiles = [
+    "site/index.html",
+    "site/features.html",
+    "site/pricing.html",
+    "site/login.html",
+    "site/create-account.html",
+    "site/app.js",
+    "site/site.css"
+  ];
+
+  for (const file of requiredFiles) {
+    const filePath = path.join(outputDir, file);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Missing built navbar file: ${file}`);
+    }
+    const text = fs.readFileSync(filePath, "utf8");
+    if (!text.includes(marker) && !file.endsWith("site.css")) {
+      throw new Error(`Built navbar marker missing from ${file}. Run the build from updated source files.`);
+    }
+  }
 }

@@ -31,6 +31,30 @@
     "https://rolesift.com/*",
     "https://www.rolesift.com/*"
   ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/assets/rolesift-mark.svg",
+        "src/assets/rolesift-brand-mark.svg",
+        "src/assets/rolesift-logo-wordmark.png"
+      ],
+      "matches": [
+        "https://rolesift.com/*",
+        "https://www.rolesift.com/*",
+        "https://www.linkedin.com/jobs/*",
+        "https://www.google.com/search*",
+        "https://www.google.co.uk/search*",
+        "https://www.brightnetwork.co.uk/*",
+        "https://brightnetwork.co.uk/*",
+        "https://www.targetjobs.co.uk/*",
+        "https://targetjobs.co.uk/*",
+        "https://www.prospects.ac.uk/*",
+        "https://prospects.ac.uk/*",
+        "https://www.milkround.com/*",
+        "https://milkround.com/*"
+      ]
+    }
+  ],
   "background": {
     "service_worker": "src/background/index.js"
   },

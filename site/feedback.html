@@ -19,7 +19,32 @@
         <img class="brand-icon" src="/site/favicon-192x192.png" alt="" aria-hidden="true">
         <span class="brand-wordmark" aria-hidden="true"><span class="brand-wordmark-role">Role</span><span class="brand-wordmark-sift">Sift</span></span>
       </a>
-      <nav class="main-menu" aria-label="Primary navigation"></nav>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <!-- rolesift-navbar-fix-v3 -->
+        <div class="nav-desktop" aria-label="Primary navigation">
+          <div class="nav-center">
+            <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+            <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+            <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          </div>
+          <div class="nav-actions" data-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+        <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+          <span></span><span></span><span></span>
+        </button>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+          <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+          <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+          <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          <div class="mobile-nav-actions" data-mobile-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta mobile-primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+      </nav>
     </header>
 
     <main class="dashboard-shell">

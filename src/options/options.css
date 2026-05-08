@@ -59,12 +59,12 @@ body {
 .mark {
   width: 42px;
   height: 42px;
-  display: grid;
-  place-items: center;
+  display: block;
   border-radius: 14px;
-  background: #091126 url("../assets/rolesift-mark.svg") center / 100% 100% no-repeat;
+  background: transparent;
   color: transparent;
   font-size: 0;
+  object-fit: contain;
   overflow: hidden;
   box-shadow: 0 12px 28px rgba(0, 0, 0, .18);
 }
