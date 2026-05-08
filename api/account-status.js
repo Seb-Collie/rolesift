@@ -26,6 +26,10 @@ async function handleAccountStatus(req, res) {
       getCreditAllowance(user, user.accessToken),
       getProfileSettings(req).catch(() => null)
     ]);
+    const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
+    const planDisplayNameValue = allowance.currentPlan === "beta"
+      ? "Beta Pro Trial"
+      : allowance.planLabel || planDisplayNameFromAllowance(allowance);
     sendJson(res, 200, {
       ok: true,
       user: {
@@ -34,10 +38,14 @@ async function handleAccountStatus(req, res) {
       },
       plan: allowance.currentPlan,
       plan_label: allowance.planLabel || planDisplayName(allowance.currentPlan),
+      planKey,
+      planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource || "free",
       subscription_status: allowance.subscriptionStatus || "none",
       credits_remaining: allowance.creditsRemaining,
       weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
+      creditsRemaining: allowance.creditsRemaining,
+      weeklyCreditLimit: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
       credit_allowance: allowance.creditsAllowed,
       base_credit_allowance: allowance.baseCreditsAllowed,
       testing_credit_grant: allowance.testCreditGrant || 0,
@@ -83,6 +91,10 @@ async function handleAccountStatus(req, res) {
       message: statusCode === 401 ? "Log in to view account status." : "Could not load account status."
     });
   }
+}
+
+function planDisplayNameFromAllowance(allowance) {
+  return allowance.planLabel || planDisplayName(allowance.currentPlan);
 }
 
 function deepScansRemainingIfApplicable(allowance) {

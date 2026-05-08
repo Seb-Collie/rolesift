@@ -237,7 +237,7 @@ function renderCreditStatus(accountStatus, auth, fallbackMessage = "") {
   }
   const allowance = accountStatus.credit_allowance ?? accountStatus.weekly_credit_allowance ?? "--";
   const remaining = accountStatus.credits_remaining ?? "--";
-  target.textContent = `${formatPlanName(accountStatus.plan)} plan · ${remaining} / ${allowance} credits · ${formatScanTypes(accountStatus.allowed_scan_types)}.`;
+  target.textContent = `${accountStatus.planDisplayName || formatPlanName(accountStatus.planKey || accountStatus.plan)} plan · ${remaining} / ${allowance} credits · ${formatScanTypes(accountStatus.allowed_scan_types)}.`;
 }
 
 function renderAuthStatus(auth, message = "") {
@@ -318,14 +318,15 @@ async function sendRuntimeMessage(message) {
 }
 
 function formatPlanName(plan) {
-  return {
+  const cleanPlan = String(plan || "free").trim().toLowerCase();
+  if (cleanPlan === "beta") return "Beta Pro Trial";
+  return RoleSiftShared.planDisplayName ? RoleSiftShared.planDisplayName(cleanPlan) : {
     free: "Free",
-    beta: "Private Beta",
-    beta_pro: "Beta Pro Trial",
     starter: "Starter",
+    plus: "Plus",
     pro: "Pro",
-    sprint: "Sprint"
-  }[String(plan || "free").toLowerCase()] || "Free";
+    beta_pro: "Beta Pro Trial"
+  }[cleanPlan] || "Free";
 }
 
 function formatScanTypes(types) {

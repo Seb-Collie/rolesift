@@ -195,13 +195,17 @@
       if (data.currentPlan === "free") {
         return `Free allowance used (${data.creditsUsed ?? data.scansUsed}/${allowed} lifetime credits). Upgrade when your free scans are used.`;
       }
-      return `Not enough credits on ${data.currentPlan || "free"} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
+      const planName = root.RoleSiftShared.planDisplayName
+        ? root.RoleSiftShared.planDisplayName(data.planKey || data.currentPlan || "free")
+        : (data.planDisplayName || data.currentPlan || "Free");
+      return `Not enough credits on ${planName} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
     if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
     if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
     if (
       data?.error === "DEEP_SCAN_LIMIT_REACHED" ||
+      data?.error === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       data?.error === "PRO_DEEP_LIMIT_REACHED" ||
       data?.error === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) return data.message || "You've used your Application Strategy scans for this week.";

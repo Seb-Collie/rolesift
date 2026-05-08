@@ -807,9 +807,9 @@ Expected response shape:
 - Server scan limits are:
   - `free`: 8 lifetime credits, equal to 4 free Quick scans.
   - `starter`: 20 credits per week.
-  - `pro`: 50 credits per week.
-  - `sprint`: 100 credits per week.
-- Stripe Checkout accepts only plan keys `starter`, `pro`, and `sprint`; raw Stripe price IDs are never accepted from the client.
+  - `plus`: 50 credits per week.
+  - `pro`: 100 credits per week.
+- Stripe Checkout accepts only plan keys `starter`, `plus`, and `pro`; raw Stripe price IDs are never accepted from the client.
 - Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
 - Successful backend scans insert immutable `scan_credit_events` rows for `scan_completed` and `scan_credit_debit` when the credit-ledger migration and server service-role env var are present. A lightweight `usage_events` completion row is still written for dashboard history compatibility.
@@ -823,8 +823,8 @@ Expected response shape:
 - Free users must confirm their email before using free scans.
 - Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
 - Starter users can run Quick and Full + CV scans. Deep scans are not included in Starter.
-- Pro users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week. A third weekly Pro Deep attempt returns `PRO_DEEP_LIMIT_REACHED`.
-- Sprint users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
+- Plus users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week. A third weekly Plus Deep attempt returns `PLUS_APPLICATION_STRATEGY_LIMIT_REACHED`.
+- Pro users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - Quick scans return concise triage. Full + CV scans add CV evidence, gaps, positioning bullets, and application angle. Deep scans add the premium risk report, negotiation questions, effort-worthiness, and recommendation-change criteria while staying to one model call.
 - If the model path is not fully configured, `/api/analyze-job` returns `503` with `error = "AI_BACKEND_NOT_CONFIGURED"` and does not consume credits.
@@ -888,7 +888,7 @@ These checks require real Supabase/Stripe test accounts or tokens. Keep tokens i
 
 1. Signup/login: create a test account, confirm the email if Supabase confirmation is enabled, log in, and verify `/api/account-status` returns the safe account display shape without secrets.
 2. Confirmed free user scan limits: with no active subscription, confirm the email, run 4 Quick scans, verify 8 lifetime credits are consumed, then confirm the 5th Quick scan returns `SCAN_LIMIT_REACHED`.
-3. Stripe checkout: from `/site/pricing.html`, choose Starter/Pro/Sprint as a logged-in Free user and verify Stripe Checkout opens with the expected GBP test price.
+3. Stripe checkout: from `/site/pricing.html`, choose Starter/Plus/Pro as a logged-in Free user and verify Stripe Checkout opens with the expected GBP test price.
 4. Webhook subscription update: run Stripe CLI forwarding to the webhook endpoint, complete a test checkout, and confirm `public.subscriptions` and the user plan/credits update in `/api/account-status`.
 5. Cached duplicate scan: scan the same job and scan type twice, verify the second response has `cached: true`, `credits_charged: 0`, and no extra `scan_credit_debit` ledger row.
 
@@ -944,9 +944,9 @@ Test F, preview sandbox:
 Test G, paid scan-type rules:
 
 1. Set a user to an active Starter subscription and confirm Deep returns `SCAN_TYPE_NOT_ALLOWED`.
-2. Set a user to an active Pro subscription and run two Deep scans successfully.
-3. Run a third Pro Deep scan in the same week and confirm `PRO_DEEP_LIMIT_REACHED`.
-4. Set a user to an active Sprint subscription and confirm Deep is allowed while credits remain.
+2. Set a user to an active Plus subscription and run two Deep scans successfully.
+3. Run a third Plus Deep scan in the same week and confirm `PLUS_APPLICATION_STRATEGY_LIMIT_REACHED`.
+4. Set a user to an active Pro subscription and confirm Deep is allowed while credits remain.
 
 ## Privacy Note
 
@@ -976,8 +976,8 @@ Current backend scan plans are:
 
 - Free: email confirmation required, Quick only, 8 lifetime credits, equal to 4 free Quick scans.
 - Starter: Quick and Full + CV, 20 credits weekly.
-- Pro: Quick, Full + CV, Deep, 50 credits weekly, max 2 Deep scans weekly.
-- Sprint: Quick, Full + CV, Deep, 100 credits weekly.
+- Plus: Quick, Full + CV, Deep, 50 credits weekly, max 2 Deep scans weekly.
+- Pro: Quick, Full + CV, Deep, 100 credits weekly.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 
@@ -996,7 +996,7 @@ Before MVP testing, reload the unpacked extension and verify these states:
 2. Logged in: open the RoleSift site while signed in, then open the popup and confirm it shows display name or `Signed in`, real plan, credits, and scan costs.
 3. Backend unavailable: set an invalid backend URL in Extension Options and confirm the popup says account status is unavailable without showing a fake Free plan.
 4. Free no credits: use or simulate a Free account with no remaining lifetime credits and confirm scans are blocked with a pricing CTA.
-5. Paid plan: confirm Starter/Pro/Sprint account status enables only the scan types allowed by the backend.
+5. Paid plan: confirm Starter/Plus/Pro account status enables only the scan types allowed by the backend.
 6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
 
 Packaged builds default to the deployed RoleSift backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
@@ -1052,7 +1052,7 @@ Private tester QA states:
 - Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleSift login page.
 - Backend unavailable: popup shows `Account status unavailable`, plan `Unavailable`, credits `-- / --`, and a Settings CTA. It must not show a fake Free plan.
 - No credits: popup shows `No credits remaining` or `Not enough credits for this scan` and links to pricing.
-- Paid plan: Starter/Pro/Sprint plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
+- Paid plan: Starter/Plus/Pro plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
 - Cached scan: scanning the same job with the same scan type should show the cached/no-charge notice in the overlay when the backend returns `cached: true`.
 
 ## Private Beta Access

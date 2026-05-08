@@ -218,8 +218,8 @@ function renderAccount(auth, accountStatus, backendReady) {
     return;
   }
 
-  const plan = normalizePlan(accountStatus.plan);
-  setPlanBadge(formatPlanName(plan), plan === "free" ? "free" : "paid");
+  const plan = normalizePlan(accountStatus.planKey || accountStatus.plan);
+  setPlanBadge(accountStatus.planDisplayName || formatPlanName(plan), plan === "free" ? "free" : "paid");
 }
 
 function renderCredits(auth, accountStatus, backendReady) {
@@ -254,7 +254,7 @@ function renderCredits(auth, accountStatus, backendReady) {
   const remaining = creditsLeft(accountStatus);
   if (allowance === null) {
     creditsRemaining.textContent = "Unlimited";
-    creditsPlan.textContent = `${formatPlanName(accountStatus.plan)} plan`;
+    creditsPlan.textContent = `${accountStatus.planDisplayName || formatPlanName(accountStatus.planKey || accountStatus.plan)} plan`;
     return;
   }
 
@@ -413,7 +413,7 @@ function scanBlockInfo(scanType, accountStatus) {
   }
 
   const normalizedScanType = normalizeScanType(scanType);
-  const currentPlan = normalizePlan(accountStatus.plan);
+  const currentPlan = normalizePlan(accountStatus.plan || accountStatus.planKey);
   if (requiresConfirmedEmail(accountStatus)) {
     return {
       code: "EMAIL_CONFIRMATION_REQUIRED",
@@ -442,12 +442,13 @@ function scanBlockInfo(scanType, accountStatus) {
   }
 
   if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
-    const isBeta = normalizePlan(accountStatus?.plan) === "beta_pro";
+    const planForLimits = normalizePlan(accountStatus?.plan || accountStatus?.planKey);
+    const isBeta = planForLimits === "beta_pro";
     return {
-      code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+      code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
       message: isBeta
         ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
-        : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+        : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans.",
       helpText: "Quick Check and Profile Match remain available if you have credits.",
       showPricing: true
     };
@@ -541,7 +542,7 @@ function requiresConfirmedEmail(accountStatus) {
 
 function isProDeepLimitReached(scanType, accountStatus) {
   if (normalizeScanType(scanType) !== "deep") return false;
-  if (!["pro", "beta_pro"].includes(normalizePlan(accountStatus?.plan))) return false;
+  if (!["plus", "beta_pro"].includes(normalizePlan(accountStatus?.plan || accountStatus?.planKey))) return false;
   const remaining = deepScanRemainingValue(accountStatus);
   return remaining !== null && remaining <= 0;
 }
@@ -553,7 +554,7 @@ function disallowedScanMessage(plan, scanType) {
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
   if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
-  if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
+  if (normalizedScanType === "deep") return "This scan type requires Plus or Pro.";
   return "This scan type is not included in your current plan.";
 }
 
@@ -563,7 +564,7 @@ function creditsLeft(accountStatus) {
 }
 
 function creditsAvailableForScan(scanType, accountStatus) {
-  if (normalizePlan(accountStatus?.plan) !== "beta") return creditsLeft(accountStatus);
+  if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return creditsLeft(accountStatus);
   const normalizedScanType = normalizeScanType(scanType);
   if (normalizedScanType === "full") {
     const value = Number(accountStatus?.private_beta_profile_match_scans_remaining ?? currentAllowance?.privateBetaProfileMatchScansRemaining ?? 0);
@@ -578,7 +579,7 @@ function creditsAvailableForScan(scanType, accountStatus) {
 }
 
 function privateBetaLimitMessage(scanType, accountStatus) {
-  if (normalizePlan(accountStatus?.plan) !== "beta") return "";
+  if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return "";
   if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
   if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
   return "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
@@ -597,7 +598,7 @@ function allowanceFromAccountStatus(accountStatus) {
   const remaining = creditsLeft(accountStatus);
   return {
     ok: true,
-    currentPlan: normalizePlan(accountStatus.plan),
+    currentPlan: normalizePlan(accountStatus.plan || accountStatus.planKey),
     creditsAllowed: allowance,
     creditsRemaining: remaining,
     creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),
@@ -620,7 +621,7 @@ function allowanceFromAccountStatus(accountStatus) {
 
 function creditWindowFromAccountStatus(accountStatus) {
   if (accountStatus?.credit_window) return String(accountStatus.credit_window).toLowerCase();
-  return normalizePlan(accountStatus?.plan) === "free" ? "lifetime" : "week";
+  return normalizePlan(accountStatus?.plan || accountStatus?.planKey) === "free" ? "lifetime" : "week";
 }
 
 function deepScanRemainingValue(accountStatus) {
@@ -646,18 +647,22 @@ function creditWindowLabel(windowName) {
 
 function normalizePlan(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  return ["free", "beta", "starter", "beta_pro", "pro", "sprint"].includes(cleanPlan) ? cleanPlan : "free";
+  if (cleanPlan === "beta") return "beta";
+  if (RoleSiftShared.normalizePlanKey) return RoleSiftShared.normalizePlanKey(cleanPlan);
+  if (cleanPlan === "sprint") return "pro";
+  return ["free", "starter", "plus", "beta_pro", "pro"].includes(cleanPlan) ? cleanPlan : "free";
 }
 
 function formatPlanName(plan) {
-  return {
+  const cleanPlan = normalizePlan(plan);
+  if (cleanPlan === "beta") return "Beta Pro Trial";
+  return RoleSiftShared.planDisplayName ? RoleSiftShared.planDisplayName(cleanPlan) : {
     free: "Free",
-    beta: "Private Beta",
     starter: "Starter",
+    plus: "Plus",
     beta_pro: "Beta Pro Trial",
-    pro: "Pro",
-    sprint: "Sprint"
-  }[normalizePlan(plan)] || "Free";
+    pro: "Pro"
+  }[cleanPlan] || "Free";
 }
 
 function cleanDisplayName(value) {

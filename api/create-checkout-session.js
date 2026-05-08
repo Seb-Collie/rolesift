@@ -6,21 +6,21 @@ const MAX_BODY_BYTES = 10_000;
 
 const PLAN_PRICE_ENV = {
   starter: ["STRIPE_STARTER_PRICE_ID"],
-  pro: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
-  sprint: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
+  plus: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
+  pro: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
 };
 
 const PLAN_NAMES = {
   starter: "Starter",
-  pro: "Plus",
-  sprint: "Pro"
+  plus: "Plus",
+  pro: "Pro"
 };
 
 const PLAN_ORDER = {
   free: 0,
   starter: 1,
-  pro: 2,
-  sprint: 3
+  plus: 2,
+  pro: 3
 };
 
 async function handleCreateCheckoutSession(req, res) {
@@ -176,7 +176,7 @@ function normalizeCheckoutPlan(plan) {
 function validatePlan(value) {
   const plan = String(value || "").trim().toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(PLAN_PRICE_ENV, plan)) {
-    const error = new Error("plan must be one of: starter, pro, sprint.");
+    const error = new Error("plan must be one of: starter, plus, pro.");
     error.statusCode = 400;
     throw error;
   }

@@ -56,6 +56,7 @@ const {
   getAuthenticatedUser,
   getScanCreditCost,
   normalizeScanType,
+  planDisplayName,
   recordBetaUsageEvent,
   recordSuccessfulScan
 } = require("./scan-access");
@@ -222,6 +223,7 @@ function scanBlockStatus(allowance) {
   if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
   if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
   if (
+    allowance.reason === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
     allowance.reason === "PRO_DEEP_LIMIT_REACHED" ||
     allowance.reason === "DEEP_SCAN_LIMIT_REACHED" ||
     allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" ||
@@ -237,6 +239,8 @@ function scanBlockPayload(allowance) {
     message: allowance.message || "Scan is not available on your current plan.",
     currentPlan: allowance.currentPlan,
     planLabel: allowance.planLabel,
+    planKey: publicPlanKeyFromAllowance(allowance),
+    planDisplayName: publicPlanDisplayNameFromAllowance(allowance),
     planSource: allowance.planSource,
     emailConfirmed: allowance.emailConfirmed,
     creditsUsed: allowance.creditsUsed,
@@ -272,6 +276,8 @@ function usageAfterSuccessfulScan(allowance) {
   return {
     currentPlan: allowance.currentPlan,
     planLabel: allowance.planLabel,
+    planKey: publicPlanKeyFromAllowance(allowance),
+    planDisplayName: publicPlanDisplayNameFromAllowance(allowance),
     planSource: allowance.planSource,
     creditsUsed: allowance.creditsUsed + allowance.scanCreditCost,
     creditsAllowed: allowance.creditsAllowed,
@@ -308,6 +314,8 @@ function usageSnapshot(allowance, scanType = "full") {
   return {
     currentPlan: allowance.currentPlan,
     planLabel: allowance.planLabel,
+    planKey: publicPlanKeyFromAllowance(allowance),
+    planDisplayName: publicPlanDisplayNameFromAllowance(allowance),
     planSource: allowance.planSource,
     creditsUsed: allowance.creditsUsed,
     creditsAllowed: allowance.creditsAllowed,
@@ -336,6 +344,15 @@ function usageSnapshot(allowance, scanType = "full") {
     scansRemaining: allowance.scansRemaining,
     period: allowance.creditWindow
   };
+}
+
+function publicPlanKeyFromAllowance(allowance) {
+  return allowance?.currentPlan === "beta" ? "beta_pro" : allowance?.currentPlan || "free";
+}
+
+function publicPlanDisplayNameFromAllowance(allowance) {
+  if (allowance?.currentPlan === "beta") return "Beta Pro Trial";
+  return allowance?.planLabel || planDisplayName(allowance?.currentPlan || "free");
 }
 
 function creditLedgerSource(allowance, upgradeContext) {

@@ -563,6 +563,7 @@
     }
     if (
       response.code === "DEEP_SCAN_LIMIT_REACHED" ||
+      response.code === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       response.code === "PRO_DEEP_LIMIT_REACHED" ||
       response.code === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) {
@@ -734,7 +735,7 @@
   }
 
   function creditsRemainingForScan(scanType, usage) {
-    const plan = String(usage?.currentPlan || "").trim().toLowerCase();
+    const plan = normalizePlanKey(usage?.currentPlan || usage?.planKey);
     const normalizedScanType = normalizeScanType(scanType);
     if (plan !== "beta") return creditsRemaining(usage);
     if (normalizedScanType === "full") {
@@ -750,7 +751,7 @@
   }
 
   function privateBetaLimitMessage(scanType, usage) {
-    const plan = String(usage?.currentPlan || "").trim().toLowerCase();
+    const plan = normalizePlanKey(usage?.currentPlan || usage?.planKey);
     if (plan !== "beta") return "";
     if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
     if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
@@ -768,7 +769,7 @@
     }
 
     const normalizedScanType = normalizeScanType(scanType);
-    const plan = String(usage.currentPlan || "free").toLowerCase();
+    const plan = normalizePlanKey(usage.currentPlan || usage.planKey || "free");
     if (usage.requiresConfirmedEmail && usage.emailConfirmed === false) {
       return {
         code: "EMAIL_CONFIRMATION_REQUIRED",
@@ -796,16 +797,16 @@
       };
     }
 
-    if (normalizedScanType === "deep" && ["pro", "beta_pro"].includes(plan)) {
+    if (normalizedScanType === "deep" && ["plus", "beta_pro"].includes(plan)) {
       const allowed = usage.deepScansAllowed;
       const used = Number(usage.deepScansUsed || 0);
       if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
         const isBeta = plan === "beta_pro";
         return {
-          code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+          code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
           message: isBeta
             ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
-            : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans.",
+            : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans.",
           helpText: "Quick Check and Profile Match remain available if you have credits.",
           showPricing: true
         };
@@ -840,19 +841,28 @@
     if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
-    if (scanType === "deep") return "This scan type requires Pro or Sprint.";
+    if (scanType === "deep") return "This scan type requires Plus or Pro.";
     return "This scan type is not included in your current plan.";
   }
 
+  function normalizePlanKey(plan) {
+    const cleanPlan = String(plan || "free").trim().toLowerCase();
+    if (cleanPlan === "beta") return "beta";
+    if (Shared.normalizePlanKey) return Shared.normalizePlanKey(cleanPlan);
+    if (cleanPlan === "sprint") return "pro";
+    return ["free", "starter", "plus", "beta_pro", "pro"].includes(cleanPlan) ? cleanPlan : "free";
+  }
+
   function formatPlanName(plan) {
-    return {
+    const cleanPlan = normalizePlanKey(plan);
+    if (cleanPlan === "beta") return "Beta Pro Trial";
+    return Shared.planDisplayName ? Shared.planDisplayName(cleanPlan) : {
       free: "Free",
-      beta: "Private Beta",
       starter: "Starter",
+      plus: "Plus",
       beta_pro: "Beta Pro Trial",
-      pro: "Pro",
-      sprint: "Sprint"
-    }[String(plan || "free").toLowerCase()] || "Free";
+      pro: "Pro"
+    }[cleanPlan] || "Free";
   }
 
   function renderPanelBody() {

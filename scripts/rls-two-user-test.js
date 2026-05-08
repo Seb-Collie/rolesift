@@ -208,7 +208,7 @@ async function verifyProfileSettingsMutationIsolation(userAId, userBId, attackUs
   const marker = `RLS User A mutation ${new Date().toISOString()}`;
   const response = await requestApi("POST", `/api/profile-settings?user_id=${encodeURIComponent(attackUserId)}`, TOKEN_A, {
     user_id: userBId,
-    plan: "sprint",
+    plan: "pro",
     stripe_customer_id: "rls-test-should-not-save",
     email: "rls-test@example.invalid",
     display_name: marker,

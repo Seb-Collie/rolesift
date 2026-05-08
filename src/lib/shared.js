@@ -1,12 +1,42 @@
 (function () {
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
+  const PLAN_CONFIG = {
+    free: {
+      key: "free",
+      displayName: "Free",
+      paid: false
+    },
+    starter: {
+      key: "starter",
+      displayName: "Starter",
+      paid: true
+    },
+    plus: {
+      key: "plus",
+      displayName: "Plus",
+      paid: true
+    },
+    pro: {
+      key: "pro",
+      displayName: "Pro",
+      paid: true
+    },
+    beta_pro: {
+      key: "beta_pro",
+      displayName: "Beta Pro Trial",
+      paid: false,
+      trialDays: 7
+    }
+  };
+  const LEGACY_PLAN_KEY_MAP = {
+    sprint: "pro"
+  };
   const PLAN_LIMITS = {
     free: 8,
-    beta: 30,
     starter: 20,
     beta_pro: 50,
-    pro: 50,
-    sprint: 100
+    plus: 50,
+    pro: 100
   };
 
   const PRODUCTION_APP_URL = "https://rolesift.com";
@@ -42,7 +72,8 @@
     remaining: PLAN_LIMITS.free,
     totalUsed: 0,
     lastReset: Date.now(),
-    plan: "free"
+    plan: "free",
+    planSchemaVersion: 2
   };
 
   const DEFAULT_PERMISSIONS = {};
@@ -75,6 +106,16 @@
 
   function clamp(value, min = 0, max = 100) {
     return Math.max(min, Math.min(max, Math.round(value)));
+  }
+
+  function normalizePlanKey(plan) {
+    const cleanPlan = String(plan || "free").trim().toLowerCase();
+    const mappedPlan = LEGACY_PLAN_KEY_MAP[cleanPlan] || cleanPlan;
+    return Object.prototype.hasOwnProperty.call(PLAN_CONFIG, mappedPlan) ? mappedPlan : "free";
+  }
+
+  function planDisplayName(plan) {
+    return PLAN_CONFIG[normalizePlanKey(plan)]?.displayName || PLAN_CONFIG.free.displayName;
   }
 
   function cleanText(value) {
@@ -1422,7 +1463,9 @@
     return text ? text.charAt(0).toUpperCase() + text.slice(1) : "";
   }
 
-  root.RoleSiftShared = {
+  const exported = {
+    PLAN_CONFIG,
+    LEGACY_PLAN_KEY_MAP,
     PLAN_LIMITS,
     SCAN_COSTS,
     RESCAN_COST,
@@ -1432,6 +1475,8 @@
     DEFAULT_PROFILE,
     DEFAULT_CREDITS,
     DEFAULT_PERMISSIONS,
+    normalizePlanKey,
+    planDisplayName,
     cleanText,
     getVisibleText,
     unique,
@@ -1463,4 +1508,8 @@
     buildGraduateFitBreakdown,
     clamp
   };
+  root.RoleSiftShared = exported;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = exported;
+  }
 })();

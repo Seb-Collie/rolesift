@@ -330,14 +330,15 @@ async function unauthenticatedAccountStatusIsReachable(backendUrl) {
 }
 
 function formatPlanName(plan) {
-  return {
+  const cleanPlan = String(plan || "free").trim().toLowerCase();
+  if (cleanPlan === "beta") return "Beta Pro Trial";
+  return Shared.planDisplayName ? Shared.planDisplayName(cleanPlan) : {
     free: "Free",
-    beta: "Private Beta",
     starter: "Starter",
-    beta_pro: "Beta Pro Trial",
+    plus: "Plus",
     pro: "Pro",
-    sprint: "Sprint"
-  }[String(plan || "free").toLowerCase()] || "Free";
+    beta_pro: "Beta Pro Trial"
+  }[cleanPlan] || "Free";
 }
 
 async function authenticateExtension(message, authMethod) {
@@ -701,8 +702,8 @@ function analysisFailureResponse(error, credits, cost) {
       cost
     };
   }
-  if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(error.code) ||
-      ["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(details.error)) {
+  if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(error.code) ||
+      ["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(details.error)) {
     return {
       ok: false,
       code: details.error || error.code,
@@ -856,14 +857,27 @@ function cleanBackendUrl(url) {
 }
 
 async function getCredits() {
-  const rawCredits = { ...Shared.DEFAULT_CREDITS, ...(await getStoredValue(STORAGE_KEYS.credits, {})) };
-  const plan = Object.prototype.hasOwnProperty.call(Shared.PLAN_LIMITS, rawCredits.plan) ? rawCredits.plan : "free";
+  const storedCredits = await getStoredValue(STORAGE_KEYS.credits, {});
+  const rawCredits = { ...Shared.DEFAULT_CREDITS, ...storedCredits };
+  const plan = normalizeStoredCreditsPlan(rawCredits, storedCredits);
   const credits = {
     ...rawCredits,
+    planSchemaVersion: 2,
     plan,
     remaining: Math.min(Number(rawCredits.remaining || 0), Shared.PLAN_LIMITS[plan])
   };
+  if (storedCredits?.plan !== plan || Number(storedCredits?.planSchemaVersion || 0) < 2) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.credits]: credits });
+  }
   return maybeResetWeeklyCredits(credits);
+}
+
+function normalizeStoredCreditsPlan(rawCredits, storedCredits = {}) {
+  const cleanPlan = String(rawCredits?.plan || "free").trim().toLowerCase();
+  if (cleanPlan === "sprint") return "pro";
+  if (cleanPlan === "pro" && Number(storedCredits?.planSchemaVersion || 0) < 2) return "plus";
+  if (Shared.normalizePlanKey) return Shared.normalizePlanKey(cleanPlan);
+  return Object.prototype.hasOwnProperty.call(Shared.PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
 async function getCache() {

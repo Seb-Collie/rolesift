@@ -1,7 +1,8 @@
 const {
   getAuthenticatedUser,
   getCreditAllowance,
-  getScanCreditCost
+  getScanCreditCost,
+  planDisplayName
 } = require("./scan-access");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 
@@ -105,6 +106,10 @@ async function buildDashboardSummary(context) {
     error.code = allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED";
     throw error;
   }
+  const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
+  const planDisplayNameValue = allowance.currentPlan === "beta"
+    ? "Beta Pro Trial"
+    : allowance.planLabel || planDisplayName(allowance.currentPlan);
 
   return {
     ok: true,
@@ -114,7 +119,9 @@ async function buildDashboardSummary(context) {
     },
     account: {
       plan: allowance.currentPlan,
-      plan_label: allowance.planLabel,
+      plan_label: allowance.planLabel || planDisplayNameValue,
+      planKey,
+      planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource,
       subscription_status: allowance.subscriptionStatus || subscription?.status || "none",
       subscription_plan: subscription?.plan || allowance.currentPlan,

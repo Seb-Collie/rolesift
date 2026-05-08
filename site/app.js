@@ -118,7 +118,7 @@
       featured: false
     },
     {
-      key: "pro",
+      key: "plus",
       name: "Plus",
       outcome: "Fit + Risk Analysis",
       price: "£8.99/mo",
@@ -135,7 +135,7 @@
       featured: true
     },
     {
-      key: "sprint",
+      key: "pro",
       name: "Pro",
       outcome: "Full Application Strategy",
       price: "£14.99/mo",
@@ -158,8 +158,8 @@
     beta: 0,
     starter: 1,
     beta_pro: 2,
-    pro: 2,
-    sprint: 3
+    plus: 2,
+    pro: 3
   };
 
   let pricingAccountState = {
@@ -172,6 +172,7 @@
   document.addEventListener("DOMContentLoaded", async () => {
     initLightweightAnalyticsHooks();
     renderTopNavigation();
+    hydrateChromeStoreLinks();
     initDropdowns();
     renderPlanCards();
     renderCostMath();
@@ -196,6 +197,14 @@
       trackRoleSiftEvent(target.dataset.analyticsEvent, {
         target: target.getAttribute("href") || target.dataset.checkoutPlan || target.textContent?.trim() || ""
       });
+    });
+  }
+
+  function hydrateChromeStoreLinks() {
+    document.querySelectorAll('a[href*="chromewebstore.google.com/detail/rolesift"]').forEach((link) => {
+      link.setAttribute("href", CHROME_WEB_STORE_URL);
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener noreferrer");
     });
   }
 
@@ -402,7 +411,7 @@
       return;
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
-    if (!["starter", "pro", "sprint"].includes(cleanPlan)) {
+    if (!["starter", "plus", "pro"].includes(cleanPlan)) {
       showCheckoutStatus("Choose Starter, Plus, or Pro.", true);
       return;
     }
@@ -499,21 +508,27 @@
     if (!nav) return;
     const routes = getNavRoutes();
     nav.innerHTML = `
-      <a class="nav-link ${isHomeSection() ? "active" : ""}" href="${routes.home}">Home</a>
-      <div class="nav-group" data-dropdown>
-        <button class="nav-link nav-trigger ${isRoleSiftSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">RoleSift</button>
-        <div class="nav-dropdown" role="menu">
-          <a class="${isCurrentPage("features.html") ? "active-sub" : ""}" href="${routes.features}" role="menuitem">Features</a>
-          <a class="${isCurrentPage("trust-security.html") ? "active-sub" : ""}" href="${routes.trust}" role="menuitem">Trust and Security</a>
-          <a class="${isPricingSection() ? "active-sub" : ""}" href="${routes.pricing}" role="menuitem">Pricing</a>
+      <div class="nav-desktop" aria-label="Primary navigation">
+        <div class="nav-center">
+          <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
+          <a class="nav-link ${isHowItWorksSection() ? "active" : ""}" href="${routes.home}#how-it-works" data-analytics-event="nav_how_it_works_clicked">How it works</a>
+          <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          <a class="nav-link" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Open the RoleSift Chrome Extension in the Chrome Web Store" data-analytics-event="nav_chrome_extension_clicked">Chrome Extension</a>
+        </div>
+        <div class="nav-actions" data-auth-nav>
+          ${navAuthLinksMarkup({ authenticated: false })}
         </div>
       </div>
-      <div class="nav-group profile-menu" data-dropdown data-profile-menu>
-        <button class="nav-login nav-trigger profile-trigger ${isProfileSection() ? "active" : ""}" type="button" aria-haspopup="true" aria-expanded="false">
-          <span data-profile-label>Log in</span>
-        </button>
-        <div class="nav-dropdown profile-dropdown" role="menu">
-          ${profileMenuMarkup({ authenticated: false })}
+      <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+        <span></span><span></span><span></span>
+      </button>
+      <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
+        <a class="nav-link ${isHowItWorksSection() ? "active" : ""}" href="${routes.home}#how-it-works" data-analytics-event="nav_how_it_works_clicked">How it works</a>
+        <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
+        <a class="nav-link" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Open the RoleSift Chrome Extension in the Chrome Web Store" data-analytics-event="nav_chrome_extension_clicked">Chrome Extension</a>
+        <div class="mobile-nav-actions" data-mobile-auth-nav>
+          ${navAuthLinksMarkup({ authenticated: false }, true)}
         </div>
       </div>
     `;
@@ -522,6 +537,7 @@
   function initDropdowns() {
     const nav = document.querySelector(".main-menu");
     if (!nav) return;
+    initMobileNavigation(nav);
     const groups = Array.from(nav.querySelectorAll("[data-dropdown]"));
     groups.forEach((group) => {
       const trigger = group.querySelector(".nav-trigger");
@@ -577,6 +593,59 @@
     });
   }
 
+  function initMobileNavigation(nav) {
+    const toggle = nav.querySelector("[data-mobile-menu-toggle]");
+    const panel = nav.querySelector("[data-mobile-nav-panel]");
+    if (!toggle || !panel) return;
+    const setOpen = (isOpen) => {
+      nav.classList.toggle("is-mobile-open", isOpen);
+      toggle.setAttribute("aria-expanded", String(isOpen));
+      toggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
+    };
+    toggle.addEventListener("click", () => {
+      setOpen(!nav.classList.contains("is-mobile-open"));
+    });
+    panel.addEventListener("click", (event) => {
+      if (event.target.closest("a")) setOpen(false);
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!nav.contains(event.target)) setOpen(false);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+    window.addEventListener("resize", () => {
+      if (window.matchMedia?.("(min-width: 861px)").matches) setOpen(false);
+    });
+  }
+
+  function navAuthLinksMarkup(state = {}, mobile = false) {
+    const routes = getNavRoutes();
+    if (state.authenticated) {
+      return `
+        <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}">Dashboard</a>
+        <a class="nav-link nav-account-link ${isCurrentPage("settings.html") || isCurrentPage("setup.html") ? "active" : ""}" href="${routes.settings}">Account</a>
+        <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+      `;
+    }
+    return `
+      <a class="nav-login ${isCurrentPage("login.html") ? "active" : ""}" href="${routes.login}" data-analytics-event="nav_login_clicked">Log in</a>
+      <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+    `;
+  }
+
+  function setMarketingNavAuthState(state) {
+    document.querySelectorAll("[data-auth-nav]").forEach((target) => {
+      target.innerHTML = navAuthLinksMarkup(state, false);
+    });
+    document.querySelectorAll("[data-mobile-auth-nav]").forEach((target) => {
+      target.innerHTML = navAuthLinksMarkup(state, true);
+    });
+  }
+
   function openDropdown(targetGroup) {
     document.querySelectorAll(".nav-group.is-open").forEach((group) => {
       if (group !== targetGroup) closeDropdown(group);
@@ -606,40 +675,45 @@
 
   async function renderProfileMenu() {
     const menu = document.querySelector("[data-profile-menu]");
-    if (!menu) return;
 
     if (!window.RoleSiftAuth) {
-      setProfileMenuState({
+      const state = {
         label: "Log in",
         email: "Not signed in",
         plan: "No active account",
         allowance: "Log in to view plan and scans",
         authenticated: false
-      });
+      };
+      setMarketingNavAuthState(state);
+      if (menu) setProfileMenuState(state);
       return;
     }
 
     const user = await window.RoleSiftAuth.getUser();
     if (!user) {
-      setProfileMenuState({
+      const state = {
         label: "Log in",
         email: "Not signed in",
         plan: "Free account available",
         allowance: "Create an account to start scanning",
         authenticated: false
-      });
+      };
+      setMarketingNavAuthState(state);
+      if (menu) setProfileMenuState(state);
       return;
     }
 
     const token = await window.RoleSiftAuth.getAccessToken();
     const allowance = token ? await fetchScanAllowance(token) : null;
-    setProfileMenuState({
+    const state = {
       label: "Profile",
       email: user.email || "Signed in",
       plan: allowance ? `${formatPlanName(allowance.currentPlan)} plan` : "Plan unavailable",
       allowance: allowance ? accountAllowanceLabel(allowance) : "Could not load scan allowance",
       authenticated: true
-    });
+    };
+    setMarketingNavAuthState(state);
+    if (menu) setProfileMenuState(state);
   }
 
   async function fetchScanAllowance(token) {
@@ -993,12 +1067,13 @@
   }
 
   function formatPlanName(plan) {
-    const names = { free: "Free", beta: "Private Beta", starter: "Starter", beta_pro: "Beta Pro Trial", pro: "Plus", sprint: "Pro" };
+    const names = { free: "Free", beta: "Beta Pro Trial", starter: "Starter", beta_pro: "Beta Pro Trial", plus: "Plus", pro: "Pro", sprint: "Pro" };
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
   function normalizeSitePlan(plan) {
     const cleanPlan = String(plan || "free").trim().toLowerCase();
+    if (cleanPlan === "sprint") return "pro";
     return Object.prototype.hasOwnProperty.call(PLAN_ORDER, cleanPlan) ? cleanPlan : "free";
   }
 
@@ -1015,7 +1090,7 @@
       return "Paid plans are not live yet. RoleSift is currently in private beta.";
     }
     if (currentPlan === "beta") {
-      return "Private beta access is active. Paid plans are not needed for beta testing.";
+      return "Beta Pro Trial access is active. Paid plans are not needed for beta testing.";
     }
     if (currentPlan === "beta_pro") {
       return "Beta Pro Trial is active. It includes Pro-level beta credits without automatic billing; you can choose a paid plan when you are ready.";
@@ -1023,7 +1098,7 @@
     if (currentPlan === "free") {
       return "You are on Free. Starter, Plus, and Pro are available when you are ready to upgrade.";
     }
-    if (currentPlan === "sprint") {
+    if (currentPlan === "pro") {
       return "Pro is your current plan. Lower or duplicate checkout is disabled from this page.";
     }
     const nextPlan = currentPlan === "starter" ? "Plus or Pro" : "Pro";
@@ -1053,7 +1128,7 @@
   function deepScanStatusLabel(account) {
     if (!account?.ok) return "--";
     if (!Array.isArray(account.allowed_scan_types) || !account.allowed_scan_types.includes("deep")) return "Not included";
-    if (normalizeSitePlan(account.plan) === "sprint") return "Within credits";
+    if (normalizeSitePlan(account.plan) === "pro") return "Within credits";
     if (Number.isFinite(Number(account.deep_scans_remaining_if_applicable))) {
       return `${Number(account.deep_scans_remaining_if_applicable)} remaining this week`;
     }
@@ -1066,7 +1141,7 @@
   }
 
   function accountCreditWindowLabel(account) {
-    if (normalizeSitePlan(account?.plan) === "beta") return "Private beta";
+    if (normalizeSitePlan(account?.plan) === "beta") return "Beta trial";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
   }
 
@@ -1172,6 +1247,10 @@
 
   function isHomeSection() {
     return !isCurrentPreview() && !isCurrentOptions() && currentFileName() === "index.html" && !isPricingSection();
+  }
+
+  function isHowItWorksSection() {
+    return currentFileName() === "index.html" && window.location.hash === "#how-it-works";
   }
 
   function isCurrentPreview() {
@@ -2492,7 +2571,7 @@
     }
     target.innerHTML = `
       <article><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
-      <article><span>${escapeHtml(formatPlanName(account?.plan))}</span><small>Current plan</small></article>
+      <article><span>${escapeHtml(account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
       <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
@@ -2603,7 +2682,7 @@
 
     const account = summary.account || {};
     const metrics = summary.metrics || {};
-    const planName = formatPlanName(account.plan);
+    const planName = account.planDisplayName || account.plan_label || formatPlanName(account.planKey || account.plan);
     const displayName = summary.user?.display_name || "student";
     const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
     const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
@@ -2774,7 +2853,7 @@
         <article class="dashboard-card">
           <h2>Admin account credits</h2>
           <div class="stack-list">
-            <div><span>Plan</span><b>${escapeHtml(formatPlanName(account?.plan))}</b></div>
+            <div><span>Plan</span><b>${escapeHtml(account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan))}</b></div>
             <div><span>Credits</span><b>${escapeHtml(accountReady ? `${account.credits_remaining} / ${account.credit_allowance}` : "-- / --")}</b></div>
             <div><span>Testing grant</span><b>${escapeHtml(accountReady ? Number(account.testing_credit_grant || 0) : "--")}</b></div>
             <div><span>Ledger</span><b>${escapeHtml(account?.credit_ledger_status || "unknown")}</b></div>
@@ -3355,7 +3434,7 @@
   function dashboardDeepScanStatus(account) {
     const allowedTypes = Array.isArray(account?.allowed_scan_types) ? account.allowed_scan_types : [];
     if (!allowedTypes.includes("deep")) return "Not included";
-    if (normalizeSitePlan(account?.plan) === "sprint") return "Within credits";
+    if (normalizeSitePlan(account?.plan) === "pro") return "Within credits";
     if (Number.isFinite(Number(account?.deep_scans_remaining))) {
       return `${Number(account.deep_scans_remaining)} remaining this week`;
     }
@@ -3747,7 +3826,7 @@
     const applications = 744;
     const revenue = plans.reduce((sum, plan) => {
       const price = Number(String(plan.price).replace(/[^0-9.]/g, "")) || 0;
-      const seats = { free: 0, starter: 84, pro: 61, sprint: 28 }[plan.key] || 0;
+      const seats = { free: 0, starter: 84, plus: 61, pro: 28 }[plan.key] || 0;
       return sum + price * seats;
     }, 0);
     const apiCost = scansStarted * AVG_SCAN_COST;

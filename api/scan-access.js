@@ -1,4 +1,8 @@
 const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
+const {
+  normalizePlanKey,
+  planDisplayName: sharedPlanDisplayName
+} = require("../src/lib/shared");
 
 const SCAN_CREDIT_COSTS = {
   quick: 2,
@@ -21,8 +25,8 @@ const PLAN_LIMITS = {
   beta: { creditsAllowed: 0, window: "private_beta" },
   starter: { creditsAllowed: 20, window: "week" },
   beta_pro: { creditsAllowed: BETA_PRO_WEEKLY_CREDITS, window: "week" },
-  pro: { creditsAllowed: 50, window: "week" },
-  sprint: { creditsAllowed: 100, window: "week" }
+  plus: { creditsAllowed: 50, window: "week" },
+  pro: { creditsAllowed: 100, window: "week" }
 };
 
 const PLAN_SCAN_RULES = {
@@ -46,12 +50,12 @@ const PLAN_SCAN_RULES = {
     deepScansAllowed: BETA_PRO_APPLICATION_STRATEGY_CAP,
     requiresConfirmedEmail: false
   },
-  pro: {
+  plus: {
     allowedScanTypes: ["quick", "full", "deep"],
     deepScansAllowed: 2,
     requiresConfirmedEmail: false
   },
-  sprint: {
+  pro: {
     allowedScanTypes: ["quick", "full", "deep"],
     deepScansAllowed: null,
     requiresConfirmedEmail: false
@@ -122,20 +126,20 @@ async function resolveUserPlan(userOrId, accessToken) {
     };
   }
 
-  if (betaAccess.active) {
+  if (beta.active) {
     return {
-      currentPlan: PRIVATE_BETA_PLAN,
-      planSource: "beta_access",
+      currentPlan: BETA_PRO_PLAN,
+      planSource: "beta",
       subscription,
       betaTrial: beta,
       betaAccess
     };
   }
 
-  if (beta.active && betaAccess.active) {
+  if (betaAccess.active) {
     return {
-      currentPlan: BETA_PRO_PLAN,
-      planSource: "beta",
+      currentPlan: PRIVATE_BETA_PLAN,
+      planSource: "beta_access",
       subscription,
       betaTrial: beta,
       betaAccess
@@ -359,8 +363,8 @@ async function getCreditAllowance(userOrId, accessToken) {
     planLabel: planDisplayName(currentPlan),
     subscriptionStatus: subscription?.status || "none",
     privateBetaRequired: true,
-    privateBetaApproved: planResolution.betaAccess.active,
-    privateBetaBlocked: !planResolution.betaAccess.active && !isActiveSubscription(subscription),
+    privateBetaApproved: planResolution.betaAccess.active || currentPlan === BETA_PRO_PLAN || isActiveSubscription(subscription),
+    privateBetaBlocked: currentPlan === "free" && !planResolution.betaAccess.active && !isActiveSubscription(subscription),
     privateBetaStatus: planResolution.betaAccess.status,
     privateBetaExpiresAt: planResolution.betaAccess.expiresAt,
     privateBetaMessage: privateBetaStatusMessage(planResolution.betaAccess),
@@ -403,7 +407,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed }) {
     creditWindow: "private_beta",
     creditLedgerStatus: "beta_access",
     planSource: "beta_access",
-    planLabel: "Private Beta",
+    planLabel: "Beta Pro Trial",
     subscriptionStatus: planResolution.subscription?.status || "none",
     privateBetaRequired: true,
     privateBetaApproved: true,
@@ -544,7 +548,7 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
   }
 
   if (normalizedScanType === "deep" &&
-      ["pro", BETA_PRO_PLAN].includes(allowance.currentPlan) &&
+      ["plus", BETA_PRO_PLAN].includes(allowance.currentPlan) &&
       allowance.deepScansAllowed !== null &&
       allowance.deepScansUsed >= allowance.deepScansAllowed) {
     const isBeta = allowance.currentPlan === BETA_PRO_PLAN;
@@ -553,11 +557,11 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       allowed: false,
       scanType: normalizedScanType,
       scanCreditCost,
-      reason: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
-      error: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PRO_DEEP_LIMIT_REACHED",
+      reason: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
+      error: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
       message: isBeta
         ? `Your Beta Pro Trial includes ${BETA_PRO_APPLICATION_STRATEGY_CAP} Application Strategy scans per week.`
-        : "You've used your Pro Application Strategy scans for this week. Upgrade to Sprint for more Application Strategy scans."
+        : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans."
     });
   }
 
@@ -934,7 +938,10 @@ function safeDatabaseError(data) {
 
 function normalizePlan(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
+  if (cleanPlan === PRIVATE_BETA_PLAN) return PRIVATE_BETA_PLAN;
+  if (cleanPlan === "sprint") return "pro";
+  const normalizedPlan = normalizePlanKey(cleanPlan);
+  return Object.prototype.hasOwnProperty.call(PLAN_LIMITS, normalizedPlan) ? normalizedPlan : "free";
 }
 
 function normalizeBetaTrial(row) {
@@ -1060,14 +1067,8 @@ function daysRemainingUntil(value) {
 }
 
 function planDisplayName(plan) {
-  return {
-    free: "Free",
-    beta: "Private Beta",
-    starter: "Starter",
-    beta_pro: "Beta Pro Trial",
-    pro: "Pro",
-    sprint: "Sprint"
-  }[normalizePlan(plan)] || "Free";
+  if (normalizePlan(plan) === PRIVATE_BETA_PLAN) return "Beta Pro Trial";
+  return sharedPlanDisplayName(normalizePlan(plan));
 }
 
 function getUserId(userOrId) {
@@ -1137,7 +1138,7 @@ function disallowedScanMessage(plan, scanType, allowance = null) {
   if (normalizedPlan === "free" && normalizedScanType !== "quick") {
     return "Free users can only use Quick scans.";
   }
-  if (normalizedScanType === "deep") return "This scan type requires Pro or Sprint.";
+  if (normalizedScanType === "deep") return "This scan type requires Plus or Pro.";
   return "This scan type is not included in your current plan.";
 }
 

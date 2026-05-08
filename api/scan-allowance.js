@@ -17,10 +17,13 @@ async function handleScanAllowance(req, res) {
   try {
     const user = await getAuthenticatedUser(req);
     const allowance = await getCreditAllowance(user, user.accessToken);
+    const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     sendJson(res, 200, {
       ok: true,
       currentPlan: allowance.currentPlan,
       planLabel: allowance.planLabel,
+      planKey,
+      planDisplayName: allowance.currentPlan === "beta" ? "Beta Pro Trial" : allowance.planLabel,
       planSource: allowance.planSource,
       emailConfirmed: allowance.emailConfirmed,
       creditsUsed: allowance.creditsUsed,

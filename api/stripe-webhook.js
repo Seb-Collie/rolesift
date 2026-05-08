@@ -2,7 +2,12 @@ const Stripe = require("stripe");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
-const KNOWN_PLANS = new Set(["starter", "pro", "sprint"]);
+const KNOWN_PLANS = new Set(["starter", "plus", "pro", "beta_pro"]);
+const PLAN_PRICE_ENV = {
+  starter: ["STRIPE_STARTER_PRICE_ID"],
+  plus: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
+  pro: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
+};
 
 async function handleStripeWebhook(req, res) {
   if (req.method !== "POST") {
@@ -48,16 +53,19 @@ async function handleStripeEvent(event) {
 
 async function handleCheckoutSessionCompleted(session) {
   const userId = cleanUserId(session.metadata?.supabase_user_id || session.client_reference_id);
-  const plan = normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
-  if (!userId || !plan || !session.subscription) return;
+  if (!userId || !session.subscription) return;
 
   const subscription = await getStripeClient().subscriptions.retrieve(session.subscription);
+  const plan = planFromStripeSubscription(subscription) ||
+    normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
+  if (!plan) return;
   await upsertSubscriptionForUser(userId, plan, subscription);
 }
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
+  const plan = planFromStripeSubscription(subscription) ||
+    normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
   if (!userId || !plan) return;
   await upsertSubscriptionForUser(userId, plan, subscription);
 }
@@ -155,7 +163,26 @@ function getRequiredEnv(name) {
 
 function normalizePlan(value) {
   const plan = String(value || "").trim().toLowerCase();
+  if (plan === "sprint") return "pro";
   return KNOWN_PLANS.has(plan) ? plan : "";
+}
+
+function planFromStripeSubscription(subscription) {
+  const priceId = String(subscription?.items?.data?.[0]?.price?.id || "").trim();
+  if (!priceId) return "";
+  const mapped = pricePlanMap()[priceId];
+  return mapped || "";
+}
+
+function pricePlanMap() {
+  const result = {};
+  for (const [plan, envNames] of Object.entries(PLAN_PRICE_ENV)) {
+    for (const envName of envNames) {
+      const priceId = String(process.env[envName] || "").trim();
+      if (priceId && !result[priceId]) result[priceId] = plan;
+    }
+  }
+  return result;
 }
 
 function cleanUserId(value) {
