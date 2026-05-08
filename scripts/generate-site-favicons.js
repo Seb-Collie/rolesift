@@ -4,18 +4,24 @@ const { makePng } = require("./generate-extension-icons");
 
 const rootDir = path.resolve(__dirname, "..");
 const siteDir = path.join(rootDir, "site");
+const faviconTargets = [
+  rootDir,
+  siteDir
+];
 
 function generateSiteFavicons() {
-  fs.mkdirSync(siteDir, { recursive: true });
   const favicon48 = makePng(48);
   const favicon192 = makePng(192);
   const appleTouch = makePng(180);
-  const icoEntries = [16, 32, 48].map((size) => ({ size, png: makePng(size) }));
+  const faviconIco = makeIco([16, 32, 48].map((size) => ({ size, png: makePng(size) })));
 
-  fs.writeFileSync(path.join(siteDir, "favicon-48x48.png"), favicon48);
-  fs.writeFileSync(path.join(siteDir, "favicon-192x192.png"), favicon192);
-  fs.writeFileSync(path.join(siteDir, "apple-touch-icon.png"), appleTouch);
-  fs.writeFileSync(path.join(siteDir, "favicon.ico"), makeIco(icoEntries));
+  for (const targetDir of faviconTargets) {
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "favicon-48x48.png"), favicon48);
+    fs.writeFileSync(path.join(targetDir, "favicon-192x192.png"), favicon192);
+    fs.writeFileSync(path.join(targetDir, "apple-touch-icon.png"), appleTouch);
+    fs.writeFileSync(path.join(targetDir, "favicon.ico"), faviconIco);
+  }
 }
 
 function makeIco(entries) {
@@ -44,7 +50,7 @@ function makeIco(entries) {
 
 if (require.main === module) {
   generateSiteFavicons();
-  console.log(`Generated site favicons in ${path.relative(rootDir, siteDir)}`);
+  console.log("Generated root and site favicon assets");
 }
 
 module.exports = { generateSiteFavicons };
