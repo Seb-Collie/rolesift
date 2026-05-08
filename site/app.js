@@ -174,6 +174,8 @@
     renderTopNavigation();
     hydrateChromeStoreLinks();
     initDropdowns();
+    syncTopNavigationActiveState();
+    window.addEventListener("hashchange", syncTopNavigationActiveState);
     renderPlanCards();
     renderCostMath();
     initCheckoutButtons();
@@ -511,9 +513,8 @@
       <div class="nav-desktop" aria-label="Primary navigation">
         <div class="nav-center">
           <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
-          <a class="nav-link ${isHowItWorksSection() ? "active" : ""}" href="${routes.home}#how-it-works" data-analytics-event="nav_how_it_works_clicked">How it works</a>
+          <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
-          <a class="nav-link" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Open the RoleSift Chrome Extension in the Chrome Web Store" data-analytics-event="nav_chrome_extension_clicked">Chrome Extension</a>
         </div>
         <div class="nav-actions" data-auth-nav>
           ${navAuthLinksMarkup({ authenticated: false })}
@@ -524,14 +525,28 @@
       </button>
       <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
         <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
-        <a class="nav-link ${isHowItWorksSection() ? "active" : ""}" href="${routes.home}#how-it-works" data-analytics-event="nav_how_it_works_clicked">How it works</a>
+        <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
         <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
-        <a class="nav-link" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Open the RoleSift Chrome Extension in the Chrome Web Store" data-analytics-event="nav_chrome_extension_clicked">Chrome Extension</a>
         <div class="mobile-nav-actions" data-mobile-auth-nav>
           ${navAuthLinksMarkup({ authenticated: false }, true)}
         </div>
       </div>
     `;
+  }
+
+  function syncTopNavigationActiveState() {
+    document.querySelectorAll('.main-menu [data-analytics-event="nav_features_clicked"]').forEach((link) => {
+      link.classList.toggle("active", isCurrentPage("features.html"));
+    });
+    document.querySelectorAll('.main-menu [data-analytics-event="nav_scan_types_clicked"]').forEach((link) => {
+      link.classList.toggle("active", isScanTypesSection());
+    });
+    document.querySelectorAll('.main-menu [data-analytics-event="nav_pricing_clicked"]').forEach((link) => {
+      link.classList.toggle("active", isPricingSection());
+    });
+    document.querySelectorAll('.main-menu [data-analytics-event="nav_login_clicked"]').forEach((link) => {
+      link.classList.toggle("active", isCurrentPage("login.html"));
+    });
   }
 
   function initDropdowns() {
@@ -644,6 +659,7 @@
     document.querySelectorAll("[data-mobile-auth-nav]").forEach((target) => {
       target.innerHTML = navAuthLinksMarkup(state, true);
     });
+    syncTopNavigationActiveState();
   }
 
   function openDropdown(targetGroup) {
@@ -1027,7 +1043,6 @@
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
-      <a href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" role="menuitem" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
       <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Beta feedback</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
@@ -1249,8 +1264,8 @@
     return !isCurrentPreview() && !isCurrentOptions() && currentFileName() === "index.html" && !isPricingSection();
   }
 
-  function isHowItWorksSection() {
-    return currentFileName() === "index.html" && window.location.hash === "#how-it-works";
+  function isScanTypesSection() {
+    return (currentFileName() === "pricing.html" || currentFileName() === "index.html") && window.location.hash === "#scan-types";
   }
 
   function isCurrentPreview() {
@@ -1262,7 +1277,8 @@
   }
 
   function isPricingSection() {
-    return isCurrentPage("pricing.html") || (isCurrentPage("index.html") && window.location.hash === "#pricing");
+    return (isCurrentPage("pricing.html") && window.location.hash !== "#scan-types") ||
+      (isCurrentPage("index.html") && window.location.hash === "#pricing");
   }
 
   function isRoleSiftSection() {
