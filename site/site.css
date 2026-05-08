@@ -179,7 +179,7 @@ body {
   height: 48px;
   border-radius: 16px;
   min-width: 0;
-  padding: 4px 12px 4px 5px;
+  padding: 4px 12px 4px 8px;
   color: #081226;
   background: rgba(255, 255, 255, .42);
   box-shadow: inset 0 0 0 1px rgba(52, 101, 232, .08);
@@ -188,13 +188,15 @@ body {
 
 .brand-icon {
   display: block;
-  width: 40px;
-  height: 40px;
-  border-radius: 13px;
-  object-fit: cover;
+  width: 45px;
+  height: 42px;
+  border-radius: 0;
+  padding: 0;
+  object-fit: contain;
+  object-position: center;
   flex: 0 0 auto;
-  background: linear-gradient(145deg, #070b1c 0, #101a3a 58%, #152a66 100%);
-  box-shadow: 0 10px 22px rgba(15, 23, 42, .13);
+  background: transparent;
+  box-shadow: none;
   transition: transform .18s ease, filter .18s ease;
 }
 
@@ -981,6 +983,18 @@ body:not(.landing-page) .section .eyebrow,
   line-height: 1.1;
 }
 
+.section-head.center {
+  max-width: 800px;
+  margin-right: auto;
+  margin-left: auto;
+  text-align: center;
+}
+
+.section-head.center p {
+  margin-right: auto;
+  margin-left: auto;
+}
+
 .section-head h1 {
   max-width: 820px;
   margin: 0 0 12px;
@@ -1583,6 +1597,56 @@ code {
 .pricing-credit-note {
   max-width: 760px;
   margin: 10px auto 0;
+}
+
+.pricing-credit-card {
+  margin-top: 18px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 22px;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, .94), rgba(248, 250, 252, .88)),
+    radial-gradient(circle at 92% 0%, rgba(52, 101, 232, .11), transparent 34%);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, .06);
+  padding: 20px;
+}
+
+.pricing-credit-card h3,
+.pricing-credit-card p {
+  margin: 0;
+}
+
+.pricing-credit-card h3 {
+  color: #0b1020;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.pricing-credit-card p {
+  max-width: 760px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.credit-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.credit-chip-row span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  border: 1px solid rgba(52, 101, 232, .14);
+  border-radius: 999px;
+  background: #eef4ff;
+  color: #2448d8;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 900;
 }
 
 .pricing-grid em {
@@ -3689,10 +3753,14 @@ footer a:hover {
 }
 
 .deep-scan-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: clamp(18px, 4vw, 44px);
+}
+
+.deep-scan-head > div {
+  min-width: 0;
 }
 
 .deep-scan-head span,
@@ -3714,6 +3782,7 @@ footer a:hover {
   color: var(--landing-ink);
   font-size: clamp(28px, 5vw, 48px);
   line-height: 1;
+  max-width: 790px;
 }
 
 .deep-scan-head p {
@@ -3727,6 +3796,8 @@ footer a:hover {
   color: #0c6b42;
   font-size: clamp(48px, 8vw, 84px);
   line-height: .82;
+  justify-self: end;
+  text-align: right;
 }
 
 .deep-tab-rail {
@@ -3763,17 +3834,17 @@ footer a:hover {
 }
 
 .deep-tab-rail button.is-active {
-  border-color: rgba(49, 92, 255, .28);
-  background: #eef4ff;
-  color: #2448d8;
-  box-shadow: 0 10px 22px rgba(49, 92, 255, .12);
+  border-color: #0b1b4d;
+  background: linear-gradient(135deg, #081226, #173784);
+  color: #fff;
+  box-shadow: 0 12px 26px rgba(8, 18, 38, .2);
 }
 
 .deep-insight-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 18px;
+  gap: 14px;
+  margin-top: 20px;
 }
 
 .deep-insight-card {
@@ -3781,7 +3852,7 @@ footer a:hover {
   border: 1px solid rgba(15, 23, 42, .08);
   border-radius: 20px;
   background: rgba(255,255,255,.82);
-  padding: 18px;
+  padding: clamp(18px, 2.4vw, 24px);
   transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
   scroll-margin-top: 104px;
 }
@@ -3954,6 +4025,15 @@ footer a:hover {
   margin-top: 22px;
 }
 
+.pricing-cta-panel .section-head {
+  display: grid;
+  justify-items: center;
+}
+
+.pricing-cta-panel .section-cta {
+  margin-top: 24px;
+}
+
 .cta-microcopy {
   margin: 10px 0 0;
   color: var(--landing-muted);
@@ -4063,9 +4143,27 @@ footer a:hover {
 
 .founder-section .landing-section-head,
 .beta-feedback-section .landing-section-head {
-  max-width: 860px;
+  display: grid;
+  justify-items: center;
+  max-width: 1040px;
   margin-left: auto;
   margin-right: auto;
+  padding: clamp(28px, 5vw, 50px);
+  text-align: center;
+}
+
+.founder-section .landing-section-head h2,
+.beta-feedback-section .landing-section-head h2 {
+  max-width: 900px;
+  font-size: clamp(32px, 4.6vw, 52px);
+  line-height: 1.04;
+}
+
+.founder-section .landing-section-head p,
+.beta-feedback-section .landing-section-head p {
+  max-width: 850px;
+  margin-right: auto;
+  margin-left: auto;
 }
 
 .landing-final-cta {
@@ -4758,8 +4856,9 @@ body.features-page .section.feature-final-cta {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 10px;
+  max-width: 920px;
+  margin: 24px auto 0;
 }
 
 .transparency-grid span {
@@ -4773,6 +4872,10 @@ body.features-page .section.feature-final-cta {
   padding: 0 12px;
   font-size: 12px;
   font-weight: 900;
+}
+
+.beta-feedback-section .section-cta {
+  margin-top: 28px;
 }
 
 .trust-grid a {
@@ -4898,14 +5001,13 @@ body.features-page .section.feature-final-cta {
   .brand {
     height: 48px;
     gap: 8px;
-    padding: 4px 10px 4px 5px;
+    padding: 4px 10px 4px 8px;
     border-radius: 15px;
   }
 
   .brand-icon {
-    width: 40px;
+    width: 43px;
     height: 40px;
-    border-radius: 13px;
   }
 
   .brand-wordmark {
@@ -4947,14 +5049,13 @@ body.features-page .section.feature-final-cta {
     flex: 0 0 auto;
     height: 46px;
     gap: 7px;
-    padding: 4px 9px 4px 5px;
+    padding: 4px 9px 4px 7px;
     border-radius: 14px;
   }
 
   .brand-icon {
-    width: 38px;
+    width: 41px;
     height: 38px;
-    border-radius: 12px;
   }
 
   .brand-wordmark {
@@ -5140,6 +5241,11 @@ body.features-page .section.feature-final-cta {
     flex-direction: column;
   }
 
+  .deep-scan-head {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
   .deep-scan-shell {
     border-radius: 24px;
     padding: 16px;
@@ -5147,6 +5253,8 @@ body.features-page .section.feature-final-cta {
 
   .deep-scan-head strong {
     font-size: 54px;
+    justify-self: start;
+    text-align: left;
   }
 
   .deep-tab-rail {

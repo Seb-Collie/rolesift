@@ -608,6 +608,9 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
   if (String(source || "").includes("private-beta")) {
     return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
   }
+  if (String(source || "").includes("reserved-credit")) {
+    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source);
+  }
   const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source)
     .catch((error) => {
       if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
@@ -639,6 +642,103 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
     return rows[0] || { credit_ledger_recorded: true };
   } catch {
     return { credit_ledger_recorded: true, usage_event_recorded: false };
+  }
+}
+
+async function reserveScanCredits(userId, allowance, scanType = "full", creditCostOverride = null, source = "analyze-job") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
+  if (allowance?.currentPlan === PRIVATE_BETA_PLAN || creditCost <= 0) {
+    return {
+      reserved: false,
+      eventId: null,
+      creditsDelta: 0,
+      creditsRemaining: allowance?.creditsRemaining ?? null
+    };
+  }
+
+  try {
+    const rows = await supabaseServiceRest("rpc/reserve_scan_credits", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        target_user_id: userId,
+        target_scan_type: normalizedScanType,
+        target_credit_cost: creditCost,
+        target_credits_allowed: allowance?.creditsAllowed,
+        target_credit_window: allowance?.creditWindow || PLAN_LIMITS[normalizePlan(allowance?.currentPlan)].window,
+        target_deep_scans_allowed: allowance?.deepScansAllowed,
+        target_source: source
+      }
+    });
+    const row = rows[0] || {};
+    return {
+      reserved: true,
+      eventId: row.event_id || row.id || null,
+      creditsDelta: Number(row.credits_delta ?? -creditCost),
+      creditsRemaining: row.credits_remaining ?? null,
+      deepScansUsed: row.deep_scans_used ?? null,
+      source: "scan_credit_events_rpc"
+    };
+  } catch (error) {
+    throw classifyCreditReservationError(error);
+  }
+}
+
+async function refundScanCreditReservation(userId, reservation, reason = "scan_failed") {
+  if (!reservation?.reserved || !reservation.eventId) return false;
+  try {
+    await supabaseServiceRest("rpc/refund_scan_credit_reservation", {
+      method: "POST",
+      prefer: "return=minimal",
+      body: {
+        target_user_id: userId,
+        target_event_id: reservation.eventId,
+        target_reason: reason
+      }
+    });
+    return true;
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
+    throw error;
+  }
+}
+
+async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit") {
+  await supabaseServiceRest("scan_credit_events", {
+    method: "POST",
+    prefer: "return=minimal",
+    body: {
+      user_id: userId,
+      event_type: "scan_completed",
+      scan_type: normalizedScanType,
+      credits_delta: 0,
+      scan_result_id: scanId || null,
+      source
+    }
+  });
+
+  try {
+    const usagePayload = [{
+      user_id: userId,
+      event_type: `scan_completed_${normalizedScanType}`,
+      scan_id: scanId || null
+    }];
+    if (String(source || "").includes("beta")) {
+      usagePayload.push({
+        user_id: userId,
+        event_type: "beta_scan_completed",
+        scan_id: scanId || null
+      });
+    }
+    const rows = await supabaseRest(accessToken, "usage_events", {
+      method: "POST",
+      prefer: "return=representation",
+      body: usagePayload
+    });
+    return rows[0] || { credit_ledger_recorded: true, reserved_credit_finalized: true };
+  } catch {
+    return { credit_ledger_recorded: true, usage_event_recorded: false, reserved_credit_finalized: true };
   }
 }
 
@@ -703,7 +803,7 @@ async function getCreditLedgerUsage(userId, plan) {
   const normalizedPlan = normalizePlan(plan);
   const debitQuery = new URLSearchParams({
     user_id: `eq.${userId}`,
-    event_type: "eq.scan_credit_debit",
+    event_type: "in.(scan_credit_debit,scan_credit_refund)",
     select: "credits_delta",
     limit: "10000"
   });
@@ -726,8 +826,9 @@ async function getCreditLedgerUsage(userId, plan) {
     supabaseServiceRest(`scan_credit_events?${grantQuery.toString()}`)
   ]);
   const testCreditGrant = grantRows.reduce((sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)), 0);
+  const netCreditDelta = debitRows.reduce((sum, row) => sum + Number(row.credits_delta || 0), 0);
   return {
-    creditsUsed: debitRows.reduce((sum, row) => sum + Math.max(0, -Number(row.credits_delta || 0)), 0),
+    creditsUsed: Math.max(0, -netCreditDelta),
     creditsGranted: testCreditGrant,
     testCreditGrant,
     source: "scan_credit_events"
@@ -784,6 +885,51 @@ function normalizedCreditCost(value, fallback) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return Math.max(0, Number(fallback || 0));
   return Math.max(0, Math.floor(numeric));
+}
+
+function classifyCreditReservationError(error) {
+  const message = String(error?.message || "").toUpperCase();
+  const mapped = new Error("Credit reservation failed.");
+  mapped.statusCode = 503;
+  mapped.code = "CREDIT_RESERVATION_UNAVAILABLE";
+  mapped.category = "credit_reservation";
+
+  if (message.includes("SCAN_LIMIT_REACHED")) {
+    mapped.statusCode = 402;
+    mapped.code = "SCAN_LIMIT_REACHED";
+    mapped.message = "You do not have enough credits for this scan.";
+    return mapped;
+  }
+  if (message.includes("APPLICATION_STRATEGY_CAP_REACHED")) {
+    mapped.statusCode = 403;
+    mapped.code = "APPLICATION_STRATEGY_CAP_REACHED";
+    mapped.message = "You've used your Application Strategy allowance for this period.";
+    return mapped;
+  }
+  if (message.includes("SCAN_TYPE_NOT_ALLOWED") || message.includes("INVALID_SCAN_TYPE")) {
+    mapped.statusCode = 400;
+    mapped.code = "INVALID_SCAN_TYPE";
+    mapped.message = "Choose a valid scan type.";
+    return mapped;
+  }
+  if (message.includes("SCAN_CREDIT_COST_INVALID")) {
+    mapped.statusCode = 400;
+    mapped.code = "INVALID_SCAN_CREDIT_COST";
+    mapped.message = "Scan credit cost is invalid.";
+    return mapped;
+  }
+
+  if (isMissingTableError(error)) {
+    mapped.message = "Apply the atomic scan credit Supabase migration before running paid scans.";
+    return mapped;
+  }
+  if (isServiceRoleUnavailable(error)) {
+    mapped.message = "Trusted credit enforcement is not configured.";
+    return mapped;
+  }
+
+  mapped.message = "Credit enforcement is temporarily unavailable.";
+  return mapped;
 }
 
 function checkScanRateLimit(userId) {
@@ -1192,6 +1338,8 @@ module.exports = {
   getDeepScanUsage,
   getCreditAllowance,
   canRunScan,
+  reserveScanCredits,
+  refundScanCreditReservation,
   recordSuccessfulScan,
   getCurrentMonthWindow,
   getCurrentWeekWindow,

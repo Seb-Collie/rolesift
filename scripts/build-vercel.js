@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { generateSiteFavicons } = require("./generate-site-favicons");
 
 const rootDir = path.resolve(__dirname, "..");
 const outputDir = path.join(rootDir, "public");
@@ -21,6 +22,7 @@ const entries = [
 ];
 
 fs.mkdirSync(outputDir, { recursive: true });
+generateSiteFavicons();
 
 for (const entry of entries) {
   const source = path.join(rootDir, entry);

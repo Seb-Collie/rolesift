@@ -62,7 +62,8 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_BAD_RESPONSE",
   "OPENAI_EMPTY_RESPONSE",
   "OPENAI_INVALID_JSON",
-  "OPENAI_OUTPUT_TRUNCATED"
+  "OPENAI_OUTPUT_TRUNCATED",
+  "CREDIT_RESERVATION_UNAVAILABLE"
 ]);
 const {
   canRunScan,
@@ -72,7 +73,9 @@ const {
   normalizeScanType,
   planDisplayName,
   recordBetaUsageEvent,
-  recordSuccessfulScan
+  recordSuccessfulScan,
+  refundScanCreditReservation,
+  reserveScanCredits
 } = require("./scan-access");
 
 function setCorsHeaders(req, res) {
@@ -92,6 +95,7 @@ async function handleAnalyzeJob(req, res) {
   const timing = createScanTimingContext(req);
   let scanUserId = "";
   let betaScanStarted = false;
+  let creditReservation = null;
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -185,6 +189,11 @@ async function handleAnalyzeJob(req, res) {
       recordBetaUsageEvent(user.id, "beta_scan_depth_selected").catch(() => {});
     }
 
+    timedSyncStage(timing, "aiConfigMs", () => assertOpenAIConfigured(input.scanType));
+    const ledgerSource = creditLedgerSource(allowance, upgradeContext);
+    creditReservation = await timedStage(timing, "creditReserveMs", () =>
+      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource)
+    );
     const result = attachScanBillingMetadata(await analyzeJobServerSide(input, timing), input, upgradeContext);
     await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
       user.id,
@@ -192,7 +201,7 @@ async function handleAnalyzeJob(req, res) {
       null,
       input.scanType,
       creditsToCharge,
-      creditLedgerSource(allowance, upgradeContext)
+      creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
       storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
@@ -208,6 +217,12 @@ async function handleAnalyzeJob(req, res) {
       usage: usageAfterSuccessfulScan(allowance)
     }, { cacheHit: false, cacheStored: Boolean(storedScan), scanType: input.scanType, statusCode: 200 }));
   } catch (error) {
+    if (scanUserId && creditReservation?.reserved) {
+      await refundScanCreditReservation(scanUserId, creditReservation, error.code || "scan_failed").catch((refundError) =>
+        recordCreditRefundFailure(req, timing, scanUserId, creditReservation, refundError).catch(() => {})
+      );
+      creditReservation = null;
+    }
     if (scanUserId && betaScanStarted) {
       recordBetaUsageEvent(scanUserId, "beta_scan_failed").catch(() => {});
     }
@@ -252,6 +267,27 @@ async function recordScanFailure(req, timing, userId, error, payload, status) {
       openAiMs: timing?.stages?.openAiMs,
       parseMs: timing?.stages?.parseMs,
       creditRecordMs: timing?.stages?.creditRecordMs
+    }
+  });
+}
+
+async function recordCreditRefundFailure(req, timing, userId, reservation, error) {
+  await recordOperationalError({
+    source: "api/analyze-job",
+    eventType: "scan_credit_refund_failed",
+    severity: "error",
+    requestId: timing?.meta?.requestId || requestIdFromRequest(req),
+    userId,
+    statusCode: error?.statusCode || 500,
+    errorCode: error?.code || "SCAN_CREDIT_REFUND_FAILED",
+    errorCategory: "credit_refund",
+    message: "A reserved scan credit could not be refunded after a failed scan.",
+    path: req.url,
+    method: req.method,
+    metadata: {
+      reservationEventId: reservation?.eventId || null,
+      scanType: timing?.meta?.scanType || null,
+      totalMs: timing?.startedAt ? roundTimingMs(Date.now() - timing.startedAt) : 0
     }
   });
 }

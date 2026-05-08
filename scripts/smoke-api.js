@@ -264,6 +264,8 @@ function loadAnalyzeJobWithMockAuth() {
       normalizeScanType,
       planDisplayName: () => "Starter",
       recordBetaUsageEvent: async () => false,
+      reserveScanCredits: async () => ({ reserved: false, eventId: null }),
+      refundScanCreditReservation: async () => false,
       recordSuccessfulScan: async (...args) => {
         recordCalls.push(args);
         return { id: "smoke-usage-event" };
