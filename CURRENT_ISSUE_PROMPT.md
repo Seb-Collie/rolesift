@@ -18,7 +18,7 @@ Goals:
 Implementation notes:
 - Prefer shared CSS changes in `site/site.css` over repeating page-specific overrides.
 - Keep landing page behaviour intact; the homepage can retain its current layout while sharing the new brand tokens.
-- Use the existing `rolesift-mark.svg`, favicon, and brand colours.
+- Use the final `src/assets/brand/rolesift-icon-128.png`, favicon, and brand colours.
 - Make primary actions, cards, top navigation, dropdowns, auth panels, dashboard panels, setup panels, and pricing hero visually consistent.
 - Respect responsive layouts and reduced-motion rules.
 

@@ -53,6 +53,9 @@ function validateManifest(manifest) {
       if (containsGlob(resourcePath)) continue;
       validateExistingPath(resourcePath, `web_accessible_resources[${index}].resources[${resourceIndex}]`);
     }
+    for (const [matchIndex, matchPattern] of (resourceGroup.matches || []).entries()) {
+      validateWebAccessibleResourceMatch(matchPattern, `web_accessible_resources[${index}].matches[${matchIndex}]`);
+    }
   }
 
   const htmlPaths = [
@@ -93,6 +96,13 @@ function validateExistingPath(relativePath, label) {
   }
   if (!fs.existsSync(path.join(extensionDir, relativePath))) {
     fail(label, `Missing file: ${relativePath}`);
+  }
+}
+
+function validateWebAccessibleResourceMatch(matchPattern, label) {
+  const value = String(matchPattern || "");
+  if (!/^https?:\/\/[^/\s]+\/\*$/.test(value)) {
+    fail(label, `Invalid MV3 web-accessible resource match pattern: ${value || "(empty)"}`);
   }
 }
 

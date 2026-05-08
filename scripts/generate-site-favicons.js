@@ -1,20 +1,20 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { makePng } = require("./generate-extension-icons");
 
 const rootDir = path.resolve(__dirname, "..");
 const siteDir = path.join(rootDir, "site");
+const brandIconDir = path.join(rootDir, "src", "assets", "brand");
 const faviconTargets = [
   rootDir,
   siteDir
 ];
 
 function generateSiteFavicons() {
-  const favicon48 = makePng(48);
-  const favicon96 = makePng(96);
-  const favicon192 = makePng(192);
-  const appleTouch = makePng(180);
-  const faviconIco = makeIco([16, 32, 48].map((size) => ({ size, png: makePng(size) })));
+  const favicon48 = readBrandIcon(48);
+  const favicon96 = readBrandIcon(96);
+  const favicon192 = readBrandIcon(192);
+  const appleTouch = readBrandIcon(180);
+  const faviconIco = makeIco([16, 32, 48].map((size) => ({ size, png: readBrandIcon(size) })));
 
   for (const targetDir of faviconTargets) {
     fs.mkdirSync(targetDir, { recursive: true });
@@ -24,6 +24,14 @@ function generateSiteFavicons() {
     fs.writeFileSync(path.join(targetDir, "apple-touch-icon.png"), appleTouch);
     fs.writeFileSync(path.join(targetDir, "favicon.ico"), faviconIco);
   }
+}
+
+function readBrandIcon(size) {
+  const sourcePath = path.join(brandIconDir, `rolesift-icon-${size}.png`);
+  if (!fs.existsSync(sourcePath)) {
+    throw new Error(`Missing final RoleSift favicon asset: ${path.relative(rootDir, sourcePath)}`);
+  }
+  return fs.readFileSync(sourcePath);
 }
 
 function makeIco(entries) {

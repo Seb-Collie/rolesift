@@ -17,9 +17,10 @@
     "scripting"
   ],
   "host_permissions": [
+    "https://linkedin.com/jobs/*",
     "https://www.linkedin.com/jobs/*",
-    "https://www.google.com/search*",
-    "https://www.google.co.uk/search*",
+    "https://www.google.com/*",
+    "https://www.google.co.uk/*",
     "https://www.brightnetwork.co.uk/*",
     "https://brightnetwork.co.uk/*",
     "https://www.targetjobs.co.uk/*",
@@ -36,18 +37,14 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "src/assets/rolesift-mark.svg",
-        "src/assets/rolesift-brand-mark.svg",
-        "src/assets/rolesift-logo-wordmark.png"
+        "src/assets/brand/rolesift-icon-128.png",
+        "src/assets/brand/rolesift-logo.png"
       ],
       "matches": [
-        "http://localhost/*",
-        "http://127.0.0.1/*",
-        "https://rolesift.com/*",
-        "https://www.rolesift.com/*",
-        "https://www.linkedin.com/jobs/*",
-        "https://www.google.com/search*",
-        "https://www.google.co.uk/search*",
+        "https://linkedin.com/*",
+        "https://www.linkedin.com/*",
+        "https://www.google.com/*",
+        "https://www.google.co.uk/*",
         "https://www.brightnetwork.co.uk/*",
         "https://brightnetwork.co.uk/*",
         "https://www.targetjobs.co.uk/*",
@@ -77,6 +74,7 @@
     },
     {
       "matches": [
+        "https://linkedin.com/jobs/*",
         "https://www.linkedin.com/jobs/*",
         "https://www.google.com/search*",
         "https://www.google.co.uk/search*",

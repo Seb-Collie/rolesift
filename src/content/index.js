@@ -2780,7 +2780,7 @@
   }
 
   function getOverlayCss() {
-    const logoUrl = extensionAssetUrl("src/assets/rolesift-mark.svg").replace(/"/g, "%22");
+    const logoUrl = extensionAssetUrl("src/assets/brand/rolesift-icon-128.png").replace(/"/g, "%22");
     return `
       :host { all: initial; }
       * { box-sizing: border-box; }

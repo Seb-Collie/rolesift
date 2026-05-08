@@ -136,7 +136,7 @@ async function loadActiveTabScanContext() {
 
 function isSupportedJobUrl(url = "") {
   const value = String(url || "");
-  return /^https:\/\/www\.linkedin\.com\/jobs\//i.test(value) ||
+  return /^https:\/\/(www\.)?linkedin\.com\/jobs\//i.test(value) ||
     /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(value) ||
     /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(value) ||
     /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(value) ||
