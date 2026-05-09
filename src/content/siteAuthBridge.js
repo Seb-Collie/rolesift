@@ -54,33 +54,19 @@
 
       const session = readSiteSession();
       if (!session?.access_token) {
-        if (lastFingerprint !== "logged-out") {
-          lastFingerprint = "logged-out";
-          sendRuntimeMessage({
-            type: "CLEAR_SITE_AUTH_SESSION",
-            backendUrl: window.location.origin
-          });
-        }
+        lastFingerprint = "logged-out";
         return;
       }
 
       const safeSession = sanitizeSession(session);
       syncProfileContext(safeSession);
       const fingerprint = [
-        safeSession.access_token,
-        safeSession.refresh_token,
         safeSession.expires_at,
         safeSession.user?.id
       ].filter(Boolean).join("|");
 
       if (!fingerprint || fingerprint === lastFingerprint) return;
       lastFingerprint = fingerprint;
-
-      sendRuntimeMessage({
-        type: "SYNC_SITE_AUTH_SESSION",
-        backendUrl: window.location.origin,
-        session: safeSession
-      });
     } catch (error) {
       if (isExtensionInvalidatedError(error)) {
         markBridgeDisposed("auth sync invalidated");
@@ -178,8 +164,6 @@
 
   function sanitizeSession(session) {
     return {
-      access_token: String(session.access_token || ""),
-      refresh_token: String(session.refresh_token || ""),
       expires_at: Number(session.expires_at || 0),
       expires_in: Number(session.expires_in || 3600),
       user: sanitizeUser(session.user)

@@ -1,8 +1,13 @@
-const { getSupabasePublicConfig } = require("./supabase-auth");
+const crypto = require("node:crypto");
+const { getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
+const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
+const EXTENSION_AUTH_CODE_VERSION = "v1";
+const EXTENSION_AUTH_CODE_TYPE = "rolesift_extension_auth";
+const consumedExtensionAuthCodes = new Map();
 
 async function handleAuthRoute(req, res, action) {
   setJsonHeaders(req, res);
@@ -21,7 +26,7 @@ async function handleAuthRoute(req, res, action) {
   if (!enforceRateLimit(req, res, {
     namespace: `auth:${action}`,
     windowMs: 10 * 60_000,
-    max: ["login", "signup", "resend"].includes(action) ? 10 : 30,
+    max: ["login", "signup", "resend", "extension-code", "extension-exchange"].includes(action) ? 10 : 30,
     message: "Too many auth requests. Please wait before trying again."
   })) return;
 
@@ -38,6 +43,9 @@ async function handleAuthRoute(req, res, action) {
 }
 
 async function proxyAuthRequest(req, action, body) {
+  if (action === "extension-code") return createExtensionAuthCode(req, body);
+  if (action === "extension-exchange") return exchangeExtensionAuthCode(body);
+
   let path = "";
   let requestBody = {};
   let authorization = "";
@@ -119,6 +127,165 @@ async function proxyAuthRequest(req, action, body) {
   }
 
   return { ok: true, ...data };
+}
+
+async function createExtensionAuthCode(req, body) {
+  const user = await requireSupabaseUser(req);
+  const accessToken = extractBearerToken(req);
+  const state = validateExtensionAuthState(body?.state);
+  const refreshToken = validateExtensionRefreshToken(body?.refresh_token);
+  const now = Date.now();
+  const expiresAt = normalizeExtensionTokenExpiry(body?.expires_at, body?.expires_in);
+  const payload = {
+    type: EXTENSION_AUTH_CODE_TYPE,
+    state,
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_at: expiresAt,
+    expires_in: Math.max(60, expiresAt - Math.floor(now / 1000)),
+    user: sanitizeExtensionAuthUser(user),
+    iat: Math.floor(now / 1000),
+    exp: Math.floor((now + EXTENSION_AUTH_CODE_TTL_MS) / 1000),
+    jti: crypto.randomBytes(18).toString("base64url")
+  };
+
+  return {
+    ok: true,
+    code: encryptExtensionAuthPayload(payload),
+    expires_in: Math.floor(EXTENSION_AUTH_CODE_TTL_MS / 1000)
+  };
+}
+
+function exchangeExtensionAuthCode(body) {
+  const state = validateExtensionAuthState(body?.state);
+  const code = validateExtensionAuthCode(body?.code);
+  const payload = decryptExtensionAuthPayload(code);
+  const nowSeconds = Math.floor(Date.now() / 1000);
+
+  if (payload.type !== EXTENSION_AUTH_CODE_TYPE) throw badRequest("Invalid extension auth code.");
+  if (payload.state !== state) throw badRequest("Invalid extension auth state.");
+  if (!payload.exp || payload.exp < nowSeconds) throw badRequest("Extension auth code expired.");
+  markExtensionAuthCodeConsumed(payload.jti, payload.exp);
+  if (!payload.access_token || !payload.refresh_token || !payload.user?.id) {
+    throw badRequest("Extension auth code is missing a valid session.");
+  }
+
+  return {
+    ok: true,
+    access_token: payload.access_token,
+    refresh_token: payload.refresh_token,
+    expires_at: payload.expires_at || nowSeconds + 3600,
+    expires_in: payload.expires_in || 3600,
+    user: payload.user
+  };
+}
+
+function encryptExtensionAuthPayload(payload) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", extensionAuthCodeKey(), iv);
+  const ciphertext = Buffer.concat([
+    cipher.update(JSON.stringify(payload), "utf8"),
+    cipher.final()
+  ]);
+  const tag = cipher.getAuthTag();
+  return [
+    EXTENSION_AUTH_CODE_VERSION,
+    iv.toString("base64url"),
+    ciphertext.toString("base64url"),
+    tag.toString("base64url")
+  ].join(".");
+}
+
+function decryptExtensionAuthPayload(code) {
+  const [version, ivText, ciphertextText, tagText] = String(code || "").split(".");
+  if (version !== EXTENSION_AUTH_CODE_VERSION || !ivText || !ciphertextText || !tagText) {
+    throw badRequest("Invalid extension auth code.");
+  }
+
+  try {
+    const decipher = crypto.createDecipheriv("aes-256-gcm", extensionAuthCodeKey(), Buffer.from(ivText, "base64url"));
+    decipher.setAuthTag(Buffer.from(tagText, "base64url"));
+    const plaintext = Buffer.concat([
+      decipher.update(Buffer.from(ciphertextText, "base64url")),
+      decipher.final()
+    ]).toString("utf8");
+    return JSON.parse(plaintext);
+  } catch {
+    throw badRequest("Invalid extension auth code.");
+  }
+}
+
+function extensionAuthCodeKey() {
+  const secret = String(
+    process.env.EXTENSION_AUTH_CODE_SECRET ||
+    process.env.JWT_SECRET ||
+    process.env.SUPABASE_JWT_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    ""
+  ).trim();
+  if (secret.length < 32) {
+    const error = new Error("EXTENSION_AUTH_CODE_SECRET must be configured server-side for secure extension login.");
+    error.statusCode = 503;
+    throw error;
+  }
+  return crypto.createHash("sha256").update(secret).digest();
+}
+
+function validateExtensionAuthState(value) {
+  const state = String(value || "").trim();
+  if (!/^[A-Za-z0-9._~-]{24,160}$/.test(state)) throw badRequest("Invalid extension auth state.");
+  return state;
+}
+
+function validateExtensionAuthCode(value) {
+  const code = String(value || "").trim();
+  if (!/^v1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}\.[A-Za-z0-9_-]{16,}$/.test(code)) {
+    throw badRequest("Invalid extension auth code.");
+  }
+  return code;
+}
+
+function validateExtensionRefreshToken(value) {
+  const token = String(value || "").trim();
+  if (!token || token.length > 4096 || /[\r\n]/.test(token)) throw badRequest("A valid refresh token is required.");
+  return token;
+}
+
+function normalizeExtensionTokenExpiry(expiresAt, expiresIn) {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const normalizedExpiresAt = Number(expiresAt || 0);
+  if (Number.isFinite(normalizedExpiresAt) && normalizedExpiresAt > nowSeconds) return Math.floor(normalizedExpiresAt);
+  const normalizedExpiresIn = Number(expiresIn || 3600);
+  return nowSeconds + Math.min(Math.max(Number.isFinite(normalizedExpiresIn) ? Math.floor(normalizedExpiresIn) : 3600, 60), 60 * 60 * 24 * 30);
+}
+
+function sanitizeExtensionAuthUser(user) {
+  return {
+    id: String(user?.id || ""),
+    user_metadata: sanitizeAuthMetadata(user?.user_metadata)
+  };
+}
+
+function sanitizeAuthMetadata(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return {};
+  return ["display_name", "full_name", "name"].reduce((next, key) => {
+    if (metadata[key]) next[key] = String(metadata[key]).replace(/\s+/g, " ").trim().slice(0, 120);
+    return next;
+  }, {});
+}
+
+function markExtensionAuthCodeConsumed(jti, expiresAtSeconds) {
+  if (!jti) throw badRequest("Invalid extension auth code.");
+  pruneConsumedExtensionAuthCodes();
+  if (consumedExtensionAuthCodes.has(jti)) throw badRequest("Extension auth code already used.");
+  consumedExtensionAuthCodes.set(jti, Number(expiresAtSeconds || 0) * 1000);
+}
+
+function pruneConsumedExtensionAuthCodes() {
+  const now = Date.now();
+  consumedExtensionAuthCodes.forEach((expiresAt, jti) => {
+    if (!expiresAt || expiresAt < now) consumedExtensionAuthCodes.delete(jti);
+  });
 }
 
 function buildEmailRedirectUrl(req, requestedRedirect) {

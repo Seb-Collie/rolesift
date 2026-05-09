@@ -129,9 +129,12 @@ async function handleMessage(message) {
   }
 
   if (message.type === "SYNC_SITE_AUTH_SESSION") {
-    const auth = await Auth.syncSessionFromSite(message.session, message.backendUrl);
-    const profile = await adoptBackendUrlFromSite(message.backendUrl);
-    return { ok: true, auth, profile };
+    return {
+      ok: false,
+      code: "SITE_AUTH_SYNC_DISABLED",
+      error: "Extension auth must use the secure Chrome identity flow.",
+      auth: await Auth.getAuthState()
+    };
   }
 
   if (message.type === "SYNC_SITE_PROFILE_CONTEXT") {
@@ -140,9 +143,7 @@ async function handleMessage(message) {
   }
 
   if (message.type === "CLEAR_SITE_AUTH_SESSION") {
-    const auth = await Auth.clearSyncedSessionFromSite(message.backendUrl);
-    if (!auth?.authenticated) await clearAccountStatusCache();
-    return { ok: true, auth };
+    return { ok: true, auth: await Auth.getAuthState() };
   }
 
   if (message.type === "GET_PROFILE") {
@@ -589,8 +590,10 @@ async function startExtensionAuthFlow(message = {}) {
 
   try {
     const latestContext = await getStoredExtensionAuthFlow();
-    const session = parseExtensionAuthRedirect(finalUrl, latestContext || authContext);
-    const auth = await Auth.syncSessionFromSite(session, backendUrl);
+    const callback = parseExtensionAuthRedirect(finalUrl, latestContext || authContext);
+    const session = await exchangeExtensionAuthCode(backendUrl, callback.code, callback.state);
+    await Auth.setSession(session, { authSource: "chrome_identity" });
+    const auth = await Auth.getAuthState();
     const nextProfile = await adoptBackendUrlFromSite(backendUrl);
     await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
     await focusOriginalAuthTab(latestContext || authContext);
@@ -664,28 +667,33 @@ function parseExtensionAuthRedirect(finalUrl, authContext) {
     throw error;
   }
 
-  const accessToken = params.get("access_token") || "";
-  const userId = params.get("user_id") || "";
-  if (!accessToken || !userId) {
-    const error = new Error("Login callback was missing a valid session.");
-    error.code = "AUTH_SESSION_MISSING";
+  const code = params.get("code") || "";
+  if (!/^v1\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}\.[A-Za-z0-9_-]{16,}$/.test(code)) {
+    const error = new Error("Login callback was missing a valid exchange code.");
+    error.code = "AUTH_CODE_MISSING";
     throw error;
   }
 
-  const expiresIn = Number(params.get("expires_in") || 3600);
-  const expiresAt = Number(params.get("expires_at") || 0) || Math.floor(Date.now() / 1000) + expiresIn;
-  return {
-    access_token: accessToken,
-    refresh_token: params.get("refresh_token") || "",
-    expires_at: expiresAt,
-    expires_in: expiresIn,
-    user: {
-      id: userId,
-      user_metadata: {
-        name: cleanAuthText(params.get("display_name") || "")
-      }
-    }
-  };
+  return { state: authContext.state, code };
+}
+
+async function exchangeExtensionAuthCode(backendUrl, code, state) {
+  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  const response = await fetch(`${cleanBackendUrl}/api/auth/extension-exchange`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify({ code, state })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.ok || !data?.access_token || !data?.refresh_token || !data?.user?.id) {
+    const error = new Error(data?.message || data?.error || "Extension auth exchange failed.");
+    error.code = data?.error || "AUTH_EXCHANGE_FAILED";
+    throw error;
+  }
+  return data;
 }
 
 function callbackParams(url) {
@@ -758,10 +766,6 @@ function sanitizeReturnUrl(url = "") {
   const value = String(url || "").trim();
   if (!/^https?:\/\//i.test(value)) return "";
   return value.slice(0, 2048);
-}
-
-function cleanAuthText(value = "") {
-  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 async function scanJob(job, scanType, profileOverride, requestId = "") {

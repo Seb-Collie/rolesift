@@ -4067,25 +4067,34 @@
     if (!accessToken || !session?.user?.id) return false;
 
     if (status) status.textContent = "Returning to the RoleSift extension...";
+    const code = await createExtensionAuthCodeForCallback(request, session, accessToken);
     const redirectUrl = new URL(request.redirectUri);
-    const hash = new URLSearchParams();
-    hash.set("state", request.state);
-    hash.set("access_token", accessToken);
-    if (session.refresh_token) hash.set("refresh_token", session.refresh_token);
-    const expiresAt = Number(session.expires_at || 0) || Math.floor(Date.now() / 1000) + 3600;
-    hash.set("expires_at", String(expiresAt));
-    hash.set("expires_in", String(Math.max(60, expiresAt - Math.floor(Date.now() / 1000))));
-    hash.set("user_id", String(session.user.id));
-    const displayName = displayNameFromSessionUser(session.user);
-    if (displayName) hash.set("display_name", displayName);
-    redirectUrl.hash = hash.toString();
+    redirectUrl.searchParams.set("state", request.state);
+    redirectUrl.searchParams.set("code", code);
     window.location.replace(redirectUrl.toString());
     return true;
   }
 
-  function displayNameFromSessionUser(user = {}) {
-    const metadata = user.user_metadata || {};
-    return String(metadata.display_name || metadata.full_name || metadata.name || "").replace(/\s+/g, " ").trim().slice(0, 120);
+  async function createExtensionAuthCodeForCallback(request, session, accessToken) {
+    const expiresAt = Number(session.expires_at || 0) || Math.floor(Date.now() / 1000) + 3600;
+    const response = await fetch("/api/auth/extension-code", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${accessToken}`
+      },
+      body: JSON.stringify({
+        state: request.state,
+        refresh_token: session.refresh_token || "",
+        expires_at: expiresAt,
+        expires_in: Math.max(60, expiresAt - Math.floor(Date.now() / 1000))
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.ok || !data?.code) {
+      throw new Error(data?.message || data?.error || "Could not complete extension login.");
+    }
+    return data.code;
   }
 
   function buildDeveloperMetrics(plans) {
