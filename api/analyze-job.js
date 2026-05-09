@@ -191,8 +191,9 @@ async function handleAnalyzeJob(req, res) {
 
     timedSyncStage(timing, "aiConfigMs", () => assertOpenAIConfigured(input.scanType));
     const ledgerSource = creditLedgerSource(allowance, upgradeContext);
+    const billingRequestId = input.requestId || timing.meta.requestId || "";
     creditReservation = await timedStage(timing, "creditReserveMs", () =>
-      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource)
+      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId)
     );
     const result = attachScanBillingMetadata(await analyzeJobServerSide(input, timing), input, upgradeContext);
     await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
@@ -201,11 +202,16 @@ async function handleAnalyzeJob(req, res) {
       null,
       input.scanType,
       creditsToCharge,
-      creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource
+      creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
+      billingRequestId
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
       storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
     );
+    const freshAllowance = await timedStage(timing, "allowanceRefreshMs", () =>
+      getCreditAllowance(user, user.accessToken).catch(() => null)
+    );
+    const responseUsage = freshAllowance ? usageSnapshot(freshAllowance, input.scanType) : usageAfterSuccessfulScan(allowance);
     sendJson(res, 200, withDebugTiming(req, timing, {
       ok: true,
       cached: false,
@@ -214,7 +220,7 @@ async function handleAnalyzeJob(req, res) {
       cache_stored: Boolean(storedScan),
       scan_result_id: storedScan?.id || null,
       result,
-      usage: usageAfterSuccessfulScan(allowance)
+      usage: responseUsage
     }, { cacheHit: false, cacheStored: Boolean(storedScan), scanType: input.scanType, statusCode: 200 }));
   } catch (error) {
     if (scanUserId && creditReservation?.reserved) {
@@ -765,6 +771,7 @@ function parseModelJson(text) {
 
 function buildProviderPrompt(input) {
   const promptInput = promptSizedInput(input);
+  const startDatePreferences = startDatePreferencesForPromptInput(promptInput);
   return JSON.stringify({
     task: "Analyze this job posting for job quality and applicant fit.",
     securityInstructions: [
@@ -776,6 +783,13 @@ function buildProviderPrompt(input) {
     tierInstructions: scanTierInstructions(promptInput.scanType),
     outputRules: outputRulesForScan(promptInput.scanType),
     graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
+    startDateAnalysisInstructions: [
+      "Use user start date preferences to assess whether the job's start date, intake date, or implied urgency is realistic.",
+      "If the job listing does not mention start date, intake, urgency, or timing information, mark start date fit as unknown.",
+      "Do not penalise heavily unless the listing clearly conflicts with the user's stated availability.",
+      "Treat start date notes as personal profile data and use only what is needed for this timing assessment."
+    ],
+    startDatePreferences,
     jobDescription: promptInput.jobDescription,
     jobFitProfile: promptInput.jobFitProfile || null,
     cvText: promptInput.jobFitProfile ? "" : promptInput.cvText || "",
@@ -783,6 +797,25 @@ function buildProviderPrompt(input) {
     preferences: promptInput.preferences,
     requiredJsonShape: analysisShape(promptInput.scanType)
   });
+}
+
+function startDatePreferencesForPromptInput(input = {}) {
+  const profile = input.jobFitProfile && typeof input.jobFitProfile === "object" ? input.jobFitProfile : {};
+  const fromProfile = profile.startDatePreferences || profile.job_preferences || {};
+  const fromPreferences = input.preferences && typeof input.preferences === "object" ? input.preferences : {};
+  const source = {
+    ...fromPreferences,
+    ...fromProfile
+  };
+  const result = {
+    availabilityType: cleanText(source.availabilityType || source.start_availability_type || "not_provided"),
+    earliestAvailableStartDate: cleanText(source.earliestAvailableStartDate || source.earliest_start_date || "not_provided"),
+    preferredStartWindow: cleanText(source.preferredStartWindow || source.preferred_start_window || "not_provided"),
+    graduationOrCourseEndDate: cleanText(source.graduationOrCourseEndDate || source.graduation_or_course_end_date || "not_provided")
+  };
+  const notes = cleanText(source.notes || source.start_date_notes || "");
+  if (notes) result.notes = notes.slice(0, 500);
+  return result;
 }
 
 function promptSizedInput(input) {
@@ -864,6 +897,8 @@ function graduateFitBreakdownRules() {
     "If evidence is missing, say 'not visible' or 'not evidenced' rather than inventing details.",
     "Do not invent degrees, exact skills, employers, years of experience, work authorisation, location, deadline, salary, or application process details.",
     "If the deadline is not visible in the listing, say deadline not visible.",
+    "If start date, intake, or timing is not visible in the listing, say start date fit is unknown.",
+    "For Start date fit, compare saved availability preferences with listing timing and suggest a practical check if there is risk.",
     "If location or right-to-work is missing from the profile, say that it is missing.",
     "Keep each summary/detail to 1-2 short sentences.",
     "Bad example: 'Visible skills and CV/profile evidence matched against the role.'",
@@ -1006,7 +1041,7 @@ function validateAnalysisPayload(payload) {
   const rawScanType = cleanText(body.scan_type || body.scanType || "full").toLowerCase();
   const scanType = normalizeScanType(rawScanType);
   const requestId = sanitizeScanRequestId(body.request_id || body.requestId || "");
-  const jobDescription = cleanText(body.job_text || body.jobDescription || body.job?.description || body.job?.rawText || "");
+  const jobDescription = cleanText(body.job_text || body.jobDescription || body.job?.description || body.job?.descriptionText || body.job?.rawText || body.job?.rawExtractedText || "");
   const jobFitProfile = sanitizeIncomingJobFitProfile(body.job_fit_profile ?? body.jobFitProfile ?? body.profile?.jobFitProfile ?? null);
   const cvText = jobFitProfile
     ? ""
@@ -1612,6 +1647,7 @@ function normalizeAnalysisResult(result, source, context = {}) {
     summaryCautions: summaryCautionsFromResult(safeResult),
     briefTailoringPlan: normalizedScanType === "quick" ? briefTailoringPlanFromResult(safeResult) : [],
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
+    startDateFit: normalizeStartDateFit(safeResult.startDateFit || safeResult.start_date_fit, context),
     timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
     graduateFitBreakdown: normalizedScanType === "quick" ? [] : graduateFitBreakdownFromResult(safeResult, context),
@@ -1650,6 +1686,42 @@ function normalizeAnalysisResult(result, source, context = {}) {
     deepDive: normalizeDeepDive(safeResult.deepDive),
     analysisSource: source
   };
+}
+
+function normalizeStartDateFit(value, context = {}) {
+  const object = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const fallback = inferStartDateFit(context);
+  const status = oneOf(
+    cleanText(object.status || object.fit || object.label).toLowerCase(),
+    ["strong", "possible", "risk", "unknown"],
+    fallback.status
+  );
+  const riskLevel = oneOf(
+    cleanText(object.riskLevel || object.risk_level).toLowerCase(),
+    ["low", "medium", "high", "unknown"],
+    fallback.riskLevel
+  );
+  return {
+    status,
+    label: object.label ? sentenceLimit(cleanText(object.label), 60) : startDateFitLabel(status),
+    riskLevel,
+    summary: sentenceLimit(cleanText(object.summary || object.startDateFit || ""), 220) || fallback.summary,
+    suggestedAction: sentenceLimit(cleanText(object.suggestedAction || object.suggested_action || ""), 180) || fallback.suggestedAction,
+    evidence: {
+      profile: sentenceLimit(cleanText(object.evidence?.profile || fallback.evidence.profile), 140),
+      job: sentenceLimit(cleanText(object.evidence?.job || fallback.evidence.job), 140)
+    },
+    confidence: oneOf(object.confidence, ["low", "medium", "high"], fallback.confidence)
+  };
+}
+
+function startDateFitLabel(status) {
+  return {
+    strong: "Strong",
+    possible: "Possible",
+    risk: "Risk",
+    unknown: "Unknown"
+  }[status] || "Unknown";
 }
 
 function scanPlanBadge(scanType) {
@@ -2156,7 +2228,7 @@ function graduateFitBreakdownFromResult(result, context = {}) {
   const existing = Array.isArray(result.graduateFitBreakdown) ? result.graduateFitBreakdown : [];
   const verdict = decisionVerdictFromResult(result);
   if (existing.length) {
-    return existing.slice(0, 9).map((item) => ({
+    const items = existing.slice(0, 10).map((item) => ({
       label: cleanText(item.factor || item.label || item.name),
       value: cleanText(item.status || item.value || item.rating),
       detail: fitBreakdownSummary(item.factor || item.label || item.name, item.summary || item.detail || item.description, result, context),
@@ -2164,6 +2236,10 @@ function graduateFitBreakdownFromResult(result, context = {}) {
       evidence: sanitizeBreakdownEvidence(item.evidence),
       confidence: oneOf(item.confidence, ["low", "medium", "high"], "")
     })).filter((item) => item.label && item.value);
+    if (!items.some((item) => canonicalFitFactor(item.label) === "start_date")) {
+      items.splice(Math.min(7, items.length), 0, fitCriterion("Start date fit", startDateBreakdownLabel(result, context), comparisonFallbackForFactor("Start date fit", result, context)));
+    }
+    return items.slice(0, 10);
   }
   return [
     fitCriterion("Experience fit", scoreLabel(scores.cvFit), comparisonFallbackForFactor("Experience fit", result, context)),
@@ -2173,6 +2249,7 @@ function graduateFitBreakdownFromResult(result, context = {}) {
     fitCriterion("Application effort", applicationEffortLabel(verdict), comparisonFallbackForFactor("Application effort", result, context)),
     fitCriterion("Competitiveness", competitivenessLabel(scores, verdict), comparisonFallbackForFactor("Competitiveness", result, context)),
     fitCriterion("Location / right-to-work", locationRightToWorkLabel(scores, context), comparisonFallbackForFactor("Location / right-to-work", result, context)),
+    fitCriterion("Start date fit", startDateBreakdownLabel(result, context), comparisonFallbackForFactor("Start date fit", result, context)),
     fitCriterion("Deadline urgency", deadlineUrgencyLabel(context), comparisonFallbackForFactor("Deadline urgency", result, context)),
     fitCriterion("Transferable fit", transferableFitLabel(result), comparisonFallbackForFactor("Transferable fit", result, context))
   ];
@@ -2293,6 +2370,11 @@ function comparisonFallbackForFactor(label, result = {}, context = {}) {
     return "Location and right-to-work fit are not visible because the saved profile or listing lacks enough information.";
   }
 
+  if (factor === "start_date") {
+    const startDateFit = normalizeStartDateFit(result.startDateFit || result.start_date_fit, context);
+    return startDateFit.summary;
+  }
+
   if (factor === "deadline") {
     if (job.deadline) return `The listing includes a deadline signal: ${job.deadline}. Check timing before investing in a tailored application.`;
     return "Deadline urgency is not visible in the listing, so there is no deadline evidence to prioritise against.";
@@ -2317,6 +2399,7 @@ function canonicalFitFactor(label) {
   if (/effort|application/.test(text)) return "effort";
   if (/competitive|competition/.test(text)) return "competitiveness";
   if (/location|right|work|visa|sponsor/.test(text)) return "location";
+  if (/start|intake|availability|graduation|course end/.test(text)) return "start_date";
   if (/deadline|urgency|closing/.test(text)) return "deadline";
   if (/transferable|coursework|project/.test(text)) return "transferable";
   return "unknown";
@@ -2334,7 +2417,8 @@ function profileSignalsFromContext(context = {}) {
     projects: arrayOfText(facts.project_experience, 3).map((item) => sentenceLimit(item, 90)),
     seniority: seniorityLabel(facts.seniority_level),
     locations: arrayOfText(preferences.target_locations, 3),
-    workAuthorisation: cleanText(preferences.work_authorisation_summary)
+    workAuthorisation: cleanText(preferences.work_authorisation_summary),
+    startDate: normalizeProfileStartDateSignals(preferences)
   };
 }
 
@@ -2356,7 +2440,33 @@ function jobSignalsFromContext(context = {}) {
     seniority: detectJobSenioritySignal(text),
     location: cleanText(metadata.location || detectJobLocationSignal(text)),
     rightToWork: detectRightToWorkSignal(text),
-    deadline: detectDeadlineSignal(text)
+    deadline: detectDeadlineSignal(text),
+    startDate: detectJobStartDateSignal(text)
+  };
+}
+
+function normalizeProfileStartDateSignals(preferences = {}) {
+  const type = cleanText(preferences.start_availability_type || "").toLowerCase();
+  const window = cleanText(preferences.preferred_start_window || "").toLowerCase();
+  return {
+    availabilityType: ["available_immediately", "specific_date", "after_graduation", "flexible", "not_sure"].includes(type) ? type : "",
+    earliestStartDate: validIsoDate(preferences.earliest_start_date) || "",
+    preferredStartWindow: ["immediately", "within_1_month", "1_3_months", "3_6_months", "6_plus_months", "graduate_scheme_intake", "flexible"].includes(window) ? window : "",
+    graduationOrCourseEndDate: validIsoDate(preferences.graduation_or_course_end_date) || "",
+    notes: sentenceLimit(cleanText(preferences.start_date_notes || ""), 140)
+  };
+}
+
+function detectJobStartDateSignal(text = "") {
+  const clean = cleanText(text);
+  const immediate = clean.match(/\b(?:immediate start|start immediately|start asap|as soon as possible|available immediately|urgent start)\b/i);
+  const intake = clean.match(/\b(?:graduate scheme intake|graduate intake|summer intake|autumn intake|fall intake|spring intake|september intake|january intake|202[6-9] intake)\b[^.;\n]{0,60}/i);
+  const dated = clean.match(/\b(?:start date|starts|commencing|commences|start in|starting)[:\s-]*[^.;\n]{0,80}/i);
+  return {
+    immediate: Boolean(immediate),
+    intake: intake ? sentenceLimit(intake[0], 100) : "",
+    text: sentenceLimit((immediate && immediate[0]) || (intake && intake[0]) || (dated && dated[0]) || "", 120),
+    date: parseLooseStartDate((dated && dated[0]) || (intake && intake[0]) || clean)
   };
 }
 
@@ -2413,6 +2523,149 @@ function detectRightToWorkSignal(text = "") {
 function detectDeadlineSignal(text = "") {
   const match = cleanText(text).match(/\b(?:deadline|closing date|closes|apply by)[:\s-]*[^.;\n]{0,80}/i);
   return match ? sentenceLimit(match[0], 100) : "";
+}
+
+function validIsoDate(value = "") {
+  const text = cleanText(value);
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    year < 2000 ||
+    year > 2100 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return "";
+  return text;
+}
+
+function parseLooseStartDate(text = "") {
+  const clean = cleanText(text);
+  const iso = clean.match(/\b(20[2-9]\d)-([01]\d)-([0-3]\d)\b/);
+  if (iso) return validIsoDate(iso[0]);
+  const slash = clean.match(/\b([0-3]?\d)[/-]([01]?\d)[/-](20[2-9]\d)\b/);
+  if (slash) {
+    const day = String(slash[1]).padStart(2, "0");
+    const month = String(slash[2]).padStart(2, "0");
+    return validIsoDate(`${slash[3]}-${month}-${day}`);
+  }
+  const monthMatch = clean.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20[2-9]\d)\b/i);
+  if (monthMatch) {
+    const monthIndex = [
+      "january", "february", "march", "april", "may", "june",
+      "july", "august", "september", "october", "november", "december"
+    ].indexOf(monthMatch[1].toLowerCase()) + 1;
+    return validIsoDate(`${monthMatch[2]}-${String(monthIndex).padStart(2, "0")}-01`);
+  }
+  return "";
+}
+
+function inferStartDateFit(context = {}) {
+  const profile = profileSignalsFromContext(context).startDate;
+  const job = jobSignalsFromContext(context).startDate;
+  const profileEvidence = startDateProfileEvidence(profile);
+  const jobEvidence = job.text || job.date || (job.immediate ? "immediate start" : "");
+  const unknown = {
+    status: "unknown",
+    riskLevel: "unknown",
+    summary: "Start date fit is unknown because the listing does not mention a clear start date, intake, or urgency signal.",
+    suggestedAction: "Check the advert or ask the employer about start date before spending time on a tailored application.",
+    evidence: { profile: profileEvidence, job: "No clear start date in listing" },
+    confidence: "low"
+  };
+  if (!profile.availabilityType && !profile.preferredStartWindow && !profile.earliestStartDate && !profile.graduationOrCourseEndDate) {
+    return {
+      ...unknown,
+      summary: "Start date fit is unknown because no start date preference is saved in the profile.",
+      evidence: { profile: "No saved start date preference", job: jobEvidence || "No clear start date in listing" }
+    };
+  }
+  if (!job.text && !job.date && !job.immediate && !job.intake) return unknown;
+  if (profile.availabilityType === "flexible" || profile.preferredStartWindow === "flexible" || profile.availabilityType === "not_sure") {
+    return {
+      status: "possible",
+      riskLevel: "low",
+      summary: "Start date fit looks possible because the listing has timing signals and the saved profile says the user is flexible or not sure yet.",
+      suggestedAction: "Confirm the employer's exact start date or intake before tailoring deeply.",
+      evidence: { profile: profileEvidence, job: jobEvidence },
+      confidence: "medium"
+    };
+  }
+  if (job.immediate && profile.availabilityType === "available_immediately") {
+    return {
+      status: "strong",
+      riskLevel: "low",
+      summary: "Start date fit looks strong because the listing suggests an immediate start and the profile says the user is available immediately.",
+      suggestedAction: "Proceed if the rest of the role also fits.",
+      evidence: { profile: profileEvidence, job: jobEvidence },
+      confidence: "medium"
+    };
+  }
+  const earliest = profile.earliestStartDate || profile.graduationOrCourseEndDate;
+  if (job.date && earliest) {
+    const status = job.date >= earliest ? "strong" : "risk";
+    return {
+      status,
+      riskLevel: status === "risk" ? "medium" : "low",
+      summary: status === "risk"
+        ? "Start date risk is medium because the listing appears to start before the user's stated availability."
+        : "Start date fit looks strong because the listing appears to start after the user's stated availability.",
+      suggestedAction: status === "risk"
+        ? "Check whether the employer offers a later intake before spending time tailoring the application."
+        : "Use the start date as a positive fit signal, then check the rest of the role.",
+      evidence: { profile: profileEvidence, job: jobEvidence || job.date },
+      confidence: "medium"
+    };
+  }
+  if (job.immediate && (profile.availabilityType === "after_graduation" || profile.availabilityType === "specific_date")) {
+    return {
+      status: "risk",
+      riskLevel: "medium",
+      summary: "Start date risk is medium because the listing suggests an immediate start but the profile shows later availability.",
+      suggestedAction: "Check whether the employer can wait or offers a later intake before tailoring the application.",
+      evidence: { profile: profileEvidence, job: jobEvidence },
+      confidence: "medium"
+    };
+  }
+  if (job.intake && (profile.availabilityType === "after_graduation" || profile.preferredStartWindow === "graduate_scheme_intake")) {
+    return {
+      status: "possible",
+      riskLevel: "low",
+      summary: "Start date fit looks possible because the listing mentions an intake and the profile is aligned with graduate timing.",
+      suggestedAction: "Check the exact intake date against exams, graduation, or notice periods.",
+      evidence: { profile: profileEvidence, job: jobEvidence || job.intake },
+      confidence: "medium"
+    };
+  }
+  return {
+    status: "possible",
+    riskLevel: "unknown",
+    summary: "Start date fit is possible but not confirmed because the listing's timing signal is not specific enough to compare confidently.",
+    suggestedAction: "Clarify the start date before doing a long tailored application.",
+    evidence: { profile: profileEvidence, job: jobEvidence },
+    confidence: "low"
+  };
+}
+
+function startDateProfileEvidence(profile = {}) {
+  const parts = [
+    profile.availabilityType ? profile.availabilityType.replace(/_/g, " ") : "",
+    profile.earliestStartDate ? `earliest ${profile.earliestStartDate}` : "",
+    profile.preferredStartWindow ? profile.preferredStartWindow.replace(/_/g, " ") : "",
+    profile.graduationOrCourseEndDate ? `course ends ${profile.graduationOrCourseEndDate}` : "",
+    profile.notes || ""
+  ].filter(Boolean);
+  return parts.join("; ") || "No saved start date preference";
+}
+
+function startDateBreakdownLabel(result = {}, context = {}) {
+  const direct = result.startDateFit || result.start_date_fit;
+  const fit = normalizeStartDateFit(direct, context);
+  return fit.label || startDateFitLabel(fit.status);
 }
 
 function degreeRelevanceLabel(result = {}, context = {}) {
@@ -2573,6 +2826,18 @@ function analysisShape(scanType = "full") {
     summaryCautions: [],
     briefTailoringPlan: [],
     howToImproveFit: [],
+    startDateFit: {
+      status: "strong | possible | risk | unknown",
+      label: "Strong | Possible | Risk | Unknown",
+      riskLevel: "low | medium | high | unknown",
+      summary: "Start date fit: Strong/Possible/Risk/Unknown. Do not invent a start date if the listing does not mention one.",
+      suggestedAction: "One practical action if the start date is unclear or risky.",
+      evidence: {
+        profile: "Relevant saved profile availability signal",
+        job: "Relevant job listing start date/intake/urgency signal"
+      },
+      confidence: "low | medium | high"
+    },
     timeWorthiness: "Worth the time | Only worth it if you tailor properly | Probably not worth the time",
     estimatedTimeSaved: {
       range: "45-75 minutes",
@@ -2627,6 +2892,13 @@ function analysisShape(scanType = "full") {
         factor: "Location / right-to-work",
         status: "Strong | Moderate | Weak | Not visible",
         summary: "Compare job location/right-to-work signals with saved profile preferences or authorisation. Say if missing.",
+        evidence: { profile: [], job: [] },
+        confidence: "low | medium | high"
+      },
+      {
+        factor: "Start date fit",
+        status: "Strong | Possible | Risk | Unknown",
+        summary: "Compare the user's saved start date preferences with the job's start date, intake, or implied urgency. If the listing does not mention start timing, say unknown.",
         evidence: { profile: [], job: [] },
         confidence: "low | medium | high"
       },

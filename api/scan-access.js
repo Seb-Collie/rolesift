@@ -602,16 +602,16 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
   });
 }
 
-async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job") {
+async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
   if (String(source || "").includes("private-beta")) {
     return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
   }
   if (String(source || "").includes("reserved-credit")) {
-    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source);
+    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId);
   }
-  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source)
+  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source, requestId)
     .catch((error) => {
       if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
       throw error;
@@ -645,7 +645,7 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
   }
 }
 
-async function reserveScanCredits(userId, allowance, scanType = "full", creditCostOverride = null, source = "analyze-job") {
+async function reserveScanCredits(userId, allowance, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
   if (allowance?.currentPlan === PRIVATE_BETA_PLAN || creditCost <= 0) {
@@ -668,7 +668,8 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
         target_credits_allowed: allowance?.creditsAllowed,
         target_credit_window: allowance?.creditWindow || PLAN_LIMITS[normalizePlan(allowance?.currentPlan)].window,
         target_deep_scans_allowed: allowance?.deepScansAllowed,
-        target_source: source
+        target_source: source,
+        target_request_id: sanitizeCreditRequestId(requestId)
       }
     });
     const row = rows[0] || {};
@@ -704,7 +705,7 @@ async function refundScanCreditReservation(userId, reservation, reason = "scan_f
   }
 }
 
-async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit") {
+async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit", requestId = "") {
   await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=minimal",
@@ -714,7 +715,8 @@ async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, n
       scan_type: normalizedScanType,
       credits_delta: 0,
       scan_result_id: scanId || null,
-      source
+      source,
+      request_id: sanitizeCreditRequestId(requestId)
     }
   });
 
@@ -854,7 +856,8 @@ async function getCreditLedgerDeepScanUsage(userId) {
   };
 }
 
-async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job") {
+async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job", requestId = "") {
+  const safeRequestId = sanitizeCreditRequestId(requestId);
   await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=minimal",
@@ -865,7 +868,8 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         scan_type: normalizedScanType,
         credits_delta: 0,
         scan_result_id: scanId || null,
-        source
+        source,
+        request_id: safeRequestId
       },
       {
         user_id: userId,
@@ -873,7 +877,8 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         scan_type: normalizedScanType,
         credits_delta: -Math.max(0, Number(creditCost || 0)),
         scan_result_id: scanId || null,
-        source
+        source,
+        request_id: safeRequestId
       }
     ]
   });
@@ -885,6 +890,10 @@ function normalizedCreditCost(value, fallback) {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return Math.max(0, Number(fallback || 0));
   return Math.max(0, Math.floor(numeric));
+}
+
+function sanitizeCreditRequestId(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
 }
 
 function classifyCreditReservationError(error) {
@@ -918,9 +927,15 @@ function classifyCreditReservationError(error) {
     mapped.message = "Scan credit cost is invalid.";
     return mapped;
   }
+  if (message.includes("SCAN_REQUEST_ALREADY_REFUNDED")) {
+    mapped.statusCode = 409;
+    mapped.code = "SCAN_REQUEST_ALREADY_REFUNDED";
+    mapped.message = "This scan request was already reversed. Please start the scan again.";
+    return mapped;
+  }
 
   if (isMissingTableError(error)) {
-    mapped.message = "Apply the atomic scan credit Supabase migration before running paid scans.";
+    mapped.message = "Apply the latest atomic scan credit Supabase migration before running paid scans.";
     return mapped;
   }
   if (isServiceRoleUnavailable(error)) {

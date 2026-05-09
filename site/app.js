@@ -61,6 +61,25 @@
     "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan", "Tuvalu", "Uganda", "Ukraine", "United Arab Emirates", "Uruguay",
     "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"
   ];
+  const START_AVAILABILITY_LABELS = {
+    available_immediately: "Available immediately",
+    specific_date: "Available from a specific date",
+    after_graduation: "Available after graduation",
+    flexible: "Flexible / depends on role",
+    not_sure: "Not sure yet"
+  };
+  const START_WINDOW_LABELS = {
+    immediately: "Immediately",
+    within_1_month: "Within 1 month",
+    "1_3_months": "1-3 months",
+    "3_6_months": "3-6 months",
+    "6_plus_months": "6+ months",
+    graduate_scheme_intake: "Graduate scheme intake",
+    flexible: "Flexible"
+  };
+  const START_AVAILABILITY_VALUES = new Set(Object.keys(START_AVAILABILITY_LABELS));
+  const START_WINDOW_VALUES = new Set(Object.keys(START_WINDOW_LABELS));
+  const MAX_START_DATE_NOTES_CHARS = 500;
   ensureFavicon();
 
   const API_PRICING = {
@@ -1639,8 +1658,41 @@
     populateSelect(setup.querySelector("[data-target-industry-select]"), TARGET_INDUSTRIES, "Choose an industry");
     populateSelect(setup.querySelector("[data-target-country-select]"), TARGET_COUNTRIES, "Choose a target country");
     populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), "", "");
+    initStartDatePreferenceControls(setup);
+    initPreferenceToggleCards(setup);
     setup.querySelector("[data-target-industry-select]")?.addEventListener("change", (event) => {
       populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), event.target.value, "");
+    });
+  }
+
+  function initPreferenceToggleCards(root = document) {
+    root.querySelectorAll(".preference-toggle-input").forEach((input) => {
+      if (input.dataset.preferenceToggleReady === "true") return;
+      input.dataset.preferenceToggleReady = "true";
+      input.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        input.checked = !input.checked;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
+  }
+
+  function initStartDatePreferenceControls(root = document) {
+    root.querySelectorAll("[data-start-availability-type]").forEach((field) => {
+      field.addEventListener("change", () => updateStartDateConditionalFields(root));
+    });
+    updateStartDateConditionalFields(root);
+  }
+
+  function updateStartDateConditionalFields(root = document) {
+    root.querySelectorAll("[data-start-availability-type]").forEach((select) => {
+      const container = select.closest("form, [data-profile-setup], .setup-card, body") || root;
+      const specificDateField = container.querySelector("[data-specific-start-date-field]");
+      const dateInput = specificDateField?.querySelector("[data-earliest-start-date]");
+      const requiresSpecificDate = select.value === "specific_date";
+      if (specificDateField) specificDateField.hidden = !requiresSpecificDate;
+      if (dateInput) dateInput.required = requiresSpecificDate;
     });
   }
 
@@ -1702,6 +1754,15 @@
     }
     const payload = collectFields("[data-profile-field]");
     delete payload.cvText;
+    if (state.step >= 3) {
+      const preferences = collectJobPreferences();
+      const validationMessage = validateStartDatePreferences(preferences);
+      if (validationMessage) {
+        renderSetupStatus(validationMessage, true);
+        return false;
+      }
+      Object.assign(payload, profileSettingsFromJobPreferences(preferences));
+    }
     renderSetupStatus("Saving profile...");
     const saved = await saveProfileSettings(state.token, payload);
     if (saved?.ok) {
@@ -2042,6 +2103,11 @@
     }
     const cvFacts = state.cvFacts || collectJobFitProfileReview();
     const jobPreferences = collectJobPreferences();
+    const validationMessage = validateStartDatePreferences(jobPreferences);
+    if (validationMessage) {
+      renderJobFitProfileStatus(validationMessage, true);
+      return;
+    }
     const profileJson = buildCombinedJobFitProfile(cvFacts, jobPreferences);
     const saveButton = document.querySelector("[data-save-job-fit-profile]");
     const originalButtonText = saveButton?.textContent || "";
@@ -2165,7 +2231,7 @@
     document.querySelectorAll("[data-job-pref-style]").forEach((field) => {
       preferences.preferred_work_style[field.dataset.jobPrefStyle] = Boolean(field.checked);
     });
-    return preferences;
+    return normalizeClientStartDatePreferences(preferences);
   }
 
   function fillJobPreferencesForm(preferences = {}) {
@@ -2191,6 +2257,7 @@
     document.querySelectorAll("[data-job-pref-style]").forEach((field) => {
       field.checked = Boolean(prefs.preferred_work_style?.[field.dataset.jobPrefStyle]);
     });
+    updateStartDateConditionalFields(document);
   }
 
   function buildCombinedJobFitProfile(cvFacts = {}, jobPreferences = {}) {
@@ -2221,12 +2288,18 @@
       target_industries: prefs.target_industries || [],
       target_locations: prefs.target_locations || [],
       work_authorisation_summary: prefs.work_authorisation_summary || "",
+      start_availability_type: prefs.start_availability_type || "",
+      earliest_start_date: prefs.earliest_start_date || "",
+      preferred_start_window: prefs.preferred_start_window || "",
+      graduation_or_course_end_date: prefs.graduation_or_course_end_date || "",
+      start_date_notes: prefs.start_date_notes || "",
       role_preferences: {
         ...(prefs.role_preferences || {}),
         remote: Boolean(prefs.preferred_work_style?.remote),
         hybrid: Boolean(prefs.preferred_work_style?.hybrid),
         onsite: Boolean(prefs.preferred_work_style?.onsite)
       },
+      availability: prefs.availability || startDatePreferenceSummary(prefs),
       preferences_completeness: preferencesCompletenessLabel(prefs),
       profile_status: profileStatusLabel(facts, prefs),
       source: "mixed",
@@ -2265,6 +2338,13 @@
     const source = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
     const rolePrefs = source.role_preferences || profile.role_preferences || {};
     const workStyle = source.preferred_work_style || {};
+    const startDatePreferences = normalizeClientStartDatePreferences({
+      start_availability_type: source.start_availability_type || profile.start_availability_type,
+      earliest_start_date: source.earliest_start_date || profile.earliest_start_date,
+      preferred_start_window: source.preferred_start_window || profile.preferred_start_window,
+      graduation_or_course_end_date: source.graduation_or_course_end_date || profile.graduation_or_course_end_date,
+      start_date_notes: source.start_date_notes || profile.start_date_notes
+    });
     return {
       target_roles: arrayValue(source.target_roles),
       target_industries: arrayValue(source.target_industries),
@@ -2281,10 +2361,75 @@
         entry_level: Boolean(rolePrefs.entry_level),
         placement: Boolean(rolePrefs.placement)
       },
-      availability: source.availability || "",
+      ...startDatePreferences,
+      availability: source.availability || startDatePreferenceSummary(startDatePreferences),
       salary_expectation: source.salary_expectation || "",
       additional_preferences: source.additional_preferences || ""
     };
+  }
+
+  function normalizeClientStartDatePreferences(preferences = {}) {
+    return {
+      ...preferences,
+      start_availability_type: enumValue(preferences.start_availability_type, START_AVAILABILITY_VALUES),
+      earliest_start_date: validDateValue(preferences.earliest_start_date),
+      preferred_start_window: enumValue(preferences.preferred_start_window, START_WINDOW_VALUES),
+      graduation_or_course_end_date: validDateValue(preferences.graduation_or_course_end_date),
+      start_date_notes: String(preferences.start_date_notes || "").trim().slice(0, MAX_START_DATE_NOTES_CHARS)
+    };
+  }
+
+  function enumValue(value, allowed) {
+    const text = String(value || "").trim().toLowerCase();
+    return allowed.has(text) ? text : "";
+  }
+
+  function validDateValue(value) {
+    const text = String(value || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
+    const [year, month, day] = text.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      year < 2000 ||
+      year > 2100 ||
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) return "";
+    return text;
+  }
+
+  function validateStartDatePreferences(preferences = {}) {
+    if (preferences.start_availability_type === "specific_date" && !preferences.earliest_start_date) {
+      return "Add your earliest available start date, or choose a different availability type.";
+    }
+    if (String(preferences.start_date_notes || "").length > MAX_START_DATE_NOTES_CHARS) {
+      return `Start date notes must be ${MAX_START_DATE_NOTES_CHARS} characters or fewer.`;
+    }
+    return "";
+  }
+
+  function profileSettingsFromJobPreferences(preferences = {}) {
+    const normalized = normalizeClientStartDatePreferences(preferences);
+    return {
+      start_availability_type: normalized.start_availability_type,
+      earliest_start_date: normalized.earliest_start_date,
+      preferred_start_window: normalized.preferred_start_window,
+      graduation_or_course_end_date: normalized.graduation_or_course_end_date,
+      start_date_notes: normalized.start_date_notes
+    };
+  }
+
+  function startDatePreferenceSummary(preferences = {}) {
+    const type = START_AVAILABILITY_LABELS[preferences.start_availability_type] || "";
+    const windowLabel = START_WINDOW_LABELS[preferences.preferred_start_window] || "";
+    const parts = [];
+    if (type) parts.push(type);
+    if (preferences.earliest_start_date) parts.push(`from ${preferences.earliest_start_date}`);
+    if (preferences.graduation_or_course_end_date) parts.push(`course ends ${preferences.graduation_or_course_end_date}`);
+    if (windowLabel) parts.push(windowLabel);
+    if (preferences.start_date_notes) parts.push(preferences.start_date_notes.slice(0, 90));
+    return parts.join(" · ");
   }
 
   function arrayValue(value) {
@@ -2310,6 +2455,8 @@
       preferences.target_industries?.length,
       preferences.target_locations?.length,
       preferences.work_authorisation_summary,
+      preferences.start_availability_type,
+      preferences.preferred_start_window,
       Object.values(preferences.role_preferences || {}).some(Boolean),
       Object.values(preferences.preferred_work_style || {}).some(Boolean)
     ].filter(Boolean).length;
@@ -2425,6 +2572,7 @@
       ["Experience", facts.experience_summary.length ? `${facts.experience_summary.length} evidence points` : "No experience evidence saved yet"],
       ["Target roles", prefs.target_roles.length ? prefs.target_roles.join(", ") : "Not added"],
       ["Target locations", prefs.target_locations.length ? prefs.target_locations.join(", ") : "Not added"],
+      ["Start date", startDatePreferenceSummary(prefs) || "Not added"],
       ["Preferences", preferencesCompletenessLabel(prefs)]
     ];
     target.innerHTML = rows
@@ -2443,6 +2591,7 @@
   async function initAccountSettings() {
     const form = document.getElementById("accountSettingsForm");
     if (!form) return;
+    initStartDatePreferenceControls(form);
 
     const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
     const user = window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null;
@@ -2461,7 +2610,13 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       renderSettingsStatus("Saving settings...");
-      const saved = await saveProfileSettings(token, collectFields("[data-settings-field]"));
+      const payload = collectFields("[data-settings-field]");
+      const validationMessage = validateStartDatePreferences(payload);
+      if (validationMessage) {
+        renderSettingsStatus(validationMessage, true);
+        return;
+      }
+      const saved = await saveProfileSettings(token, payload);
       if (saved?.ok) {
         fillSettingsForm(saved.settings || {});
         renderSettingsStatus("Settings saved.");
@@ -2477,6 +2632,7 @@
         ? data[field.dataset.settingsField] ?? ""
         : "";
     });
+    updateStartDateConditionalFields(document);
   }
 
   function collectFields(selector) {
@@ -3572,12 +3728,14 @@
   }
 
   function renderProfilePreferences(profile) {
+    const startSummary = startDatePreferenceSummary(jobPreferencesFromProfile(profile || {}));
     const rows = [
       ["Target roles", profile.target_roles],
       ["Location", profile.location],
       ["Remote", profile.remote_preference],
       ["Contract", profile.contract_preference],
-      ["Target salary", profile.target_salary ? `£${Number(profile.target_salary).toLocaleString()}` : ""]
+      ["Target salary", profile.target_salary ? `£${Number(profile.target_salary).toLocaleString()}` : ""],
+      ["Start date", startSummary]
     ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
 
     if (!rows.length) {

@@ -1,7 +1,24 @@
 const MAX_PROFILE_ARRAY_ITEMS = 20;
 const MAX_PROFILE_TEXT_CHARS = 800;
+const MAX_START_DATE_NOTES_CHARS = 500;
 const MAX_PROFILE_JSON_CHARS = 24_000;
 const MAX_EXTRACTION_INPUT_CHARS = 45_000;
+const START_AVAILABILITY_TYPES = new Set([
+  "available_immediately",
+  "specific_date",
+  "after_graduation",
+  "flexible",
+  "not_sure"
+]);
+const START_WINDOWS = new Set([
+  "immediately",
+  "within_1_month",
+  "1_3_months",
+  "3_6_months",
+  "6_plus_months",
+  "graduate_scheme_intake",
+  "flexible"
+]);
 
 const SKILL_KEYWORDS = [
   "javascript", "typescript", "python", "java", "sql", "excel", "power bi", "tableau", "react",
@@ -125,6 +142,7 @@ function sanitizeJobPreferences(input = {}) {
   const rawRoles = raw.role_preferences && typeof raw.role_preferences === "object" && !Array.isArray(raw.role_preferences)
     ? raw.role_preferences
     : {};
+  const startDatePreferences = sanitizeStartDatePreferences(raw);
   return {
     target_roles: cleanProfileArray(raw.target_roles),
     target_industries: cleanProfileArray(raw.target_industries),
@@ -141,9 +159,33 @@ function sanitizeJobPreferences(input = {}) {
       entry_level: Boolean(rawRoles.entry_level ?? raw.entry_level),
       placement: Boolean(rawRoles.placement ?? raw.placement)
     },
-    availability: cleanProfileText(raw.availability),
+    availability: cleanProfileText(raw.availability || startDatePreferenceSummary(startDatePreferences)),
+    ...startDatePreferences,
     salary_expectation: cleanProfileText(raw.salary_expectation || raw.target_salary),
     additional_preferences: cleanProfileText(raw.additional_preferences || raw.career_goals || raw.dealbreakers)
+  };
+}
+
+function sanitizeStartDatePreferences(raw = {}) {
+  const nested = raw.start_date_preferences && typeof raw.start_date_preferences === "object" && !Array.isArray(raw.start_date_preferences)
+    ? raw.start_date_preferences
+    : {};
+  return {
+    start_availability_type: cleanProfileEnum(
+      raw.start_availability_type ?? raw.startAvailabilityType ?? nested.availability_type ?? nested.start_availability_type,
+      START_AVAILABILITY_TYPES
+    ),
+    earliest_start_date: cleanProfileDate(
+      raw.earliest_start_date ?? raw.earliestStartDate ?? nested.earliest_start_date
+    ),
+    preferred_start_window: cleanProfileEnum(
+      raw.preferred_start_window ?? raw.preferredStartWindow ?? nested.preferred_start_window,
+      START_WINDOWS
+    ),
+    graduation_or_course_end_date: cleanProfileDate(
+      raw.graduation_or_course_end_date ?? raw.graduationOrCourseEndDate ?? nested.graduation_or_course_end_date
+    ),
+    start_date_notes: cleanProfileText(raw.start_date_notes ?? raw.startDateNotes ?? nested.notes).slice(0, MAX_START_DATE_NOTES_CHARS)
   };
 }
 
@@ -161,9 +203,12 @@ function assertNoRawCvFields(input = {}) {
 
 function profileSummaryForPrompt(profile = {}) {
   const safe = sanitizeJobFitProfile(profile);
+  const jobPreferences = { ...safe.job_preferences };
+  if (!jobPreferences.start_date_notes) delete jobPreferences.start_date_notes;
   return {
     cv_facts: safe.cv_facts,
-    job_preferences: safe.job_preferences,
+    job_preferences: jobPreferences,
+    startDatePreferences: startDatePreferencesForPrompt(jobPreferences),
     education_level: safe.education_level,
     degree_subject: safe.degree_subject,
     graduation_year: safe.graduation_year,
@@ -192,6 +237,30 @@ function profileSummaryForPrompt(profile = {}) {
   };
 }
 
+function startDatePreferencesForPrompt(preferences = {}) {
+  const safe = sanitizeStartDatePreferences(preferences);
+  const result = {
+    availabilityType: safe.start_availability_type || "not_provided",
+    earliestAvailableStartDate: safe.earliest_start_date || "not_provided",
+    preferredStartWindow: safe.preferred_start_window || "not_provided",
+    graduationOrCourseEndDate: safe.graduation_or_course_end_date || "not_provided"
+  };
+  if (safe.start_date_notes) result.notes = safe.start_date_notes;
+  return result;
+}
+
+function startDatePreferenceSummary(preferences = {}) {
+  const type = preferences.start_availability_type || "";
+  const labels = {
+    available_immediately: "Available immediately",
+    specific_date: preferences.earliest_start_date ? `Available from ${preferences.earliest_start_date}` : "Available from a specific date",
+    after_graduation: preferences.graduation_or_course_end_date ? `Available after graduation/course end on ${preferences.graduation_or_course_end_date}` : "Available after graduation",
+    flexible: "Flexible start date",
+    not_sure: "Not sure yet"
+  };
+  return labels[type] || "";
+}
+
 function cleanProfileText(value) {
   return redactSensitiveText(String(value ?? ""))
     .replace(/\u00a0/g, " ")
@@ -199,6 +268,26 @@ function cleanProfileText(value) {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, MAX_PROFILE_TEXT_CHARS);
+}
+
+function cleanProfileEnum(value, allowedValues) {
+  const text = cleanProfileText(value).toLowerCase();
+  return allowedValues.has(text) ? text : "";
+}
+
+function cleanProfileDate(value) {
+  const text = cleanProfileText(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
+  const [year, month, day] = text.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    year < 2000 ||
+    year > 2100 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return "";
+  return text;
 }
 
 function cleanProfileArray(value, options = {}) {
@@ -524,6 +613,8 @@ function preferencesCompleteness(preferences = {}) {
     preferences.target_industries?.length,
     preferences.target_locations?.length,
     preferences.work_authorisation_summary,
+    preferences.start_availability_type,
+    preferences.preferred_start_window,
     preferences.role_preferences && Object.values(preferences.role_preferences).some(Boolean),
     preferences.preferred_work_style && Object.values(preferences.preferred_work_style).some(Boolean)
   ].filter(Boolean).length;

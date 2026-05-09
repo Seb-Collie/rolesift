@@ -201,16 +201,22 @@
   }
 
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full", requestId = "") {
-    const jobDescription = root.RoleSiftShared.cleanText(job.description || job.rawText || [
-      job.title,
-      job.company,
-      job.location,
-      job.salaryRange,
-      job.contractType,
-      job.remoteSignal,
-      Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
-      Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
-    ].filter(Boolean).join("\n"));
+    const jobDescription = root.RoleSiftShared.jobTextFromJob
+      ? root.RoleSiftShared.jobTextFromJob(job)
+      : root.RoleSiftShared.cleanText(job.description || job.descriptionText || job.rawText || job.rawExtractedText || [
+        job.title,
+        job.jobTitle,
+        job.company,
+        job.companyName,
+        job.location,
+        job.salaryRange,
+        job.salary,
+        job.contractType,
+        job.jobType,
+        job.remoteSignal,
+        Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
+        Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
+      ].filter(Boolean).join("\n"));
     const shouldSendCv = ["full", "full_cv", "deep"].includes(scanType);
     const jobFitProfile = shouldSendCv ? normalizeJobFitProfile(profile.jobFitProfile || profile.job_fit_profile || null) : null;
 
@@ -283,7 +289,7 @@
       data?.error === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) return data.message || "You've used your Application Strategy scans for this week.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
-    if (data?.error === "NO_JOB_TEXT") return data.message || "No usable job text was found for this scan.";
+    if (data?.error === "NO_JOB_TEXT") return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";

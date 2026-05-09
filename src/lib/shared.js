@@ -135,6 +135,32 @@
     return cleanText((root || document.body).innerText || "");
   }
 
+  function jobTextFromJob(job = {}) {
+    const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
+    const candidates = [
+      safeJob.description,
+      safeJob.descriptionText,
+      safeJob.rawText,
+      safeJob.rawExtractedText,
+      safeJob.requirementsText,
+      safeJob.applicationProcessText
+    ]
+      .map(cleanText)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const bestListingText = candidates.find((text) => text.length >= 40) || candidates[0] || "";
+    const parts = [
+      safeJob.title || safeJob.jobTitle ? `Job title: ${cleanText(safeJob.title || safeJob.jobTitle)}` : "",
+      safeJob.company || safeJob.companyName ? `Company: ${cleanText(safeJob.company || safeJob.companyName)}` : "",
+      safeJob.location ? `Location: ${cleanText(safeJob.location)}` : "",
+      safeJob.salaryRange || safeJob.salary ? `Salary: ${cleanText(safeJob.salaryRange || safeJob.salary)}` : "",
+      safeJob.jobType || safeJob.contractType ? `Job type: ${cleanText(safeJob.jobType || safeJob.contractType)}` : "",
+      safeJob.deadline ? `Deadline: ${cleanText(safeJob.deadline)}` : "",
+      bestListingText ? `Job description:\n${bestListingText}` : ""
+    ].filter(Boolean);
+    return cleanText(parts.join("\n"));
+  }
+
   function unique(values) {
     return Array.from(new Set(values.filter(Boolean)));
   }
@@ -233,7 +259,12 @@
 
   function makeExtractedJob(overrides) {
     const rawText = cleanText(overrides.rawText || overrides.description || "");
-    const description = cleanText(overrides.description || rawText);
+    const description = cleanText(
+      [overrides.description, rawText]
+        .map(cleanText)
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length)[0] || ""
+    );
     const combined = `${overrides.title || ""}\n${overrides.company || ""}\n${overrides.location || ""}\n${rawText}`;
     const sourceUrl = overrides.sourceUrl || overrides.pageUrl || (typeof location !== "undefined" ? location.href : "");
     const pageUrl = overrides.pageUrl || sourceUrl;
@@ -1262,6 +1293,7 @@
       fitCriterion("Application effort", applicationEffortLabel(verdict), comparisonSummaryForFactor("Application effort", result, job, profile)),
       fitCriterion("Competitiveness", competitivenessLabel(scores, verdict), comparisonSummaryForFactor("Competitiveness", result, job, profile)),
       fitCriterion("Location / right-to-work", hasRightToWork ? "Check details" : scoreLabel(scores.commuteFlexibility), comparisonSummaryForFactor("Location / right-to-work", result, job, profile)),
+      fitCriterion("Start date fit", startDateFitLabel(job, profile), comparisonSummaryForFactor("Start date fit", result, job, profile)),
       fitCriterion("Deadline urgency", hasDeadline ? "Check deadline" : "Not visible", comparisonSummaryForFactor("Deadline urgency", result, job, profile)),
       fitCriterion("Transferable fit", transferableFitLabel(result), comparisonSummaryForFactor("Transferable fit", result, job, profile))
     ];
@@ -1318,6 +1350,15 @@
       if (jobLocation) return `The listing shows ${jobLocation}, but your saved profile does not include matching location or right-to-work preferences.`;
       return "Location and right-to-work fit are not visible because the saved profile or listing lacks enough information.";
     }
+    if (factor === "start_date") {
+      const profileStart = profileSignals.startDate;
+      const jobStart = jobSignals.startDate;
+      if (!profileStart.summary) return "Start date fit is unknown because no start date preference is saved in the profile.";
+      if (!jobStart.summary) return "Start date fit is unknown because the listing does not mention a clear start date, intake, or urgency signal.";
+      if (jobStart.immediate && profileStart.type === "available_immediately") return "The listing suggests an immediate start, and your saved profile says you are available immediately.";
+      if (jobStart.immediate && ["after_graduation", "specific_date"].includes(profileStart.type)) return "Start date risk may be medium because the listing suggests an immediate start but your saved profile shows later availability.";
+      return `Your saved availability is ${profileStart.summary}; the listing timing signal is ${jobStart.summary}.`;
+    }
     if (factor === "deadline") {
       if (jobSignals.deadline) return `The listing includes a deadline signal: ${jobSignals.deadline}. Check timing before investing in a tailored application.`;
       return "Deadline urgency is not visible in the listing, so there is no deadline evidence to prioritise against.";
@@ -1339,6 +1380,7 @@
     if (/effort|application/.test(text)) return "effort";
     if (/competitive|competition/.test(text)) return "competitiveness";
     if (/location|right|work|visa|sponsor/.test(text)) return "location";
+    if (/start|intake|availability|graduation|course end/.test(text)) return "start_date";
     if (/deadline|urgency|closing/.test(text)) return "deadline";
     if (/transferable|coursework|project/.test(text)) return "transferable";
     return "unknown";
@@ -1359,7 +1401,8 @@
       projects: arrayOfText(facts.project_experience, 3).map((item) => sentenceLimit(item, 90)),
       seniority: seniorityLabel(facts.seniority_level || profile.currentSeniority || profile.current_seniority),
       locations: arrayOfText(preferences.target_locations || profile.location ? [preferences.target_locations, profile.location].flat() : [], 3),
-      workAuthorisation: cleanText(preferences.work_authorisation_summary)
+      workAuthorisation: cleanText(preferences.work_authorisation_summary),
+      startDate: profileStartDateSignals(preferences)
     };
   }
 
@@ -1372,8 +1415,36 @@
       seniority: /senior|lead|principal|manager/i.test(text) ? "a senior or manager-level role" : /\b(2\+|3\+|4\+|5\+|\d+\s*years?)\b/i.test(text) ? "a role with explicit experience expectations" : /graduate|entry[- ]level|junior|internship|placement/i.test(text) ? "student, graduate, or entry-level" : "",
       location: cleanText(job.location || (text.match(/\b(London|Manchester|Birmingham|Leeds|Bristol|Remote|Hybrid|UK[- ]wide)\b/i) || [])[0] || ""),
       rightToWork: /sponsorship/i.test(text) ? "sponsorship mentioned" : /right to work|work authori[sz]ation|visa/i.test(text) ? "right-to-work or visa requirement mentioned" : "",
-      deadline: sentenceLimit((text.match(/\b(?:deadline|closing date|closes|apply by)[:\s-]*[^.;\n]{0,80}/i) || [])[0] || "", 100)
+      deadline: sentenceLimit((text.match(/\b(?:deadline|closing date|closes|apply by)[:\s-]*[^.;\n]{0,80}/i) || [])[0] || "", 100),
+      startDate: jobStartDateSignals(text)
     };
+  }
+
+  function profileStartDateSignals(preferences = {}) {
+    const type = cleanText(preferences.start_availability_type || "").toLowerCase();
+    const date = cleanText(preferences.earliest_start_date || preferences.graduation_or_course_end_date || "");
+    const window = cleanText(preferences.preferred_start_window || "").replace(/_/g, " ");
+    const summary = [type.replace(/_/g, " "), date, window].filter(Boolean).join(" · ");
+    return { type, summary };
+  }
+
+  function jobStartDateSignals(text = "") {
+    const clean = cleanText(text);
+    const immediate = /\b(?:immediate start|start immediately|start asap|as soon as possible|urgent start)\b/i.test(clean);
+    const match = clean.match(/\b(?:start date|starts|commencing|commences|graduate scheme intake|graduate intake|summer intake|autumn intake|september intake)[:\s-]*[^.;\n]{0,80}/i);
+    return {
+      immediate,
+      summary: sentenceLimit((match && match[0]) || (immediate ? "immediate start" : ""), 100)
+    };
+  }
+
+  function startDateFitLabel(job = {}, profile = {}) {
+    const profileStart = profileSignalsForBreakdown(profile).startDate;
+    const jobStart = jobSignalsForBreakdown(job).startDate;
+    if (!profileStart.summary || !jobStart.summary) return "Unknown";
+    if (jobStart.immediate && profileStart.type === "available_immediately") return "Strong";
+    if (jobStart.immediate && ["after_graduation", "specific_date"].includes(profileStart.type)) return "Risk";
+    return "Possible";
   }
 
   function humanList(items, limit = 3, fallback = "not visible") {
@@ -1543,6 +1614,7 @@
     planDisplayName,
     cleanText,
     getVisibleText,
+    jobTextFromJob,
     unique,
     inferRemoteSignal,
     inferContractType,

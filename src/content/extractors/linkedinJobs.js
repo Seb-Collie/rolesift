@@ -7,24 +7,28 @@
       });
     }
 
+    expandLinkedInJobDetails();
+
     const text = window.RoleSiftShared.getVisibleText(document.body);
-    if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job/i.test(text)) {
+    if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job|Apply/i.test(text)) {
       return null;
     }
 
-    expandLinkedInJobDetails();
-
     const title =
       readFirstText([
+        ".jobs-unified-top-card__job-title h1",
         ".job-details-jobs-unified-top-card__job-title",
         ".jobs-unified-top-card__job-title",
+        ".jobs-details-top-card__job-title",
         "h1"
       ]) || parseLine(text, 0);
 
     const company =
       readFirstText([
+        ".jobs-unified-top-card__company-name a",
         ".job-details-jobs-unified-top-card__company-name",
         ".jobs-unified-top-card__company-name",
+        ".jobs-details-top-card__company-url",
         "a[href*='/company/']"
       ]) || parseCompany(text);
 
@@ -37,13 +41,18 @@
 
     const description =
       readRichestText([
+        ".jobs-search__job-details--container",
+        ".jobs-search__job-details",
+        ".jobs-details",
+        ".jobs-details__main-content",
         ".jobs-description-content__text",
+        ".jobs-description__content",
         ".jobs-box__html-content",
         "#job-details",
         ".jobs-description",
         ".jobs-details__main-content"
       ]) || text;
-    const rawText = mergeText(text, description);
+    const rawText = mergeText(description, text);
 
     const salaryRange = window.RoleSiftShared.extractSalary(rawText);
 

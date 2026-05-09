@@ -40,6 +40,7 @@
     pillPosition: null,
     pillSuppressClick: false,
     activeTab: "decision",
+    lockedTabNotice: "",
     scanType: "full",
     error: "",
     errorCode: "",
@@ -52,6 +53,7 @@
     serverUsage: null,
     previewMode: Boolean(window.RoleSiftPreview),
     isRescan: false,
+    scanInFlight: false,
     validation: createValidationState()
   };
 
@@ -371,6 +373,146 @@
     return state.currentJob;
   }
 
+  async function prepareCurrentJobForScan(extensionTiming) {
+    const attempts = [0, 350, 900];
+    let bestJob = state.currentJob;
+    let bestLength = jobTextLength(bestJob);
+
+    for (const delay of attempts) {
+      if (isContentScriptInactive()) return { ok: false, job: null, length: 0 };
+      if (delay > 0) await trackedDelay(delay);
+      const detected = withContentTiming(extensionTiming, "detectJobMs", () => detectJob({ preserveResultJob: false }));
+      const candidate = enrichJobWithPageFallback(detected || state.currentJob);
+      const candidateLength = jobTextLength(candidate);
+      if (candidateLength > bestLength) {
+        bestJob = candidate;
+        bestLength = candidateLength;
+      }
+      if (candidateLength >= 40) {
+        state.currentJob = candidate;
+        return { ok: true, job: candidate, length: candidateLength };
+      }
+    }
+
+    if (window.RoleSiftSelection?.hasSelection()) {
+      const selectedJob = window.RoleSiftSelection.extractFromSelection();
+      const selectedLength = jobTextLength(selectedJob);
+      if (selectedLength > bestLength) {
+        bestJob = selectedJob;
+        bestLength = selectedLength;
+      }
+      if (selectedLength >= 40) {
+        state.currentJob = selectedJob;
+        return { ok: true, job: selectedJob, length: selectedLength };
+      }
+    }
+
+    if (bestJob) state.currentJob = bestJob;
+    return { ok: false, job: bestJob, length: bestLength };
+  }
+
+  function enrichJobWithPageFallback(job) {
+    if (!job && !isSupportedJobPageForFallback()) return null;
+    const fallbackText = readBestPageJobText();
+    if (!job && fallbackText.length < 80) return null;
+    const current = job || {};
+    const bestDescription = [current.description, current.descriptionText, current.rawText, current.rawExtractedText, fallbackText]
+      .map(Shared.cleanText)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)[0] || "";
+    if (!bestDescription) return job || null;
+    return Shared.makeExtractedJob({
+      ...current,
+      title: current.title || current.jobTitle || readPageTitleFallback(),
+      company: current.company || current.companyName || readPageCompanyFallback(),
+      location: current.location || "",
+      description: bestDescription,
+      rawText: Shared.cleanText([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")),
+      sourceUrl: current.sourceUrl || window.location.href,
+      applicationUrl: current.applicationUrl || window.location.href,
+      extractorId: current.extractorId || "page-fallback"
+    });
+  }
+
+  function readBestPageJobText() {
+    const selectors = [
+      ".jobs-search__job-details--container",
+      ".jobs-search__job-details",
+      ".jobs-details",
+      ".jobs-description-content__text",
+      ".jobs-description__content",
+      ".jobs-box__html-content",
+      "#job-details",
+      ".jobs-description",
+      "main",
+      "article",
+      "[class*='job' i]",
+      "[id*='job' i]",
+      "[class*='description' i]",
+      "[id*='description' i]"
+    ];
+    const candidates = [];
+    selectors.forEach((selector) => {
+      document.querySelectorAll(selector).forEach((node) => {
+        if (isRoleSiftNode(node)) return;
+        const text = Shared.cleanText(node.innerText || node.textContent || "");
+        if (text) candidates.push(text);
+      });
+    });
+    const bodyText = readBodyTextWithoutRoleSift();
+    if (bodyText) candidates.push(bodyText);
+    return candidates
+      .filter((text) => /apply|responsibilities|requirements|about the job|job description|graduate|intern|role/i.test(text))
+      .sort((a, b) => b.length - a.length)[0] || "";
+  }
+
+  function readBodyTextWithoutRoleSift() {
+    const body = document.body;
+    if (!body) return "";
+    const clone = body.cloneNode(true);
+    clone.querySelectorAll([
+      "script",
+      "style",
+      "noscript",
+      `#${HOST_ID}`,
+      `#${LEGACY_HOST_ID}`,
+      "[data-rolesift-host='true']",
+      "[data-rolesift-overlay-style]"
+    ].join(", ")).forEach((node) => node.remove());
+    return Shared.cleanText(clone.textContent || body.innerText || "");
+  }
+
+  function readPageTitleFallback() {
+    return Shared.cleanText(document.querySelector("h1")?.innerText || document.title || "Detected job");
+  }
+
+  function readPageCompanyFallback() {
+    const text = readBestPageJobText();
+    const lines = String(text || "").split("\n").map(Shared.cleanText).filter(Boolean);
+    return lines.slice(0, 8).find((line) => /ltd|limited|llp|plc|group|company|bank|agency|consulting|technology|solutions|university|council/i.test(line)) || "Unknown company";
+  }
+
+  function isSupportedJobPageForFallback() {
+    return /linkedin\.com\/jobs|brightnetwork\.co\.uk|targetjobs\.co\.uk|prospects\.ac\.uk|milkround\.com|google\./i.test(window.location.href);
+  }
+
+  function jobTextLength(job) {
+    if (!job) return 0;
+    const text = Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || "");
+    return text.length;
+  }
+
+  function trackedDelay(delay) {
+    if (rolesiftDisposed) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timeoutId = setTimeout(() => {
+        rolesiftTimeouts.delete(timeoutId);
+        resolve();
+      }, Math.max(0, Number(delay || 0)));
+      rolesiftTimeouts.add(timeoutId);
+    });
+  }
+
   function mutationTouchesRoleSift(mutation) {
     return [mutation.target, ...mutation.addedNodes, ...mutation.removedNodes].some(isRoleSiftNode);
   }
@@ -455,6 +597,16 @@
   }
 
   async function runScan(scanType) {
+    if (state.scanInFlight || state.overlayState === "scanning") return;
+    state.scanInFlight = true;
+    try {
+      await runScanImpl(scanType);
+    } finally {
+      if (!isContentScriptInactive()) state.scanInFlight = false;
+    }
+  }
+
+  async function runScanImpl(scanType) {
     if (isContentScriptInactive()) return;
     const normalizedScanType = normalizeScanType(scanType);
     const scanStartedAt = nowMs();
@@ -502,6 +654,33 @@
       state.panelOpen = true;
       state.overlayState = "job_detected";
       render({ reason: "before_decision_required", preserveScroll: true });
+      return;
+    }
+
+    const preparedJob = await prepareCurrentJobForScan(extensionTiming);
+    if (!preparedJob.ok) {
+      state.error = jobTextReadFailureMessage();
+      state.errorCode = "NO_JOB_TEXT";
+      state.errorDetails = {
+        code: "NO_JOB_TEXT",
+        jobChars: preparedJob.length,
+        helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text."
+      };
+      state.overlayState = "error";
+      state.panelOpen = true;
+      extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+      state.lastTiming = buildScanTimingPayload(null, {
+        requestId,
+        scanType: normalizedScanType,
+        extensionTiming,
+        job: state.currentJob,
+        profile: state.profile
+      });
+      withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "job_text_too_short", preserveScroll: false }));
+      debugOverlay("job_text_too_short", {
+        reason: "scan_preflight",
+        hasResult: false
+      });
       return;
     }
 
@@ -597,6 +776,7 @@
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
     state.activeTab = "decision";
+    state.lockedTabNotice = "";
     const sectionPresence = scanSectionPresence(state.result);
     trackRoleSiftEvent("scan_completed", {
       scanType: normalizedScanType,
@@ -672,6 +852,7 @@
     state.error = "";
     state.errorCode = "";
     state.errorDetails = null;
+    state.lockedTabNotice = "";
   }
 
   function createValidationState() {
@@ -694,6 +875,7 @@
 
   function scanErrorMessage(response) {
     if (!response) return "Scan failed.";
+    if (response.code === "NO_JOB_TEXT") return jobTextReadFailureMessage();
     if (response.code === "SCAN_LIMIT_REACHED") {
       if (response.error) return response.error;
       const allowed = response.creditsAllowed === null ? "unlimited" : response.creditsAllowed;
@@ -721,6 +903,10 @@
     }
     if (response.loggedOut) return "Log in to scan this job.";
     return response.error || "Scan failed.";
+  }
+
+  function jobTextReadFailureMessage() {
+    return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
   }
 
   function render(options = {}) {
@@ -1085,28 +1271,83 @@
   }
 
   function resultTabs() {
+    const quickLockedTabs = [
+      resultTab("decision", "Summary"),
+      resultTab("profile", "Plus Analysis", {
+        locked: true,
+        requiredScanType: "full",
+        lockedLabel: "Available in Profile Match",
+        lockedDescription: "Profile Match unlocks recruiter red flags, rejection risk, role-style fit, and what to emphasise before applying."
+      }),
+      resultTab("scores", "Breakdown", {
+        locked: true,
+        requiredScanType: "full",
+        lockedLabel: "Available in Profile Match",
+        lockedDescription: "Profile Match gives a profile-aware breakdown instead of the quick triage summary."
+      }),
+      resultTab("questions", "Questions", {
+        locked: true,
+        requiredScanType: "full",
+        lockedLabel: "Available in Profile Match",
+        lockedDescription: "Profile Match suggests what to check with the employer before spending time tailoring."
+      }),
+      resultTab("strategy", "Pro Strategy", {
+        locked: true,
+        requiredScanType: "deep",
+        lockedLabel: "Available in Application Strategy",
+        lockedDescription: "Application Strategy unlocks hidden role reality, recruiter priorities, and a tailoring heatmap."
+      })
+    ];
     if (isDeepScanResult()) {
       return [
-        ["decision", "Summary"],
-        ["strategy", "Pro Strategy"],
-        ["scores", "Breakdown"],
-        ["questions", "Questions"]
+        resultTab("decision", "Summary"),
+        resultTab("strategy", "Pro Strategy"),
+        resultTab("scores", "Breakdown"),
+        resultTab("questions", "Questions")
       ];
     }
     if (isProfileAwareScanResult()) {
       return [
-        ["decision", "Summary"],
-        ["profile", "Plus Analysis"],
-        ["scores", "Breakdown"],
-        ["questions", "Questions"]
+        resultTab("decision", "Summary"),
+        resultTab("profile", "Plus Analysis"),
+        resultTab("scores", "Breakdown"),
+        resultTab("questions", "Questions")
       ];
     }
-    return [["decision", "Summary"]];
+    return quickLockedTabs;
+  }
+
+  function resultTab(id, label, options = {}) {
+    return {
+      id,
+      label,
+      locked: Boolean(options.locked),
+      requiredScanType: normalizeScanType(options.requiredScanType || "full"),
+      lockedLabel: options.lockedLabel || "Unlock with a deeper scan",
+      lockedDescription: options.lockedDescription || "Upgrade scan depth to view this insight."
+    };
   }
 
   function activeResultTab() {
     const tabs = resultTabs();
-    return tabs.some(([tab]) => tab === state.activeTab) ? state.activeTab : tabs[0][0];
+    const activeTab = tabs.find((tab) => tab.id === state.activeTab && !tab.locked);
+    return activeTab ? activeTab.id : tabs.find((tab) => !tab.locked)?.id || "decision";
+  }
+
+  function lockedTabById(tabId = "") {
+    return resultTabs().find((tab) => tab.locked && tab.id === tabId) || null;
+  }
+
+  function showLockedTabNotice(tabId = "") {
+    const tab = lockedTabById(tabId);
+    if (!tab) return;
+    state.lockedTabNotice = tab.id;
+    trackRoleSiftEvent("locked_result_tab_clicked", {
+      tab: tab.id,
+      requiredScanType: tab.requiredScanType,
+      currentScanType: normalizeScanType(state.resultScanType || state.scanType)
+    });
+    renderKeepingPanelPosition("locked_result_tab_clicked");
   }
 
   function errorHelpText() {
@@ -1204,11 +1445,17 @@
     if (!upsell) return "";
     return `
       <div class="rc-upsell-card">
-        <div>
-          <strong>${escapeHtml(upsell.title)}</strong>
-          <p>${escapeHtml(upsell.body)}</p>
+        <div class="rc-upsell-copy">
+          ${renderInsightIcon("zap", "accent", "section")}
+          <div>
+            ${renderSectionHeading(upsell.title, "deeperScan")}
+            <p>${escapeHtml(upsell.body)}</p>
+          </div>
         </div>
-        <button type="button" data-action="upsell-scan" data-upsell-scan-type="${escapeHtml(upsell.scanType)}">${escapeHtml(upsell.cta)}</button>
+        <button type="button" data-action="upsell-scan" data-upsell-scan-type="${escapeHtml(upsell.scanType)}">
+          ${renderInsightIcon("searchCheck", "button", "small")}
+          <span>${escapeHtml(upsell.cta)}</span>
+        </button>
       </div>
     `;
   }
@@ -1225,39 +1472,160 @@
       ];
     return `
       <section class="rc-locked-preview" aria-label="Deeper scan previews">
-        <h3>Unlock with Plus or Pro</h3>
+        ${renderSectionHeading("Unlock with Plus or Pro", "locked", "h3")}
         <div>
-          ${previews.slice(0, 5).map((item) => `
+          ${previews.slice(0, 5).map((item) => {
+            const title = item.title || "Deeper analysis";
+            const icon = iconMetaForSection("locked", title);
+            return `
             <article>
-              <span>Locked</span>
-              <strong>${escapeHtml(item.title || "Deeper analysis")}</strong>
+              <span class="rc-locked-pill">${renderInsightIcon("lock", "locked", "tiny")} Locked</span>
+              <div class="rc-locked-title">
+                ${renderInsightIcon(icon.icon, icon.tone, "small")}
+                <strong>${escapeHtml(title)}</strong>
+              </div>
               <p>${escapeHtml(item.teaser || "Unlock a deeper scan to see this analysis.")}</p>
             </article>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       </section>
     `;
   }
+
+  function renderInsightIcon(iconKey, tone = "neutral", size = "section") {
+    const safeIcon = ICON_PATHS[iconKey] ? iconKey : "info";
+    const safeTone = ["positive", "warning", "danger", "accent", "locked", "neutral", "button"].includes(tone) ? tone : "neutral";
+    const safeSize = ["section", "small", "tiny"].includes(size) ? size : "section";
+    return `<svg class="rc-insight-icon rc-icon-${safeTone} rc-icon-${safeSize}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICON_PATHS[safeIcon]}</svg>`;
+  }
+
+  function renderSectionHeading(label, sectionKey, tag = "strong") {
+    const meta = iconMetaForSection(sectionKey, label);
+    const tagName = tag === "h3" ? "h3" : "strong";
+    return `<${tagName} class="rc-section-heading">${renderInsightIcon(meta.icon, meta.tone, tagName === "h3" ? "section" : "small")}<span>${escapeHtml(label)}</span></${tagName}>`;
+  }
+
+  function renderStatusIcon(status) {
+    const meta = iconMetaForStatus(status);
+    return renderInsightIcon(meta.icon, meta.tone, "tiny");
+  }
+
+  function iconMetaForStatus(status = "") {
+    const text = String(status || "").toLowerCase();
+    if (/possible[_ -]?match/.test(text)) return { icon: "info", tone: "neutral" };
+    if (/strong|high|good|relevant|usable|worth|apply|clear|low risk/.test(text)) return { icon: "checkCircle", tone: "positive" };
+    if (/mismatch|avoid|reject|rejected|bad|low potential/.test(text)) return { icon: "octagonAlert", tone: "danger" };
+    if (/risk|weak|urgent|high risk|medium/.test(text)) return { icon: "triangleAlert", tone: "warning" };
+    if (/unknown|not visible|unclear|missing|not evidenced/.test(text)) return { icon: "circleHelp", tone: "neutral" };
+    return { icon: "info", tone: "neutral" };
+  }
+
+  function iconMetaForSection(sectionKey = "", label = "") {
+    const key = String(sectionKey || "").replace(/[\s_-]/g, "").toLowerCase();
+    const text = String(label || "").toLowerCase();
+    if (key === "topsignals" || /top signals|positive|shortlisted/.test(text)) return { icon: "trendingUp", tone: "positive" };
+    if (key === "cautions" || /caution|risk flags|missing information/.test(text)) return { icon: "triangleAlert", tone: "warning" };
+    if (key === "target" || key === "improvements" || /improve|emphasise|emphasize|cv positioning|profile match value|application angle/.test(text)) return { icon: "target", tone: "accent" };
+    if (key === "recruiterredflags" || /red flags|screening risks/.test(text)) return { icon: "flag", tone: "warning" };
+    if (key === "rejectionrisk" || /rejection|rejected/.test(text)) return { icon: "octagonAlert", tone: "warning" };
+    if (key === "applicationroi" || /roi|effort|time-worthiness|estimated time/.test(text)) return { icon: "gauge", tone: "accent" };
+    if (key === "tailoringheatmap" || /heatmap|tailoring|strategy|priority|positioning/.test(text)) return { icon: "flame", tone: "accent" };
+    if (key === "hiddenrolereality" || /hidden role|reality|expectation audit|deep detail/.test(text)) return { icon: "eye", tone: "neutral" };
+    if (key === "startdatefit" || /start date|intake|deadline|questions/.test(text)) return { icon: "calendarCheck", tone: "accent" };
+    if (key === "salaryfit" || /salary|compensation|negotiation/.test(text)) return { icon: "pound", tone: "accent" };
+    if (key === "locationfit" || /location|work setup|right-to-work|commute|flex/.test(text)) return { icon: "mapPin", tone: "neutral" };
+    if (key === "locked" || /unlock|locked/.test(text)) return { icon: "lock", tone: "locked" };
+    if (key === "deeperscan" || /certainty|deeper scan|full application|plus analysis|pro/.test(text)) return { icon: "zap", tone: "accent" };
+    if (/score|breakdown|graduate fit|profile vs job/.test(text)) return { icon: "barChart", tone: "accent" };
+    if (/final decision|overall read|recommended next step|decision summary/.test(text)) return { icon: "searchCheck", tone: "accent" };
+    return { icon: "info", tone: "neutral" };
+  }
+
+  const ICON_PATHS = {
+    trendingUp: '<path d="M3 17l6-6 4 4 7-8"/><path d="M14 7h6v6"/>',
+    checkCircle: '<path d="M9 12l2 2 4-5"/><circle cx="12" cy="12" r="9"/>',
+    circleHelp: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 0 1 5 1.1c0 1.8-2.5 2-2.5 3.4"/><path d="M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 10v6"/><path d="M12 7h.01"/>',
+    triangleAlert: '<path d="M12 3l10 18H2L12 3z"/><path d="M12 9v5"/><path d="M12 17h.01"/>',
+    alertCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6"/><path d="M12 17h.01"/>',
+    target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/>',
+    flag: '<path d="M5 21V5"/><path d="M5 5c4-2 7 2 11 0v9c-4 2-7-2-11 0"/>',
+    octagonAlert: '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8l5-5z"/><path d="M12 8v5"/><path d="M12 17h.01"/>',
+    gauge: '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M12 14l4-4"/><path d="M6.3 19a9 9 0 0 1 11.4 0"/>',
+    flame: '<path d="M12 22c4 0 7-3 7-7 0-3-2-5-4-7 .2 2-1 3.5-2.6 4.5C11 10 10 7 12 3 8 5 5 9 5 15c0 4 3 7 7 7z"/>',
+    eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    calendarCheck: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4"/><path d="M16 2v4"/><path d="M3 9h18"/><path d="M9 15l2 2 4-5"/>',
+    pound: '<path d="M16 7a4 4 0 0 0-7 2v8"/><path d="M7 13h7"/><path d="M7 18h10"/>',
+    mapPin: '<path d="M12 21s7-5 7-11a7 7 0 0 0-14 0c0 6 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+    lock: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14v2"/>',
+    zap: '<path d="M13 2L4 14h7l-1 8 10-13h-7l0-7z"/>',
+    searchCheck: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/><path d="M8.5 11l1.8 1.8 3.4-4"/>',
+    barChart: '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M22 20H2"/>'
+  };
+
+  /*
+   * Keep icon selection frontend-controlled. These SVGs are a fixed whitelist;
+   * no AI/user-provided icon names are imported or rendered as raw markup.
+   */
 
   function renderTabs() {
     const tabs = resultTabs();
     const activeTab = activeResultTab();
     return `
       <div class="rc-tabs" role="tablist">
-        ${tabs.map(([tab, label]) => `
-          <button class="${activeTab === tab ? "active" : ""}" data-tab="${tab}" role="tab">${escapeHtml(label)}</button>
-        `).join("")}
+        ${tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          const lockedCopy = `${tab.lockedLabel}. ${tab.lockedDescription}`;
+          return `
+          <button
+            type="button"
+            class="${isActive ? "active" : ""}${tab.locked ? " rc-tab-locked" : ""}"
+            ${tab.locked ? `data-locked-tab="${escapeHtml(tab.id)}" aria-disabled="true" title="${escapeHtml(lockedCopy)}"` : `data-tab="${escapeHtml(tab.id)}"`}
+            role="tab"
+            aria-selected="${isActive ? "true" : "false"}"
+            aria-controls="rc-result-tab-panel"
+          >
+            <span class="rc-tab-label">${escapeHtml(tab.label)}</span>
+            ${tab.locked ? `<span class="rc-tab-lock" aria-hidden="true">${renderInsightIcon("lock", "locked", "tiny")}</span><span class="rc-sr-only">Locked. ${escapeHtml(lockedCopy)}</span>` : ""}
+          </button>
+        `;
+        }).join("")}
+      </div>
+      ${renderLockedTabNotice()}
+    `;
+  }
+
+  function renderLockedTabNotice() {
+    const tab = lockedTabById(state.lockedTabNotice);
+    if (!tab) return "";
+    const cta = tab.requiredScanType === "deep" ? "Run Application Strategy" : "Run Profile Match";
+    return `
+      <div class="rc-locked-tab-hint" role="status">
+        <div>
+          ${renderSectionHeading(tab.lockedLabel, "locked")}
+          <p>${escapeHtml(tab.lockedDescription)}</p>
+        </div>
+        <button type="button" data-action="upsell-scan" data-upsell-scan-type="${escapeHtml(tab.requiredScanType)}">
+          ${renderInsightIcon("searchCheck", "button", "tiny")}
+          <span>${escapeHtml(cta)}</span>
+        </button>
       </div>
     `;
   }
 
   function renderTabContent() {
     const activeTab = activeResultTab();
-    if (activeTab === "strategy") return renderStrategyTab();
-    if (activeTab === "profile") return renderProfileMatchTab();
-    if (activeTab === "questions") return renderQuestions();
-    if (activeTab === "decision") return renderDecision();
-    return renderScores();
+    const content = activeTab === "strategy"
+      ? renderStrategyTab()
+      : activeTab === "profile"
+        ? renderProfileMatchTab()
+        : activeTab === "questions"
+          ? renderQuestions()
+          : activeTab === "decision"
+            ? renderDecision()
+            : renderScores();
+    return `<div id="rc-result-tab-panel" role="tabpanel">${content}</div>`;
   }
 
   function renderDecision() {
@@ -1292,23 +1660,23 @@
         </div>
         ${summary ? `
           <div class="rc-mini-card">
-            <strong>Overall read</strong>
+            ${renderSectionHeading("Overall read", "overallRead")}
             <p>${escapeHtml(summary)}</p>
           </div>
         ` : ""}
         <div class="rc-next-step">
-          <strong>Recommended next step</strong>
+          ${renderSectionHeading("Recommended next step", "overallRead")}
           <p>${escapeHtml(recommendedNextStep(result))}</p>
         </div>
         ${renderTopReasons()}
         ${cautions.length ? `
           <div class="rc-mini-card rc-blocker-card">
-            <strong>Key cautions</strong>
+            ${renderSectionHeading("Key cautions", "cautions")}
             <ul>${cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </div>
         ` : ""}
         <div class="rc-mini-card">
-          <strong>What to improve or emphasise</strong>
+          ${renderSectionHeading("What to improve or emphasise", "improvements")}
           <ul>${improvements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
         </div>
       </section>
@@ -1370,41 +1738,41 @@
     if (!hasContent) return "";
     return `
       <div class="rc-tier-extra rc-plus-analysis">
-        <h3>Plus · Fit + Risk Analysis</h3>
+        ${renderSectionHeading("Plus · Fit + Risk Analysis", "deeperScan", "h3")}
         ${redFlags.length ? `
           <article>
-            <strong>Recruiter red flags</strong>
+            ${renderSectionHeading("Recruiter red flags", "recruiterRedFlags")}
             <ul>${redFlags.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : ""}
         ${plus.biggestRejectionRisk ? `
           <article class="rc-blocker-card">
-            <strong>Biggest rejection risk</strong>
+            ${renderSectionHeading("Biggest rejection risk", "rejectionRisk")}
             <p>${escapeHtml(formatResultItem(plus.biggestRejectionRisk))}</p>
           </article>
         ` : ""}
         ${plus.effortRecommendation ? `
           <article>
-            <strong>Effort recommendation</strong>
+            ${renderSectionHeading("Effort recommendation", "applicationRoi")}
             <p>${escapeHtml(effortRecommendationLabel(plus.effortRecommendation))}</p>
           </article>
         ` : ""}
         ${plus.applicationRoi ? `
           <article>
-            <strong>Application ROI</strong>
+            ${renderSectionHeading("Application ROI", "applicationRoi")}
             <p>${escapeHtml(applicationRoiLabel(plus.applicationRoi))}</p>
           </article>
         ` : ""}
         ${(roleTags.length || plus.roleStyleMatch?.summary) ? `
           <article>
-            <strong>Company culture / role style match</strong>
+            ${renderSectionHeading("Company culture / role style match", "locationFit")}
             ${roleTags.length ? `<div class="rc-tags">${roleTags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
             ${plus.roleStyleMatch?.summary ? `<p>${escapeHtml(plus.roleStyleMatch.summary)}</p>` : ""}
           </article>
         ` : ""}
         ${emphasis.length ? `
           <article>
-            <strong>What to emphasise if applying</strong>
+            ${renderSectionHeading("What to emphasise if applying", "improvements")}
             <ul>${emphasis.slice(0, 5).map((item) => `<li>${escapeHtml(formatResultItem(item))}</li>`).join("")}</ul>
           </article>
         ` : ""}
@@ -1424,34 +1792,34 @@
     if (!hasContent) return "";
     return `
       <div class="rc-tier-extra rc-pro-strategy">
-        <h3>Pro · Full Application Strategy</h3>
+        ${renderSectionHeading("Pro · Full Application Strategy", "deeperScan", "h3")}
         ${pro.hiddenRoleReality ? `
           <article>
-            <strong>Hidden role reality</strong>
+            ${renderSectionHeading("Hidden role reality", "hiddenRoleReality")}
             <p>${escapeHtml(pro.hiddenRoleReality)}</p>
           </article>
         ` : ""}
         ${priorities.length ? `
           <article>
-            <strong>What the recruiter actually cares about</strong>
+            ${renderSectionHeading("What the recruiter actually cares about", "target")}
             <ul>${priorities.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : ""}
         ${shortlist.length ? `
           <article>
-            <strong>Why you could get shortlisted</strong>
+            ${renderSectionHeading("Why you could get shortlisted", "topSignals")}
             <ul>${shortlist.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : ""}
         ${rejected.length ? `
           <article>
-            <strong>Why you could get rejected</strong>
+            ${renderSectionHeading("Why you could get rejected", "rejectionRisk")}
             <ul>${rejected.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : ""}
         ${heatmap.length ? `
           <article>
-            <strong>Tailoring priority heatmap</strong>
+            ${renderSectionHeading("Tailoring priority heatmap", "tailoringHeatmap")}
             <div class="rc-heatmap-list">
               ${heatmap.slice(0, 6).map((item) => `
                 <div>
@@ -1465,13 +1833,13 @@
         ` : ""}
         ${pro.mostImportantMissingCvLine ? `
           <article class="rc-blocker-card">
-            <strong>Most important missing CV line</strong>
+            ${renderSectionHeading("Most important missing CV line", "cautions")}
             <p>${escapeHtml(pro.mostImportantMissingCvLine)}</p>
           </article>
         ` : ""}
         ${(pro.applicationStrategy?.positioningAngle || bullets.length || pro.applicationStrategy?.linkedinMessageAngle) ? `
           <article>
-            <strong>Application strategy</strong>
+            ${renderSectionHeading("Application strategy", "tailoringHeatmap")}
             ${pro.applicationStrategy?.positioningAngle ? `<p>${escapeHtml(pro.applicationStrategy.positioningAngle)}</p>` : ""}
             ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
             ${pro.applicationStrategy?.linkedinMessageAngle ? `<p>Message angle: ${escapeHtml(pro.applicationStrategy.linkedinMessageAngle)}</p>` : ""}
@@ -1479,7 +1847,7 @@
         ` : ""}
         ${pro.finalDecision ? `
           <article>
-            <strong>Final decision</strong>
+            ${renderSectionHeading("Final decision", "overallRead")}
             <p>${escapeHtml(finalDecisionLabel(pro.finalDecision))}</p>
           </article>
         ` : ""}
@@ -1498,7 +1866,7 @@
       "RoleSift compared the saved structured profile with the visible job information.";
     return `
       <div class="rc-mini-card rc-profile-vs-job-card">
-        <strong>Profile vs job</strong>
+        ${renderSectionHeading("Profile vs job", "profileVsJob")}
         <p>${escapeHtml(summary)}</p>
       </div>
     `;
@@ -1513,7 +1881,7 @@
     if (!risks.length) return "";
     return `
       <div class="rc-tier-extra rc-screening-risks">
-        <h3>Likely screening risks</h3>
+        ${renderSectionHeading("Likely screening risks", "recruiterRedFlags", "h3")}
         ${risks.slice(0, 4).map((risk) => {
           const isObject = risk && typeof risk === "object" && !Array.isArray(risk);
           const title = isObject ? firstResultText(risk.risk, risk.title, risk.point, risk.requirement) : formatResultItem(risk);
@@ -1522,7 +1890,7 @@
           const evidence = isObject ? riskEvidenceLabel(risk) : "";
           return `
           <article>
-            <strong>${escapeHtml(title || "Visible screening risk")}</strong>
+            ${renderSectionHeading(title || "Visible screening risk", "recruiterRedFlags")}
             <p>${escapeHtml(detail || (isObject ? formatResultItem(risk) : "This may need checking before investing application time."))}</p>
             <span>${escapeHtml(severity)} risk${evidence ? ` · ${escapeHtml(evidence)}` : ""}</span>
           </article>
@@ -1541,14 +1909,14 @@
     if (!points.length) return "";
     return `
       <div class="rc-tier-extra rc-cv-emphasis">
-        <h3>What to emphasise in your CV/application</h3>
+        ${renderSectionHeading("What to emphasise in your CV/application", "improvements", "h3")}
         ${points.slice(0, 5).map((item) => {
           const isObject = item && typeof item === "object" && !Array.isArray(item);
           const title = isObject ? firstResultText(item.point, item.title, item.requirement) : formatResultItem(item);
           const detail = isObject ? firstResultText(item.reason, item.summary, item.detail) : "";
           return `
           <article>
-            <strong>${escapeHtml(title || "Evidence to emphasise")}</strong>
+            ${renderSectionHeading(title || "Evidence to emphasise", "improvements")}
             ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
             <span>${escapeHtml(emphasisSourceLabel(isObject ? item.source : ""))}</span>
           </article>
@@ -1567,16 +1935,16 @@
     if (!strategy.summary && !steps.length && !questions.length) return "";
     return `
       <div class="rc-tier-extra rc-application-strategy">
-        <h3>Application strategy</h3>
+        ${renderSectionHeading("Application strategy", "tailoringHeatmap", "h3")}
         <article>
-          <strong>${escapeHtml(strategy.strategy_title || strategy.strategyTitle || strategyTitleLabel(strategy.strategy_label || strategy.strategyLabel))}</strong>
+          ${renderSectionHeading(strategy.strategy_title || strategy.strategyTitle || strategyTitleLabel(strategy.strategy_label || strategy.strategyLabel), "tailoringHeatmap")}
           ${strategy.summary ? `<p>${escapeHtml(strategy.summary)}</p>` : ""}
           ${strategy.recommended_time_investment || strategy.recommendedTimeInvestment ? `<span>${escapeHtml(strategy.recommended_time_investment || strategy.recommendedTimeInvestment)}</span>` : ""}
           ${steps.length ? `<ul>${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}</ul>` : ""}
         </article>
         ${questions.length ? `
           <article>
-            <strong>Questions to clarify</strong>
+            ${renderSectionHeading("Questions to clarify", "startDateFit")}
             <ul>${questions.map((question) => `<li>${escapeHtml(question)}</li>`).join("")}</ul>
           </article>
         ` : ""}
@@ -1647,9 +2015,9 @@
 
     return `
       <section class="rc-section">
-        <h3>Graduate Fit Breakdown</h3>
+        ${renderSectionHeading("Graduate Fit Breakdown", "scoreBreakdown", "h3")}
         ${renderGraduateFitBreakdown()}
-        <h3>Score Breakdown</h3>
+        ${renderSectionHeading("Score Breakdown", "scoreBreakdown", "h3")}
         ${rows.map(([label, value]) => `
           <div class="rc-score-row">
             <span>${escapeHtml(label)}</span>
@@ -1666,15 +2034,16 @@
     const items = state.result.graduateFitBreakdown || Shared.buildGraduateFitBreakdown(state.result, state.currentJob, state.profile, decisionVerdict(state.result));
     return `
       <div class="rc-fit-grid">
-        ${items.slice(0, 9).map((item) => {
+        ${items.slice(0, 10).map((item) => {
           const isObject = item && typeof item === "object" && !Array.isArray(item);
           const factor = isObject ? firstResultText(item.factor, item.label, item.name, item.title) : "Fit factor";
           const status = isObject ? firstResultText(item.status, item.value, item.rating) : "Unknown";
           const summary = isObject ? fitBreakdownSummary(item) : formatResultItem(item);
+          const factorMeta = iconMetaForSection("fitFactor", factor);
           return `
           <article>
-            <span>${escapeHtml(factor || "Fit factor")}</span>
-            <strong>${escapeHtml(status || "Unknown")}</strong>
+            <span class="rc-fit-factor">${renderInsightIcon(factorMeta.icon, factorMeta.tone, "tiny")}${escapeHtml(factor || "Fit factor")}</span>
+            <strong class="rc-fit-status">${renderStatusIcon(status)}${escapeHtml(status || "Unknown")}</strong>
             <small>${escapeHtml(summary || "Not enough profile or job evidence was available to compare this factor.")}</small>
           </article>
         `;
@@ -1712,7 +2081,7 @@
     if (!reasons.length) return "";
     return `
       <div class="rc-mini-card">
-        <strong>Top signals</strong>
+        ${renderSectionHeading("Top signals", "topSignals")}
         <ul>${reasons.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("")}</ul>
       </div>
     `;
@@ -1723,15 +2092,15 @@
     const missing = normaliseResultList(state.result.missingInformation, 8);
     return `
       <section class="rc-section">
-        <h3>Risk Flags</h3>
+        ${renderSectionHeading("Risk Flags", "cautions", "h3")}
         ${flags.length ? flags.map((flag) => `
           <article class="rc-flag rc-flag-${flag.severity}">
-            <strong>${escapeHtml(flag.title)}</strong>
+            ${renderSectionHeading(flag.title || "Risk flag", "cautions")}
             <p>${escapeHtml(flag.detail)}</p>
             <span>${escapeHtml(flag.category)} · ${escapeHtml(flag.severity)}</span>
           </article>
-        `).join("") : `<div class="rc-good">No major risk flags in this scan.</div>`}
-        ${missing.length ? `<h3>Missing Information</h3><ul class="rc-list">${missing.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+        `).join("") : `<div class="rc-good">${renderStatusIcon("strong match")} No major risk flags in this scan.</div>`}
+        ${missing.length ? `${renderSectionHeading("Missing Information", "cautions", "h3")}<ul class="rc-list">${missing.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
       </section>
     `;
   }
@@ -1742,9 +2111,9 @@
     const matchedSkills = normaliseResultList(notes.matchedSkills, 12);
     return `
       <section class="rc-section">
-        <h3>Questions To Ask</h3>
+        ${renderSectionHeading("Questions To Ask", "startDateFit", "h3")}
         <ul class="rc-list">${questions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-        <h3>CV Fit Notes</h3>
+        ${renderSectionHeading("CV Fit Notes", "profileVsJob", "h3")}
         <p class="rc-note">${escapeHtml(notes.seniorityAssessment || "")}</p>
         <p class="rc-note">${escapeHtml(notes.applicationAdvice || "")}</p>
         ${matchedSkills.length ? `<div class="rc-tags">${matchedSkills.map((skill) => `<span>${escapeHtml(skill)}</span>`).join("")}</div>` : ""}
@@ -1773,17 +2142,17 @@
     ];
     return `
       <div class="rc-tier-extra">
-        <h3>Profile Match Value</h3>
+        ${renderSectionHeading("Profile Match Value", "profileVsJob", "h3")}
         ${result.shouldApply?.reasoning ? `
           <article>
-            <strong>${escapeHtml(result.shouldApply.decision || decisionLabel(result))}</strong>
+            ${renderSectionHeading(result.shouldApply.decision || decisionLabel(result), "overallRead")}
             <p>${escapeHtml(result.shouldApply.reasoning)}</p>
             <span>Confidence: ${escapeHtml(result.shouldApply.confidence || result.confidence || "low")}</span>
           </article>
         ` : ""}
         ${result.applicationAngle ? `
           <article>
-            <strong>Tailored application angle</strong>
+            ${renderSectionHeading("Tailored application angle", "tailoringHeatmap")}
             <p>${escapeHtml(result.applicationAngle)}</p>
           </article>
         ` : ""}
@@ -1791,7 +2160,7 @@
           const list = normaliseResultList(items, 5);
           return list.length ? `
           <article>
-            <strong>${escapeHtml(title)}</strong>
+            ${renderSectionHeading(title, title)}
             <ul>${list.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
           </article>
         ` : "";
@@ -1822,10 +2191,10 @@
     const granularScoreItems = renderGranularScoreItems(deepDive.granularScores);
     return `
       <div class="rc-deep-dive">
-        <h3>Deep detail</h3>
+        ${renderSectionHeading("Deep detail", "hiddenRoleReality", "h3")}
         ${(deepDive.decisionSummary || deepDive.effortWorthiness) ? `
           <article>
-            <strong>Decision summary</strong>
+            ${renderSectionHeading("Decision summary", "overallRead")}
             ${deepDive.decisionSummary ? `<p>${escapeHtml(deepDive.decisionSummary)}</p>` : ""}
             ${deepDive.effortWorthiness ? `<p>Application effort: ${escapeHtml(deepDive.effortWorthiness)}</p>` : ""}
           </article>
@@ -1833,7 +2202,7 @@
         ${groupArticles}
         ${granularScoreItems ? `
           <article>
-            <strong>Granular scores</strong>
+            ${renderSectionHeading("Granular scores", "scoreBreakdown")}
             <ul>${granularScoreItems}</ul>
           </article>
         ` : ""}
@@ -1848,7 +2217,7 @@
       .join("");
     return `
       <article>
-        <strong>${escapeHtml(title)}</strong>
+        ${renderSectionHeading(title, title)}
         <ul>${listItems}</ul>
       </article>
     `;
@@ -1873,7 +2242,7 @@
     if (!signals.length) return "";
     return `
       <div class="rc-positive">
-        <h3>Positive Signals</h3>
+        ${renderSectionHeading("Positive Signals", "topSignals", "h3")}
         ${signals.map((signal) => `<span>${escapeHtml(signal)}</span>`).join("")}
       </div>
     `;
@@ -2009,7 +2378,8 @@
     const selectedCost = scanCostForType(state.scanType);
     const notEnoughForAnyScan = usesBackend && selectedCost.cost > 0 && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
     const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost.cost) : null;
-    const selectedHardBlock = selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED";
+    const selectedHardBlock = Boolean(selectedBlock);
+    const scanBusy = state.scanInFlight || state.overlayState === "scanning";
 
     return `
       <div class="rc-scan-controls">
@@ -2039,7 +2409,7 @@
           `;
           }).join("")}
         </div>
-        <button class="rc-primary" data-action="scan" ${selectedHardBlock || !state.validation.decisionBefore ? "disabled" : ""}>${selectedCost.isRescan ? "Re-scan" : "Scan this job"}${primaryScanCostLabel(selectedCost.cost, selectedCost.isUpgrade)}</button>
+        <button class="rc-primary" data-action="scan" ${scanBusy || selectedHardBlock || !state.validation.decisionBefore ? "disabled" : ""}>${scanBusy ? "Scanning..." : selectedCost.isRescan ? "Re-scan" : "Scan this job"}${scanBusy ? "" : primaryScanCostLabel(selectedCost.cost, selectedCost.isUpgrade)}</button>
       </div>
     `;
   }
@@ -2153,6 +2523,7 @@
       const nextScanType = normalizeScanType(target.dataset.upsellScanType || "");
       const fromScanType = state.resultScanType || state.scanType;
       state.scanType = nextScanType;
+      state.lockedTabNotice = "";
       state.validation.pendingScanType = "";
       trackRoleSiftEvent("deeper_scan_cta_clicked", {
         fromScanType,
@@ -2172,13 +2543,19 @@
       state.scanType = scanType;
       renderKeepingPanelPosition("scan_type_selected");
     }
+    if (target.dataset.lockedTab) {
+      showLockedTabNotice(target.dataset.lockedTab);
+      return;
+    }
     if (tab) {
       state.activeTab = tab;
+      state.lockedTabNotice = "";
       renderKeepingPanelPosition("result_tab_selected");
     }
   });
 
   function startScanWithChecks(scanType, source = "primary") {
+    if (state.scanInFlight || state.overlayState === "scanning") return;
     const normalizedScanType = normalizeScanType(scanType);
     const selectedCost = scanCostForType(normalizedScanType);
     if (!state.validation.decisionBefore) {
@@ -2188,7 +2565,7 @@
       return;
     }
     const selectedBlock = state.profile.backendUrl ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost.cost) : null;
-    if (selectedBlock && selectedBlock.code !== "SCAN_LIMIT_REACHED") {
+    if (selectedBlock) {
       state.overlayState = "error";
       state.errorCode = selectedBlock.code;
       state.errorDetails = {
@@ -2771,16 +3148,22 @@
   function scanInputCounts(job = {}, profile = {}) {
     const safeJob = job && typeof job === "object" ? job : {};
     const safeProfile = profile && typeof profile === "object" ? profile : {};
-    const jobText = Shared.cleanText(safeJob.description || safeJob.rawText || [
-      safeJob.title,
-      safeJob.company,
-      safeJob.location,
-      safeJob.salaryRange,
-      safeJob.contractType,
-      safeJob.remoteSignal,
-      Array.isArray(safeJob.requiredSkills) ? safeJob.requiredSkills.join(", ") : "",
-      Array.isArray(safeJob.benefits) ? safeJob.benefits.join(", ") : ""
-    ].filter(Boolean).join("\n"));
+    const jobText = Shared.jobTextFromJob
+      ? Shared.jobTextFromJob(safeJob)
+      : Shared.cleanText(safeJob.description || safeJob.descriptionText || safeJob.rawText || safeJob.rawExtractedText || [
+        safeJob.title,
+        safeJob.jobTitle,
+        safeJob.company,
+        safeJob.companyName,
+        safeJob.location,
+        safeJob.salaryRange,
+        safeJob.salary,
+        safeJob.contractType,
+        safeJob.jobType,
+        safeJob.remoteSignal,
+        Array.isArray(safeJob.requiredSkills) ? safeJob.requiredSkills.join(", ") : "",
+        Array.isArray(safeJob.benefits) ? safeJob.benefits.join(", ") : ""
+      ].filter(Boolean).join("\n"));
     const cvText = Shared.cleanText(safeProfile.cvText || safeProfile.cv_text || "");
     const jobFitProfile = safeProfile.jobFitProfile || safeProfile.job_fit_profile || null;
     const profilePresent = Boolean(
@@ -3145,12 +3528,34 @@
       .rc-quick-section { margin-bottom: 2px; }
       .rc-cache-note { margin: -2px 0 12px; padding: 10px 11px; border: 1px solid #c7e7d2; border-radius: 14px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; animation: rc-fade-up .22s ease both; }
       .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
-      .rc-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 999px; background: #eef3f8; box-shadow: inset 0 1px 0 rgba(255,255,255,.72); }
-      .rc-tabs button { border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
+      .rc-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 22px; background: #eef3f8; box-shadow: inset 0 1px 0 rgba(255,255,255,.72); }
+      .rc-tabs button { display: inline-flex; min-width: 0; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
       .rc-tabs button:active { transform: scale(.99); }
       .rc-tabs button.active { color: #111827; background: #fff; box-shadow: 0 6px 14px rgba(15,23,42,.08); }
+      .rc-tabs button:focus-visible { outline: 3px solid rgba(52,101,232,.24); outline-offset: 2px; }
+      .rc-tabs button.rc-tab-locked { color: #7b8799; background: rgba(255,255,255,.34); border: 1px dashed rgba(100,116,139,.2); cursor: help; }
+      .rc-tabs button.rc-tab-locked:hover, .rc-tabs button.rc-tab-locked:focus-visible { color: #475569; background: rgba(255,255,255,.78); box-shadow: 0 6px 14px rgba(15,23,42,.06); }
+      .rc-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rc-tab-lock { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; }
+      .rc-locked-tab-hint { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -4px 0 14px; border: 1px solid #d8e2ef; border-radius: 14px; background: linear-gradient(135deg, #f8fafc, #fff); padding: 11px; box-shadow: 0 8px 18px rgba(15,23,42,.04); animation: rc-fade-up .2s ease both; }
+      .rc-locked-tab-hint p { margin: 4px 0 0; color: #64748b; font-size: 12px; line-height: 1.4; }
+      .rc-locked-tab-hint button { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 999px; background: linear-gradient(135deg, #0b1f4d, #624cf0); color: #fff; padding: 8px 11px; font-size: 11px; font-weight: 900; cursor: pointer; box-shadow: 0 10px 20px rgba(52,101,232,.18); }
+      .rc-locked-tab-hint button:focus-visible { outline: 3px solid rgba(52,101,232,.24); outline-offset: 2px; }
+      .rc-sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
       .rc-section { animation: rc-fade-up .24s ease both; }
       .rc-section h3 { margin: 12px 0 9px; color: #8b98aa; font-size: 10px; font-weight: 900; letter-spacing: 0; text-transform: uppercase; }
+      .rc-section-heading { display: flex !important; align-items: center; gap: 8px; min-width: 0; color: #172033; line-height: 1.25; }
+      .rc-section-heading span { min-width: 0; overflow-wrap: anywhere; }
+      h3.rc-section-heading { color: #64748b; }
+      .rc-insight-icon { flex: 0 0 auto; display: inline-block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .rc-icon-small { width: 16px; height: 16px; }
+      .rc-icon-tiny { width: 14px; height: 14px; }
+      .rc-icon-positive { color: #1f9d63; }
+      .rc-icon-warning { color: #d97706; }
+      .rc-icon-danger { color: #dc2626; }
+      .rc-icon-accent { color: #3465e8; }
+      .rc-icon-neutral, .rc-icon-locked { color: #64748b; }
+      .rc-icon-button { color: currentColor; }
       .rc-value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
       .rc-value-grid article, .rc-fit-grid article { min-width: 0; border: 1px solid #e5ebf3; border-radius: 14px; background: rgba(255,255,255,.94); padding: 10px; box-shadow: 0 8px 18px rgba(15,23,42,.04); }
       .rc-value-grid span, .rc-fit-grid span { display: block; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
@@ -3163,6 +3568,8 @@
       .rc-blocker-card p { margin: 0; color: #614700; font-size: 12px; line-height: 1.45; }
       .rc-profile-vs-job-card p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-fit-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 2px 0 14px; }
+      .rc-fit-grid .rc-fit-factor { display: flex; align-items: center; gap: 6px; }
+      .rc-fit-grid .rc-fit-status { display: flex; align-items: center; gap: 6px; }
       .rc-score-row { display: grid; grid-template-columns: minmax(94px, 112px) minmax(0, 1fr) 30px; gap: 9px; align-items: center; margin: 9px 0; font-size: 12px; color: #506177; }
       .rc-score-row span { min-width: 0; overflow-wrap: anywhere; }
       .rc-bar { height: 6px; background: #edf1f6; border-radius: 999px; overflow: hidden; }
@@ -3171,33 +3578,39 @@
       .rc-positive { margin-top: 16px; display: flex; gap: 6px; flex-wrap: wrap; }
       .rc-positive h3 { width: 100%; margin-bottom: 2px; }
       .rc-positive span, .rc-tags span { padding: 5px 8px; border-radius: 999px; background: #e9f8f0; color: #197647; font-size: 11px; font-weight: 700; }
+      .rc-positive .rc-section-heading span { padding: 0; border-radius: 0; background: transparent; color: inherit; font-size: inherit; font-weight: inherit; }
       .rc-mini-card { margin: 13px 0 4px; padding: 11px; border: 1px solid #e5ebf3; border-radius: 14px; background: rgba(255,255,255,.92); box-shadow: 0 8px 18px rgba(15,23,42,.04); }
       .rc-mini-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-mini-card .rc-section-heading, .rc-next-step .rc-section-heading { margin-bottom: 6px; }
       .rc-mini-card p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-mini-card ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-tailoring-card { border-color: #bfdbfe; background: #f7fbff; }
       .rc-flag { padding: 12px; border-radius: 12px; margin-bottom: 9px; border: 1px solid #edf1f6; background: #f8fafc; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
       .rc-flag:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(15,23,42,.06); }
       .rc-flag strong { display: block; color: #172033; font-size: 13px; margin-bottom: 4px; }
+      .rc-flag .rc-section-heading { margin-bottom: 5px; }
       .rc-flag p { margin: 0 0 7px; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-flag span { color: #8996a8; font-size: 10px; font-weight: 800; text-transform: uppercase; }
       .rc-flag-high { border-color: #fecaca; background: #fff5f5; }
       .rc-flag-medium { border-color: #fde68a; background: #fffaf0; }
-      .rc-good { padding: 11px; border-radius: 10px; background: #effdf5; color: #197647; font-size: 12px; font-weight: 700; }
+      .rc-good { display: flex; align-items: center; gap: 7px; padding: 11px; border-radius: 10px; background: #effdf5; color: #197647; font-size: 12px; font-weight: 700; }
       .rc-list { margin: 0; padding-left: 18px; color: #526176; font-size: 12px; line-height: 1.6; }
       .rc-note { margin: 0 0 8px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
       .rc-tier-extra { display: grid; gap: 9px; margin: 13px 0 14px; }
       .rc-tier-extra article { border: 1px solid #e5ebf3; border-radius: 10px; background: #fbfcfe; padding: 10px; }
       .rc-tier-extra strong { display: block; color: #172033; font-size: 12px; margin-bottom: 5px; }
+      .rc-tier-extra .rc-section-heading { margin-bottom: 6px; }
       .rc-tier-extra p { margin: 0; color: #526176; font-size: 12px; line-height: 1.45; }
-      .rc-tier-extra span { display: block; margin-top: 6px; color: #8b98aa; font-size: 10px; font-weight: 800; text-transform: uppercase; }
+      .rc-tier-extra article > span { display: block; margin-top: 6px; color: #8b98aa; font-size: 10px; font-weight: 800; text-transform: uppercase; }
       .rc-tier-extra ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-locked-preview { margin: 12px 0; animation: rc-fade-up .24s ease both; }
       .rc-locked-preview h3 { margin: 0 0 8px; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
       .rc-locked-preview > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .rc-locked-preview article { min-width: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: linear-gradient(135deg, #f8fafc, #fff); padding: 10px; }
-      .rc-locked-preview span { display: inline-flex; margin-bottom: 6px; border-radius: 999px; background: #eef3f8; color: #64748b; padding: 3px 7px; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-locked-preview .rc-locked-pill { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 7px; border-radius: 999px; background: #eef3f8; color: #64748b; padding: 3px 7px; font-size: 9px; font-weight: 900; text-transform: uppercase; }
+      .rc-locked-title { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 4px; }
+      .rc-locked-title strong { min-width: 0; margin: 0 !important; overflow-wrap: anywhere; }
       .rc-locked-preview strong { display: block; color: #172033; font-size: 12px; margin-bottom: 4px; }
       .rc-locked-preview p { margin: 0; color: #64748b; font-size: 11px; line-height: 1.35; }
       .rc-heatmap-list { display: grid; gap: 7px; }
@@ -3208,6 +3621,7 @@
       .rc-deep-dive { display: grid; gap: 9px; margin: 12px 0 14px; }
       .rc-deep-dive article { border: 1px solid #e5ebf3; border-radius: 10px; background: #f8fafc; padding: 10px; }
       .rc-deep-dive strong { display: block; color: #172033; font-size: 12px; margin-bottom: 6px; }
+      .rc-deep-dive .rc-section-heading { margin-bottom: 6px; }
       .rc-deep-dive ul { margin: 0; padding-left: 17px; color: #526176; font-size: 12px; line-height: 1.5; }
       .rc-deep-dive p { margin: 5px 0 0; color: #526176; font-size: 12px; line-height: 1.45; }
       .rc-validation-card { margin: 0 0 11px; padding: 12px; border: 1px solid #dbeafe; border-radius: 16px; background: #f7fbff; color: #172033; animation: rc-fade-up .22s ease both; box-shadow: 0 8px 18px rgba(52,101,232,.04); }
@@ -3242,8 +3656,11 @@
       .rc-secondary-action:hover { border-color: #991b1b; }
       .rc-upsell-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid #d8e7ff; border-radius: 16px; background: linear-gradient(135deg, #f4f8ff 0, #fff 100%); box-shadow: 0 12px 24px rgba(52,101,232,.06); animation: rc-fade-up .22s ease both; }
       .rc-upsell-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 3px; }
+      .rc-upsell-copy { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+      .rc-upsell-copy > div { min-width: 0; }
+      .rc-upsell-card .rc-section-heading { margin-bottom: 4px; }
       .rc-upsell-card p { margin: 0; color: #526176; font-size: 11px; line-height: 1.4; }
-      .rc-upsell-card button { flex: 0 0 auto; min-height: 32px; border: 0; border-radius: 8px; background: #111827; color: #fff; padding: 0 10px; font-size: 11px; font-weight: 900; cursor: pointer; }
+      .rc-upsell-card button { flex: 0 0 auto; min-height: 32px; border: 0; border-radius: 8px; background: #111827; color: #fff; padding: 0 10px; font-size: 11px; font-weight: 900; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
       .rc-scan-controls { position: sticky; bottom: 0; z-index: 2; margin: 18px -16px -20px; padding: 14px 16px 16px; border-top: 1px solid #edf2f7; background: linear-gradient(180deg, rgba(255,255,255,.76), #fff 26%); backdrop-filter: blur(12px); box-shadow: 0 -18px 34px rgba(245,247,251,.88); }
       .rc-limit-inline { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; margin-bottom: 9px; border: 1px solid #fecaca; border-radius: 9px; background: #fff5f5; color: #991b1b; font-size: 12px; }
       .rc-scan-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 9px; }
@@ -3272,7 +3689,7 @@
       @keyframes rc-spinner-ring { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 84px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 84px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 18px; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-locked-tab-hint { align-items: stretch; flex-direction: column; } .rc-locked-tab-hint button { width: 100%; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
     `;
   }

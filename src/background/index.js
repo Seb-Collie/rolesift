@@ -559,6 +559,30 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     };
   }
 
+  const scanJobText = Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || "");
+  if (scanJobText.length < 40) {
+    return {
+      ok: false,
+      code: "NO_JOB_TEXT",
+      error: jobTextReadFailureMessage(),
+      helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text.",
+      credits: await getCredits(),
+      cost: 0,
+      elapsedMs: elapsedSince(scanStartedAt),
+      timing: scanTimingPayload(timing, null, {
+        requestId: scanRequestId,
+        scanType: normalizedScanType,
+        usesBackend: false,
+        job,
+        profile: profileOverride,
+        cacheHit: false,
+        cacheStored: null,
+        statusCode: 0,
+        startedAt: scanStartedAt
+      })
+    };
+  }
+
   const [storedProfile, credits, cache] = await Promise.all([
     timedBackgroundStage(timing, "profileLoadMs", () => getProfile()),
     timedBackgroundStage(timing, "creditsLoadMs", () => getCredits()),
@@ -655,6 +679,15 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
   const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
   const backendCached = Boolean(serverMeta.cached || (usesBackend && isSameScanCached));
   const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
+  let refreshedAccountState = null;
+  if (usesBackend) {
+    refreshedAccountState = await timedBackgroundStage(timing, "accountRefreshMs", () =>
+      refreshBackendAccountState(profile.backendUrl, backendCached ? "scan_cache_hit" : "scan_completed")
+    ).catch(() => null);
+    if (refreshedAccountState?.scanAllowance && result && typeof result === "object") {
+      result.serverUsage = refreshedAccountState.scanAllowance;
+    }
+  }
 
   const nextCredits = usesBackend
     ? credits
@@ -696,7 +729,8 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     cost: usesBackend ? backendCreditsCharged : cost,
     cached: usesBackend ? backendCached : isSameScanCached,
     cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : true,
-    serverUsage: result?.serverUsage || null,
+    serverUsage: refreshedAccountState?.scanAllowance || result?.serverUsage || null,
+    accountStatus: refreshedAccountState?.accountStatus || null,
     backendScan: usesBackend,
     isRescan: usesBackend ? backendCached : isSameScanCached,
     elapsedMs: elapsedSince(scanStartedAt),
@@ -796,16 +830,22 @@ function normalizeBackendTiming(backendDebugTiming = null) {
 function scanInputCounts(job = {}, profile = {}) {
   const safeJob = job && typeof job === "object" ? job : {};
   const safeProfile = profile && typeof profile === "object" ? profile : {};
-  const jobText = Shared.cleanText(safeJob.description || safeJob.rawText || [
-    safeJob.title,
-    safeJob.company,
-    safeJob.location,
-    safeJob.salaryRange,
-    safeJob.contractType,
-    safeJob.remoteSignal,
-    Array.isArray(safeJob.requiredSkills) ? safeJob.requiredSkills.join(", ") : "",
-    Array.isArray(safeJob.benefits) ? safeJob.benefits.join(", ") : ""
-  ].filter(Boolean).join("\n"));
+  const jobText = Shared.jobTextFromJob
+    ? Shared.jobTextFromJob(safeJob)
+    : Shared.cleanText(safeJob.description || safeJob.descriptionText || safeJob.rawText || safeJob.rawExtractedText || [
+      safeJob.title,
+      safeJob.jobTitle,
+      safeJob.company,
+      safeJob.companyName,
+      safeJob.location,
+      safeJob.salaryRange,
+      safeJob.salary,
+      safeJob.contractType,
+      safeJob.jobType,
+      safeJob.remoteSignal,
+      Array.isArray(safeJob.requiredSkills) ? safeJob.requiredSkills.join(", ") : "",
+      Array.isArray(safeJob.benefits) ? safeJob.benefits.join(", ") : ""
+    ].filter(Boolean).join("\n"));
   const cvText = Shared.cleanText(safeProfile.cvText || safeProfile.cv_text || "");
   const jobFitProfile = safeProfile.jobFitProfile || safeProfile.job_fit_profile || null;
   return {
@@ -819,6 +859,10 @@ function scanInputCounts(job = {}, profile = {}) {
     ),
     cvChars: cvText.length
   };
+}
+
+function jobTextReadFailureMessage() {
+  return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
 }
 
 function safeTimingObject(value) {
@@ -880,6 +924,16 @@ function analysisFailureResponse(error, credits, cost) {
       code: "RATE_LIMITED",
       error: details.message || error.message || "Too many scan attempts. Please wait before trying again.",
       retryAfterSeconds: details.retryAfterSeconds || 60,
+      credits,
+      cost
+    };
+  }
+  if (error.code === "NO_JOB_TEXT" || details.error === "NO_JOB_TEXT") {
+    return {
+      ok: false,
+      code: "NO_JOB_TEXT",
+      error: jobTextReadFailureMessage(),
+      helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text.",
       credits,
       cost
     };

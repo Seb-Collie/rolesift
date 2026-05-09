@@ -222,20 +222,86 @@
       <section class="setup-card" data-setup-step="3" hidden>
         <h1>Add job search preferences</h1>
         <p>Add optional context your CV may not show. Keep this focused on what changes whether a role is worth your time.</p>
-        <div class="setup-grid">
-          <label class="input-label">Availability
-            <input data-job-pref-field="availability" placeholder="e.g. available from September 2026">
+        <section class="preference-section" aria-labelledby="startDatePreferencesHeading">
+          <div class="section-copy compact">
+            <h2 id="startDatePreferencesHeading">Start date preferences</h2>
+            <p>Used to check whether a role's start date, intake, or implied urgency is realistic for you.</p>
+          </div>
+          <div class="setup-grid">
+            <label class="input-label">Availability type
+              <select data-job-pref-field="start_availability_type" data-start-availability-type>
+                <option value="">Choose availability</option>
+                <option value="available_immediately">Available immediately</option>
+                <option value="specific_date">Available from a specific date</option>
+                <option value="after_graduation">Available after graduation</option>
+                <option value="flexible">Flexible / depends on role</option>
+                <option value="not_sure">Not sure yet</option>
+              </select>
+            </label>
+            <label class="input-label conditional-field" data-specific-start-date-field>Earliest available start date
+              <input type="date" data-job-pref-field="earliest_start_date" data-earliest-start-date>
+            </label>
+            <label class="input-label">Preferred start window
+              <select data-job-pref-field="preferred_start_window">
+                <option value="">Choose a window</option>
+                <option value="immediately">Immediately</option>
+                <option value="within_1_month">Within 1 month</option>
+                <option value="1_3_months">1-3 months</option>
+                <option value="3_6_months">3-6 months</option>
+                <option value="6_plus_months">6+ months</option>
+                <option value="graduate_scheme_intake">Graduate scheme intake</option>
+                <option value="flexible">Flexible</option>
+              </select>
+            </label>
+            <label class="input-label">Graduation / course end date
+              <input type="date" data-job-pref-field="graduation_or_course_end_date">
+            </label>
+          </div>
+          <label class="input-label">Start date notes
+            <textarea data-job-pref-field="start_date_notes" rows="3" maxlength="500" placeholder="Available after exams in June&#10;Can start part-time before September&#10;Need to give notice at current job"></textarea>
           </label>
-        </div>
-        <div class="check-grid">
-          <label><input type="checkbox" data-job-pref-role="graduate_scheme"> Graduate schemes</label>
-          <label><input type="checkbox" data-job-pref-role="internship"> Internships</label>
-          <label><input type="checkbox" data-job-pref-role="entry_level"> Entry-level roles</label>
-          <label><input type="checkbox" data-job-pref-role="placement"> Placements</label>
-          <label><input type="checkbox" data-job-pref-style="hybrid"> Hybrid</label>
-          <label><input type="checkbox" data-job-pref-style="remote"> Remote</label>
-          <label><input type="checkbox" data-job-pref-style="onsite"> On-site</label>
-        </div>
+        </section>
+        <fieldset class="preference-card-group" aria-describedby="rolePreferenceHelp">
+          <legend>Role types and work setup</legend>
+          <p id="rolePreferenceHelp">Choose any that match the roles you want RoleSift to prioritise.</p>
+          <div class="check-grid preference-card-grid">
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-role="graduate_scheme">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Graduate schemes</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-role="internship">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Internships</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-role="entry_level">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Entry-level roles</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-role="placement">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Placements</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-style="hybrid">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Hybrid</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-style="remote">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Remote</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-style="onsite">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">On-site</span>
+            </label>
+          </div>
+        </fieldset>
         <label class="input-label">Anything else RoleSift should consider?
           <textarea data-job-pref-field="additional_preferences" rows="4" placeholder="e.g. prefer client-facing roles, open to relocation, avoiding unpaid internships"></textarea>
         </label>

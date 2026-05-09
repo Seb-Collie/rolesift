@@ -1772,6 +1772,147 @@ code {
   line-height: 1.45;
 }
 
+.preference-card-group {
+  min-width: 0;
+  margin: 20px 0 18px;
+  padding: 0;
+  border: 0;
+}
+
+.preference-card-group legend {
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 950;
+}
+
+.preference-card-group p {
+  max-width: 720px;
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.preference-card-grid {
+  gap: 12px;
+  margin-top: 0;
+}
+
+.preference-card-grid .preference-toggle-card {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 74px;
+  align-items: center;
+  gap: 12px;
+  overflow: hidden;
+  border: 1px solid #dbe4f0;
+  border-radius: var(--radius-md);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, .98), rgba(248, 251, 255, .94));
+  padding: 16px;
+  color: #334155;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.25;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .04);
+  cursor: pointer;
+  transition:
+    border-color .18s ease,
+    background .18s ease,
+    box-shadow .18s ease,
+    color .18s ease,
+    transform .18s ease;
+}
+
+.preference-card-grid .preference-toggle-card:hover {
+  border-color: rgba(52, 101, 232, .42);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 1), rgba(239, 246, 255, .96));
+  box-shadow: 0 16px 34px rgba(52, 101, 232, .1);
+  transform: translateY(-1px);
+}
+
+.preference-card-grid .preference-toggle-card:has(.preference-toggle-input:checked) {
+  border-color: rgba(52, 101, 232, .72);
+  background:
+    linear-gradient(135deg, rgba(52, 101, 232, .12), rgba(98, 76, 240, .1)),
+    #ffffff;
+  color: #152a66;
+  box-shadow: 0 18px 38px rgba(52, 101, 232, .14);
+}
+
+.preference-card-grid .preference-toggle-card:has(.preference-toggle-input:focus-visible) {
+  outline: 3px solid rgba(52, 101, 232, .24);
+  outline-offset: 3px;
+}
+
+.preference-toggle-input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
+  border: 0 !important;
+  border-radius: inherit !important;
+  background: transparent !important;
+  padding: 0 !important;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.preference-toggle-check {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1.5px solid #c7d2e2;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .92);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 4px rgba(255, 255, 255, .7);
+  transition:
+    border-color .18s ease,
+    background .18s ease,
+    box-shadow .18s ease;
+}
+
+.preference-toggle-check::after {
+  width: 7px;
+  height: 12px;
+  border-right: 2.5px solid currentColor;
+  border-bottom: 2.5px solid currentColor;
+  content: "";
+  transform: translateY(-1px) rotate(45deg) scale(.2);
+  opacity: 0;
+  transition:
+    opacity .18s ease,
+    transform .18s ease;
+}
+
+.preference-toggle-card:has(.preference-toggle-input:checked) .preference-toggle-check {
+  border-color: transparent;
+  background: linear-gradient(135deg, #0b1f4d, #624cf0);
+  box-shadow: 0 8px 18px rgba(52, 101, 232, .25);
+}
+
+.preference-toggle-card:has(.preference-toggle-input:checked) .preference-toggle-check::after {
+  opacity: 1;
+  transform: translateY(-1px) rotate(45deg) scale(1);
+}
+
+.preference-toggle-text {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
 footer {
   display: flex;
   justify-content: center;
@@ -1942,6 +2083,46 @@ footer a:hover {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 18px;
+}
+
+.preference-section {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid rgba(52, 101, 232, .14);
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, rgba(255, 255, 255, .96), rgba(246, 250, 255, .9));
+}
+
+.preference-section.form-section {
+  grid-column: 1 / -1;
+  margin: 4px 0;
+}
+
+.section-copy.compact {
+  display: grid;
+  gap: 4px;
+}
+
+.section-copy.compact h2,
+.section-copy.compact h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: clamp(19px, 2vw, 24px);
+  line-height: 1.08;
+}
+
+.section-copy.compact p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.conditional-field[hidden] {
+  display: none !important;
 }
 
 .input-label {

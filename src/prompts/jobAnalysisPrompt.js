@@ -14,7 +14,8 @@ Assess:
 7. Commute and flexibility
 8. Missing information
 9. Questions the applicant should ask before applying or interviewing
-10. Tier-specific value:
+10. Start date fit: compare saved availability preferences with any listed start date, intake date, or implied urgency
+11. Tier-specific value:
    - Starter / Quick Fit Check: fast triage only. Verdict, score, strong summary, top 2 reasons, 2-3 visible cautions, blocker, brief tailoring plan, next step, estimated time saved.
    - Plus / Fit + Risk Analysis: recruiter red flags, biggest rejection risk, effort recommendation, application ROI, role style match, and what to emphasise.
    - Pro / Full Application Strategy: hidden role reality, recruiter priorities, shortlist/rejection reasoning, tailoring heatmap, missing CV line, positioning strategy, and final decision confidence.
@@ -37,6 +38,7 @@ Rules:
 - For "deep" scans, include likely screening risks, CV/application emphasis, and a practical application_strategy object.
 - Keep token use commercially realistic for a single model call; do not mention internal backend cost or profitability in the user-facing result.
 - For Graduate Fit Breakdown, do not define the factor. Compare the applicant profile against the job listing for that factor.
+- Use saved start date preferences to assess timing realistically. If the job listing does not mention start date or intake timing, mark start date fit as unknown.
 - Each Graduate Fit Breakdown summary must mention profile-side evidence and job-side evidence where available.
 - If evidence is missing, say it is not visible or not evidenced. Do not invent degrees, skills, employers, years of experience, locations, right-to-work status, deadlines, salary, or application steps.
 - Good breakdown summary: "Your profile shows Excel, retail sales, and university projects, while the role asks for SQL, Python, and 1+ year analytics experience."
@@ -72,6 +74,15 @@ Return this exact JSON structure:
   "positiveSignals": [],
   "missingInformation": [],
   "questionsToAsk": [],
+  "startDateFit": {
+    "status": "strong | possible | risk | unknown",
+    "label": "Strong | Possible | Risk | Unknown",
+    "riskLevel": "low | medium | high | unknown",
+    "summary": "",
+    "suggestedAction": "",
+    "evidence": { "profile": "", "job": "" },
+    "confidence": "low | medium | high"
+  },
   "cvFitNotes": {
     "matchedSkills": [],
     "missingSkills": [],

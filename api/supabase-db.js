@@ -4,7 +4,24 @@ const { assertNoRawCvFields, sanitizeJobFitProfile } = require("./job-fit-profil
 const MAX_ENCRYPTED_TEXT_CHARS = 120_000;
 const MAX_TEXT_CHARS = 2_000;
 const MAX_LONG_TEXT_CHARS = 5_000;
+const MAX_START_DATE_NOTES_CHARS = 500;
 const DEFAULT_SCAN_LIMIT = 50;
+const START_AVAILABILITY_TYPES = new Set([
+  "available_immediately",
+  "specific_date",
+  "after_graduation",
+  "flexible",
+  "not_sure"
+]);
+const START_WINDOWS = new Set([
+  "immediately",
+  "within_1_month",
+  "1_3_months",
+  "3_6_months",
+  "6_plus_months",
+  "graduate_scheme_intake",
+  "flexible"
+]);
 
 async function getUserProfile(req) {
   const { user } = await getDatabaseContext(req);
@@ -514,6 +531,11 @@ function sanitizeProfileSettings(profile) {
     skills: cleanOptionalText(safe.skills, MAX_LONG_TEXT_CHARS),
     dealbreakers: cleanOptionalText(safe.dealbreakers, MAX_LONG_TEXT_CHARS),
     career_goals: cleanOptionalText(safe.career_goals, MAX_LONG_TEXT_CHARS),
+    start_availability_type: safeOptionalEnum(safe.start_availability_type, START_AVAILABILITY_TYPES),
+    earliest_start_date: cleanOptionalDate(safe.earliest_start_date, "earliest_start_date") || "",
+    preferred_start_window: safeOptionalEnum(safe.preferred_start_window, START_WINDOWS),
+    graduation_or_course_end_date: cleanOptionalDate(safe.graduation_or_course_end_date, "graduation_or_course_end_date") || "",
+    start_date_notes: cleanOptionalText(safe.start_date_notes, MAX_START_DATE_NOTES_CHARS),
     updated_at: safe.updated_at || null
   };
 }
@@ -528,10 +550,27 @@ function sanitizeProfileSettingsInput(input) {
     contract_preference: cleanOptionalText(input.contract_preference ?? input.contractPreference, MAX_TEXT_CHARS),
     skills: cleanOptionalText(input.skills, MAX_LONG_TEXT_CHARS),
     dealbreakers: cleanOptionalText(input.dealbreakers, MAX_LONG_TEXT_CHARS),
-    career_goals: cleanOptionalText(input.career_goals ?? input.careerGoals, MAX_LONG_TEXT_CHARS)
+    career_goals: cleanOptionalText(input.career_goals ?? input.careerGoals, MAX_LONG_TEXT_CHARS),
+    start_availability_type: cleanOptionalEnum(
+      input.start_availability_type ?? input.startAvailabilityType,
+      START_AVAILABILITY_TYPES,
+      "start_availability_type"
+    ),
+    earliest_start_date: cleanOptionalDate(input.earliest_start_date ?? input.earliestStartDate, "earliest_start_date"),
+    preferred_start_window: cleanOptionalEnum(
+      input.preferred_start_window ?? input.preferredStartWindow,
+      START_WINDOWS,
+      "preferred_start_window"
+    ),
+    graduation_or_course_end_date: cleanOptionalDate(
+      input.graduation_or_course_end_date ?? input.graduationOrCourseEndDate,
+      "graduation_or_course_end_date"
+    ),
+    start_date_notes: cleanOptionalText(input.start_date_notes ?? input.startDateNotes, MAX_START_DATE_NOTES_CHARS)
   };
 
   rejectRawSensitiveFields(input, ["cvText", "rawCvText", "plainCvText", "cv_text", "raw_cv_text"]);
+  validateStartDateSettings(payload);
   return payload;
 }
 
@@ -545,7 +584,12 @@ function emptyProfileSettingsPayload() {
     contract_preference: "",
     skills: "",
     dealbreakers: "",
-    career_goals: ""
+    career_goals: "",
+    start_availability_type: null,
+    earliest_start_date: null,
+    preferred_start_window: null,
+    graduation_or_course_end_date: null,
+    start_date_notes: ""
   };
 }
 
@@ -558,6 +602,58 @@ function cleanOptionalInteger(value) {
     throw error;
   }
   return number;
+}
+
+function cleanOptionalEnum(value, allowedValues, fieldName) {
+  if (value === undefined || value === null || value === "") return null;
+  const text = String(value).trim().toLowerCase();
+  if (!allowedValues.has(text)) {
+    const error = new Error(`${fieldName} is not a supported value.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return text;
+}
+
+function safeOptionalEnum(value, allowedValues) {
+  if (value === undefined || value === null || value === "") return "";
+  const text = String(value).trim().toLowerCase();
+  return allowedValues.has(text) ? text : "";
+}
+
+function cleanOptionalDate(value, fieldName) {
+  if (value === undefined || value === null || value === "") return null;
+  const text = String(value).trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) {
+    const error = new Error(`${fieldName} must be a valid date in YYYY-MM-DD format.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    year < 2000 ||
+    year > 2100 ||
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    const error = new Error(`${fieldName} must be a real calendar date.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return text;
+}
+
+function validateStartDateSettings(payload) {
+  if (payload.start_availability_type === "specific_date" && !payload.earliest_start_date) {
+    const error = new Error("earliest_start_date is required when availability is set to a specific date.");
+    error.statusCode = 400;
+    throw error;
+  }
 }
 
 function requiredId(value, fieldName) {

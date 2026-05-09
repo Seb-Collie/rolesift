@@ -101,7 +101,12 @@ function migrationLikelyRequired(error) {
       message.includes("target_roles") ||
       message.includes("target_salary") ||
       message.includes("remote_preference") ||
-      message.includes("career_goals")
+      message.includes("career_goals") ||
+      message.includes("start_availability_type") ||
+      message.includes("earliest_start_date") ||
+      message.includes("preferred_start_window") ||
+      message.includes("graduation_or_course_end_date") ||
+      message.includes("start_date_notes")
     );
 }
 
