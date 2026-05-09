@@ -1,5 +1,10 @@
 # RoleSift Release Notes
 
+## 0.1.7
+
+- Extension login now uses Chrome's secure web auth flow, returning to the original job tab after RoleSift web login or account creation.
+- Popup and options account access no longer collect passwords inside the extension; the extension stores only the minimum Supabase session needed for backend-verified scans.
+
 ## 0.1.6
 
 - Long job pages are cleaned, deduplicated, and safely trimmed to the most relevant job advert content before scanning.

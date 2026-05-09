@@ -7,6 +7,8 @@ const Auth = self.RoleSiftSupabaseAuth;
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
+const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
+const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
 
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
@@ -189,6 +191,10 @@ async function handleMessage(message) {
     const auth = await Auth.signOut(message.backendUrl || profile.backendUrl);
     await clearAccountStatusCache();
     return { ok: true, auth };
+  }
+
+  if (message.type === "START_EXTENSION_AUTH_FLOW") {
+    return startExtensionAuthFlow(message);
   }
 
   if (message.type === "TEST_BACKEND_CONNECTION") {
@@ -535,6 +541,227 @@ async function authenticateExtension(message, authMethod) {
   } catch (error) {
     return { ok: false, error: error.message || "Authentication failed.", auth: await Auth.getAuthState() };
   }
+}
+
+async function startExtensionAuthFlow(message = {}) {
+  if (!chrome.identity?.launchWebAuthFlow || !chrome.identity?.getRedirectURL) {
+    return {
+      ok: false,
+      code: "AUTH_FLOW_UNAVAILABLE",
+      error: "Secure extension login is unavailable in this browser. Open RoleSift in the browser and log in there."
+    };
+  }
+
+  const profile = await getProfile();
+  const backendUrl = cleanBackendUrl(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL);
+  if (!backendUrl) {
+    return { ok: false, code: "BACKEND_URL_MISSING", error: "RoleSift backend URL is missing." };
+  }
+
+  const tabContext = await activeTabContextFromMessage(message);
+  const redirectUri = chrome.identity.getRedirectURL("auth-callback");
+  const state = createAuthStateToken();
+  const authContext = {
+    state,
+    backendUrl,
+    redirectUri,
+    activeTabId: tabContext.tabId || 0,
+    activeTabUrl: sanitizeReturnUrl(tabContext.url || ""),
+    createdAt: Date.now()
+  };
+
+  await chrome.storage.local.set({ [EXTENSION_AUTH_FLOW_KEY]: authContext });
+
+  const authUrl = buildExtensionAuthUrl(backendUrl, redirectUri, state, message.mode);
+  let finalUrl = "";
+  try {
+    finalUrl = await launchWebAuthFlow({
+      url: authUrl,
+      interactive: true
+    });
+  } catch (error) {
+    const messageText = String(error?.message || "");
+    if (/cancel|closed|denied|user/i.test(messageText)) {
+      return { ok: false, code: "AUTH_CANCELLED", error: "Login cancelled. Please try again when you are ready." };
+    }
+    return { ok: false, code: "AUTH_FLOW_FAILED", error: "Login failed. Please try again." };
+  }
+
+  try {
+    const latestContext = await getStoredExtensionAuthFlow();
+    const session = parseExtensionAuthRedirect(finalUrl, latestContext || authContext);
+    const auth = await Auth.syncSessionFromSite(session, backendUrl);
+    const nextProfile = await adoptBackendUrlFromSite(backendUrl);
+    await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
+    await focusOriginalAuthTab(latestContext || authContext);
+
+    const backendState = await refreshBackendAccountState(backendUrl, "extension_auth_success").catch((error) => ({
+      scanAllowance: null,
+      accountStatus: null,
+      backendAvailable: false,
+      backendError: error?.code || "ACCOUNT_STATUS_ERROR",
+      backendMessage: "Logged in, but account status could not be refreshed yet.",
+      backendStatusCode: error?.statusCode || 0,
+      backendRefreshing: false
+    }));
+
+    return {
+      ok: true,
+      auth,
+      profile: nextProfile,
+      ...backendState
+    };
+  } catch (error) {
+    await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
+    return {
+      ok: false,
+      code: error.code || "AUTH_CALLBACK_INVALID",
+      error: extensionAuthErrorMessage(error)
+    };
+  }
+}
+
+function buildExtensionAuthUrl(backendUrl, redirectUri, state, mode = "login") {
+  const path = mode === "signup" ? "/site/create-account.html" : "/site/login.html";
+  const url = new URL(path, `${backendUrl}/`);
+  url.searchParams.set("source", "extension");
+  url.searchParams.set("extension_redirect_uri", redirectUri);
+  url.searchParams.set("extension_state", state);
+  return url.toString();
+}
+
+function parseExtensionAuthRedirect(finalUrl, authContext) {
+  if (!finalUrl) {
+    const error = new Error("Missing auth callback URL.");
+    error.code = "AUTH_CALLBACK_MISSING";
+    throw error;
+  }
+
+  const callbackUrl = new URL(finalUrl);
+  const expected = new URL(authContext?.redirectUri || chrome.identity.getRedirectURL("auth-callback"));
+  if (callbackUrl.origin !== expected.origin || callbackUrl.pathname !== expected.pathname) {
+    const error = new Error("Unexpected auth callback origin.");
+    error.code = "AUTH_CALLBACK_ORIGIN_MISMATCH";
+    throw error;
+  }
+
+  if (!authContext?.state || Date.now() - Number(authContext.createdAt || 0) > EXTENSION_AUTH_FLOW_MAX_AGE_MS) {
+    const error = new Error("Login session expired. Please try again.");
+    error.code = "AUTH_FLOW_EXPIRED";
+    throw error;
+  }
+
+  const params = callbackParams(callbackUrl);
+  if (params.get("error")) {
+    const error = new Error(params.get("error_description") || params.get("error") || "Login failed.");
+    error.code = "AUTH_PROVIDER_ERROR";
+    throw error;
+  }
+
+  if (params.get("state") !== authContext.state) {
+    const error = new Error("Login state did not match.");
+    error.code = "AUTH_STATE_MISMATCH";
+    throw error;
+  }
+
+  const accessToken = params.get("access_token") || "";
+  const userId = params.get("user_id") || "";
+  if (!accessToken || !userId) {
+    const error = new Error("Login callback was missing a valid session.");
+    error.code = "AUTH_SESSION_MISSING";
+    throw error;
+  }
+
+  const expiresIn = Number(params.get("expires_in") || 3600);
+  const expiresAt = Number(params.get("expires_at") || 0) || Math.floor(Date.now() / 1000) + expiresIn;
+  return {
+    access_token: accessToken,
+    refresh_token: params.get("refresh_token") || "",
+    expires_at: expiresAt,
+    expires_in: expiresIn,
+    user: {
+      id: userId,
+      user_metadata: {
+        name: cleanAuthText(params.get("display_name") || "")
+      }
+    }
+  };
+}
+
+function callbackParams(url) {
+  const params = new URLSearchParams(url.search || "");
+  const hash = String(url.hash || "").replace(/^#/, "");
+  if (hash) {
+    const hashParams = new URLSearchParams(hash);
+    hashParams.forEach((value, key) => {
+      if (!params.has(key)) params.set(key, value);
+    });
+  }
+  return params;
+}
+
+function extensionAuthErrorMessage(error) {
+  const code = String(error?.code || "");
+  if (code === "AUTH_STATE_MISMATCH" || code === "AUTH_CALLBACK_ORIGIN_MISMATCH") return "Login could not be verified. Please try again.";
+  if (code === "AUTH_FLOW_EXPIRED") return "Login session expired. Please try again.";
+  if (code === "AUTH_PROVIDER_ERROR") return "Login failed. Please try again.";
+  return "Login failed. Please try again.";
+}
+
+function launchWebAuthFlow(details) {
+  return new Promise((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow(details, (responseUrl) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        reject(new Error(lastError.message || "Chrome auth flow failed."));
+        return;
+      }
+      resolve(responseUrl || "");
+    });
+  });
+}
+
+async function activeTabContextFromMessage(message = {}) {
+  const suppliedTabId = Number(message.activeTabId || 0);
+  const suppliedUrl = sanitizeReturnUrl(message.activeTabUrl || "");
+  if (suppliedTabId || suppliedUrl) return { tabId: suppliedTabId, url: suppliedUrl };
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    return { tabId: Number(tab?.id || 0), url: sanitizeReturnUrl(tab?.url || "") };
+  } catch {
+    return { tabId: 0, url: "" };
+  }
+}
+
+async function getStoredExtensionAuthFlow() {
+  const data = await chrome.storage.local.get(EXTENSION_AUTH_FLOW_KEY);
+  return data?.[EXTENSION_AUTH_FLOW_KEY] || null;
+}
+
+async function focusOriginalAuthTab(authContext = {}) {
+  const tabId = Number(authContext.activeTabId || 0);
+  if (!tabId) return;
+  try {
+    await chrome.tabs.update(tabId, { active: true });
+  } catch {
+    // The original job tab may have been closed while the user authenticated.
+  }
+}
+
+function createAuthStateToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sanitizeReturnUrl(url = "") {
+  const value = String(url || "").trim();
+  if (!/^https?:\/\//i.test(value)) return "";
+  return value.slice(0, 2048);
+}
+
+function cleanAuthText(value = "") {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 async function scanJob(job, scanType, profileOverride, requestId = "") {

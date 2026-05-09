@@ -1351,6 +1351,11 @@
 
   async function initLogin() {
     initLoginModeToggle();
+    const extensionAuthRequest = extensionAuthRequestFromUrl();
+    const loginStatus = document.getElementById("loginStatus");
+    if (extensionAuthRequest && loginStatus) {
+      loginStatus.textContent = "Secure login opened by the RoleSift extension.";
+    }
 
     const loginForm = document.getElementById("rolesiftLoginForm");
     if (loginForm) {
@@ -1366,10 +1371,11 @@
     if (signupButton) {
       signupButton.addEventListener("click", () => {
         const email = document.getElementById("loginEmail")?.value.trim();
-        const suffix = email ? `?email=${encodeURIComponent(email)}` : "";
-        window.location.href = `create-account.html${suffix}`;
+        window.location.href = extensionAuthForwardUrl("create-account.html", email ? { email } : {});
       });
     }
+
+    if (extensionAuthRequest) await completeExtensionAuthIfRequested(loginStatus, { existingSessionOnly: true });
 
     const devForm = document.getElementById("devLoginForm");
     if (devForm) {
@@ -1403,6 +1409,14 @@
     const passwordInput = document.getElementById("signupPassword");
     const params = new URLSearchParams(window.location.search);
     if (params.get("email") && emailInput) emailInput.value = params.get("email");
+    const extensionAuthRequest = extensionAuthRequestFromUrl();
+    const loginLink = document.querySelector('.auth-switch a[href="login.html"]');
+    if (loginLink) loginLink.setAttribute("href", extensionAuthForwardUrl("login.html"));
+    if (extensionAuthRequest) {
+      const status = document.getElementById("signupStatus");
+      if (status) status.textContent = "Create your account to connect the RoleSift extension.";
+      await completeExtensionAuthIfRequested(status, { existingSessionOnly: true });
+    }
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -1421,6 +1435,7 @@
           window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}`;
           return;
         }
+        if (await completeExtensionAuthIfRequested(status)) return;
         if (status) status.textContent = "Account created. Opening setup...";
         window.location.href = "setup.html";
       } catch (error) {
@@ -2783,8 +2798,9 @@
       const authenticated = Boolean(result?.access_token || window.RoleSiftAuth.getSession()?.access_token);
       if (status) status.textContent = authSuccessMessage(action, result);
       if (!authenticated) return;
+      if (await completeExtensionAuthIfRequested(status)) return;
       const params = new URLSearchParams(window.location.search);
-      window.location.href = params.get("from") || "dashboard.html";
+      window.location.href = safeLocalRedirect(params.get("from")) || "dashboard.html";
     } catch (error) {
       if (status) status.textContent = error.message || "Authentication failed.";
     } finally {
@@ -4000,6 +4016,76 @@
     if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return "";
     if (!path.startsWith("/") && !path.startsWith("./") && !path.startsWith("../")) return "";
     return path;
+  }
+
+  function extensionAuthRequestFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("source") !== "extension" && !params.get("extension_redirect_uri")) return null;
+    const redirectUri = params.get("extension_redirect_uri") || "";
+    const state = params.get("extension_state") || "";
+    if (!isSafeExtensionRedirectUri(redirectUri) || !isSafeExtensionState(state)) return null;
+    return { redirectUri, state };
+  }
+
+  function isSafeExtensionRedirectUri(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" &&
+        /^[a-p]{32}\.chromiumapp\.org$/i.test(url.hostname) &&
+        url.pathname === "/auth-callback";
+    } catch {
+      return false;
+    }
+  }
+
+  function isSafeExtensionState(value) {
+    return /^[A-Za-z0-9._~-]{24,160}$/.test(String(value || ""));
+  }
+
+  function extensionAuthForwardUrl(target, extra = {}) {
+    const url = new URL(target, window.location.href);
+    Object.entries(extra || {}).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
+    });
+    const request = extensionAuthRequestFromUrl();
+    if (request) {
+      url.searchParams.set("source", "extension");
+      url.searchParams.set("extension_redirect_uri", request.redirectUri);
+      url.searchParams.set("extension_state", request.state);
+    }
+    return `${url.pathname.split("/").pop()}${url.search}${url.hash}`;
+  }
+
+  async function completeExtensionAuthIfRequested(status, options = {}) {
+    const request = extensionAuthRequestFromUrl();
+    if (!request || !window.RoleSiftAuth) return false;
+    const sessionBeforeRefresh = window.RoleSiftAuth.getSession?.();
+    if (options.existingSessionOnly && !sessionBeforeRefresh?.access_token) return false;
+
+    const accessToken = await window.RoleSiftAuth.getAccessToken();
+    const session = window.RoleSiftAuth.getSession?.();
+    if (!accessToken || !session?.user?.id) return false;
+
+    if (status) status.textContent = "Returning to the RoleSift extension...";
+    const redirectUrl = new URL(request.redirectUri);
+    const hash = new URLSearchParams();
+    hash.set("state", request.state);
+    hash.set("access_token", accessToken);
+    if (session.refresh_token) hash.set("refresh_token", session.refresh_token);
+    const expiresAt = Number(session.expires_at || 0) || Math.floor(Date.now() / 1000) + 3600;
+    hash.set("expires_at", String(expiresAt));
+    hash.set("expires_in", String(Math.max(60, expiresAt - Math.floor(Date.now() / 1000))));
+    hash.set("user_id", String(session.user.id));
+    const displayName = displayNameFromSessionUser(session.user);
+    if (displayName) hash.set("display_name", displayName);
+    redirectUrl.hash = hash.toString();
+    window.location.replace(redirectUrl.toString());
+    return true;
+  }
+
+  function displayNameFromSessionUser(user = {}) {
+    const metadata = user.user_metadata || {};
+    return String(metadata.display_name || metadata.full_name || metadata.name || "").replace(/\s+/g, " ").trim().slice(0, 120);
   }
 
   function buildDeveloperMetrics(plans) {

@@ -6,6 +6,7 @@ const creditsPlan = document.getElementById("creditsPlan");
 const statusEl = document.getElementById("status");
 const authStatusEl = document.getElementById("authStatus");
 const loginButton = document.getElementById("loginButton");
+const logoutButton = document.getElementById("logoutButton");
 const pricingButton = document.getElementById("pricingButton");
 const dashboardButton = document.getElementById("dashboardButton");
 const editProfileButton = document.getElementById("editProfileButton");
@@ -38,6 +39,7 @@ let activeTabUrl = "";
 let activeContextSignature = "";
 let refreshTimer = null;
 let accountRefreshTimer = null;
+let authFlowInProgress = false;
 
 init();
 
@@ -64,6 +66,7 @@ function bindPopupControls() {
 
   scanButton.addEventListener("click", () => startSelectedScan());
   loginButton.addEventListener("click", openLoginPage);
+  logoutButton?.addEventListener("click", logoutFromPopup);
   document.querySelectorAll("#pricingButton, #signedOutPricingButton, #connectionPricingButton").forEach((button) => {
     button.addEventListener("click", openPricingPage);
   });
@@ -293,12 +296,13 @@ function renderPopupState() {
   setVisibility(noJobPanel, signedIn && !blocked && !jobDetected && !checkingAccount);
   setVisibility(scanPanel, signedIn && !blocked && jobDetected && !checkingAccount);
   authStatusEl.hidden = true;
+  if (logoutButton) logoutButton.hidden = !signedIn || checkingAccount;
 
   if (checkingAccount) {
     statusPill.textContent = "Checking";
     document.body.dataset.popupState = "checking";
   } else if (!signedIn) {
-    statusPill.textContent = "Signed out";
+    statusPill.textContent = authFlowInProgress ? "Signing in" : "Signed out";
     document.body.dataset.popupState = "signed-out";
   } else if (blocked) {
     statusPill.textContent = "Needs attention";
@@ -472,6 +476,8 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   }
 
   loginButton.hidden = !requiresLogin;
+  loginButton.disabled = authFlowInProgress;
+  loginButton.textContent = authFlowInProgress ? "Opening secure login..." : "Log in / Create account";
   pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation);
   renderScanButtons(accountStatus, signedIn, backendReady);
   renderPopupState();
@@ -910,8 +916,66 @@ async function sendToActiveTab(message) {
   }
 }
 
-function openLoginPage() {
-  chrome.tabs.create({ url: `${appBaseUrl()}/site/login.html` });
+async function openLoginPage() {
+  if (authFlowInProgress) return;
+  authFlowInProgress = true;
+  loginButton.disabled = true;
+  loginButton.textContent = "Opening secure login...";
+  statusEl.textContent = "Opening secure RoleSift login...";
+  statusPill.textContent = "Signing in";
+
+  try {
+    const response = await sendRuntimeMessageWithTimeout({
+      type: "START_EXTENSION_AUTH_FLOW",
+      backendUrl: appBaseUrl(),
+      activeTabId,
+      activeTabUrl,
+      mode: "login"
+    }, 5 * 60 * 1000);
+
+    if (!response?.ok) {
+      statusEl.textContent = response?.error || "Login failed. Please try again.";
+      return;
+    }
+
+    applyBootstrapState(response);
+    renderAllAccountState();
+    renderPopupState();
+    statusEl.textContent = "Logged in. You can scan this job now.";
+    refreshAccountStatusSoon(250);
+  } catch (error) {
+    statusEl.textContent = error?.message || "Login failed. Please try again.";
+  } finally {
+    authFlowInProgress = false;
+    loginButton.disabled = false;
+    loginButton.textContent = "Log in / Create account";
+    renderPopupState();
+  }
+}
+
+async function logoutFromPopup() {
+  if (logoutButton) {
+    logoutButton.disabled = true;
+    logoutButton.textContent = "Logging out...";
+  }
+  statusEl.textContent = "Logging out...";
+  try {
+    const response = await sendRuntimeMessageWithTimeout({
+      type: "AUTH_LOGOUT",
+      backendUrl: appBaseUrl()
+    }, 8000);
+    currentAuth = response?.auth || { authenticated: false };
+    currentAccountStatus = null;
+    currentAllowance = null;
+    statusEl.textContent = response?.ok ? "Logged out." : response?.error || "Could not log out.";
+    renderAllAccountState();
+    renderPopupState();
+  } finally {
+    if (logoutButton) {
+      logoutButton.disabled = false;
+      logoutButton.textContent = "Log out";
+    }
+  }
 }
 
 function openPricingPage() {

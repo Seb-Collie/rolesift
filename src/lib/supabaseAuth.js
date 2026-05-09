@@ -205,6 +205,8 @@
     signOut,
     getAccessToken,
     getAuthState,
+    getSession,
+    setSession: saveSession,
     syncSessionFromSite,
     clearSyncedSessionFromSite,
     clearSession

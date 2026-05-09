@@ -24,8 +24,7 @@ async function init() {
 
   document.getElementById("settingsForm").addEventListener("submit", saveSettings);
   document.getElementById("resetButton").addEventListener("click", resetData);
-  document.getElementById("authLoginButton").addEventListener("click", () => runAuthAction("AUTH_LOGIN"));
-  document.getElementById("authSignupButton").addEventListener("click", () => runAuthAction("AUTH_SIGNUP"));
+  document.getElementById("authLoginButton").addEventListener("click", () => runAuthAction("START_EXTENSION_AUTH_FLOW"));
   document.getElementById("authLogoutButton").addEventListener("click", () => runAuthAction("AUTH_LOGOUT"));
   document.getElementById("testBackendButton").addEventListener("click", testBackendConnection);
   document.getElementById("useProductionBackendButton").addEventListener("click", () => setBackendUrlPreset("production"));
@@ -141,9 +140,7 @@ async function runAuthAction(type) {
   const backendUrl = value("backendUrl");
   const message = {
     type,
-    backendUrl,
-    email: value("authEmail"),
-    password: value("authPassword")
+    backendUrl
   };
   if (type !== "AUTH_LOGOUT" && !backendUrl) {
     renderAuthStatus({ authenticated: false }, "Add your backend URL before logging in.");
@@ -151,7 +148,7 @@ async function runAuthAction(type) {
   }
 
   setAuthLoading(true, type);
-  renderAuthStatus(null, type === "AUTH_SIGNUP" ? "Creating account..." : type === "AUTH_LOGIN" ? "Logging in..." : "Logging out...");
+  renderAuthStatus(null, type === "START_EXTENSION_AUTH_FLOW" ? "Opening secure RoleSift login..." : "Logging out...");
   try {
     const response = await sendRuntimeMessage(message);
     renderAuthStatus(response?.auth, response?.ok ? authSuccessMessage(type, response.auth) : response?.error || "Auth failed.");
@@ -164,7 +161,7 @@ async function runAuthAction(type) {
 
 function authSuccessMessage(type, auth) {
   if (type === "AUTH_LOGOUT") return "Logged out.";
-  if (type === "AUTH_SIGNUP" && !auth?.authenticated) return "Signup created. Check your email if confirmation is enabled, then log in.";
+  if (type === "START_EXTENSION_AUTH_FLOW" && !auth?.authenticated) return "Login was not completed.";
   return "Logged in.";
 }
 
@@ -251,16 +248,12 @@ function renderAuthStatus(auth, message = "") {
 
 function setAuthLoading(isLoading, type) {
   const loginButton = document.getElementById("authLoginButton");
-  const signupButton = document.getElementById("authSignupButton");
   const logoutButton = document.getElementById("authLogoutButton");
-  const emailInput = document.getElementById("authEmail");
-  const passwordInput = document.getElementById("authPassword");
-  [loginButton, signupButton, emailInput, passwordInput].forEach((element) => {
+  [loginButton].forEach((element) => {
     if (element) element.disabled = isLoading;
   });
   if (logoutButton && isLoading) logoutButton.disabled = true;
-  if (loginButton) loginButton.textContent = isLoading && type === "AUTH_LOGIN" ? "Logging in..." : "Log in";
-  if (signupButton) signupButton.textContent = isLoading && type === "AUTH_SIGNUP" ? "Creating..." : "Create account";
+  if (loginButton) loginButton.textContent = isLoading && type === "START_EXTENSION_AUTH_FLOW" ? "Opening secure login..." : "Log in / Create account";
   if (logoutButton) logoutButton.textContent = isLoading && type === "AUTH_LOGOUT" ? "Logging out..." : "Log out";
 }
 
@@ -303,7 +296,7 @@ async function sendRuntimeMessage(message) {
     localStorage.removeItem(key);
     return { ok: true };
   }
-  if (["AUTH_LOGIN", "AUTH_SIGNUP"].includes(message.type)) {
+  if (message.type === "START_EXTENSION_AUTH_FLOW") {
     const nextAuth = { authenticated: true, displayName: "" };
     localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
     return { ok: true, auth: nextAuth };

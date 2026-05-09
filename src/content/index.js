@@ -1,5 +1,5 @@
 (function () {
-  const CONTENT_SCRIPT_VERSION = "0.1.6";
+  const CONTENT_SCRIPT_VERSION = "0.1.7";
   const HOST_ID = "rolesift-extension-root";
   const LEGACY_HOST_ID = "rolesift-host";
 

@@ -19,15 +19,17 @@
         </div>
         <div class="top-actions">
           <span id="statusPill" class="ready-badge" aria-label="Extension status">Checking</span>
+          <button id="logoutButton" class="icon-button" type="button" hidden>Log out</button>
           <button id="optionsButton" class="icon-button" type="button" aria-label="Open extension settings">Settings</button>
         </div>
       </header>
 
       <section id="signedOutPanel" class="state-card" hidden>
         <span class="eyebrow">Account</span>
-        <h2>Sign in to start scanning jobs</h2>
-        <p>Connect your RoleSift account to scan roles, check fit, and track saved results.</p>
-        <button id="loginButton" class="primary-cta" type="button">Log in</button>
+        <h2>Scan jobs before wasting time applying.</h2>
+        <p>Log in securely on RoleSift, then return to this job page with your plan, credits, and scan buttons ready.</p>
+        <button id="loginButton" class="primary-cta" type="button">Log in / Create account</button>
+        <p class="microcopy">Secure login opens in your browser.</p>
         <div class="link-row">
           <button id="signedOutDashboardButton" type="button">Open dashboard</button>
           <button id="signedOutPricingButton" type="button">View pricing</button>
@@ -112,7 +114,7 @@
       <p id="authStatus" class="status" hidden></p>
       <p id="status" class="status" aria-live="polite"></p>
       <p class="trust-line">Decision aid, not a hiring guarantee.</p>
-      <p class="version-line">v0.1.6</p>
+      <p class="version-line">v0.1.7</p>
     </main>
 
     <script src="../lib/shared.js"></script>

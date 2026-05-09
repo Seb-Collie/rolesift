@@ -120,19 +120,10 @@
         <section>
           <h2>Account and credits</h2>
           <div class="auth-box">
-            <h3>Account login</h3>
-            <p class="hint">Required for backend scans. The extension uses Supabase anon auth only; service role keys never run in extension code.</p>
-            <div class="grid">
-              <label>Email
-                <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com">
-              </label>
-              <label>Password
-                <input id="authPassword" type="password" autocomplete="current-password" placeholder="Your password">
-              </label>
-            </div>
+            <h3>Account access</h3>
+            <p class="hint">Required for backend scans. Secure login opens on the RoleSift website; service role keys never run in extension code.</p>
             <div class="auth-actions">
-              <button type="button" id="authLoginButton" class="secondary">Log in</button>
-              <button type="button" id="authSignupButton" class="secondary">Create account</button>
+              <button type="button" id="authLoginButton" class="secondary">Log in / Create account</button>
               <button type="button" id="authLogoutButton" class="secondary">Log out</button>
             </div>
             <p id="authStatus" class="hint"></p>
