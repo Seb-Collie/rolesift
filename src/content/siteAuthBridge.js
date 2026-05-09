@@ -53,7 +53,7 @@
       if (bridgeDisposed) return;
 
       const session = readSiteSession();
-      if (!session?.access_token) {
+      if (!session?.user?.id) {
         lastFingerprint = "logged-out";
         return;
       }

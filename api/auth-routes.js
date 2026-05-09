@@ -503,7 +503,11 @@ function allowedCorsOrigin(origin) {
     .map((item) => item.trim())
     .filter(Boolean);
   if (configured.length && configured.includes(origin)) return origin;
-  if (/^chrome-extension:\/\//.test(origin)) return origin;
+  if (/^chrome-extension:\/\//.test(origin)) {
+    const extensionId = String(process.env.EXTENSION_ID || "").trim();
+    if (!extensionId) return origin;
+    return origin === `chrome-extension://${extensionId}` ? origin : "";
+  }
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
   return "";
 }

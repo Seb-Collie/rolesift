@@ -1,8 +1,9 @@
-importScripts("../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
+importScripts("./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
 
 const Shared = self.RoleSiftShared;
 const ApiClient = self.RoleSiftApiClient;
 const Auth = self.RoleSiftSupabaseAuth;
+const MessageSecurity = self.RoleSiftMessageSecurity;
 
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -77,8 +78,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   return true;
 });
 
-async function handleMessage(message) {
+async function handleMessage(message, sender = {}) {
   if (!message || !message.type) return { ok: false, error: "Missing message type" };
+
+  const authorization = MessageSecurity.authorizeMessage(message, sender, {
+    runtimeId: chrome.runtime.id
+  });
+  if (!authorization.ok) return authorization.response;
 
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, initialAuth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
@@ -158,7 +164,7 @@ async function handleMessage(message) {
 
   if (message.type === "SET_BACKEND_URL") {
     const profile = await getProfile();
-    const nextBackendUrl = cleanBackendUrl(message.backendUrl || Shared.PRODUCTION_APP_URL);
+    const nextBackendUrl = normalizeBackendUrlForBuild(message.backendUrl || Shared.PRODUCTION_APP_URL);
     const nextProfile = {
       ...profile,
       backendUrl: nextBackendUrl,
@@ -189,7 +195,7 @@ async function handleMessage(message) {
 
   if (message.type === "AUTH_LOGOUT") {
     const profile = await getProfile();
-    const auth = await Auth.signOut(message.backendUrl || profile.backendUrl);
+    const auth = await Auth.signOut(normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL));
     await clearAccountStatusCache();
     return { ok: true, auth };
   }
@@ -458,7 +464,7 @@ function broadcastRuntimeMessage(message) {
 }
 
 async function testBackendConnection(backendUrl) {
-  const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
+  const cleanBackendUrl = normalizeBackendUrlForBuild(backendUrl || Shared.PRODUCTION_APP_URL);
   if (!cleanBackendUrl) {
     return {
       ok: false,
@@ -532,7 +538,7 @@ function formatPlanName(plan) {
 
 async function authenticateExtension(message, authMethod) {
   const profile = await getProfile();
-  const backendUrl = message.backendUrl || profile.backendUrl;
+  const backendUrl = normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL);
   if (!backendUrl) return { ok: false, error: "Add a backend URL before logging in." };
   if (!message.email || !message.password) return { ok: false, error: "Email and password are required." };
 
@@ -554,7 +560,7 @@ async function startExtensionAuthFlow(message = {}) {
   }
 
   const profile = await getProfile();
-  const backendUrl = cleanBackendUrl(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL);
+  const backendUrl = normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL);
   if (!backendUrl) {
     return { ok: false, code: "BACKEND_URL_MISSING", error: "RoleSift backend URL is missing." };
   }
@@ -1228,7 +1234,7 @@ async function getProfile() {
 }
 
 async function adoptBackendUrlFromSite(backendUrl) {
-  const nextBackendUrl = cleanBackendUrl(backendUrl);
+  const nextBackendUrl = normalizeBackendUrlForBuild(backendUrl);
   if (!nextBackendUrl) return getProfile();
 
   const profile = await getProfile();
@@ -1298,6 +1304,7 @@ async function migrateStoredBackendUrl() {
 }
 
 function shouldMigrateBackendToProduction(rawProfile, profile) {
+  if (!extensionAllowsDeveloperBackendControls() && cleanBackendUrl(profile.backendUrl) !== Shared.PRODUCTION_APP_URL) return true;
   if (isLegacyProductionOrigin(profile.backendUrl)) return true;
   if (isLocalOrigin(profile.backendUrl) && !extensionAllowsLocalBackend()) return true;
   const mode = String(rawProfile?.backendUrlMode || "").toLowerCase();
@@ -1306,10 +1313,13 @@ function shouldMigrateBackendToProduction(rawProfile, profile) {
 }
 
 function extensionAllowsLocalBackend() {
+  return extensionAllowsDeveloperBackendControls();
+}
+
+function extensionAllowsDeveloperBackendControls() {
   try {
     const manifest = chrome.runtime.getManifest();
-    const hostPermissions = Array.isArray(manifest?.host_permissions) ? manifest.host_permissions : [];
-    return hostPermissions.some((pattern) => /^http:\/\/(localhost|127\.0\.0\.1)\//i.test(String(pattern || "")));
+    return Boolean(Shared.extensionAllowsDeveloperBackendControls?.(manifest));
   } catch {
     return false;
   }
@@ -1323,6 +1333,7 @@ function isLegacyProductionOrigin(url) {
 }
 
 function backendUrlModeFor(backendUrl, requestedMode = "") {
+  if (!extensionAllowsDeveloperBackendControls()) return "production";
   const cleanRequestedMode = String(requestedMode || "").toLowerCase();
   if (["production", "local", "custom"].includes(cleanRequestedMode)) return cleanRequestedMode;
   if (cleanBackendUrl(backendUrl) === Shared.PRODUCTION_APP_URL) return "production";
@@ -1332,6 +1343,11 @@ function backendUrlModeFor(backendUrl, requestedMode = "") {
 
 function cleanBackendUrl(url) {
   return String(url || "").trim().replace(/\/$/, "");
+}
+
+function normalizeBackendUrlForBuild(url) {
+  if (!extensionAllowsDeveloperBackendControls()) return Shared.PRODUCTION_APP_URL;
+  return cleanBackendUrl(url || Shared.PRODUCTION_APP_URL);
 }
 
 async function getCredits() {
@@ -1400,7 +1416,7 @@ function sanitizeProfileForSave(profile) {
     ? profile.backendUrlMode
     : "";
   nextProfile.cvText = "";
-  nextProfile.backendUrl = cleanBackendUrl(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "");
+  nextProfile.backendUrl = normalizeBackendUrlForBuild(nextProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || "");
   nextProfile.backendUrlMode = backendUrlModeFor(nextProfile.backendUrl, suppliedMode);
   return nextProfile;
 }

@@ -63,7 +63,8 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_EMPTY_RESPONSE",
   "OPENAI_INVALID_JSON",
   "OPENAI_OUTPUT_TRUNCATED",
-  "CREDIT_RESERVATION_UNAVAILABLE"
+  "CREDIT_RESERVATION_UNAVAILABLE",
+  "SCAN_REQUEST_ID_MISMATCH"
 ]);
 const {
   canRunScan,
@@ -192,8 +193,10 @@ async function handleAnalyzeJob(req, res) {
     timedSyncStage(timing, "aiConfigMs", () => assertOpenAIConfigured(input.scanType));
     const ledgerSource = creditLedgerSource(allowance, upgradeContext);
     const billingRequestId = input.requestId || timing.meta.requestId || "";
+    const billingFingerprint = buildScanBillingFingerprint(user.id, input, cacheKey, creditsToCharge, ledgerSource, upgradeContext);
+    setTimingMeta(timing, "billingFingerprint", billingFingerprint);
     creditReservation = await timedStage(timing, "creditReserveMs", () =>
-      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId)
+      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId, billingFingerprint)
     );
     const result = attachScanBillingMetadata(await analyzeJobServerSide(input, timing), input, upgradeContext);
     await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
@@ -203,7 +206,8 @@ async function handleAnalyzeJob(req, res) {
       input.scanType,
       creditsToCharge,
       creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
-      billingRequestId
+      billingRequestId,
+      billingFingerprint
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
       storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
@@ -1137,6 +1141,26 @@ function buildScanCacheKey(userId, input) {
     jobTitle: cleanCacheText(input.jobMetadata?.title || ""),
     company: cleanCacheText(input.jobMetadata?.company || "")
   };
+}
+
+function buildScanBillingFingerprint(userId, input, cacheKey, creditsToCharge, ledgerSource, upgradeContext = {}) {
+  const normalizedScanType = normalizeScanType(input.scanType);
+  const trustedCost = Math.max(0, Math.floor(Number(creditsToCharge || 0)));
+  const payload = {
+    version: 1,
+    userId: String(userId || ""),
+    scanType: normalizedScanType,
+    creditCost: trustedCost,
+    ledgerSource: cleanCacheText(ledgerSource || ""),
+    jobFingerprint: cacheKey?.jobFingerprint || "",
+    cvFingerprint: cacheKey?.cvFingerprint || "",
+    targetTierCost: Math.max(0, Math.floor(Number(upgradeContext?.targetTierCost || getScanCreditCost(normalizedScanType)))),
+    previousTierCost: Math.max(0, Math.floor(Number(upgradeContext?.previousTierCost || 0))),
+    upgradeCreditDiscount: Math.max(0, Math.floor(Number(upgradeContext?.upgradeCreditDiscount || 0))),
+    upgradeFromScanType: upgradeContext?.fromScanType ? normalizeScanType(upgradeContext.fromScanType) : "",
+    upgradeFromScanResultId: cleanCacheText(upgradeContext?.fromScanResultId || "")
+  };
+  return sha256(JSON.stringify(payload));
 }
 
 async function findCachedScanResult(accessToken, userId, cacheKey) {

@@ -1,0 +1,817 @@
+#!/usr/bin/env node
+
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+try {
+  require("dotenv").config({ path: ".env.local", override: false });
+} catch {
+  loadEnvFileFallback(".env.local");
+}
+
+const REQUIRED_TABLES = [
+  {
+    name: "profiles",
+    migration: "20260501000000_create_rolesift_user_data.sql, 20260508030000_lock_profile_plan_client_writes.sql, 20260509010000_add_start_date_preferences_to_profiles.sql",
+    columns: [
+      "id", "user_id", "email", "plan", "display_name", "target_roles",
+      "target_salary", "location", "remote_preference", "contract_preference",
+      "skills", "dealbreakers", "career_goals", "start_availability_type",
+      "earliest_start_date", "preferred_start_window",
+      "graduation_or_course_end_date", "start_date_notes"
+    ]
+  },
+  {
+    name: "job_fit_profiles",
+    migration: "20260505000000_create_job_fit_profiles.sql",
+    columns: ["id", "user_id", "profile_json", "source", "raw_cv_stored", "consent_given_at"]
+  },
+  {
+    name: "scan_credit_events",
+    migration: "20260503020000_create_scan_credit_events.sql, 20260509160000_bind_scan_credit_idempotency_fingerprint.sql",
+    columns: [
+      "id", "user_id", "event_type", "scan_type", "credits_delta",
+      "scan_result_id", "source", "related_event_id", "request_id",
+      "billing_fingerprint", "created_at"
+    ]
+  },
+  {
+    name: "scan_results",
+    migration: "20260503000000_create_scan_results_cache.sql",
+    columns: [
+      "id", "user_id", "scan_type", "job_fingerprint", "cv_fingerprint",
+      "result_json", "credits_charged", "expires_at"
+    ]
+  },
+  {
+    name: "stripe_webhook_events",
+    migration: "20260508040000_create_operational_reliability_tables.sql",
+    columns: ["stripe_event_id", "status", "attempts", "processing_started_at", "received_at"]
+  },
+  {
+    name: "operational_error_events",
+    migration: "20260508040000_create_operational_reliability_tables.sql",
+    columns: ["id", "source", "event_type", "severity", "created_at"]
+  },
+  {
+    name: "beta_access",
+    migration: "20260508000000_create_beta_access.sql, 20260508010000_add_beta_profile_match_allowance.sql",
+    columns: [
+      "id", "email", "approved", "max_level", "profile_match_scans_remaining",
+      "deep_scan_credits", "expires_at"
+    ]
+  },
+  {
+    name: "beta_trials",
+    migration: "20260507000000_create_beta_trials.sql",
+    columns: ["id", "user_id", "email", "status", "started_at", "expires_at"]
+  },
+  {
+    name: "subscriptions",
+    migration: "20260501000000_create_rolesift_user_data.sql, 20260508020000_rename_paid_plans_starter_plus_pro.sql",
+    columns: [
+      "id", "user_id", "stripe_customer_id", "stripe_subscription_id",
+      "status", "plan", "current_period_end"
+    ]
+  },
+  {
+    name: "cvs",
+    migration: "20260501000000_create_rolesift_user_data.sql",
+    columns: ["id", "user_id", "cv_name", "encrypted_cv_text", "consent_given_at"]
+  },
+  {
+    name: "job_scans",
+    migration: "20260501000000_create_rolesift_user_data.sql",
+    columns: ["id", "user_id", "job_title", "company_name", "job_url", "encrypted_job_description", "analysis_json"]
+  },
+  {
+    name: "usage_events",
+    migration: "20260501000000_create_rolesift_user_data.sql",
+    columns: ["id", "user_id", "event_type", "scan_id", "created_at"]
+  },
+  {
+    name: "consent_records",
+    migration: "20260501000000_create_rolesift_user_data.sql, 20260505010000_add_consent_record_context.sql",
+    columns: ["id", "user_id", "consent_type", "consent_version", "source", "created_at"]
+  },
+  {
+    name: "scan_validation_events",
+    migration: "20260504000000_create_scan_validation_events.sql",
+    columns: ["id", "user_id", "scan_result_id", "created_at"]
+  },
+  {
+    name: "beta_feedback",
+    migration: "20260506000000_create_beta_feedback.sql",
+    columns: ["id", "user_id", "overall_usefulness", "trust_score", "most_useful_part", "additional_comments", "created_at"]
+  }
+];
+
+const ANON_BLOCKED_TABLES = [
+  "profiles",
+  "job_fit_profiles",
+  "scan_credit_events",
+  "scan_results",
+  "stripe_webhook_events",
+  "operational_error_events",
+  "subscriptions",
+  "cvs",
+  "job_scans",
+  "usage_events",
+  "consent_records",
+  "beta_access",
+  "beta_trials"
+];
+
+const RPC_CHECKS = [
+  {
+    name: "reserve_scan_credits",
+    migration: "20260509160000_bind_scan_credit_idempotency_fingerprint.sql",
+    body: {
+      target_user_id: null,
+      target_scan_type: "quick",
+      target_credit_cost: 2,
+      target_credits_allowed: 30,
+      target_credit_window: "week",
+      target_deep_scans_allowed: 0,
+      target_source: "schema-verifier",
+      target_request_id: "schema-verifier-noop",
+      target_billing_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
+  {
+    name: "refund_scan_credit_reservation",
+    migration: "20260508050000_atomic_scan_credit_reservations.sql",
+    body: {
+      target_user_id: null,
+      target_event_id: null,
+      target_reason: "schema_verifier"
+    },
+    expectedError: "SCAN_CREDIT_REFUND_TARGET_REQUIRED"
+  },
+  {
+    name: "consume_beta_access_scan",
+    migration: "20260508010000_add_beta_profile_match_allowance.sql",
+    body: {
+      target_user_id: null,
+      target_scan_type: "quick"
+    },
+    expectedError: "BETA_ACCESS_USER_NOT_FOUND"
+  }
+];
+
+const EXPECTED_POLICIES = [
+  ["profiles", "profiles_select_own"],
+  ["profiles", "profiles_insert_own"],
+  ["profiles", "profiles_update_own"],
+  ["profiles", "profiles_delete_own"],
+  ["job_fit_profiles", "job_fit_profiles_select_own"],
+  ["job_fit_profiles", "job_fit_profiles_insert_own"],
+  ["job_fit_profiles", "job_fit_profiles_update_own"],
+  ["job_fit_profiles", "job_fit_profiles_delete_own"],
+  ["scan_credit_events", "scan_credit_events_select_own"],
+  ["subscriptions", "subscriptions_select_own"],
+  ["scan_results", "scan_results_select_own"],
+  ["scan_results", "scan_results_delete_own"],
+  ["beta_access", "beta_access_select_own_email"],
+  ["beta_trials", "beta_trials_select_own"]
+];
+
+const EXPECTED_INDEXES = [
+  ["profiles", "profiles_user_id_idx"],
+  ["job_fit_profiles", "job_fit_profiles_user_id_idx"],
+  ["scan_credit_events", "scan_credit_events_user_created_at_idx"],
+  ["scan_credit_events", "scan_credit_events_user_type_created_at_idx"],
+  ["scan_credit_events", "scan_credit_events_related_event_id_idx"],
+  ["scan_credit_events", "scan_credit_events_user_request_id_idx"],
+  ["scan_credit_events", "scan_credit_events_user_request_debit_uidx"],
+  ["scan_credit_events", "scan_credit_events_user_request_billing_idx"],
+  ["scan_results", "scan_results_user_lookup_idx"],
+  ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
+  ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
+  ["beta_access", "beta_access_approved_expires_idx"],
+  ["beta_access", "beta_access_lower_email_unique_idx"]
+];
+
+const SENSITIVE_PROFILE_COLUMNS = new Set([
+  "plan",
+  "subscription_tier",
+  "subscription_status",
+  "stripe_customer_id",
+  "stripe_subscription_id",
+  "credits_remaining",
+  "credit_balance",
+  "weekly_credit_limit",
+  "weekly_reset_at",
+  "beta_expires_at",
+  "is_admin",
+  "role"
+]);
+
+const PROTECTED_WRITE_TABLES = new Set([
+  "scan_credit_events",
+  "subscriptions",
+  "stripe_webhook_events",
+  "operational_error_events",
+  "beta_access",
+  "beta_trials"
+]);
+
+const results = [];
+
+main().catch((error) => {
+  fail("Verifier crashed", safeError(error), "Review scripts/verify-supabase-production.js and rerun with sanitized environment variables.");
+  printResults();
+  process.exitCode = 1;
+});
+
+async function main() {
+  const config = readConfig();
+  console.log("RoleSift Supabase production verifier");
+  console.log(`Target: ${config.label}`);
+  console.log("Secrets are read from environment variables and are never printed.\n");
+
+  if (!config.supabaseUrl || !config.serviceRoleKey) {
+    fail(
+      "Supabase REST credentials available",
+      "Missing NEXT_PUBLIC_SUPABASE_URL/SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.",
+      "Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the shell or ignored .env.local."
+    );
+    printUsage();
+    printResults();
+    process.exitCode = 1;
+    return;
+  }
+
+  pass("Supabase REST credentials available", "URL and service-role key were found in environment without printing values.");
+
+  await runRestSchemaChecks(config);
+  await runRpcChecks(config);
+  await runAnonGrantChecks(config);
+
+  const catalog = loadCatalogSnapshot(config);
+  if (catalog) {
+    runCatalogChecks(catalog);
+  } else {
+    warn(
+      "Direct Postgres catalog checks skipped",
+      "REST probes ran, but exact RLS policies, table grants, column grants, and indexes need SUPABASE_DB_URL/DATABASE_URL/POSTGRES_URL plus psql.",
+      "Set SUPABASE_DB_URL to a read-only or admin Postgres connection string, install psql, then rerun npm run verify:supabase."
+    );
+  }
+
+  printResults();
+  process.exitCode = results.some((result) => result.status === "FAIL") ? 1 : 0;
+}
+
+async function runRestSchemaChecks(config) {
+  for (const table of REQUIRED_TABLES) {
+    await checkTableColumns(config, table);
+  }
+}
+
+async function checkTableColumns(config, table) {
+  const query = new URLSearchParams({
+    select: table.columns.join(","),
+    limit: "0"
+  });
+  const response = await supabaseRest(config, `${table.name}?${query.toString()}`, {
+    role: "service"
+  });
+
+  if (response.ok) {
+    pass(`Table ${table.name} columns`, `Required columns are visible via service-role REST.`);
+    return;
+  }
+
+  if (response.status === 0) {
+    fail(
+      `Table ${table.name} columns`,
+      response.safeMessage,
+      "Could not reach Supabase REST. Check network access and NEXT_PUBLIC_SUPABASE_URL, then rerun."
+    );
+    return;
+  }
+
+  fail(
+    `Table ${table.name} columns`,
+    response.safeMessage,
+    `Apply/check migration(s): ${table.migration}`
+  );
+}
+
+async function runRpcChecks(config) {
+  for (const rpc of RPC_CHECKS) {
+    const response = await supabaseRest(config, `rpc/${rpc.name}`, {
+      method: "POST",
+      role: "service",
+      body: rpc.body
+    });
+
+    if (response.ok) {
+      warn(
+        `RPC ${rpc.name}`,
+        "The no-op validation probe unexpectedly returned success.",
+        "Review the function guard clauses; verifier expected a controlled validation error without writes."
+      );
+      continue;
+    }
+
+    if (response.status === 0) {
+      fail(
+        `RPC ${rpc.name}`,
+        response.safeMessage,
+        "Could not reach Supabase REST. Check network access and NEXT_PUBLIC_SUPABASE_URL, then rerun."
+      );
+      continue;
+    }
+
+    if (response.safeMessage.includes(rpc.expectedError)) {
+      pass(`RPC ${rpc.name}`, `Function exists and returned expected validation error ${rpc.expectedError}.`);
+      continue;
+    }
+
+    fail(
+      `RPC ${rpc.name}`,
+      response.safeMessage,
+      `Apply/check migration: ${rpc.migration}`
+    );
+  }
+}
+
+async function runAnonGrantChecks(config) {
+  if (!config.anonKey) {
+    warn(
+      "Anon-key access probes skipped",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY is missing.",
+      "Set NEXT_PUBLIC_SUPABASE_ANON_KEY to verify anon/public cannot read protected tables."
+    );
+    return;
+  }
+
+  for (const tableName of ANON_BLOCKED_TABLES) {
+    const response = await supabaseRest(config, `${tableName}?select=*&limit=1`, {
+      role: "anon"
+    });
+    if (response.status === 0) {
+      fail(
+        `Anon blocked from ${tableName}`,
+        response.safeMessage,
+        "Could not verify anonymous access. Check network access and NEXT_PUBLIC_SUPABASE_URL, then rerun."
+      );
+      continue;
+    }
+    if (response.status === 401 || response.status === 403) {
+      pass(`Anon blocked from ${tableName}`, `Protected table did not allow anonymous REST read.`);
+      continue;
+    }
+    if (!response.ok) {
+      warn(
+        `Anon blocked from ${tableName}`,
+        `Anonymous probe returned HTTP ${response.status}. This may be blocked, missing, or hidden from REST.`,
+        "Confirm the service-role table check passes and run catalog checks for exact grants/RLS."
+      );
+      continue;
+    }
+    fail(
+      `Anon blocked from ${tableName}`,
+      "Anonymous REST read returned HTTP 200.",
+      "Review grants/RLS. Protected RoleSift tables must not be anonymously readable."
+    );
+  }
+}
+
+function loadCatalogSnapshot(config) {
+  const dbUrl = config.dbUrl;
+  const hasSplitPgEnv = Boolean(process.env.PGHOST && process.env.PGDATABASE && process.env.PGUSER);
+  if (!dbUrl && !hasSplitPgEnv) return null;
+
+  const psqlVersion = spawnSync("psql", ["--version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  if (psqlVersion.error || psqlVersion.status !== 0) {
+    warn(
+      "psql available for catalog checks",
+      "psql was not found or could not run.",
+      "Install PostgreSQL client tools or run with only REST-level verification."
+    );
+    return null;
+  }
+
+  const query = catalogQuery();
+  const args = ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"];
+  if (dbUrl) args.push(dbUrl);
+  args.push("-c", query);
+
+  const output = spawnSync("psql", args, {
+    encoding: "utf8",
+    env: process.env,
+    maxBuffer: 5 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+
+  if (output.error || output.status !== 0) {
+    warn(
+      "Direct Postgres catalog query",
+      sanitizeSecret(String(output.stderr || output.error?.message || "Catalog query failed."), config),
+      "Check SUPABASE_DB_URL/DATABASE_URL/POSTGRES_URL or PGHOST/PGDATABASE/PGUSER/PGPASSWORD, then rerun."
+    );
+    return null;
+  }
+
+  try {
+    const json = JSON.parse(String(output.stdout || "").trim());
+    pass("Direct Postgres catalog query", "Loaded table, RLS, policy, grant, index, and function metadata.");
+    return json;
+  } catch (error) {
+    warn(
+      "Direct Postgres catalog query",
+      `Catalog output was not valid JSON: ${safeError(error)}`,
+      "Rerun with psql and verify the database connection can run read-only catalog queries."
+    );
+    return null;
+  }
+}
+
+function runCatalogChecks(catalog) {
+  const tables = new Map((catalog.tables || []).map((row) => [row.name, row]));
+  const columns = new Set((catalog.columns || []).map((row) => `${row.table}.${row.column}`));
+  const policies = new Set((catalog.policies || []).map((row) => `${row.table}.${row.name}`));
+  const indexes = new Set((catalog.indexes || []).map((row) => `${row.table}.${row.name}`));
+  const functions = catalog.functions || [];
+  const tableGrants = catalog.tableGrants || [];
+  const columnGrants = catalog.columnGrants || [];
+
+  for (const table of REQUIRED_TABLES) {
+    const meta = tables.get(table.name);
+    if (!meta) {
+      fail(`Catalog table ${table.name}`, "Table is missing from public schema.", `Apply/check migration(s): ${table.migration}`);
+      continue;
+    }
+    if (meta.rls) {
+      pass(`RLS enabled on ${table.name}`, "relrowsecurity is enabled.");
+    } else {
+      fail(`RLS enabled on ${table.name}`, "relrowsecurity is false.", `Enable RLS and apply/check migration(s): ${table.migration}`);
+    }
+
+    for (const column of table.columns) {
+      if (columns.has(`${table.name}.${column}`)) continue;
+      fail(`Catalog column ${table.name}.${column}`, "Column is missing.", `Apply/check migration(s): ${table.migration}`);
+    }
+  }
+
+  for (const [table, policy] of EXPECTED_POLICIES) {
+    if (policies.has(`${table}.${policy}`)) {
+      pass(`Policy ${table}.${policy}`, "Expected policy exists.");
+    } else {
+      fail(`Policy ${table}.${policy}`, "Expected RLS policy is missing.", "Apply/check Supabase RLS migrations.");
+    }
+  }
+
+  for (const [table, index] of EXPECTED_INDEXES) {
+    if (indexes.has(`${table}.${index}`)) {
+      pass(`Index ${table}.${index}`, "Expected index exists.");
+    } else {
+      fail(`Index ${table}.${index}`, "Expected production index is missing.", "Apply/check Supabase migrations.");
+    }
+  }
+
+  checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260509160000_bind_scan_credit_idempotency_fingerprint.sql");
+  checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
+  checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
+
+  checkProtectedWriteGrants(tableGrants);
+  checkSensitiveProfileColumnGrants(columnGrants);
+}
+
+function checkFunctionSignature(functions, name, requiredArg, migration) {
+  const matches = functions.filter((fn) => fn.name === name);
+  if (!matches.length) {
+    fail(`Function ${name}`, "Function is missing.", `Apply/check migration: ${migration}`);
+    return;
+  }
+  if (matches.some((fn) => String(fn.args || "").includes(requiredArg))) {
+    pass(`Function ${name}`, `Expected signature includes ${requiredArg}.`);
+    return;
+  }
+  fail(`Function ${name}`, `Function exists but no signature includes ${requiredArg}.`, `Apply/check migration: ${migration}`);
+}
+
+function checkProtectedWriteGrants(tableGrants) {
+  for (const table of PROTECTED_WRITE_TABLES) {
+    const unsafe = tableGrants.filter((grant) =>
+      grant.table === table &&
+      grant.grantee === "authenticated" &&
+      ["INSERT", "UPDATE", "DELETE", "TRUNCATE"].includes(grant.privilege)
+    );
+    if (unsafe.length) {
+      fail(
+        `Authenticated write grants on ${table}`,
+        `Unsafe grants: ${unsafe.map((grant) => grant.privilege).join(", ")}`,
+        "Revoke authenticated write grants; trusted server/service-role code must own billing/credit/subscription writes."
+      );
+    } else {
+      pass(`Authenticated write grants on ${table}`, "No authenticated write grants found.");
+    }
+  }
+
+  const profileUnsafe = tableGrants.filter((grant) =>
+    grant.table === "profiles" &&
+    grant.grantee === "authenticated" &&
+    ["INSERT", "UPDATE"].includes(grant.privilege)
+  );
+  if (profileUnsafe.length) {
+    fail(
+      "Profile broad authenticated insert/update grants",
+      `Broad table-level grants remain: ${profileUnsafe.map((grant) => grant.privilege).join(", ")}`,
+      "Apply/check 20260508030000_lock_profile_plan_client_writes.sql so only safe profile columns are writable."
+    );
+  } else {
+    pass("Profile broad authenticated insert/update grants", "No broad authenticated INSERT/UPDATE table grants found.");
+  }
+}
+
+function checkSensitiveProfileColumnGrants(columnGrants) {
+  const unsafe = columnGrants.filter((grant) =>
+    grant.table === "profiles" &&
+    grant.grantee === "authenticated" &&
+    ["INSERT", "UPDATE"].includes(grant.privilege) &&
+    SENSITIVE_PROFILE_COLUMNS.has(grant.column)
+  );
+
+  if (unsafe.length) {
+    fail(
+      "Sensitive profile column grants",
+      `Authenticated can write sensitive profile columns: ${unsafe.map((grant) => `${grant.privilege}:${grant.column}`).join(", ")}`,
+      "Revoke sensitive column grants; plan/credit/subscription state must be service-role only."
+    );
+    return;
+  }
+
+  pass("Sensitive profile column grants", "Authenticated INSERT/UPDATE grants do not include sensitive entitlement columns.");
+}
+
+function catalogQuery() {
+  const tables = sqlArray(REQUIRED_TABLES.map((table) => table.name));
+  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan"]);
+  return `
+    select json_build_object(
+      'tables', coalesce((
+        select json_agg(json_build_object(
+          'name', c.relname,
+          'rls', c.relrowsecurity,
+          'forceRls', c.relforcerowsecurity
+        ) order by c.relname)
+        from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relkind in ('r', 'p')
+          and c.relname = any(${tables})
+      ), '[]'::json),
+      'columns', coalesce((
+        select json_agg(json_build_object(
+          'table', table_name,
+          'column', column_name,
+          'dataType', data_type,
+          'udtName', udt_name
+        ) order by table_name, ordinal_position)
+        from information_schema.columns
+        where table_schema = 'public'
+          and table_name = any(${tables})
+      ), '[]'::json),
+      'policies', coalesce((
+        select json_agg(json_build_object(
+          'table', tablename,
+          'name', policyname,
+          'cmd', cmd,
+          'roles', roles::text
+        ) order by tablename, policyname)
+        from pg_policies
+        where schemaname = 'public'
+          and tablename = any(${tables})
+      ), '[]'::json),
+      'tableGrants', coalesce((
+        select json_agg(json_build_object(
+          'table', table_name,
+          'grantee', grantee,
+          'privilege', privilege_type
+        ) order by table_name, grantee, privilege_type)
+        from information_schema.role_table_grants
+        where table_schema = 'public'
+          and table_name = any(${tables})
+      ), '[]'::json),
+      'columnGrants', coalesce((
+        select json_agg(json_build_object(
+          'table', table_name,
+          'column', column_name,
+          'grantee', grantee,
+          'privilege', privilege_type
+        ) order by table_name, column_name, grantee, privilege_type)
+        from information_schema.column_privileges
+        where table_schema = 'public'
+          and table_name = any(${tables})
+      ), '[]'::json),
+      'indexes', coalesce((
+        select json_agg(json_build_object(
+          'table', tablename,
+          'name', indexname,
+          'definition', indexdef
+        ) order by tablename, indexname)
+        from pg_indexes
+        where schemaname = 'public'
+          and tablename = any(${tables})
+      ), '[]'::json),
+      'functions', coalesce((
+        select json_agg(json_build_object(
+          'name', p.proname,
+          'args', pg_get_function_identity_arguments(p.oid),
+          'securityDefiner', p.prosecdef
+        ) order by p.proname, pg_get_function_identity_arguments(p.oid))
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname = any(${functions})
+      ), '[]'::json)
+    )::text;
+  `;
+}
+
+function readConfig() {
+  const supabaseUrl = cleanUrl(
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ""
+  );
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const anonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
+  const dbUrl = String(
+    process.env.SUPABASE_DB_URL ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    ""
+  ).trim();
+  const label = process.env.ROLESIFT_VERIFY_SUPABASE_TARGET ||
+    (supabaseUrl ? new URL(supabaseUrl).hostname : "not configured");
+  return { supabaseUrl, serviceRoleKey, anonKey, dbUrl, label };
+}
+
+async function supabaseRest(config, restPath, options = {}) {
+  const role = options.role || "service";
+  const token = role === "anon" ? config.anonKey : config.serviceRoleKey;
+  const headers = {
+    "apikey": token,
+    "Authorization": `Bearer ${token}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  const url = `${config.supabaseUrl}/rest/v1/${restPath}`;
+  let response;
+  let text = "";
+  try {
+    response = await fetch(url, {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    });
+    text = await response.text();
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      safeMessage: `Network error: ${safeError(error)}`
+    };
+  }
+
+  const data = parseMaybeJson(text);
+  return {
+    ok: response.ok,
+    status: response.status,
+    data,
+    safeMessage: safeSupabaseMessage(data, response.status)
+  };
+}
+
+function printUsage() {
+  console.log([
+    "",
+    "Required for REST probes:",
+    "  NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co",
+    "  SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>",
+    "",
+    "Recommended for anon-block probes:",
+    "  NEXT_PUBLIC_SUPABASE_ANON_KEY=<public anon key>",
+    "",
+    "Optional for exact RLS/grants/policies/index/catalog checks:",
+    "  SUPABASE_DB_URL=<Postgres connection string>",
+    "  psql must be available on PATH",
+    "",
+    "Command:",
+    "  npm run verify:supabase"
+  ].join("\n"));
+}
+
+function printResults() {
+  console.log("\nResults:");
+  for (const result of results) {
+    const detail = result.detail ? ` - ${result.detail}` : "";
+    console.log(`${result.status} ${result.name}${detail}`);
+    if (result.remediation) console.log(`     Fix: ${result.remediation}`);
+  }
+  const failed = results.filter((result) => result.status === "FAIL").length;
+  const warned = results.filter((result) => result.status === "WARN").length;
+  const passed = results.filter((result) => result.status === "PASS").length;
+  console.log(`\nSummary: ${passed} passed, ${warned} warned, ${failed} failed.`);
+}
+
+function pass(name, detail = "") {
+  results.push({ status: "PASS", name, detail });
+}
+
+function warn(name, detail = "", remediation = "") {
+  results.push({ status: "WARN", name, detail, remediation });
+}
+
+function fail(name, detail = "", remediation = "") {
+  results.push({ status: "FAIL", name, detail, remediation });
+}
+
+function safeSupabaseMessage(data, status) {
+  if (data && typeof data === "object") {
+    return [
+      data.code ? `code=${cleanText(data.code, 80)}` : "",
+      data.message ? cleanText(data.message, 220) : "",
+      data.hint ? `hint=${cleanText(data.hint, 220)}` : ""
+    ].filter(Boolean).join(" ");
+  }
+  return status ? `HTTP ${status}` : "Supabase request failed.";
+}
+
+function safeError(error) {
+  return cleanText(error?.message || error || "Unexpected error.", 260);
+}
+
+function sanitizeSecret(value, config) {
+  let text = String(value || "");
+  for (const secret of [config.serviceRoleKey, config.anonKey, config.dbUrl]) {
+    if (secret) text = text.split(secret).join("[redacted]");
+  }
+  text = text.replace(/(postgres(?:ql)?:\/\/[^:\s]+:)[^@\s]+(@)/gi, "$1[redacted]$2");
+  return cleanText(text, 320);
+}
+
+function cleanUrl(value) {
+  const text = String(value || "").trim().replace(/\/$/, "");
+  if (!text) return "";
+  try {
+    const url = new URL(text);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return "";
+  }
+}
+
+function cleanText(value, max = 500) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function parseMaybeJson(text) {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { message: cleanText(text, 220) };
+  }
+}
+
+function sqlArray(values) {
+  return `array[${values.map((value) => `'${String(value).replace(/'/g, "''")}'`).join(",")}]`;
+}
+
+function loadEnvFileFallback(fileName) {
+  const envPath = path.join(process.cwd(), fileName);
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  for (const line of lines) {
+    let trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (trimmed.startsWith("export ")) trimmed = trimmed.slice(7).trim();
+    const separator = trimmed.indexOf("=");
+    if (separator === -1) continue;
+    const key = trimmed.slice(0, separator).trim();
+    const rawValue = trimmed.slice(separator + 1).trim();
+    if (!key || process.env[key]) continue;
+    process.env[key] = unquoteEnvValue(rawValue);
+  }
+}
+
+function unquoteEnvValue(value) {
+  if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+    return value.slice(1, -1);
+  }
+  return value;
+}

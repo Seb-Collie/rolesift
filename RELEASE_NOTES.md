@@ -1,5 +1,11 @@
 # RoleSift Release Notes
 
+## 0.1.8
+
+- Extension login callbacks now return a short-lived backend exchange code instead of Supabase tokens in the Chromium redirect URL.
+- Website-localStorage session syncing into the extension is disabled; the background Chrome Identity flow is the extension auth authority.
+- Added the server-side `EXTENSION_AUTH_CODE_SECRET` placeholder for encrypting extension auth exchange codes.
+
 ## 0.1.7
 
 - Extension login now uses Chrome's secure web auth flow, returning to the original job tab after RoleSift web login or account creation.

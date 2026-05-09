@@ -74,24 +74,6 @@
     };
   }
 
-  async function syncSessionFromSite(siteSession, backendUrl = "") {
-    validateSiteSession(siteSession);
-    await saveSession(siteSession, {
-      syncedFromSite: true,
-      siteOrigin: String(backendUrl || "").replace(/\/$/, "")
-    });
-    return getAuthState();
-  }
-
-  async function clearSyncedSessionFromSite(backendUrl = "") {
-    const session = await getSession();
-    const siteOrigin = String(backendUrl || "").replace(/\/$/, "");
-    if (session?.syncedFromSite && (!siteOrigin || session.siteOrigin === siteOrigin)) {
-      await clearSession();
-    }
-    return getAuthState();
-  }
-
   async function backendAuthFetch(backendUrl, path, options = {}) {
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl) throw new Error("Backend URL is required for extension login.");
@@ -145,12 +127,6 @@
       displayName: displayNameFromUser(data.user),
       expiresAt: data.expires_at || 0
     };
-  }
-
-  function validateSiteSession(session) {
-    if (!session?.access_token || !session?.user?.id) {
-      throw new Error("Site session is missing a valid access token.");
-    }
   }
 
   function sanitizeUser(user) {
@@ -207,8 +183,6 @@
     getAuthState,
     getSession,
     setSession: saveSession,
-    syncSessionFromSite,
-    clearSyncedSessionFromSite,
     clearSession
   };
 })();

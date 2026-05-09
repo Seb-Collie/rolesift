@@ -91,6 +91,86 @@ async function run() {
     }
   });
 
+  await test("POST /api/analyze-job binds credit idempotency to a server billing fingerprint", async () => {
+    const harness = loadAnalyzeJobWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      global.fetch = async (url) => {
+        if (String(url || "").includes("api.openai.com")) {
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify({
+                overallScore: 72,
+                overallVerdict: "maybe",
+                confidence: "medium",
+                summary: "The role has enough relevant early-career signal to check before tailoring."
+              })
+            })
+          };
+        }
+        return originalFetch(url);
+      };
+
+      const baseBody = {
+        request_id: "smoke-repeat-request",
+        scan_type: "quick",
+        job_text: validJobText(),
+        jobMetadata: {
+          title: "Graduate Analyst",
+          company: "Example Group",
+          sourceUrl: "https://example.com/jobs/graduate-analyst"
+        }
+      };
+      const first = await harness.postAnalyze(baseBody);
+      const second = await harness.postAnalyze(baseBody);
+      const third = await harness.postAnalyze({
+        ...baseBody,
+        job_text: `${validJobText()} This version adds a different assessment centre requirement and different intake timing.`
+      });
+
+      expectStatus(first, 200);
+      expectStatus(second, 200);
+      expectStatus(third, 200);
+      if (harness.reserveCalls.length !== 3) {
+        throw new Error(`Expected 3 credit reservation attempts, received ${harness.reserveCalls.length}.`);
+      }
+
+      const fingerprints = harness.reserveCalls.map((args) => args[6]);
+      if (!fingerprints.every((value) => /^[a-f0-9]{64}$/.test(String(value || "")))) {
+        throw new Error(`Expected server billing fingerprints, received ${JSON.stringify(fingerprints)}.`);
+      }
+      if (fingerprints[0] !== fingerprints[1]) {
+        throw new Error("Same request id and same payload should produce the same billing fingerprint.");
+      }
+      if (fingerprints[0] === fingerprints[2]) {
+        throw new Error("Same request id with different job text should produce a different billing fingerprint.");
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("shared rate limiter blocks after configured limit", async () => {
     const { checkRateLimit } = require(path.join("..", "api", "rate-limit"));
     const req = {
@@ -208,6 +288,7 @@ function loadAnalyzeJobWithMockAuth() {
   const originalScanAccess = require.cache[scanAccessPath];
   const originalAnalyzeJob = require.cache[analyzeJobPath];
   const recordCalls = [];
+  const reserveCalls = [];
 
   delete require.cache[analyzeJobPath];
   require.cache[scanAccessPath] = {
@@ -264,7 +345,10 @@ function loadAnalyzeJobWithMockAuth() {
       normalizeScanType,
       planDisplayName: () => "Starter",
       recordBetaUsageEvent: async () => false,
-      reserveScanCredits: async () => ({ reserved: false, eventId: null }),
+      reserveScanCredits: async (...args) => {
+        reserveCalls.push(args);
+        return { reserved: true, eventId: "smoke-credit-reservation", creditsRemaining: 28 };
+      },
       refundScanCreditReservation: async () => false,
       recordSuccessfulScan: async (...args) => {
         recordCalls.push(args);
@@ -276,6 +360,7 @@ function loadAnalyzeJobWithMockAuth() {
   const { handleAnalyzeJob } = require(analyzeJobPath);
   return {
     recordCalls,
+    reserveCalls,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);

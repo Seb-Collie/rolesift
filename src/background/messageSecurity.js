@@ -1,0 +1,145 @@
+(function () {
+  const root = typeof self !== "undefined" ? self : globalThis;
+
+  const POPUP_PATHS = new Set([
+    "/src/popup/popup.html"
+  ]);
+  const OPTIONS_PATHS = new Set([
+    "/src/options/options.html"
+  ]);
+
+  const POPUP_MESSAGE_TYPES = new Set([
+    "GET_BOOTSTRAP",
+    "REFRESH_ACCOUNT_STATUS",
+    "GET_PROFILE",
+    "GET_CREDITS",
+    "AUTH_LOGOUT",
+    "START_EXTENSION_AUTH_FLOW",
+    "SCAN_JOB"
+  ]);
+
+  const OPTIONS_MESSAGE_TYPES = new Set([
+    "GET_BOOTSTRAP",
+    "REFRESH_ACCOUNT_STATUS",
+    "GET_PROFILE",
+    "SAVE_PROFILE",
+    "SET_BACKEND_URL",
+    "GET_CREDITS",
+    "RESET_LOCAL_DATA",
+    "AUTH_SIGNUP",
+    "AUTH_LOGIN",
+    "AUTH_LOGOUT",
+    "START_EXTENSION_AUTH_FLOW",
+    "TEST_BACKEND_CONNECTION"
+  ]);
+
+  const JOB_CONTENT_SCRIPT_MESSAGE_TYPES = new Set([
+    "GET_BOOTSTRAP",
+    "SCAN_JOB",
+    "SUBMIT_SCAN_FEEDBACK",
+    "ROLESIFT_JOB_CONTEXT_CHANGED"
+  ]);
+
+  const SITE_BRIDGE_MESSAGE_TYPES = new Set([
+    "SYNC_SITE_PROFILE_CONTEXT"
+  ]);
+
+  function authorizeMessage(message, sender = {}, options = {}) {
+    const type = sanitizeMessageType(message?.type);
+    if (!type) {
+      return deny("MISSING_MESSAGE_TYPE", "Missing message type.", sender, options);
+    }
+
+    const context = senderContext(sender, options.runtimeId);
+    const allowed = allowedMessageTypesForContext(context);
+    if (allowed?.has(type)) {
+      return { ok: true, context };
+    }
+
+    return deny(
+      "MESSAGE_NOT_ALLOWED",
+      "This extension context is not allowed to send that message.",
+      sender,
+      options,
+      context
+    );
+  }
+
+  function allowedMessageTypesForContext(context) {
+    if (context.kind === "popup") return POPUP_MESSAGE_TYPES;
+    if (context.kind === "options") return OPTIONS_MESSAGE_TYPES;
+    if (context.kind === "job_content_script") return JOB_CONTENT_SCRIPT_MESSAGE_TYPES;
+    if (context.kind === "site_bridge") return SITE_BRIDGE_MESSAGE_TYPES;
+    return null;
+  }
+
+  function senderContext(sender = {}, runtimeId = "") {
+    const ownRuntimeId = String(runtimeId || root.chrome?.runtime?.id || "").trim();
+    if (sender.id && ownRuntimeId && sender.id !== ownRuntimeId) {
+      return { kind: "external", url: safeSenderUrl(sender) };
+    }
+
+    const url = parseUrl(safeSenderUrl(sender));
+    if (!url) return { kind: "unknown", url: "" };
+
+    if (url.protocol === "chrome-extension:" && (!ownRuntimeId || url.hostname === ownRuntimeId)) {
+      if (POPUP_PATHS.has(url.pathname)) return { kind: "popup", url: url.toString() };
+      if (OPTIONS_PATHS.has(url.pathname)) return { kind: "options", url: url.toString() };
+      return { kind: "extension_page", url: url.toString() };
+    }
+
+    if (!sender.tab?.id) return { kind: "unknown", url: url.toString() };
+    if (isTrustedSiteBridgeUrl(url)) return { kind: "site_bridge", url: url.toString(), tabId: sender.tab.id };
+    if (isSupportedJobContentUrl(url)) return { kind: "job_content_script", url: url.toString(), tabId: sender.tab.id };
+    return { kind: "content_script", url: url.toString(), tabId: sender.tab.id };
+  }
+
+  function safeSenderUrl(sender = {}) {
+    return String(sender.url || sender.origin || sender.documentUrl || sender.tab?.url || "").trim();
+  }
+
+  function isTrustedSiteBridgeUrl(url) {
+    const origin = url.origin.replace(/\/$/, "");
+    return origin === "https://rolesift.com" ||
+      origin === "https://www.rolesift.com" ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  }
+
+  function isSupportedJobContentUrl(url) {
+    const href = url.toString();
+    return /^https:\/\/(www\.)?linkedin\.com\/jobs\//i.test(href) ||
+      /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(href) ||
+      /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(href) ||
+      /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(href) ||
+      /^https:\/\/(www\.)?prospects\.ac\.uk\//i.test(href) ||
+      /^https:\/\/(www\.)?milkround\.com\//i.test(href);
+  }
+
+  function sanitizeMessageType(type) {
+    return String(type || "").replace(/[^A-Z0-9_:-]/gi, "").slice(0, 80);
+  }
+
+  function parseUrl(value) {
+    try {
+      return value ? new URL(value) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function deny(code, error, sender, options, context = null) {
+    return {
+      ok: false,
+      context: context || senderContext(sender, options.runtimeId),
+      response: { ok: false, code, error }
+    };
+  }
+
+  root.RoleSiftMessageSecurity = {
+    authorizeMessage,
+    senderContext,
+    allowedMessageTypesForContext,
+    isTrustedSiteBridgeUrl,
+    isSupportedJobContentUrl
+  };
+})();

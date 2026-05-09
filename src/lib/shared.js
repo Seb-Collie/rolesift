@@ -86,6 +86,7 @@
   };
 
   const DEFAULT_PERMISSIONS = {};
+  const LOCAL_BACKEND_PERMISSION_PATTERN = /^http:\/\/(?:localhost|127\.0\.0\.1)\//i;
 
   const SKILL_KEYWORDS = [
     "React",
@@ -125,6 +126,16 @@
 
   function planDisplayName(plan) {
     return PLAN_CONFIG[normalizePlanKey(plan)]?.displayName || PLAN_CONFIG.free.displayName;
+  }
+
+  function extensionAllowsDeveloperBackendControls(manifest) {
+    const source = manifest && typeof manifest === "object" ? manifest : {};
+    const permissions = [
+      ...(Array.isArray(source.host_permissions) ? source.host_permissions : []),
+      ...((Array.isArray(source.content_scripts) ? source.content_scripts : [])
+        .flatMap((script) => Array.isArray(script?.matches) ? script.matches : []))
+    ];
+    return permissions.some((pattern) => LOCAL_BACKEND_PERMISSION_PATTERN.test(String(pattern || "")));
   }
 
   function cleanText(value) {
@@ -1761,6 +1772,7 @@
     DEFAULT_PERMISSIONS,
     normalizePlanKey,
     planDisplayName,
+    extensionAllowsDeveloperBackendControls,
     cleanText,
     getVisibleText,
     jobTextFromJob,

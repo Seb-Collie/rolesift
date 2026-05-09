@@ -39,7 +39,7 @@
         <article>
           <span>3</span>
           <strong>Backend</strong>
-          <p>Packaged builds use the deployed RoleSift backend. Local dev can override it here.</p>
+          <p>Packaged builds use the secure RoleSift production backend for account and scan data.</p>
         </article>
         <article>
           <span>4</span>
@@ -96,15 +96,16 @@
                 <option value="staff">Staff / Principal</option>
               </select>
             </label>
-            <label>Backend URL
+            <label id="backendUrlField" class="backend-control">Backend URL
               <input id="backendUrl" placeholder="https://rolesift.com">
             </label>
           </div>
-          <div class="backend-actions" aria-label="Backend URL shortcuts">
+          <div id="backendActions" class="backend-actions backend-control" aria-label="Backend URL shortcuts">
             <button type="button" id="useProductionBackendButton" class="secondary">Use production backend</button>
             <button type="button" id="useLocalBackendButton" class="secondary">Use local dev backend</button>
             <button type="button" id="testBackendButton" class="secondary">Test backend connection</button>
           </div>
+          <p id="backendLockedStatus" class="hint"></p>
           <p id="backendModeStatus" class="hint"></p>
           <label>Skills
             <input id="skills" placeholder="React, TypeScript, Node.js">

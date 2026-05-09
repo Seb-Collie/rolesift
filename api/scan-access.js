@@ -602,16 +602,16 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
   });
 }
 
-async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "") {
+async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
   if (String(source || "").includes("private-beta")) {
     return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
   }
   if (String(source || "").includes("reserved-credit")) {
-    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId);
+    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId, billingFingerprint);
   }
-  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source, requestId)
+  const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source, requestId, billingFingerprint)
     .catch((error) => {
       if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
       throw error;
@@ -645,9 +645,11 @@ async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType
   }
 }
 
-async function reserveScanCredits(userId, allowance, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "") {
+async function reserveScanCredits(userId, allowance, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
+  const safeRequestId = sanitizeCreditRequestId(requestId);
+  const safeBillingFingerprint = sanitizeBillingFingerprint(billingFingerprint);
   if (allowance?.currentPlan === PRIVATE_BETA_PLAN || creditCost <= 0) {
     return {
       reserved: false,
@@ -669,7 +671,8 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
         target_credit_window: allowance?.creditWindow || PLAN_LIMITS[normalizePlan(allowance?.currentPlan)].window,
         target_deep_scans_allowed: allowance?.deepScansAllowed,
         target_source: source,
-        target_request_id: sanitizeCreditRequestId(requestId)
+        target_request_id: safeRequestId,
+        target_billing_fingerprint: safeBillingFingerprint
       }
     });
     const row = rows[0] || {};
@@ -705,7 +708,7 @@ async function refundScanCreditReservation(userId, reservation, reason = "scan_f
   }
 }
 
-async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit", requestId = "") {
+async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit", requestId = "", billingFingerprint = "") {
   await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=minimal",
@@ -716,7 +719,8 @@ async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, n
       credits_delta: 0,
       scan_result_id: scanId || null,
       source,
-      request_id: sanitizeCreditRequestId(requestId)
+      request_id: sanitizeCreditRequestId(requestId),
+      billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
     }
   });
 
@@ -856,8 +860,9 @@ async function getCreditLedgerDeepScanUsage(userId) {
   };
 }
 
-async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job", requestId = "") {
+async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
   const safeRequestId = sanitizeCreditRequestId(requestId);
+  const safeBillingFingerprint = sanitizeBillingFingerprint(billingFingerprint);
   await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=minimal",
@@ -869,7 +874,8 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         credits_delta: 0,
         scan_result_id: scanId || null,
         source,
-        request_id: safeRequestId
+        request_id: safeRequestId,
+        billing_fingerprint: safeBillingFingerprint
       },
       {
         user_id: userId,
@@ -878,7 +884,8 @@ async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, 
         credits_delta: -Math.max(0, Number(creditCost || 0)),
         scan_result_id: scanId || null,
         source,
-        request_id: safeRequestId
+        request_id: safeRequestId,
+        billing_fingerprint: safeBillingFingerprint
       }
     ]
   });
@@ -894,6 +901,10 @@ function normalizedCreditCost(value, fallback) {
 
 function sanitizeCreditRequestId(value) {
   return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
+}
+
+function sanitizeBillingFingerprint(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 128);
 }
 
 function classifyCreditReservationError(error) {
@@ -931,6 +942,18 @@ function classifyCreditReservationError(error) {
     mapped.statusCode = 409;
     mapped.code = "SCAN_REQUEST_ALREADY_REFUNDED";
     mapped.message = "This scan request was already reversed. Please start the scan again.";
+    return mapped;
+  }
+  if (message.includes("SCAN_REQUEST_ID_MISMATCH")) {
+    mapped.statusCode = 409;
+    mapped.code = "SCAN_REQUEST_ID_MISMATCH";
+    mapped.message = "This scan request no longer matches the original job or scan type. Please start the scan again.";
+    return mapped;
+  }
+  if (message.includes("SCAN_REQUEST_FINGERPRINT_REQUIRED")) {
+    mapped.statusCode = 400;
+    mapped.code = "SCAN_REQUEST_FINGERPRINT_REQUIRED";
+    mapped.message = "Scan request verification is missing. Please start the scan again.";
     return mapped;
   }
 

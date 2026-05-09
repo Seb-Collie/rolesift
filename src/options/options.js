@@ -12,9 +12,14 @@ const fields = [
   "careerGoals"
 ];
 
+let developerBackendControlsEnabled = false;
+
 init();
 
 async function init() {
+  developerBackendControlsEnabled = extensionDeveloperBackendControlsEnabled();
+  configureBackendControls();
+
   const bootstrap = await sendRuntimeMessage({ type: "GET_BOOTSTRAP" });
   if (bootstrap?.ok) {
     fillForm(bootstrap.profile);
@@ -32,10 +37,10 @@ async function init() {
   document.getElementById("backendUrl").addEventListener("input", () => {
     renderBackendModeStatus(value("backendUrl"), backendUrlModeFor(value("backendUrl")));
   });
-  configureBackendPresetButtons();
 }
 
 function fillForm(profile) {
+  const backendUrl = backendUrlForDisplay(profile?.backendUrl);
   document.getElementById("targetSalary").value = profile.targetSalary || "";
   document.getElementById("salaryCurrency").value = profile.salaryCurrency || "GBP";
   document.getElementById("locationValue").value = profile.location || "";
@@ -43,8 +48,8 @@ function fillForm(profile) {
   document.getElementById("remotePreference").value = profile.remotePreference || "hybrid";
   document.getElementById("preferredContractType").value = profile.preferredContractType || "full-time";
   document.getElementById("currentSeniority").value = profile.currentSeniority || "senior";
-  document.getElementById("backendUrl").value = profile.backendUrl || "";
-  renderBackendModeStatus(profile.backendUrl, profile.backendUrlMode);
+  document.getElementById("backendUrl").value = backendUrl;
+  renderBackendModeStatus(backendUrl, developerBackendControlsEnabled ? profile.backendUrlMode : "production");
   document.getElementById("skills").value = (profile.skills || []).join(", ");
   document.getElementById("dealbreakers").value = (profile.dealbreakers || []).join(", ");
   document.getElementById("careerGoals").value = profile.careerGoals || "";
@@ -61,8 +66,8 @@ async function saveSettings(event) {
     remotePreference: value("remotePreference"),
     preferredContractType: value("preferredContractType"),
     currentSeniority: value("currentSeniority"),
-    backendUrl: value("backendUrl"),
-    backendUrlMode: backendUrlModeFor(value("backendUrl")),
+    backendUrl: selectedBackendUrl(),
+    backendUrlMode: backendUrlModeFor(selectedBackendUrl()),
     skills: splitList(value("skills")),
     dealbreakers: splitList(value("dealbreakers")),
     careerGoals: value("careerGoals")
@@ -74,6 +79,13 @@ async function saveSettings(event) {
 }
 
 async function setBackendUrlPreset(mode) {
+  if (!developerBackendControlsEnabled) {
+    document.getElementById("backendUrl").value = RoleSiftShared.PRODUCTION_APP_URL;
+    renderBackendModeStatus(RoleSiftShared.PRODUCTION_APP_URL, "production");
+    showStatus("RoleSift production backend is locked for this build.");
+    return;
+  }
+
   const isLocal = mode === "local";
   const backendUrl = isLocal ? RoleSiftShared.LOCAL_DEV_APP_URL : RoleSiftShared.PRODUCTION_APP_URL;
   const button = document.getElementById(isLocal ? "useLocalBackendButton" : "useProductionBackendButton");
@@ -93,7 +105,7 @@ async function setBackendUrlPreset(mode) {
 }
 
 async function testBackendConnection() {
-  const backendUrl = normalizeBackendUrl(value("backendUrl") || RoleSiftShared.DEFAULT_PROFILE.backendUrl);
+  const backendUrl = selectedBackendUrl();
   const button = document.getElementById("testBackendButton");
   if (!backendUrl) {
     showStatus("Add a backend URL first.");
@@ -137,7 +149,7 @@ function backendTestMessage(response, backendUrl) {
 }
 
 async function runAuthAction(type) {
-  const backendUrl = value("backendUrl");
+  const backendUrl = selectedBackendUrl();
   const message = {
     type,
     backendUrl
@@ -184,6 +196,7 @@ function normalizeBackendUrl(url) {
 }
 
 function backendUrlModeFor(url) {
+  if (!developerBackendControlsEnabled) return "production";
   const backendUrl = normalizeBackendUrl(url);
   if (backendUrl === RoleSiftShared.PRODUCTION_APP_URL) return "production";
   if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(backendUrl)) return "local";
@@ -193,7 +206,7 @@ function backendUrlModeFor(url) {
 function renderBackendModeStatus(url, mode = "") {
   const target = document.getElementById("backendModeStatus");
   if (!target) return;
-  const backendUrl = normalizeBackendUrl(url || RoleSiftShared.DEFAULT_PROFILE.backendUrl);
+  const backendUrl = backendUrlForDisplay(url || RoleSiftShared.DEFAULT_PROFILE.backendUrl);
   const cleanMode = String(mode || backendUrlModeFor(backendUrl)).toLowerCase();
   const label = {
     production: "Production backend",
@@ -203,25 +216,47 @@ function renderBackendModeStatus(url, mode = "") {
   target.textContent = `${label}: ${backendUrl}`;
 }
 
+function configureBackendControls() {
+  const lockedStatus = document.getElementById("backendLockedStatus");
+  document.querySelectorAll(".backend-control").forEach((element) => {
+    element.hidden = !developerBackendControlsEnabled;
+  });
+  document.body.dataset.backendControls = developerBackendControlsEnabled ? "developer" : "locked";
+  if (lockedStatus) {
+    lockedStatus.textContent = developerBackendControlsEnabled
+      ? "Developer backend controls are enabled for this local build."
+      : "This build uses the secure RoleSift production backend. Local backend switching is hidden for testers.";
+  }
+  document.getElementById("backendUrl").value = RoleSiftShared.PRODUCTION_APP_URL;
+  renderBackendModeStatus(RoleSiftShared.PRODUCTION_APP_URL, "production");
+  configureBackendPresetButtons();
+}
+
 function configureBackendPresetButtons() {
   const localButton = document.getElementById("useLocalBackendButton");
   if (!localButton || !hasChromeRuntime()) return;
-  if (hasLocalBackendPermission()) return;
+  if (developerBackendControlsEnabled) return;
   localButton.disabled = true;
   localButton.title = "This packaged build does not request localhost permissions. Use the development manifest for local backend testing.";
 }
 
-function hasLocalBackendPermission() {
+function extensionDeveloperBackendControlsEnabled() {
   try {
     const manifest = chrome.runtime.getManifest?.() || {};
-    const permissions = [
-      ...(manifest.host_permissions || []),
-      ...((manifest.content_scripts || []).flatMap((script) => script.matches || []))
-    ];
-    return permissions.some((pattern) => /^http:\/\/(localhost|127\.0\.0\.1)\//i.test(String(pattern || "")));
+    return Boolean(RoleSiftShared.extensionAllowsDeveloperBackendControls?.(manifest));
   } catch {
-    return true;
+    return false;
   }
+}
+
+function selectedBackendUrl() {
+  if (!developerBackendControlsEnabled) return RoleSiftShared.PRODUCTION_APP_URL;
+  return normalizeBackendUrl(value("backendUrl") || RoleSiftShared.DEFAULT_PROFILE.backendUrl || RoleSiftShared.PRODUCTION_APP_URL);
+}
+
+function backendUrlForDisplay(url) {
+  if (!developerBackendControlsEnabled) return RoleSiftShared.PRODUCTION_APP_URL;
+  return normalizeBackendUrl(url || RoleSiftShared.DEFAULT_PROFILE.backendUrl || RoleSiftShared.PRODUCTION_APP_URL);
 }
 
 function renderCreditStatus(accountStatus, auth, fallbackMessage = "") {
@@ -284,10 +319,13 @@ async function sendRuntimeMessage(message) {
     return { ok: true, profile: message.profile };
   }
   if (message.type === "SET_BACKEND_URL") {
+    const nextBackendUrl = developerBackendControlsEnabled
+      ? message.backendUrl
+      : RoleSiftShared.PRODUCTION_APP_URL;
     const nextProfile = {
       ...profile,
-      backendUrl: message.backendUrl,
-      backendUrlMode: message.backendUrlMode || backendUrlModeFor(message.backendUrl)
+      backendUrl: nextBackendUrl,
+      backendUrlMode: message.backendUrlMode || backendUrlModeFor(nextBackendUrl)
     };
     localStorage.setItem(key, JSON.stringify({ profile: nextProfile, credits, permissions, auth }));
     return { ok: true, profile: nextProfile };
