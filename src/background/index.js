@@ -973,7 +973,7 @@ function analysisHelpText(code = "", category = "") {
   const cleanCode = String(code || "");
   const cleanCategory = String(category || "");
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
-  if (cleanCategory === "payload_too_large") return "Use Quick Check, select only the job advert text, or paste a shorter job description.";
+  if (cleanCategory === "payload_too_large") return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
   if (cleanCategory === "authentication/config" || cleanCategory === "model_unavailable") return "This is a RoleSift backend configuration issue, not your login or profile.";
   if (cleanCategory === "invalid_request") return "Refresh the page or scan selected job text instead of the full page.";

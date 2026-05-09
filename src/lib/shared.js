@@ -56,6 +56,10 @@
   };
 
   const RESCAN_COST = 0;
+  const MAX_SCAN_JOB_TEXT_CHARS = 28_000;
+  const MAX_SCAN_JOB_BODY_CHARS = 26_000;
+  const JOB_TEXT_NOISE_PATTERN = /^(?:see more|show more|show less|apply now|easy apply|save|saved|share|follow|sign in|join now|cookie|cookies|privacy|terms|recommended jobs|similar jobs|people also viewed|jobs you may be interested in|promoted|report this job|set alert|job alert|views?|applicants?|connections?|premium|try premium|message|connect)$/i;
+  const JOB_TEXT_IMPORTANT_PATTERN = /responsibilit|requirement|qualification|skills?|experience|salary|benefit|about (?:the )?(?:role|job|company)|what you(?:'|’)ll do|what we(?:'|’)re looking for|you will|deadline|location|start date|start|intake|graduate|intern|placement|training|application|selection|visa|right to work|hybrid|remote|on-site|onsite/i;
 
   const DEFAULT_PROFILE = {
     targetSalary: "70000",
@@ -136,7 +140,24 @@
   }
 
   function jobTextFromJob(job = {}) {
+    return prepareJobTextForScan(job).text;
+  }
+
+  function prepareJobTextForScan(job = {}, options = {}) {
     const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
+    const maxChars = clampNumber(options.maxChars, 4_000, MAX_SCAN_JOB_TEXT_CHARS, MAX_SCAN_JOB_TEXT_CHARS);
+    const maxBodyChars = Math.max(1_000, Math.min(maxChars - 1_200, MAX_SCAN_JOB_BODY_CHARS));
+    if (safeJob.scanText && typeof safeJob.scanText === "string") {
+      const preparedScanText = truncateJobAdvertText(cleanText(safeJob.scanText), maxChars);
+      return {
+        text: preparedScanText.text,
+        source: safeJob.scanTextMeta?.source || "prepared",
+        wasTruncated: Boolean(safeJob.scanTextMeta?.wasTruncated || preparedScanText.wasTruncated),
+        confidence: safeJob.scanTextMeta?.confidence || "high",
+        originalLength: Number(safeJob.scanTextMeta?.originalLength || preparedScanText.originalLength || preparedScanText.text.length),
+        finalLength: preparedScanText.text.length
+      };
+    }
     const candidates = [
       safeJob.description,
       safeJob.descriptionText,
@@ -149,6 +170,7 @@
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
     const bestListingText = candidates.find((text) => text.length >= 40) || candidates[0] || "";
+    const body = prepareJobAdvertBody(bestListingText, { maxChars: maxBodyChars });
     const parts = [
       safeJob.title || safeJob.jobTitle ? `Job title: ${cleanText(safeJob.title || safeJob.jobTitle)}` : "",
       safeJob.company || safeJob.companyName ? `Company: ${cleanText(safeJob.company || safeJob.companyName)}` : "",
@@ -156,9 +178,136 @@
       safeJob.salaryRange || safeJob.salary ? `Salary: ${cleanText(safeJob.salaryRange || safeJob.salary)}` : "",
       safeJob.jobType || safeJob.contractType ? `Job type: ${cleanText(safeJob.jobType || safeJob.contractType)}` : "",
       safeJob.deadline ? `Deadline: ${cleanText(safeJob.deadline)}` : "",
-      bestListingText ? `Job description:\n${bestListingText}` : ""
+      body.text ? `Job description:\n${body.text}` : ""
     ].filter(Boolean);
-    return cleanText(parts.join("\n"));
+    const finalText = truncateJobAdvertText(cleanText(parts.join("\n")), maxChars);
+    const source = safeJob.extractorId?.includes("selection")
+      ? "selection"
+      : safeJob.extractorId?.includes("fallback")
+        ? "heuristic"
+        : "structured";
+    return {
+      text: finalText.text,
+      source,
+      wasTruncated: Boolean(body.wasTruncated || finalText.wasTruncated),
+      confidence: body.confidence,
+      originalLength: Math.max(body.originalLength, finalText.originalLength),
+      finalLength: finalText.text.length
+    };
+  }
+
+  function prepareJobAdvertBody(text = "", options = {}) {
+    const maxChars = clampNumber(options.maxChars, 1_000, MAX_SCAN_JOB_BODY_CHARS, MAX_SCAN_JOB_BODY_CHARS);
+    const normalized = dedupeJobAdvertText(stripJobPageNoise(text));
+    const truncated = truncateJobAdvertText(normalized, maxChars);
+    return {
+      ...truncated,
+      confidence: confidenceForPreparedJobText(normalized, truncated.wasTruncated)
+    };
+  }
+
+  function stripJobPageNoise(text = "") {
+    const cleaned = cleanText(text)
+      .replace(/\b(?:This website uses cookies|Accept all cookies|Reject all cookies|Manage preferences)\b.*?(?=\n|$)/gi, "")
+      .replace(/\b(?:Sign in|Join now) to view.*?(?=\n|$)/gi, "")
+      .replace(/\bSimilar jobs\b[\s\S]{0,1200}$/i, "")
+      .replace(/\bRecommended jobs\b[\s\S]{0,1200}$/i, "");
+    return cleanText(cleaned);
+  }
+
+  function dedupeJobAdvertText(text = "") {
+    const lines = String(text || "")
+      .replace(/\r/g, "\n")
+      .split(/\n+/)
+      .map((line) => cleanText(line))
+      .filter(Boolean);
+    const seen = new Set();
+    const kept = [];
+    for (const line of lines) {
+      if (JOB_TEXT_NOISE_PATTERN.test(line)) continue;
+      const key = line.toLowerCase().replace(/[^a-z0-9£$€%]+/g, " ").trim();
+      if (!key || (key.length < 4 && !/\d/.test(key))) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      kept.push(line);
+    }
+    return cleanText(kept.join("\n"));
+  }
+
+  function truncateJobAdvertText(text = "", maxChars = MAX_SCAN_JOB_BODY_CHARS) {
+    const clean = cleanText(text);
+    const safeMax = Math.max(1_000, Number(maxChars || MAX_SCAN_JOB_BODY_CHARS));
+    if (clean.length <= safeMax) {
+      return { text: clean, wasTruncated: false, originalLength: clean.length };
+    }
+    const prefixBudget = Math.max(1_200, Math.floor(safeMax * 0.48));
+    const prefix = trimAtTextBoundary(clean.slice(0, prefixBudget));
+    const selected = [];
+    const seen = new Set(prefix.toLowerCase().split(/\n+/).map((line) => line.trim()).filter(Boolean));
+    const blocks = clean
+      .split(/\n{2,}|\n(?=(?:responsibilities|requirements|qualifications|benefits|about|salary|location|how to apply|application|selection|start date|deadline)\b)/i)
+      .map((block) => cleanText(block))
+      .filter((block) => block.length >= 40 && JOB_TEXT_IMPORTANT_PATTERN.test(block))
+      .sort((a, b) => blockPriority(b) - blockPriority(a));
+    let remaining = safeMax - prefix.length - 32;
+    for (const block of blocks) {
+      if (remaining <= 160) break;
+      const key = block.toLowerCase().slice(0, 180);
+      if (seen.has(key) || prefix.includes(block.slice(0, Math.min(120, block.length)))) continue;
+      const next = block.length > remaining ? trimAtTextBoundary(block.slice(0, remaining)) : block;
+      if (next.length < 40) continue;
+      selected.push(next);
+      seen.add(key);
+      remaining -= next.length + 2;
+    }
+    const combined = cleanText([
+      prefix,
+      selected.length ? "Relevant later sections:" : "",
+      ...selected
+    ].filter(Boolean).join("\n\n"));
+    return {
+      text: trimAtTextBoundary(combined.slice(0, safeMax)),
+      wasTruncated: true,
+      originalLength: clean.length
+    };
+  }
+
+  function blockPriority(block = "") {
+    const lower = String(block || "").toLowerCase();
+    let score = 0;
+    if (/responsibilit|what you(?:'|’)ll do|you will/.test(lower)) score += 8;
+    if (/requirement|qualification|skills?|experience/.test(lower)) score += 7;
+    if (/salary|benefit|location|hybrid|remote|on-site|onsite|right to work|visa/.test(lower)) score += 5;
+    if (/deadline|application|selection|how to apply|start date|intake/.test(lower)) score += 4;
+    if (/about (?:the )?(?:role|job|company)|graduate|intern|placement|training/.test(lower)) score += 3;
+    return score;
+  }
+
+  function trimAtTextBoundary(text = "") {
+    const value = cleanText(text);
+    if (value.length < 120) return value;
+    const boundary = Math.max(
+      value.lastIndexOf("\n"),
+      value.lastIndexOf(". "),
+      value.lastIndexOf("; "),
+      value.lastIndexOf(", "),
+      value.lastIndexOf(" ")
+    );
+    if (boundary < Math.floor(value.length * 0.72)) return value;
+    return cleanText(value.slice(0, boundary + 1));
+  }
+
+  function confidenceForPreparedJobText(text = "", wasTruncated = false) {
+    const length = String(text || "").length;
+    if (length > 900 && JOB_TEXT_IMPORTANT_PATTERN.test(text) && !wasTruncated) return "high";
+    if (length > 500 && JOB_TEXT_IMPORTANT_PATTERN.test(text)) return "medium";
+    return "low";
+  }
+
+  function clampNumber(value, min, max, fallback) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(number)));
   }
 
   function unique(values) {
@@ -1615,6 +1764,10 @@
     cleanText,
     getVisibleText,
     jobTextFromJob,
+    prepareJobTextForScan,
+    prepareJobAdvertBody,
+    dedupeJobAdvertText,
+    truncateJobAdvertText,
     unique,
     inferRemoteSignal,
     inferContractType,

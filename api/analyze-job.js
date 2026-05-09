@@ -3089,7 +3089,7 @@ function sendJson(res, statusCode, payload) {
 
 function safeErrorMessage(error, status) {
   if (SAFE_SERVER_ERROR_CODES.has(error.code)) return error.message;
-  if (status === 413) return "This job page is too long to analyse. Try Quick scan or paste a shorter job description manually.";
+  if (status === 413) return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
   if (status >= 500) return "Analysis service error.";
   return error.message;
 }

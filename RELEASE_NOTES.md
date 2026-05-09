@@ -1,5 +1,15 @@
 # RoleSift Release Notes
 
+## 0.1.6
+
+- Long job pages are cleaned, deduplicated, and safely trimmed to the most relevant job advert content before scanning.
+- The overlay now shows a subtle notice when a long page is trimmed, and only blocks scanning if RoleSift cannot isolate usable advert text.
+
+## 0.1.5
+
+- Quick Scan results now show locked deeper-scan tabs so users can see which Profile Match and Application Strategy insights are available before upgrading scan depth.
+- Locked result tabs include accessible lock states, explanatory copy, and deeper-scan CTAs without exposing gated analysis content.
+
 ## 0.1.4
 
 - Extension refreshes detected job metadata when the active tab, URL, or job-board DOM changes.

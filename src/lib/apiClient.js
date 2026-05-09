@@ -293,7 +293,7 @@
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";
-    if (category === "payload_too_large") return "This job page is too long to analyse. Try Quick Check or paste the job description manually.";
+    if (category === "payload_too_large") return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
     if (category === "rate_limit") return "AI analysis is temporarily busy. Try again shortly.";
     if (category === "authentication/config") return "RoleSift analysis is temporarily unavailable. Please try again later.";
     if (category === "model_unavailable") return "RoleSift analysis is temporarily unavailable. Please try again later.";

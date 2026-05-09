@@ -1,5 +1,5 @@
 (function () {
-  const CONTENT_SCRIPT_VERSION = "0.1.4";
+  const CONTENT_SCRIPT_VERSION = "0.1.6";
   const HOST_ID = "rolesift-extension-root";
   const LEGACY_HOST_ID = "rolesift-host";
 
@@ -375,14 +375,14 @@
 
   async function prepareCurrentJobForScan(extensionTiming) {
     const attempts = [0, 350, 900];
-    let bestJob = state.currentJob;
+    let bestJob = prepareJobObjectForScan(state.currentJob);
     let bestLength = jobTextLength(bestJob);
 
     for (const delay of attempts) {
       if (isContentScriptInactive()) return { ok: false, job: null, length: 0 };
       if (delay > 0) await trackedDelay(delay);
       const detected = withContentTiming(extensionTiming, "detectJobMs", () => detectJob({ preserveResultJob: false }));
-      const candidate = enrichJobWithPageFallback(detected || state.currentJob);
+      const candidate = prepareJobObjectForScan(enrichJobWithPageFallback(detected || state.currentJob));
       const candidateLength = jobTextLength(candidate);
       if (candidateLength > bestLength) {
         bestJob = candidate;
@@ -395,7 +395,7 @@
     }
 
     if (window.RoleSiftSelection?.hasSelection()) {
-      const selectedJob = window.RoleSiftSelection.extractFromSelection();
+      const selectedJob = prepareJobObjectForScan(window.RoleSiftSelection.extractFromSelection());
       const selectedLength = jobTextLength(selectedJob);
       if (selectedLength > bestLength) {
         bestJob = selectedJob;
@@ -409,6 +409,23 @@
 
     if (bestJob) state.currentJob = bestJob;
     return { ok: false, job: bestJob, length: bestLength };
+  }
+
+  function prepareJobObjectForScan(job) {
+    if (!job) return null;
+    const prepared = Shared.prepareJobTextForScan
+      ? Shared.prepareJobTextForScan(job)
+      : { text: Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || ""), wasTruncated: false };
+    return {
+      ...job,
+      scanText: prepared.text,
+      scanTextMeta: prepared,
+      scanTextWasTruncated: Boolean(prepared.wasTruncated),
+      extractionWarnings: [
+        ...(Array.isArray(job.extractionWarnings) ? job.extractionWarnings : []),
+        prepared.wasTruncated ? "This scan used the most relevant parts of a long job page." : ""
+      ].filter(Boolean)
+    };
   }
 
   function enrichJobWithPageFallback(job) {
@@ -427,7 +444,9 @@
       company: current.company || current.companyName || readPageCompanyFallback(),
       location: current.location || "",
       description: bestDescription,
-      rawText: Shared.cleanText([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")),
+      rawText: Shared.prepareJobAdvertBody
+        ? Shared.prepareJobAdvertBody([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")).text
+        : Shared.cleanText([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")),
       sourceUrl: current.sourceUrl || window.location.href,
       applicationUrl: current.applicationUrl || window.location.href,
       extractorId: current.extractorId || "page-fallback"
@@ -461,9 +480,10 @@
     });
     const bodyText = readBodyTextWithoutRoleSift();
     if (bodyText) candidates.push(bodyText);
-    return candidates
+    const best = candidates
       .filter((text) => /apply|responsibilities|requirements|about the job|job description|graduate|intern|role/i.test(text))
       .sort((a, b) => b.length - a.length)[0] || "";
+    return Shared.prepareJobAdvertBody ? Shared.prepareJobAdvertBody(best).text : best;
   }
 
   function readBodyTextWithoutRoleSift() {
@@ -1381,13 +1401,17 @@
   }
 
   function renderResultNotice() {
+    const notices = [];
     if (state.resultCached) {
-      return `<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`;
+      notices.push(`<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`);
+    }
+    if (state.currentJob?.scanTextWasTruncated || state.currentJob?.scanTextMeta?.wasTruncated) {
+      notices.push(`<div class="rc-cache-note rc-cache-soft">This scan used the most relevant parts of a long job page.</div>`);
     }
     if (state.profile.backendUrl && state.cacheStored === false) {
-      return `<div class="rc-cache-note rc-cache-warning">Scan completed, but result caching is unavailable until the Supabase migration is applied.</div>`;
+      notices.push(`<div class="rc-cache-note rc-cache-warning">Scan completed, but result caching is unavailable until the Supabase migration is applied.</div>`);
     }
-    return "";
+    return notices.join("");
   }
 
   function renderVerdict() {
@@ -3527,6 +3551,7 @@
       .rc-quick-verdict h2 { font-size: 26px; }
       .rc-quick-section { margin-bottom: 2px; }
       .rc-cache-note { margin: -2px 0 12px; padding: 10px 11px; border: 1px solid #c7e7d2; border-radius: 14px; background: #f0fdf5; color: #197647; font-size: 12px; font-weight: 800; animation: rc-fade-up .22s ease both; }
+      .rc-cache-soft { border-color: #d8e2ef; background: #f8fafc; color: #64748b; }
       .rc-cache-warning { border-color: #fde68a; background: #fffaf0; color: #92400e; }
       .rc-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; border-bottom: 0; margin: 0 0 14px; padding: 4px; border-radius: 22px; background: #eef3f8; box-shadow: inset 0 1px 0 rgba(255,255,255,.72); }
       .rc-tabs button { display: inline-flex; min-width: 0; align-items: center; justify-content: center; gap: 5px; border: 0; border-radius: 999px; background: transparent; padding: 9px 8px; font-size: 12px; font-weight: 800; color: #69778c; cursor: pointer; transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, transform .16s ease; }
