@@ -1,8 +1,13 @@
+const crypto = require("node:crypto");
+
 const MAX_PROFILE_ARRAY_ITEMS = 20;
 const MAX_PROFILE_TEXT_CHARS = 800;
 const MAX_START_DATE_NOTES_CHARS = 500;
 const MAX_PROFILE_JSON_CHARS = 24_000;
 const MAX_EXTRACTION_INPUT_CHARS = 45_000;
+const COMPACT_PROFILE_SUMMARY_VERSION = "rolesift-compact-profile-summary-v1";
+const MAX_SUMMARY_ARRAY_ITEMS = 8;
+const MAX_SUMMARY_TEXT_CHARS = 420;
 const START_AVAILABILITY_TYPES = new Set([
   "available_immediately",
   "specific_date",
@@ -101,6 +106,11 @@ function sanitizeJobFitProfile(input = {}) {
     created_at: cleanProfileText(raw.created_at),
     updated_at: cleanProfileText(raw.updated_at)
   };
+  profile.profile_summary = sanitizeCompactProfileSummary(raw.profile_summary || raw.profileSummary || raw.compact_profile_summary || null);
+  profile.profile_summary_version = cleanProfileText(raw.profile_summary_version || raw.profileSummaryVersion);
+  profile.profile_summary_source_hash = cleanProfileText(raw.profile_summary_source_hash || raw.profileSummarySourceHash);
+  profile.profile_summary_updated_at = cleanProfileText(raw.profile_summary_updated_at || raw.profileSummaryUpdatedAt);
+  profile.profile_summary_source_updated_at = cleanProfileText(raw.profile_summary_source_updated_at || raw.profileSummarySourceUpdatedAt);
   profile.profile_completeness = profileCompleteness(profile);
   assertProfileSize(profile);
   return profile;
@@ -201,22 +211,107 @@ function assertNoRawCvFields(input = {}) {
   }
 }
 
-function profileSummaryForPrompt(profile = {}) {
+function buildCompactProfileSummary(profile = {}) {
   const safe = sanitizeJobFitProfile(profile);
-  const jobPreferences = { ...safe.job_preferences };
-  if (!jobPreferences.start_date_notes) delete jobPreferences.start_date_notes;
+  const facts = safe.cv_facts || {};
+  const preferences = safe.job_preferences || {};
+  const workStyle = preferences.preferred_work_style || {};
+  const rolePreferences = preferences.role_preferences || {};
+  return sanitizeCompactProfileSummary({
+    version: COMPACT_PROFILE_SUMMARY_VERSION,
+    educationBackground: compactText([
+      facts.education_level,
+      facts.degree_subject,
+      facts.graduation_year ? `graduation ${facts.graduation_year}` : "",
+      ...summaryArray(facts.education_summary, 3)
+    ].filter(Boolean).join("; ")),
+    seniorityLevel: compactText(facts.seniority_level || safe.seniority_level || "unknown"),
+    targetRoles: summaryArray(preferences.target_roles || safe.target_roles),
+    targetIndustries: summaryArray(preferences.target_industries || safe.target_industries),
+    targetLocations: summaryArray(preferences.target_locations || safe.target_locations),
+    workPreferences: {
+      remote: Boolean(workStyle.remote || safe.role_preferences?.remote),
+      hybrid: Boolean(workStyle.hybrid || safe.role_preferences?.hybrid),
+      onsite: Boolean(workStyle.onsite || safe.role_preferences?.onsite),
+      roleTypes: summaryArray(roleTypeLabels(rolePreferences)),
+      rightToWork: compactText(preferences.work_authorisation_summary || safe.work_authorisation_summary),
+      startDate: compactText(startDatePreferenceSummary(preferences)),
+      salaryExpectation: compactText(preferences.salary_expectation)
+    },
+    startDatePreferences: startDatePreferencesForPrompt(preferences),
+    keyExperience: summaryArray([
+      ...(facts.experience_summary || []),
+      ...(facts.commercial_experience || []),
+      ...(facts.project_experience || [])
+    ], 7),
+    projectsCoursework: summaryArray(facts.project_experience, 5),
+    skillsTools: summaryArray([...(facts.skills || []), ...(facts.tools_platforms || [])], 14),
+    leadershipCommunity: summaryArray([...(facts.leadership_examples || []), ...(facts.certifications || [])], 6),
+    strongestEvidence: summaryArray([
+      ...(facts.experience_summary || []),
+      ...(facts.project_experience || []),
+      ...(facts.leadership_examples || []),
+      ...(facts.commercial_experience || []),
+      ...(facts.certifications || [])
+    ], 8),
+    knownGaps: summaryArray(facts.missing_cv_context || facts.missing_context, 6),
+    userConstraints: summaryArray([
+      preferences.additional_preferences,
+      preferences.availability,
+      preferences.work_authorisation_summary,
+      preferences.start_date_notes
+    ].filter(Boolean), 5),
+    profileCompleteness: compactText(safe.profile_completeness),
+    preferencesCompleteness: compactText(safe.preferences_completeness),
+    profileStatus: compactText(safe.profile_status),
+    source: "structured_job_fit_profile"
+  });
+}
+
+function profileSummaryForPrompt(profile = {}, options = {}) {
+  const safe = sanitizeJobFitProfile(profile);
+  const summary = storedSummaryIsFresh(safe)
+    ? sanitizeCompactProfileSummary(safe.profile_summary)
+    : buildCompactProfileSummary(safe);
+  const scanType = cleanProfileText(options.scanType || "").toLowerCase();
+  if (scanType === "full" || scanType === "full_cv" || scanType === "deep") {
+    return {
+      ...summary,
+      evidenceDetails: {
+        educationSummary: summaryArray(safe.education_summary, scanType === "deep" ? 6 : 4),
+        experienceEvidence: summaryArray(safe.experience_summary, scanType === "deep" ? 8 : 5),
+        projectEvidence: summaryArray(safe.project_experience, scanType === "deep" ? 7 : 4),
+        commercialEvidence: summaryArray(safe.commercial_experience, scanType === "deep" ? 7 : 4),
+        leadershipEvidence: summaryArray(safe.leadership_examples, scanType === "deep" ? 6 : 3),
+        certifications: summaryArray(safe.certifications, scanType === "deep" ? 6 : 3),
+        extractionCaveats: summaryArray(safe.extraction_warnings, 4)
+      }
+    };
+  }
+  return summary;
+}
+
+function attachCompactProfileSummary(profile = {}, options = {}) {
+  const safe = sanitizeJobFitProfile(profile);
+  const generatedAt = cleanProfileText(options.generatedAt) || new Date().toISOString();
+  const sourceUpdatedAt = cleanProfileText(options.sourceUpdatedAt || safe.updated_at) || generatedAt;
   return {
-    cv_facts: safe.cv_facts,
-    job_preferences: jobPreferences,
-    startDatePreferences: startDatePreferencesForPrompt(jobPreferences),
+    ...safe,
+    profile_summary: buildCompactProfileSummary(safe),
+    profile_summary_version: COMPACT_PROFILE_SUMMARY_VERSION,
+    profile_summary_source_hash: profileSummarySourceHash(safe),
+    profile_summary_updated_at: generatedAt,
+    profile_summary_source_updated_at: sourceUpdatedAt
+  };
+}
+
+function profileSummarySourceHash(profile = {}) {
+  const safe = sanitizeJobFitProfile(profile);
+  const source = {
     education_level: safe.education_level,
     degree_subject: safe.degree_subject,
     graduation_year: safe.graduation_year,
     education_summary: safe.education_summary,
-    target_roles: safe.target_roles,
-    target_industries: safe.target_industries,
-    target_locations: safe.target_locations,
-    work_authorisation_summary: safe.work_authorisation_summary,
     experience_summary: safe.experience_summary,
     skills: safe.skills,
     tools_platforms: safe.tools_platforms,
@@ -224,17 +319,122 @@ function profileSummaryForPrompt(profile = {}) {
     commercial_experience: safe.commercial_experience,
     project_experience: safe.project_experience,
     certifications: safe.certifications,
-    role_preferences: safe.role_preferences,
     seniority_level: safe.seniority_level,
     profile_completeness: safe.profile_completeness,
     missing_cv_context: safe.missing_cv_context,
     missing_context: safe.missing_context,
-    extraction_warnings: safe.extraction_warnings,
-    unsupported_fields_removed: safe.unsupported_fields_removed,
-    field_confidence: safe.field_confidence,
+    target_roles: safe.target_roles,
+    target_industries: safe.target_industries,
+    target_locations: safe.target_locations,
+    work_authorisation_summary: safe.work_authorisation_summary,
+    role_preferences: safe.role_preferences,
+    job_preferences: safe.job_preferences,
     preferences_completeness: safe.preferences_completeness,
     profile_status: safe.profile_status
   };
+  return crypto.createHash("sha256").update(JSON.stringify(source)).digest("hex");
+}
+
+function storedSummaryIsFresh(profile = {}) {
+  const summary = sanitizeCompactProfileSummary(profile.profile_summary);
+  return Boolean(
+    summary &&
+    profile.profile_summary_version === COMPACT_PROFILE_SUMMARY_VERSION &&
+    profile.profile_summary_source_hash &&
+    profile.profile_summary_source_hash === profileSummarySourceHash(profile)
+  );
+}
+
+function sanitizeCompactProfileSummary(value = null) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const workPreferences = value.workPreferences && typeof value.workPreferences === "object" && !Array.isArray(value.workPreferences)
+    ? value.workPreferences
+    : {};
+  const evidenceDetails = value.evidenceDetails && typeof value.evidenceDetails === "object" && !Array.isArray(value.evidenceDetails)
+    ? value.evidenceDetails
+    : null;
+  const summary = {
+    version: compactText(value.version || COMPACT_PROFILE_SUMMARY_VERSION),
+    educationBackground: compactText(value.educationBackground),
+    seniorityLevel: compactText(value.seniorityLevel),
+    targetRoles: summaryArray(value.targetRoles),
+    targetIndustries: summaryArray(value.targetIndustries),
+    targetLocations: summaryArray(value.targetLocations),
+    workPreferences: {
+      remote: Boolean(workPreferences.remote),
+      hybrid: Boolean(workPreferences.hybrid),
+      onsite: Boolean(workPreferences.onsite),
+      roleTypes: summaryArray(workPreferences.roleTypes),
+      rightToWork: compactText(workPreferences.rightToWork),
+      startDate: compactText(workPreferences.startDate),
+      salaryExpectation: compactText(workPreferences.salaryExpectation)
+    },
+    startDatePreferences: sanitizePromptStartDatePreferences(value.startDatePreferences),
+    keyExperience: summaryArray(value.keyExperience),
+    projectsCoursework: summaryArray(value.projectsCoursework),
+    skillsTools: summaryArray(value.skillsTools, 14),
+    leadershipCommunity: summaryArray(value.leadershipCommunity),
+    strongestEvidence: summaryArray(value.strongestEvidence),
+    knownGaps: summaryArray(value.knownGaps),
+    userConstraints: summaryArray(value.userConstraints),
+    profileCompleteness: compactText(value.profileCompleteness),
+    preferencesCompleteness: compactText(value.preferencesCompleteness),
+    profileStatus: compactText(value.profileStatus),
+    source: compactText(value.source || "structured_job_fit_profile")
+  };
+  if (evidenceDetails) {
+    summary.evidenceDetails = {
+      educationSummary: summaryArray(evidenceDetails.educationSummary, 6),
+      experienceEvidence: summaryArray(evidenceDetails.experienceEvidence, 8),
+      projectEvidence: summaryArray(evidenceDetails.projectEvidence, 7),
+      commercialEvidence: summaryArray(evidenceDetails.commercialEvidence, 7),
+      leadershipEvidence: summaryArray(evidenceDetails.leadershipEvidence, 6),
+      certifications: summaryArray(evidenceDetails.certifications, 6),
+      extractionCaveats: summaryArray(evidenceDetails.extractionCaveats, 4)
+    };
+  }
+  const hasContent = [
+    summary.educationBackground,
+    summary.seniorityLevel && summary.seniorityLevel !== "unknown",
+    summary.targetRoles.length,
+    summary.keyExperience.length,
+    summary.skillsTools.length,
+    summary.strongestEvidence.length
+  ].some(Boolean);
+  return hasContent ? summary : null;
+}
+
+function roleTypeLabels(rolePreferences = {}) {
+  const labels = [];
+  if (rolePreferences.graduate_scheme) labels.push("Graduate schemes");
+  if (rolePreferences.entry_level) labels.push("Entry-level roles");
+  if (rolePreferences.internship) labels.push("Internships");
+  if (rolePreferences.placement) labels.push("Placements");
+  return labels;
+}
+
+function sanitizePromptStartDatePreferences(value = {}) {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const result = {
+    availabilityType: compactText(raw.availabilityType || raw.start_availability_type || "not_provided") || "not_provided",
+    earliestAvailableStartDate: compactText(raw.earliestAvailableStartDate || raw.earliest_start_date || "not_provided") || "not_provided",
+    preferredStartWindow: compactText(raw.preferredStartWindow || raw.preferred_start_window || "not_provided") || "not_provided",
+    graduationOrCourseEndDate: compactText(raw.graduationOrCourseEndDate || raw.graduation_or_course_end_date || "not_provided") || "not_provided"
+  };
+  const notes = compactText(raw.notes || raw.start_date_notes || "");
+  if (notes) result.notes = notes.slice(0, MAX_START_DATE_NOTES_CHARS);
+  return result;
+}
+
+function summaryArray(value = [], limit = MAX_SUMMARY_ARRAY_ITEMS) {
+  return cleanProfileArray(value)
+    .map(compactText)
+    .filter(Boolean)
+    .slice(0, limit);
+}
+
+function compactText(value = "") {
+  return cleanProfileText(value).slice(0, MAX_SUMMARY_TEXT_CHARS);
 }
 
 function startDatePreferencesForPrompt(preferences = {}) {
@@ -883,16 +1083,21 @@ function oneOf(value, allowed, fallback) {
 }
 
 module.exports = {
+  COMPACT_PROFILE_SUMMARY_VERSION,
   MAX_EXTRACTION_INPUT_CHARS,
   assessJobFitProfileQuality,
+  attachCompactProfileSummary,
   assertNoRawCvFields,
+  buildCompactProfileSummary,
   cleanProfileArray,
   extractJobFitProfile,
   fieldAppearsSupported,
   normaliseForEvidenceCheck,
   profileCompleteness,
   profileSummaryForPrompt,
+  profileSummarySourceHash,
   sanitiseUnsupportedProfileFields,
+  sanitizeCompactProfileSummary,
   sanitizeJobFitProfile,
   validateProfileAgainstEvidence
 };

@@ -1,7 +1,7 @@
 const crypto = require("node:crypto");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
-const { getProfileCompletionStatus } = require("./supabase-db");
+const { getJobFitProfile, getProfileCompletionStatus } = require("./supabase-db");
 const { recordOperationalError } = require("./monitoring");
 const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
 
@@ -135,16 +135,19 @@ async function handleAnalyzeJob(req, res) {
 
     const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
     const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
-    const input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
+    let input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
     setTimingMeta(timing, "requestId", input.requestId || timing.meta.requestId);
     setTimingMeta(timing, "scanType", input.scanType);
     setTimingMeta(timing, "jobChars", input.jobDescription.length);
     setTimingMeta(timing, "cvChars", input.cvText.length);
-    setTimingMeta(timing, "profilePresent", Boolean(input.jobFitProfile || input.cvText));
     const profileCompletion = await timedStage(timing, "profileMs", () => getProfileCompletionStatus(req));
     if (!profileCompletion.profileComplete) {
       throw createProfileSetupRequiredError(profileCompletion);
     }
+    input = await timedStage(timing, "profileSummaryMs", () => attachTrustedProfileContext(req, input));
+    setTimingMeta(timing, "cvChars", input.cvText.length);
+    setTimingMeta(timing, "profilePresent", Boolean(input.jobFitProfile || input.cvText));
+    setTimingMeta(timing, "profileContext", input.profileContextSource || "none");
     const cacheKey = buildScanCacheKey(user.id, input);
     const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
@@ -879,7 +882,7 @@ function promptSizedInput(input) {
     ...input,
     scanType,
     jobDescription: trimForPrompt(input.jobDescription, MAX_PROMPT_JOB_DESCRIPTION_CHARS[scanType] || MAX_PROMPT_JOB_DESCRIPTION_CHARS.full),
-    jobFitProfile: scanType === "quick" || !input.jobFitProfile ? null : profileSummaryForPrompt(input.jobFitProfile),
+    jobFitProfile: input.jobFitProfile ? profileSummaryForPrompt(input.jobFitProfile, { scanType }) : null,
     cvText: scanType === "quick"
       ? ""
       : input.jobFitProfile
@@ -919,7 +922,7 @@ function scanTierInstructions(scanType = "full") {
       "Keep the shared Summary fields concise and consistent with lower tiers: summary, topReasons, summaryCautions, recommendedNextStep, and howToImproveFit. Put Pro-only value in the Pro fields and extra tabs.",
       "Translate the job description into what the recruiter likely cares about, but avoid fake certainty. Use 'appears', 'likely', and 'based on the provided role/profile'.",
       "Application strategy must include a positioning angle, 3 concise CV bullet ideas, and 1 short LinkedIn/message angle where relevant. Do not generate a cover letter or rewrite a full CV.",
-      "Use jobFitProfile.cv_facts as structured CV evidence and jobFitProfile.job_preferences as user-stated preferences when present. Do not require or repeat raw CV text.",
+      "Use jobFitProfile as a compact candidate summary generated from the saved structured profile. Do not require, request, or repeat raw CV text.",
       "Risk areas to explicitly consider where evidence exists: vague role scope, unrealistic requirements, salary ambiguity, unpaid task/interview risk, seniority mismatch, scam/contact risk, contract ambiguity, visa/location ambiguity.",
       "Include likely screening risks that could cause the candidate to be deprioritised, but frame them as risks rather than certain rejection.",
       "Include CV emphasis points that tell the user what existing evidence to bring forward for this role. Do not generate a cover letter.",
@@ -934,7 +937,7 @@ function scanTierInstructions(scanType = "full") {
     "Keep the shared Summary fields concise and consistent with Starter: summary, topReasons, summaryCautions, recommendedNextStep, and howToImproveFit. Put Plus-only value in the Plus fields and extra tabs.",
     "Add recruiter red flags, biggest rejection risk, effort recommendation with time investment, application ROI score out of 10, role style/culture tags inferred from the listing, and 3 concise things to emphasise if applying.",
     "Also include CV-to-role match analysis, missing requirements versus CV evidence, transferable strengths, gaps to address, likely screening risks, CV emphasis points, tailored application angle, decision reasoning, and confidence.",
-    "If jobFitProfile is present, use cv_facts as the source of education/experience/skills truth and job_preferences as the source of target roles, locations, work style, and right-to-work preferences. Do not ask for raw CV text.",
+    "If jobFitProfile is present, treat it as the compact source of education, experience, skills, target roles, locations, work style, right-to-work preferences, constraints, and known gaps. Do not ask for raw CV text.",
     "If job preferences are missing, continue using CV facts but say that adding preferences would make the scan more accurate.",
     "Include 2-4 likely screening risks and 3-5 CV emphasis points. Each must be specific to this profile and job.",
     "Add a subtle Pro upgrade prompt only when appropriate, focused on full positioning strategy and final decision reassurance.",
@@ -1134,13 +1137,6 @@ function validateAnalysisPayload(payload) {
     throw error;
   }
 
-  if (scanType !== "quick" && !jobFitProfile && !cvText) {
-    const error = new Error("Complete your profile before using Full + CV or Deep scans.");
-    error.statusCode = 400;
-    error.code = "PROFILE_REQUIRED";
-    throw error;
-  }
-
   return {
     requestId,
     scanType,
@@ -1150,6 +1146,32 @@ function validateAnalysisPayload(payload) {
     jobFitProfile,
     jobMetadata: sanitizeRecord(body.jobMetadata || {}),
     preferences: sanitizeRecord(body.preferences || {})
+  };
+}
+
+async function attachTrustedProfileContext(req, input = {}) {
+  const savedProfile = await getJobFitProfile(req);
+  const profileJson = savedProfile?.profile_json ? sanitizeJobFitProfile(savedProfile.profile_json) : null;
+  if (!profileJson) {
+    return {
+      ...input,
+      cvText: "",
+      jobFitProfile: null,
+      profileContextSource: "missing"
+    };
+  }
+  return {
+    ...input,
+    cvText: "",
+    jobFitProfile: {
+      ...profileJson,
+      profile_summary: savedProfile.profile_summary || profileJson.profile_summary || null,
+      profile_summary_version: savedProfile.profile_summary_version || profileJson.profile_summary_version || "",
+      profile_summary_source_hash: savedProfile.profile_summary_source_hash || profileJson.profile_summary_source_hash || "",
+      profile_summary_updated_at: savedProfile.profile_summary_updated_at || profileJson.profile_summary_updated_at || "",
+      profile_summary_source_updated_at: savedProfile.profile_summary_source_updated_at || savedProfile.updated_at || profileJson.profile_summary_source_updated_at || ""
+    },
+    profileContextSource: savedProfile.profile_summary ? "server_compact_summary" : "server_structured_profile"
   };
 }
 
@@ -1170,10 +1192,10 @@ function buildScanCacheKey(userId, input) {
   const jobTitle = normalizeFingerprintText(input.jobMetadata?.title || "");
   const company = normalizeFingerprintText(input.jobMetadata?.company || "");
   const jobTextHash = sha256(normalizeFingerprintText(input.jobDescription || ""));
-  const cvFingerprint = input.scanType === "quick"
-    ? "none"
-    : input.jobFitProfile
-      ? sha256(normalizeFingerprintText(JSON.stringify(input.jobFitProfile)))
+  const cvFingerprint = input.jobFitProfile
+    ? sha256(normalizeFingerprintText(JSON.stringify(profileSummaryForPrompt(input.jobFitProfile, { scanType: input.scanType }))))
+    : input.scanType === "quick"
+      ? "none"
       : input.cvText
         ? sha256(normalizeFingerprintText(input.cvText))
         : "no_profile";
@@ -1277,7 +1299,7 @@ async function findHighestCompletedScanForJob(accessToken, userId, cacheKey, tar
         tierCost: getScanCreditCost(normalizeScanType(row.scan_type))
       }))
       .filter((row) => row.tierCost > 0 && row.tierCost < targetCost)
-      .filter((row) => row.scanType === "quick" || row.cv_fingerprint === cacheKey.cvFingerprint)
+      .filter((row) => row.cv_fingerprint === cacheKey.cvFingerprint || (row.scanType === "quick" && row.cv_fingerprint === "none"))
       .sort((a, b) => b.tierCost - a.tierCost || new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
 
     return eligible[0] || null;
@@ -2581,6 +2603,19 @@ function canonicalFitFactor(label) {
 
 function profileSignalsFromContext(context = {}) {
   const profile = context.jobFitProfile && typeof context.jobFitProfile === "object" ? context.jobFitProfile : {};
+  if (profile.version === "rolesift-compact-profile-summary-v1") {
+    const workPreferences = profile.workPreferences && typeof profile.workPreferences === "object" ? profile.workPreferences : {};
+    return {
+      education: cleanText(profile.educationBackground),
+      skills: unique(arrayOfText(profile.skillsTools, 12)),
+      experience: arrayOfText(profile.keyExperience, 5).map((item) => sentenceLimit(item, 90)),
+      projects: arrayOfText(profile.projectsCoursework, 4).map((item) => sentenceLimit(item, 90)),
+      seniority: seniorityLabel(profile.seniorityLevel),
+      locations: arrayOfText(profile.targetLocations, 3),
+      workAuthorisation: cleanText(workPreferences.rightToWork),
+      startDate: cleanText(workPreferences.startDate)
+    };
+  }
   const facts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
   const preferences = profile.job_preferences && typeof profile.job_preferences === "object" ? profile.job_preferences : profile;
   const education = cleanText([facts.degree_subject, facts.education_level].filter(Boolean).join(" / "));
@@ -3301,7 +3336,7 @@ function sendJson(res, statusCode, payload) {
 
 function safeErrorMessage(error, status) {
   if (SAFE_SERVER_ERROR_CODES.has(error.code)) return error.message;
-  if (status === 413) return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
+  if (status === 413) return "This job posting could not be processed safely. Try Quick Check or paste the main job description.";
   if (status >= 500) return "Analysis service error.";
   return error.message;
 }
@@ -3339,7 +3374,7 @@ function openAIStatusMessage(code, status) {
 }
 
 function timeoutUserMessage() {
-  return "The scan took too long. Please try again with a shorter job description or CV.";
+  return "This job posting took too long to process. Try Quick Check or paste the main job description.";
 }
 
 function analysisErrorCategory(code = "", status = 500, providerErrorType = "") {

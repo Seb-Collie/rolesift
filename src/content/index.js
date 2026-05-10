@@ -1,7 +1,15 @@
 (function () {
-  const CONTENT_SCRIPT_VERSION = "0.1.10";
+  const CONTENT_SCRIPT_VERSION = "0.1.13";
   const HOST_ID = "rolesift-extension-root";
   const LEGACY_HOST_ID = "rolesift-host";
+  const EXTENSION_SCAN_TIMEOUT_MS = 75_000;
+  const LONG_JOB_SCAN_NOTICE_DELAY_MS = 2_500;
+  const LONG_JOB_SCAN_NOTICE_TEXT = "This is a long job posting, so the scan may take a little longer.";
+  const TRUNCATED_JOB_NOTICE_TEXT = "This scan is using the most relevant parts of a long job posting.";
+  const SCAN_TIMEOUT_TITLE = "This job posting took too long to process.";
+  const SCAN_TIMEOUT_HELP_TEXT = "Try Quick Check or paste the main job description.";
+  const NO_USABLE_JOB_TEXT_TITLE = "We could not find enough usable job advert text on this page.";
+  const NO_USABLE_JOB_TEXT_HELP_TEXT = "Try pasting the job description manually.";
 
   if (window.__ROLESIFT_LOADED__) {
     if (typeof window.__ROLESIFT_DISPOSE__ === "function") {
@@ -55,6 +63,8 @@
     previewMode: Boolean(window.RoleSiftPreview),
     isRescan: false,
     scanInFlight: false,
+    activeScanRequestId: "",
+    scanStatusMessage: "",
     validation: createValidationState()
   };
 
@@ -425,7 +435,7 @@
       scanTextWasTruncated: Boolean(prepared.wasTruncated),
       extractionWarnings: [
         ...(Array.isArray(job.extractionWarnings) ? job.extractionWarnings : []),
-        prepared.wasTruncated ? "This scan used the most relevant parts of a long job page." : ""
+        prepared.wasTruncated ? TRUNCATED_JOB_NOTICE_TEXT : ""
       ].filter(Boolean)
     };
   }
@@ -473,19 +483,47 @@
       "[id*='description' i]"
     ];
     const candidates = [];
-    selectors.forEach((selector) => {
+    selectors.forEach((selector, index) => {
       document.querySelectorAll(selector).forEach((node) => {
         if (isRoleSiftNode(node)) return;
         const text = Shared.cleanText(node.innerText || node.textContent || "");
-        if (text) candidates.push(text);
+        if (text) candidates.push({
+          text,
+          selector,
+          priority: Math.max(1, selectors.length - index)
+        });
       });
     });
     const bodyText = readBodyTextWithoutRoleSift();
-    if (bodyText) candidates.push(bodyText);
-    const best = candidates
-      .filter((text) => /apply|responsibilities|requirements|about the job|job description|graduate|intern|role/i.test(text))
-      .sort((a, b) => b.length - a.length)[0] || "";
-    return Shared.prepareJobAdvertBody ? Shared.prepareJobAdvertBody(best).text : best;
+    if (bodyText) candidates.push({ text: bodyText, selector: "body", priority: 1 });
+    const preparedCandidates = candidates
+      .map((candidate) => {
+        const prepared = Shared.prepareJobAdvertBody
+          ? Shared.prepareJobAdvertBody(candidate.text)
+          : { text: Shared.cleanText(candidate.text), wasTruncated: false };
+        return {
+          ...candidate,
+          prepared,
+          score: pageJobTextCandidateScore(prepared.text, candidate)
+        };
+      })
+      .filter((candidate) => candidate.prepared.text.length >= 80)
+      .filter((candidate) => /apply|responsibilities|requirements|about the job|job description|graduate|intern|role|qualifications|benefits/i.test(candidate.prepared.text))
+      .sort((a, b) => b.score - a.score);
+    return preparedCandidates[0]?.prepared.text || "";
+  }
+
+  function pageJobTextCandidateScore(text = "", candidate = {}) {
+    const lower = String(text || "").toLowerCase();
+    let score = Math.min(String(text || "").length, 8_000) / 100;
+    score += Number(candidate.priority || 0) * 10;
+    if (/responsibilit|what you(?:'|\u2019)ll do|you will/.test(lower)) score += 45;
+    if (/requirement|qualification|skills?|experience/.test(lower)) score += 45;
+    if (/salary|benefit|location|hybrid|remote|on-site|onsite|right to work|visa/.test(lower)) score += 20;
+    if (/deadline|application|selection|how to apply|start date|intake/.test(lower)) score += 15;
+    if (/similar jobs|recommended jobs|people also viewed|cookies|advertisement/.test(lower)) score -= 35;
+    if (candidate.selector === "body" && String(candidate.text || "").length > 60_000) score -= 30;
+    return score;
   }
 
   function readBodyTextWithoutRoleSift() {
@@ -533,6 +571,52 @@
       }, Math.max(0, Number(delay || 0)));
       rolesiftTimeouts.add(timeoutId);
     });
+  }
+
+  function startLongScanNoticeTimer(requestId) {
+    if (rolesiftDisposed) return null;
+    const timeoutId = setTimeout(() => {
+      rolesiftTimeouts.delete(timeoutId);
+      if (isContentScriptInactive() || state.activeScanRequestId !== requestId || state.overlayState !== "scanning") return;
+      state.scanStatusMessage = LONG_JOB_SCAN_NOTICE_TEXT;
+      render({ reason: "long_scan_notice", preserveScroll: true });
+    }, LONG_JOB_SCAN_NOTICE_DELAY_MS);
+    rolesiftTimeouts.add(timeoutId);
+    return timeoutId;
+  }
+
+  function clearTrackedTimeout(timeoutId) {
+    if (!timeoutId) return;
+    clearTimeout(timeoutId);
+    rolesiftTimeouts.delete(timeoutId);
+  }
+
+  function withScanTimeout(promise, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const timeoutId = setTimeout(() => {
+        rolesiftTimeouts.delete(timeoutId);
+        const error = new Error(SCAN_TIMEOUT_TITLE);
+        error.code = "SCAN_TIMEOUT";
+        error.category = "timeout";
+        reject(error);
+      }, Math.max(1_000, Number(timeoutMs || EXTENSION_SCAN_TIMEOUT_MS)));
+      rolesiftTimeouts.add(timeoutId);
+      Promise.resolve(promise)
+        .then((value) => {
+          clearTrackedTimeout(timeoutId);
+          resolve(value);
+        })
+        .catch((error) => {
+          clearTrackedTimeout(timeoutId);
+          reject(error);
+        });
+    });
+  }
+
+  function clearActiveScanRequest(requestId) {
+    if (state.activeScanRequestId !== requestId) return;
+    state.activeScanRequestId = "";
+    state.scanStatusMessage = "";
   }
 
   function mutationTouchesRoleSift(mutation) {
@@ -686,7 +770,7 @@
       state.errorDetails = {
         code: "NO_JOB_TEXT",
         jobChars: preparedJob.length,
-        helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text."
+        helpText: NO_USABLE_JOB_TEXT_HELP_TEXT
       };
       state.overlayState = "error";
       state.panelOpen = true;
@@ -721,6 +805,10 @@
     state.error = "";
     state.errorCode = "";
     state.errorDetails = null;
+    state.activeScanRequestId = requestId;
+    state.scanStatusMessage = preparedJob.job?.scanTextWasTruncated || preparedJob.job?.scanTextMeta?.wasTruncated
+      ? LONG_JOB_SCAN_NOTICE_TEXT
+      : "";
     state.panelOpen = true;
     render({ reason: "scan_started", preserveScroll: false });
     trackRoleSiftEvent("scan_started", {
@@ -728,13 +816,56 @@
       decisionBefore: state.validation.decisionBefore
     });
 
-    const response = await withAsyncContentTiming(extensionTiming, "messageRoundTripMs", () => sendMessage({
-      type: "SCAN_JOB",
-      requestId,
-      job: state.currentJob,
-      scanType: normalizedScanType
-    }));
+    const longScanNoticeTimer = state.scanStatusMessage ? null : startLongScanNoticeTimer(requestId);
+    let response;
+    try {
+      response = await withScanTimeout(
+        withAsyncContentTiming(extensionTiming, "messageRoundTripMs", () => sendMessage({
+          type: "SCAN_JOB",
+          requestId,
+          job: state.currentJob,
+          scanType: normalizedScanType
+        })),
+        EXTENSION_SCAN_TIMEOUT_MS
+      );
+    } catch (error) {
+      clearTrackedTimeout(longScanNoticeTimer);
+      if (isContentScriptInactive() || state.activeScanRequestId !== requestId) return;
+      if (error?.code === "SCAN_TIMEOUT") {
+        state.overlayState = "error";
+        state.errorCode = "SCAN_TIMEOUT";
+        state.errorDetails = {
+          code: "SCAN_TIMEOUT",
+          errorCategory: "timeout",
+          helpText: SCAN_TIMEOUT_HELP_TEXT,
+          cost: 0
+        };
+        state.error = SCAN_TIMEOUT_TITLE;
+        trackRoleSiftEvent("scan_failed", {
+          scanType: normalizedScanType,
+          code: "SCAN_TIMEOUT"
+        });
+        extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+        state.lastTiming = buildScanTimingPayload(null, {
+          requestId,
+          scanType: normalizedScanType,
+          extensionTiming,
+          job: state.currentJob,
+          profile: state.profile,
+          cacheHit: false,
+          cacheStored: null
+        });
+        clearActiveScanRequest(requestId);
+        withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "scan_timeout", preserveScroll: false }));
+        debugScanTiming(state.lastTiming);
+        return;
+      }
+      clearActiveScanRequest(requestId);
+      throw error;
+    }
+    clearTrackedTimeout(longScanNoticeTimer);
     if (isContentScriptInactive()) return;
+    if (state.activeScanRequestId !== requestId) return;
 
     if (!response?.ok) {
       state.overlayState = "error";
@@ -768,6 +899,7 @@
         cacheStored: response?.cacheStored
       });
       debugScanTiming(state.lastTiming);
+      clearActiveScanRequest(requestId);
       return;
     }
 
@@ -834,6 +966,7 @@
       state.result.roleSiftMeta.debugTiming = state.lastTiming;
     }
     debugScanTiming(state.lastTiming);
+    clearActiveScanRequest(requestId);
   }
 
   function scanSectionPresence(result = {}) {
@@ -905,6 +1038,8 @@
 
   function scanErrorMessage(response) {
     if (!response) return "Scan failed.";
+    if (response.code === "SCAN_TIMEOUT") return SCAN_TIMEOUT_TITLE;
+    if (isPayloadTooLargeError(response)) return "This job posting could not be processed safely.";
     if (response.code === "NO_JOB_TEXT") return jobTextReadFailureMessage();
     if (response.code === "SCAN_LIMIT_REACHED") {
       if (response.error) return response.error;
@@ -941,8 +1076,22 @@
     return response.error || "Scan failed.";
   }
 
+  function isPayloadTooLargeError(source = {}) {
+    const code = String(source.code || source.error || state.errorCode || "").toUpperCase();
+    const category = String(
+      source.errorCategory ||
+      source.error_category ||
+      source.category ||
+      state.errorDetails?.errorCategory ||
+      state.errorDetails?.error_category ||
+      state.errorDetails?.category ||
+      ""
+    ).toLowerCase();
+    return category === "payload_too_large" || code === "OPENAI_OUTPUT_TRUNCATED" || code === "PAYLOAD_TOO_LARGE";
+  }
+
   function jobTextReadFailureMessage() {
-    return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
+    return NO_USABLE_JOB_TEXT_TITLE;
   }
 
   function render(options = {}) {
@@ -1268,7 +1417,7 @@
         <div class="rc-empty rc-loading-state">
           <span class="rc-spinner" aria-hidden="true"></span>
           <h2>Scanning this role...</h2>
-          <p>Checking fit, blockers, and the next action for this job.</p>
+          <p>${escapeHtml(state.scanStatusMessage || "Checking fit, blockers, and the next action for this job.")}</p>
           <div class="rc-loading-steps" aria-label="Scan progress">
             <span>Reading job</span>
             <span>Checking fit</span>
@@ -1279,10 +1428,12 @@
     }
 
     if (state.overlayState === "error") {
+      const title = errorTitleText();
+      const help = errorBodyText(title);
       return `
         <div class="rc-alert">
-          <strong>${escapeHtml(state.error || "Something went wrong.")}</strong>
-          <p>${escapeHtml(errorHelpText())}</p>
+          <strong>${escapeHtml(title)}</strong>
+          ${help ? `<p>${escapeHtml(help)}</p>` : ""}
           ${renderErrorAction()}
         </div>
         ${renderScanControls()}
@@ -1406,6 +1557,8 @@
   }
 
   function errorHelpText() {
+    if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_HELP_TEXT;
+    if (isPayloadTooLargeError()) return "Try Quick Check, select the job description text, or paste the main job description.";
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
@@ -1417,6 +1570,31 @@
     if (String(state.errorCode || "").startsWith("OPENAI_")) return "This is an AI backend issue rather than a login or profile setting problem. Try again shortly.";
     if (state.errorDetails?.loggedOut) return "Open settings or the web app login page, then scan again.";
     return "Try selected-text scan or open the options page to check your backend login and profile settings.";
+  }
+
+  function errorTitleText() {
+    if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_TITLE;
+    if (isPayloadTooLargeError()) return "This job posting could not be processed safely.";
+    return state.error || "Something went wrong.";
+  }
+
+  function errorBodyText(title = "") {
+    const help = errorHelpText();
+    if (sameMessage(title, help)) {
+      if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_HELP_TEXT;
+      if (isPayloadTooLargeError()) return "Try Quick Check, select the job description text, or paste the main job description.";
+      return "";
+    }
+    return help;
+  }
+
+  function sameMessage(first = "", second = "") {
+    const normalize = (value) => String(value || "")
+      .toLowerCase()
+      .replace(/[’']/g, "'")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    return Boolean(normalize(first)) && normalize(first) === normalize(second);
   }
 
   function renderErrorAction() {
@@ -1446,7 +1624,7 @@
       notices.push(`<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`);
     }
     if (state.currentJob?.scanTextWasTruncated || state.currentJob?.scanTextMeta?.wasTruncated) {
-      notices.push(`<div class="rc-cache-note rc-cache-soft">This scan used the most relevant parts of a long job page.</div>`);
+      notices.push(`<div class="rc-cache-note rc-cache-soft">${escapeHtml(TRUNCATED_JOB_NOTICE_TEXT)}</div>`);
     }
     if (state.profile.backendUrl && state.cacheStored === false) {
       notices.push(`<div class="rc-cache-note rc-cache-warning">Scan completed, but result caching is unavailable until the Supabase migration is applied.</div>`);

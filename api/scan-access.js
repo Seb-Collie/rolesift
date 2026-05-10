@@ -815,8 +815,8 @@ async function getCreditLedgerUsage(userId, plan) {
 
   const grantQuery = new URLSearchParams({
     user_id: `eq.${userId}`,
-    event_type: "eq.admin_test_credit_grant",
-    select: "credits_delta",
+    event_type: "in.(admin_test_credit_grant,invite_code_credit_grant)",
+    select: "event_type,credits_delta",
     limit: "10000"
   });
 
@@ -824,11 +824,14 @@ async function getCreditLedgerUsage(userId, plan) {
     supabaseServiceRest(`scan_credit_events?${debitQuery.toString()}`),
     supabaseServiceRest(`scan_credit_events?${grantQuery.toString()}`)
   ]);
-  const testCreditGrant = grantRows.reduce((sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)), 0);
+  const creditsGranted = grantRows.reduce((sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)), 0);
+  const testCreditGrant = grantRows
+    .filter((row) => row.event_type === "admin_test_credit_grant")
+    .reduce((sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)), 0);
   const netCreditDelta = debitRows.reduce((sum, row) => sum + Number(row.credits_delta || 0), 0);
   return {
     creditsUsed: Math.max(0, -netCreditDelta),
-    creditsGranted: testCreditGrant,
+    creditsGranted,
     testCreditGrant,
     source: "scan_credit_events"
   };

@@ -80,6 +80,8 @@
   const START_AVAILABILITY_VALUES = new Set(Object.keys(START_AVAILABILITY_LABELS));
   const START_WINDOW_VALUES = new Set(Object.keys(START_WINDOW_LABELS));
   const MAX_START_DATE_NOTES_CHARS = 500;
+  const CV_REPLACE_WARNING_TEXT = "This will replace the CV used for future scans. Previous scan results will not be automatically recalculated.";
+  const CV_UPDATE_SUCCESS_TEXT = "CV updated successfully. Future scans will use this version.";
   ensureFavicon();
 
   const API_PRICING = {
@@ -1407,8 +1409,10 @@
 
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
+    const inviteCodeInput = document.getElementById("signupInviteCode");
     const params = new URLSearchParams(window.location.search);
     if (params.get("email") && emailInput) emailInput.value = params.get("email");
+    if (params.get("code") && inviteCodeInput) inviteCodeInput.value = params.get("code");
     const extensionAuthRequest = extensionAuthRequestFromUrl();
     const loginLink = document.querySelector('.auth-switch a[href="login.html"]');
     if (loginLink) loginLink.setAttribute("href", extensionAuthForwardUrl("login.html"));
@@ -1429,14 +1433,20 @@
       try {
         setSignupLoading(true);
         if (status) status.textContent = "Creating account...";
-        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value);
+        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, inviteCodeInput?.value || "");
+        const inviteStatus = result?.inviteCodeStatus || null;
         const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
         if (confirmationNeeded) {
-          window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}`;
+          const inviteParam = inviteStatus?.status ? `&invite=${encodeURIComponent(inviteStatus.status)}` : "";
+          window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}${inviteParam}`;
           return;
         }
         if (await completeExtensionAuthIfRequested(status)) return;
-        if (status) status.textContent = "Account created. Opening setup...";
+        if (status) status.textContent = inviteStatus?.ok
+          ? `Account created. ${inviteStatus.message} Opening setup...`
+          : inviteStatus?.message
+            ? `Account created. ${inviteStatus.message} Opening setup...`
+            : "Account created. Opening setup...";
         window.location.href = "setup.html";
       } catch (error) {
         if (status) status.textContent = error.message || "Could not create account.";
@@ -1450,7 +1460,8 @@
     const button = document.getElementById("createAccountButton");
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
-    [button, emailInput, passwordInput].forEach((element) => {
+    const inviteCodeInput = document.getElementById("signupInviteCode");
+    [button, emailInput, passwordInput, inviteCodeInput].forEach((element) => {
       if (element) element.disabled = isLoading;
     });
     if (button) button.textContent = isLoading ? "Creating account..." : "Create account";
@@ -1463,6 +1474,7 @@
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const email = params.get("email") || "";
+    const inviteStatus = params.get("invite") || "";
     const confirmed = params.get("confirmed") === "true" || hashParams.get("type") === "signup";
     const error = params.get("error_description") || params.get("error") || hashParams.get("error_description") || hashParams.get("error");
     const status = document.getElementById("confirmEmailStatus");
@@ -1476,6 +1488,12 @@
     } else if (status && confirmed) {
       status.textContent = "Email confirmed. You can now return to RoleSift and log in.";
       status.classList.add("success");
+    } else if (status && inviteStatus === "redeemed") {
+      status.textContent = "Account created. Your invite code was applied; confirm your email, then log in.";
+      status.classList.add("success");
+    } else if (status && inviteStatus) {
+      status.textContent = "Account created. That invite code could not be applied, but you can still confirm your email and continue.";
+      status.classList.add("error");
     }
 
     resendButton?.addEventListener("click", async () => {
@@ -1512,6 +1530,10 @@
       data: {},
       cvFacts: null,
       jobPreferences: null,
+      hasSavedJobFitProfile: false,
+      savedJobFitProfileUpdatedAt: "",
+      cvReplaceMode: new URLSearchParams(window.location.search).get("updateCv") === "1",
+      lastCvSaveWasReplacement: false,
       extractionRequestId: 0
     };
 
@@ -1531,12 +1553,15 @@
       }
       const savedJobFit = await fetchJobFitProfile(state.token);
       if (savedJobFit?.ok && savedJobFit.profile?.profile_json) {
+        state.hasSavedJobFitProfile = true;
+        state.savedJobFitProfileUpdatedAt = savedJobFit.profile.updated_at || "";
         state.jobFitProfile = normalizeJobFitProfileShape(savedJobFit.profile.profile_json);
         state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
         state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
         writeSavedJobFitProfileForCurrentUser(savedJobFit.profile);
         renderJobFitProfileReview(state.cvFacts, [], { saved: true });
         fillJobPreferencesForm(state.jobPreferences);
+        if (state.cvReplaceMode) state.step = 2;
       }
     }
 
@@ -1661,6 +1686,16 @@
       if (fileField) fileField.value = "";
       renderCvUploadState(null);
       renderJobFitProfileStatus("Pasted/uploaded CV input discarded from this browser. Saved structured profile remains available if you saved it.");
+    });
+
+    setup.querySelectorAll("[data-start-cv-replace]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.cvReplaceMode = true;
+        state.step = 2;
+        renderSetupStep(state);
+        renderJobFitProfileStatus(CV_REPLACE_WARNING_TEXT);
+        document.querySelector("[data-trigger-cv-file]")?.focus({ preventScroll: true });
+      });
     });
 
     setup.querySelector("[data-edit-job-fit-profile]")?.addEventListener("click", () => {
@@ -2124,28 +2159,35 @@
       return;
     }
     const profileJson = buildCombinedJobFitProfile(cvFacts, jobPreferences);
+    const replacingExistingCv = Boolean(state.hasSavedJobFitProfile);
     const saveButton = document.querySelector("[data-save-job-fit-profile]");
     const originalButtonText = saveButton?.textContent || "";
     if (saveButton) {
       saveButton.disabled = true;
-      saveButton.textContent = "Saving profile...";
+      saveButton.textContent = replacingExistingCv ? "Updating CV..." : "Saving profile...";
     }
-    renderJobFitProfileStatus("Saving structured job-fit profile...");
+    renderJobFitProfileStatus(replacingExistingCv ? "Updating saved CV profile..." : "Saving structured job-fit profile...");
     const saved = await saveJobFitProfile(state.token, profileJson);
     if (!saved?.ok) {
       if (saveButton) {
         saveButton.disabled = false;
         saveButton.textContent = originalButtonText || "Finish profile setup";
       }
-      renderJobFitProfileStatus(saved?.message || "Could not save job-fit profile.", true);
+      renderJobFitProfileStatus(replacingExistingCv
+        ? "Could not update CV. Your previous saved profile is still active."
+        : saved?.message || "Could not save job-fit profile.", true);
       return;
     }
     state.jobFitProfile = normalizeJobFitProfileShape(saved.profile?.profile_json || profileJson);
     state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
     state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
+    state.hasSavedJobFitProfile = true;
+    state.savedJobFitProfileUpdatedAt = saved.profile?.updated_at || new Date().toISOString();
+    state.cvReplaceMode = false;
+    state.lastCvSaveWasReplacement = replacingExistingCv;
     writeSavedJobFitProfileForCurrentUser(saved.profile || {
       profile_json: state.jobFitProfile,
-      updated_at: new Date().toISOString()
+      updated_at: state.savedJobFitProfileUpdatedAt
     });
     clearLocalCvDraft();
     const cvField = document.querySelector('[data-profile-field="cvText"]');
@@ -2157,8 +2199,12 @@
       saveButton.disabled = false;
       saveButton.textContent = originalButtonText || "Finish profile setup";
     }
-    renderJobFitProfileStatus("Structured job-fit profile saved. RoleSift keeps the reviewed profile for future scans, not your original CV text.");
-    renderSetupStatus("Profile setup complete. Your structured profile is saved.", false);
+    renderJobFitProfileStatus(replacingExistingCv
+      ? CV_UPDATE_SUCCESS_TEXT
+      : "Structured job-fit profile saved. RoleSift keeps the reviewed profile for future scans, not your original CV text.");
+    renderSetupStatus(replacingExistingCv
+      ? CV_UPDATE_SUCCESS_TEXT
+      : "Profile setup complete. Your structured profile is saved.", false);
     state.step = state.total;
     renderSetupStep(state);
   }
@@ -2552,6 +2598,32 @@
     }
   }
 
+  function renderCvReplacementUi(state) {
+    const hasSavedProfile = Boolean(state.hasSavedJobFitProfile);
+    const title = document.querySelector("[data-cv-step-title]");
+    const description = document.querySelector("[data-cv-step-description]");
+    const currentPanel = document.querySelector("[data-current-cv-panel]");
+    const currentCopy = document.querySelector("[data-current-cv-copy]");
+    const warning = document.querySelector("[data-cv-replace-warning]");
+    const saveButtons = document.querySelectorAll("[data-save-job-fit-profile]");
+    if (title) title.textContent = hasSavedProfile ? "Update CV" : "Insert CV";
+    if (description) {
+      description.textContent = hasSavedProfile
+        ? "Upload or paste a new CV, review the extracted details, then save to replace the profile used for future scans."
+        : "Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.";
+    }
+    if (currentPanel) currentPanel.hidden = !hasSavedProfile;
+    if (currentCopy) {
+      currentCopy.textContent = state.savedJobFitProfileUpdatedAt
+        ? `Last updated ${formatDateTime(state.savedJobFitProfileUpdatedAt)}. Future scans use this structured profile.`
+        : "Future scans use your saved structured profile.";
+    }
+    if (warning) warning.hidden = !hasSavedProfile;
+    saveButtons.forEach((button) => {
+      button.textContent = hasSavedProfile ? "Replace CV profile" : "Finish profile setup";
+    });
+  }
+
   function renderSetupStep(state) {
     if (state.step === 4) {
       state.cvFacts = state.cvFacts || collectJobFitProfileReview();
@@ -2559,6 +2631,7 @@
       state.jobFitProfile = buildCombinedJobFitProfile(state.cvFacts, state.jobPreferences);
       renderCombinedProfileSummary(state.jobFitProfile);
     }
+    renderCvReplacementUi(state);
     document.querySelectorAll("[data-setup-step]").forEach((panel) => {
       panel.hidden = Number(panel.dataset.setupStep) !== state.step;
     });
@@ -2612,6 +2685,7 @@
     const user = window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null;
     const account = token ? await fetchAccountStatus(token) : null;
     const profileSettings = token ? await fetchProfileSettings(token) : null;
+    const jobFitProfile = token ? await fetchJobFitProfile(token) : null;
     if (profileSettings?.ok) {
       fillSettingsForm(profileSettings.settings || {});
       renderSettingsStatus(profileSettings.settings?.updated_at
@@ -2621,6 +2695,7 @@
       renderSettingsStatus(profileSettings?.message || "Log in to load saved settings.", true);
     }
     renderSettingsAccountState(user, account);
+    renderSettingsCvProfileState(user, jobFitProfile);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -2704,6 +2779,7 @@
       localStorage.removeItem(STORAGE_KEYS.jobFitProfile);
       localStorage.removeItem(STORAGE_KEYS.localCvDraft);
       notifyLocalProfileContextChanged();
+      renderSettingsCvProfileState(window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null, { ok: true, profile: null });
       renderPrivacyStatus(`Profile data deleted. Removed or cleared ${privacyDeletedCount(result.deleted)} rows/records where permitted.`);
       renderSettingsStatus("Profile preferences cleared.");
     });
@@ -2720,6 +2796,7 @@
       }
       localStorage.removeItem(STORAGE_KEYS.jobFitProfile);
       notifyLocalProfileContextChanged();
+      renderSettingsCvProfileState(window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null, { ok: true, profile: null });
       renderPrivacyStatus("Saved job-fit profile deleted.");
     });
   }
@@ -2774,6 +2851,38 @@
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
       <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
+    `;
+  }
+
+  function renderSettingsCvProfileState(user, result) {
+    const target = document.getElementById("settingsCvProfileState");
+    if (!target) return;
+    if (!user) {
+      target.innerHTML = `
+        <div>
+          <span class="eyebrow">CV used for scans</span>
+          <h2>Log in to manage your CV</h2>
+          <p>Your CV profile status appears here after you sign in.</p>
+        </div>
+        <a class="button secondary light" href="login.html">Log in</a>
+      `;
+      return;
+    }
+    const profile = result?.ok ? result.profile : null;
+    const hasProfile = Boolean(profile?.profile_json);
+    const status = hasProfile ? "CV added" : "No CV profile saved";
+    const title = hasProfile ? "Future scans use your saved CV profile" : "Add a CV profile before deeper scans";
+    const copy = hasProfile
+      ? `${profile.updated_at ? `Last updated ${formatDateTime(profile.updated_at)}. ` : ""}Update it when your CV changes. Previous scan results will not be automatically recalculated.`
+      : "Upload or paste your CV to create the structured profile RoleSift uses for Profile Match and Application Strategy scans.";
+    const action = hasProfile ? "Update CV" : "Add CV";
+    target.innerHTML = `
+      <div>
+        <span class="status-pill ${hasProfile ? "success" : ""}">${escapeHtml(status)}</span>
+        <h2>${escapeHtml(title)}</h2>
+        <p>${escapeHtml(copy)}</p>
+      </div>
+      <a class="button ${hasProfile ? "secondary light" : "primary dark"}" href="setup.html?updateCv=1">${escapeHtml(action)}</a>
     `;
   }
 

@@ -596,7 +596,13 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     filename: supabaseDbPath,
     loaded: true,
     exports: {
-      getProfileCompletionStatus: async () => profileCompletion
+      getProfileCompletionStatus: async () => profileCompletion,
+      getJobFitProfile: async () => ({
+        id: "smoke-job-fit-profile",
+        user_id: "smoke-user",
+        profile_json: validJobFitProfile(),
+        updated_at: new Date().toISOString()
+      })
     }
   };
 

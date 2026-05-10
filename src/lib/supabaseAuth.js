@@ -3,11 +3,11 @@
   const SESSION_KEY = "rolesift_auth_session";
   const LEGACY_SESSION_KEY = "role" + "check_auth_session";
 
-  async function signUp(backendUrl, email, password) {
+  async function signUp(backendUrl, email, password, inviteCode = "") {
     validateCredentials(email, password);
     const data = await backendAuthFetch(backendUrl, "/api/auth/signup", {
       method: "POST",
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ email, password, inviteCode: normalizeInviteCode(inviteCode) || undefined })
     });
     if (data.access_token) await saveSession(data);
     return authStateFromData(data);
@@ -153,6 +153,14 @@
 
   function cleanDisplayName(value) {
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  }
+
+  function normalizeInviteCode(value) {
+    return String(value || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "")
+      .slice(0, 64);
   }
 
   function validateCredentials(email, password) {

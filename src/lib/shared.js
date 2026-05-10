@@ -159,14 +159,15 @@
     const maxChars = clampNumber(options.maxChars, 4_000, MAX_SCAN_JOB_TEXT_CHARS, MAX_SCAN_JOB_TEXT_CHARS);
     const maxBodyChars = Math.max(1_000, Math.min(maxChars - 1_200, MAX_SCAN_JOB_BODY_CHARS));
     if (safeJob.scanText && typeof safeJob.scanText === "string") {
-      const preparedScanText = truncateJobAdvertText(cleanText(safeJob.scanText), maxChars);
+      const preparedScanText = prepareJobAdvertBody(safeJob.scanText, { maxChars });
       return {
         text: preparedScanText.text,
         source: safeJob.scanTextMeta?.source || "prepared",
         wasTruncated: Boolean(safeJob.scanTextMeta?.wasTruncated || preparedScanText.wasTruncated),
         confidence: safeJob.scanTextMeta?.confidence || "high",
         originalLength: Number(safeJob.scanTextMeta?.originalLength || preparedScanText.originalLength || preparedScanText.text.length),
-        finalLength: preparedScanText.text.length
+        finalLength: preparedScanText.text.length,
+        extractionTimedOut: Boolean(safeJob.scanTextMeta?.extractionTimedOut)
       };
     }
     const candidates = [
@@ -195,15 +196,16 @@
     const source = safeJob.extractorId?.includes("selection")
       ? "selection"
       : safeJob.extractorId?.includes("fallback")
-        ? "heuristic"
-        : "structured";
+        ? "heuristic-visible-text"
+        : "known-selector";
     return {
       text: finalText.text,
       source,
       wasTruncated: Boolean(body.wasTruncated || finalText.wasTruncated),
       confidence: body.confidence,
       originalLength: Math.max(body.originalLength, finalText.originalLength),
-      finalLength: finalText.text.length
+      finalLength: finalText.text.length,
+      extractionTimedOut: false
     };
   }
 

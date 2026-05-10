@@ -2,6 +2,7 @@ const crypto = require("node:crypto");
 const { getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
+const { normalizeInviteCode, redeemInviteCodeForUser } = require("./invite-codes");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
@@ -53,6 +54,7 @@ async function proxyAuthRequest(req, action, body) {
   let path = "";
   let requestBody = {};
   let authorization = "";
+  const inviteCode = action === "signup" ? normalizeInviteCode(body?.inviteCode || body?.invite_code || body?.betaCode || body?.promoCode) : "";
 
   if (action === "signup") {
     const credentials = validateCredentials(body);
@@ -128,6 +130,10 @@ async function proxyAuthRequest(req, action, body) {
       reason: "email_confirmation_required_profile_pending",
       minimalFix: "Confirm the email and log in so the RLS-backed profile insert can run."
     };
+  }
+
+  if (action === "signup" && data.user?.id && inviteCode) {
+    data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);
   }
 
   return { ok: true, ...data };

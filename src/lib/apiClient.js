@@ -217,13 +217,10 @@
         Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
         Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
       ].filter(Boolean).join("\n"));
-    const shouldSendCv = ["full", "full_cv", "deep"].includes(scanType);
-    const jobFitProfile = shouldSendCv ? normalizeJobFitProfile(profile.jobFitProfile || profile.job_fit_profile || null) : null;
-
     const payload = {
       job_text: jobDescription,
       cv_text: "",
-      job_fit_profile: jobFitProfile,
+      job_fit_profile: null,
       scan_type: scanType,
       jobMetadata: {
         title: root.RoleSiftShared.cleanText(job.title || ""),
@@ -256,17 +253,6 @@
     return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
   }
 
-  function normalizeJobFitProfile(value) {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const profile = value.profile_json && typeof value.profile_json === "object" ? value.profile_json : value;
-    try {
-      if (JSON.stringify(profile).length > 24000) return null;
-    } catch {
-      return null;
-    }
-    return profile;
-  }
-
   function formatAnalysisError(data, status) {
     if (data?.error === "SCAN_LIMIT_REACHED") {
       if (data.message) return data.message;
@@ -290,16 +276,16 @@
       data?.error === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) return data.message || "You've used your Application Strategy scans for this week.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
-    if (data?.error === "NO_JOB_TEXT") return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
+    if (data?.error === "NO_JOB_TEXT") return "We could not find enough usable job advert text on this page.";
     if (data?.error === "PROFILE_SETUP_REQUIRED") return data.message || "Complete your RoleSift profile before scanning jobs.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";
-    if (category === "payload_too_large") return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
+    if (category === "payload_too_large") return "This job posting could not be processed safely.";
     if (category === "rate_limit") return "AI analysis is temporarily busy. Try again shortly.";
     if (category === "authentication/config") return "RoleSift analysis is temporarily unavailable. Please try again later.";
     if (category === "model_unavailable") return "RoleSift analysis is temporarily unavailable. Please try again later.";
-    if (category === "timeout") return "The scan took too long. Try a shorter job description or CV.";
+    if (category === "timeout") return "This job posting took too long to process. Try Quick Check or paste the main job description.";
     if (category === "safety_rejection") return "We could not analyse this job page safely. Try selected text from the job advert instead.";
     if (category === "invalid_request") return "We could not analyse this job page. Try refreshing or using Quick Check.";
     if (String(data?.error || "").startsWith("OPENAI_")) return data.message || "AI analysis failed. Try again shortly.";

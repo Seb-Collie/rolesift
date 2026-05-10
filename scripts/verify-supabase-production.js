@@ -24,8 +24,13 @@ const REQUIRED_TABLES = [
   },
   {
     name: "job_fit_profiles",
-    migration: "20260505000000_create_job_fit_profiles.sql, 20260510090000_production_schema_rls_readiness_fixups.sql",
-    columns: ["id", "user_id", "profile_json", "source", "raw_cv_stored", "consent_given_at"]
+    migration: "20260505000000_create_job_fit_profiles.sql, 20260510090000_production_schema_rls_readiness_fixups.sql, 20260510180000_add_compact_profile_summaries.sql",
+    columns: [
+      "id", "user_id", "profile_json", "profile_summary",
+      "profile_summary_version", "profile_summary_source_hash",
+      "profile_summary_updated_at", "profile_summary_source_updated_at",
+      "source", "raw_cv_stored", "consent_given_at"
+    ]
   },
   {
     name: "scan_credit_events",
@@ -84,6 +89,23 @@ const REQUIRED_TABLES = [
     columns: ["id", "user_id", "email", "status", "started_at", "expires_at"]
   },
   {
+    name: "invite_codes",
+    migration: "20260510190000_create_invite_code_credit_grants.sql",
+    columns: [
+      "id", "code", "credits_granted", "max_redemptions",
+      "current_redemptions", "expires_at", "is_active",
+      "reason", "campaign", "created_at", "updated_at"
+    ]
+  },
+  {
+    name: "invite_code_redemptions",
+    migration: "20260510190000_create_invite_code_credit_grants.sql",
+    columns: [
+      "id", "code_id", "user_id", "credits_granted",
+      "redeemed_at", "reason", "campaign", "credit_event_id"
+    ]
+  },
+  {
     name: "subscriptions",
     migration: "20260501000000_create_rolesift_user_data.sql, 20260508020000_rename_paid_plans_starter_plus_pro.sql",
     columns: [
@@ -138,7 +160,9 @@ const ANON_BLOCKED_TABLES = [
   "usage_events",
   "consent_records",
   "beta_access",
-  "beta_trials"
+  "beta_trials",
+  "invite_codes",
+  "invite_code_redemptions"
 ];
 
 const RPC_CHECKS = [
@@ -187,6 +211,15 @@ const RPC_CHECKS = [
       target_max_attempts: 10
     },
     expectedError: "RATE_LIMIT_NAMESPACE_REQUIRED"
+  },
+  {
+    name: "redeem_invite_code",
+    migration: "20260510190000_create_invite_code_credit_grants.sql",
+    body: {
+      target_user_id: null,
+      target_code: "SCHEMA_VERIFIER"
+    },
+    expectedError: "INVITE_USER_REQUIRED"
   }
 ];
 
@@ -204,12 +237,14 @@ const EXPECTED_POLICIES = [
   ["scan_results", "scan_results_select_own"],
   ["scan_results", "scan_results_delete_own"],
   ["beta_access", "beta_access_select_own_email"],
-  ["beta_trials", "beta_trials_select_own"]
+  ["beta_trials", "beta_trials_select_own"],
+  ["invite_code_redemptions", "invite_code_redemptions_select_own"]
 ];
 
 const EXPECTED_INDEXES = [
   ["profiles", "profiles_user_id_idx"],
   ["job_fit_profiles", "job_fit_profiles_user_id_idx"],
+  ["job_fit_profiles", "job_fit_profiles_profile_summary_source_hash_idx"],
   ["scan_credit_events", "scan_credit_events_user_created_at_idx"],
   ["scan_credit_events", "scan_credit_events_user_type_created_at_idx"],
   ["scan_credit_events", "scan_credit_events_related_event_id_idx"],
@@ -223,7 +258,10 @@ const EXPECTED_INDEXES = [
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_user_idx"],
   ["api_rate_limits", "api_rate_limits_expires_idx"],
   ["beta_access", "beta_access_approved_expires_idx"],
-  ["beta_access", "beta_access_lower_email_unique_idx"]
+  ["beta_access", "beta_access_lower_email_unique_idx"],
+  ["invite_codes", "invite_codes_active_expires_idx"],
+  ["invite_code_redemptions", "invite_code_redemptions_user_redeemed_idx"],
+  ["invite_code_redemptions", "invite_code_redemptions_code_redeemed_idx"]
 ];
 
 const SENSITIVE_PROFILE_COLUMNS = new Set([
@@ -249,7 +287,9 @@ const PROTECTED_WRITE_TABLES = new Set([
   "extension_auth_code_exchanges",
   "api_rate_limits",
   "beta_access",
-  "beta_trials"
+  "beta_trials",
+  "invite_codes",
+  "invite_code_redemptions"
 ]);
 
 const results = [];
@@ -570,6 +610,7 @@ function runCatalogChecks(catalog) {
   checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
   checkFunctionSignature(functions, "consume_api_rate_limit", "target_key_hash text", "20260510130000_shared_api_rate_limits.sql");
+  checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260510190000_create_invite_code_credit_grants.sql");
 
   checkProtectedWriteGrants(tableGrants);
   checkSensitiveProfileColumnGrants(columnGrants);
@@ -644,7 +685,7 @@ function checkSensitiveProfileColumnGrants(columnGrants) {
 
 function catalogQuery() {
   const tables = sqlArray(REQUIRED_TABLES.map((table) => table.name));
-  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan", "consume_api_rate_limit"]);
+  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan", "consume_api_rate_limit", "redeem_invite_code"]);
   return `
     select json_build_object(
       'tables', coalesce((

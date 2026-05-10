@@ -50,7 +50,7 @@
     <main class="setup-shell" data-profile-setup>
       <div class="setup-progress" aria-label="Profile setup steps">
         <button class="active" type="button" data-step-indicator="1" aria-current="step">1 <small>Profile</small></button>
-        <button type="button" data-step-indicator="2">2 <small>Insert CV</small></button>
+        <button type="button" data-step-indicator="2">2 <small>CV</small></button>
         <button type="button" data-step-indicator="3">3 <small>Job Prefs</small></button>
         <button type="button" data-step-indicator="4">4 <small>Review</small></button>
         <button type="button" data-step-indicator="5">5 <small>Complete</small></button>
@@ -105,9 +105,18 @@
       </section>
 
       <section class="setup-card" data-setup-step="2" hidden>
-        <h1>Insert CV</h1>
-        <p>Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.</p>
+        <h1 data-cv-step-title>Insert CV</h1>
+        <p data-cv-step-description>Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.</p>
         <p class="dashboard-note">This is a beta test. Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleSift. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
+        <section class="cv-current-card" data-current-cv-panel hidden>
+          <div>
+            <span class="status-pill success">CV added</span>
+            <h2>Current CV profile is active</h2>
+            <p data-current-cv-copy>Future scans use your saved structured profile.</p>
+            <p class="dashboard-note">This will replace the CV used for future scans. Previous scan results will not be automatically recalculated.</p>
+          </div>
+          <button class="button secondary light" type="button" data-start-cv-replace>Upload a new CV</button>
+        </section>
         <div class="drop-zone">
           <span>Insert CV</span>
           <strong>Upload a readable CV file</strong>
@@ -327,6 +336,7 @@
             <input type="checkbox" id="jobFitProfileConsent">
             I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
           </label>
+          <p class="security-note" data-cv-replace-warning hidden>This will replace the CV used for future scans. Previous scan results will not be automatically recalculated.</p>
         </section>
         <div class="setup-actions">
           <button class="button secondary" type="button" data-setup-back>Back</button>
@@ -353,6 +363,7 @@
           <a class="button secondary" href="download-extension.html">Read setup guide</a>
           <a class="button secondary" href="dashboard.html">Go to dashboard</a>
           <a class="button secondary" href="dashboard.html">Scan a job</a>
+          <button class="button secondary" type="button" data-start-cv-replace>Update CV</button>
           <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
         </div>
       </section>

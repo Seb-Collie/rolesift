@@ -735,7 +735,7 @@ async function authenticateExtension(message, authMethod) {
   if (!message.email || !message.password) return { ok: false, error: "Email and password are required." };
 
   try {
-    const auth = await authMethod(backendUrl, message.email, message.password);
+    const auth = await authMethod(backendUrl, message.email, message.password, message.inviteCode || message.invite_code || "");
     return { ok: true, auth };
   } catch (error) {
     return { ok: false, error: error.message || "Authentication failed.", auth: await Auth.getAuthState() };
@@ -1003,7 +1003,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
       ok: false,
       code: "NO_JOB_TEXT",
       error: jobTextReadFailureMessage(),
-      helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text.",
+      helpText: "Try pasting the job description manually.",
       credits: await getCredits(),
       cost: 0,
       elapsedMs: elapsedSince(scanStartedAt),
@@ -1083,18 +1083,8 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
       }
     }
     try {
-      if (usesBackend && !profile.jobFitProfile && ["full", "full_cv", "deep"].includes(normalizedScanType)) {
-        try {
-          const savedProfile = await timedBackgroundStage(timing, "remoteProfileMs", () => ApiClient.getJobFitProfile(profile.backendUrl, accessToken));
-          if (savedProfile?.ok && savedProfile.profile?.profile_json) {
-            profile.jobFitProfile = savedProfile.profile.profile_json;
-            profile.cvText = "";
-            await chrome.storage.local.set({ [STORAGE_KEYS.profile]: sanitizeProfileForSave(profile) });
-          }
-        } catch {
-          // Scans can still run with one-off context if provided; profile loading is a privacy-friendly enhancement.
-        }
-      }
+      // The backend now fetches the trusted compact profile summary for scans.
+      // Avoid copying full structured CV/profile data into extension scan payloads.
       result = await timedBackgroundStage(timing, "apiRequestMs", () => ApiClient.analyzeJob(job, profile, normalizedScanType, accessToken, scanRequestId));
     } catch (error) {
       return {
@@ -1300,7 +1290,7 @@ function scanInputCounts(job = {}, profile = {}) {
 }
 
 function jobTextReadFailureMessage() {
-  return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
+  return "We could not find enough usable job advert text on this page.";
 }
 
 function safeTimingObject(value) {
@@ -1380,7 +1370,7 @@ function analysisFailureResponse(error, credits, cost) {
       ok: false,
       code: "NO_JOB_TEXT",
       error: jobTextReadFailureMessage(),
-      helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text.",
+      helpText: "Try pasting the job description manually.",
       credits,
       cost
     };
@@ -1435,7 +1425,8 @@ function analysisHelpText(code = "", category = "") {
   const cleanCategory = String(category || "");
   if (cleanCode === "PROFILE_SETUP_REQUIRED") return "Open RoleSift setup, save your structured job-fit profile, then refresh the extension.";
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
-  if (cleanCategory === "payload_too_large") return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
+  if (cleanCategory === "payload_too_large") return "Try Quick Check, select the job description text, or paste the main job description.";
+  if (cleanCategory === "timeout") return "Try Quick Check or paste the main job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
   if (cleanCategory === "authentication/config" || cleanCategory === "model_unavailable") return "This is a RoleSift backend configuration issue, not your login or profile.";
   if (cleanCategory === "invalid_request") return "Refresh the page or scan selected job text instead of the full page.";

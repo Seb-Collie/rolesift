@@ -1,5 +1,13 @@
 const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
-const { assertNoRawCvFields, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
+const {
+  COMPACT_PROFILE_SUMMARY_VERSION,
+  attachCompactProfileSummary,
+  assertNoRawCvFields,
+  buildCompactProfileSummary,
+  profileSummarySourceHash,
+  sanitizeCompactProfileSummary,
+  sanitizeJobFitProfile
+} = require("./job-fit-profile-utils");
 
 const MAX_ENCRYPTED_TEXT_CHARS = 120_000;
 const MAX_TEXT_CHARS = 2_000;
@@ -191,10 +199,20 @@ async function getSubscription(req) {
 
 async function getJobFitProfile(req) {
   const { user } = await getDatabaseContext(req);
-  const rows = await supabaseRest(
-    req,
-    `job_fit_profiles?user_id=eq.${encodeValue(user.id)}&select=id,user_id,profile_json,source,raw_cv_stored,consent_given_at,created_at,updated_at&limit=1`
-  );
+  const basePath = `job_fit_profiles?user_id=eq.${encodeValue(user.id)}`;
+  let rows;
+  try {
+    rows = await supabaseRest(
+      req,
+      `${basePath}&select=id,user_id,profile_json,profile_summary,profile_summary_version,profile_summary_source_hash,profile_summary_updated_at,profile_summary_source_updated_at,source,raw_cv_stored,consent_given_at,created_at,updated_at&limit=1`
+    );
+  } catch (error) {
+    if (!profileSummaryColumnsMissing(error)) throw error;
+    rows = await supabaseRest(
+      req,
+      `${basePath}&select=id,user_id,profile_json,source,raw_cv_stored,consent_given_at,created_at,updated_at&limit=1`
+    );
+  }
   return sanitizeJobFitProfileRow(rows[0] || null);
 }
 
@@ -215,19 +233,42 @@ async function saveJobFitProfile(req, input = {}) {
     source: input.source_context || input.sourceContext || "job_fit_profile_save"
   });
 
+  const profileJson = sanitizeJobFitProfile(input.profile_json || input.profileJson || input.profile || {});
+  const summarizedProfile = attachCompactProfileSummary(profileJson);
   const payload = {
     user_id: user.id,
-    profile_json: sanitizeJobFitProfile(input.profile_json || input.profileJson || input.profile || {}),
+    profile_json: profileJson,
+    profile_summary: summarizedProfile.profile_summary,
+    profile_summary_version: summarizedProfile.profile_summary_version,
+    profile_summary_source_hash: summarizedProfile.profile_summary_source_hash,
+    profile_summary_updated_at: summarizedProfile.profile_summary_updated_at,
+    profile_summary_source_updated_at: summarizedProfile.profile_summary_source_updated_at,
     source: cleanJobFitProfileSource(input.source || "cv_extraction"),
     raw_cv_stored: false,
     consent_given_at: new Date().toISOString()
   };
 
-  const rows = await supabaseRest(req, "job_fit_profiles?on_conflict=user_id", {
-    method: "POST",
-    prefer: "resolution=merge-duplicates,return=representation",
-    body: payload
-  });
+  let rows;
+  try {
+    rows = await supabaseRest(req, "job_fit_profiles?on_conflict=user_id", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates,return=representation",
+      body: payload
+    });
+  } catch (error) {
+    if (!profileSummaryColumnsMissing(error)) throw error;
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.profile_summary;
+    delete fallbackPayload.profile_summary_version;
+    delete fallbackPayload.profile_summary_source_hash;
+    delete fallbackPayload.profile_summary_updated_at;
+    delete fallbackPayload.profile_summary_source_updated_at;
+    rows = await supabaseRest(req, "job_fit_profiles?on_conflict=user_id", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates,return=representation",
+      body: fallbackPayload
+    });
+  }
   return sanitizeJobFitProfileRow(rows[0] || null);
 }
 
@@ -406,6 +447,14 @@ function isMissingTableError(error) {
     message.includes("schema cache");
 }
 
+function profileSummaryColumnsMissing(error) {
+  const message = String(error?.message || "").toLowerCase();
+  return message.includes("profile_summary") ||
+    message.includes("profile summary") ||
+    message.includes("schema cache") ||
+    message.includes("column") && message.includes("job_fit_profiles");
+}
+
 async function supabaseRest(req, path, options = {}) {
   const config = getSupabasePublicConfig();
   if (!config.configured) {
@@ -517,10 +566,22 @@ function sanitizeJson(value) {
 
 function sanitizeJobFitProfileRow(row) {
   if (!row || typeof row !== "object") return null;
+  const profileJson = sanitizeJobFitProfile(row.profile_json || {});
+  const summarySourceHash = profileSummarySourceHash(profileJson);
+  const storedSummary = sanitizeCompactProfileSummary(row.profile_summary);
+  const summaryFresh = Boolean(storedSummary && row.profile_summary_source_hash === summarySourceHash);
+  const summary = summaryFresh
+    ? storedSummary
+    : buildCompactProfileSummary(profileJson);
   return {
     id: row.id || null,
     user_id: row.user_id || null,
-    profile_json: sanitizeJobFitProfile(row.profile_json || {}),
+    profile_json: profileJson,
+    profile_summary: summary,
+    profile_summary_version: summaryFresh ? row.profile_summary_version || COMPACT_PROFILE_SUMMARY_VERSION : COMPACT_PROFILE_SUMMARY_VERSION,
+    profile_summary_source_hash: summarySourceHash,
+    profile_summary_updated_at: summaryFresh ? row.profile_summary_updated_at || row.updated_at || null : null,
+    profile_summary_source_updated_at: row.profile_summary_source_updated_at || row.updated_at || null,
     source: cleanJobFitProfileSource(row.source || "cv_extraction"),
     raw_cv_stored: false,
     consent_given_at: row.consent_given_at || null,

@@ -52,14 +52,16 @@
     return data;
   }
 
-  async function signUp(email, password) {
+  async function signUp(email, password, inviteCode = "") {
     validateCredentials(email, password);
+    const cleanInviteCode = normalizeInviteCode(inviteCode);
     const data = await localAuthFetch("/api/auth/signup", {
       method: "POST",
       body: JSON.stringify({
         email,
         password,
-        redirectTo: "/site/confirm-email.html?confirmed=true"
+        redirectTo: "/site/confirm-email.html?confirmed=true",
+        inviteCode: cleanInviteCode || undefined
       })
     });
     if (data.access_token) {
@@ -297,6 +299,14 @@
       throw new Error("Enter a valid email address.");
     }
     return cleanEmail;
+  }
+
+  function normalizeInviteCode(value) {
+    return String(value || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "")
+      .slice(0, 64);
   }
 
   function throwAuthError(data, statusCode) {

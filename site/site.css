@@ -2214,6 +2214,43 @@ footer a:hover {
   box-shadow: var(--shadow-soft);
 }
 
+.cv-current-card,
+.cv-management-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.cv-current-card {
+  margin: 16px 0;
+  border: 1px solid rgba(52, 101, 232, .18);
+  border-radius: var(--radius-md);
+  background:
+    radial-gradient(circle at 94% 4%, rgba(36, 217, 240, .14), transparent 32%),
+    linear-gradient(145deg, #ffffff, #f7faff);
+  padding: 16px;
+  box-shadow: var(--shadow-soft);
+}
+
+.cv-current-card h2,
+.cv-management-card h2 {
+  margin: 6px 0 4px;
+}
+
+.cv-current-card p,
+.cv-management-card p {
+  margin: 0;
+}
+
+.cv-management-card {
+  margin-bottom: 16px;
+}
+
+.cv-management-card .status-pill {
+  margin-bottom: 6px;
+}
+
 .cv-upload-copy h2 {
   margin: 0 0 4px;
   font-size: 18px;
@@ -2508,6 +2545,12 @@ footer a:hover {
   color: #48566b;
   font-size: 12px;
   font-weight: 900;
+}
+
+.label-optional {
+  color: #718096;
+  font-size: 11px;
+  font-weight: 800;
 }
 
 .auth-form input,
@@ -5149,6 +5192,12 @@ body.features-page .section.feature-final-cta {
   }
 
   .profile-setup-callout {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cv-current-card,
+  .cv-management-card {
     align-items: stretch;
     flex-direction: column;
   }
