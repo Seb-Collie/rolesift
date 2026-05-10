@@ -707,8 +707,27 @@
       scanType,
       overallVerdict: verdict,
       overallScore: clamp(average),
+      fitBand: getFitBand({ overallScore: clamp(average), overallVerdict: verdict }, verdict),
       confidence: job.description.length > 500 ? "medium" : "low",
       summary: buildSummary(verdict, job, scores, scanType),
+      calibration: {
+        scoreRationale: "Local fallback calibration balances role clarity, safety, CV overlap, and whether gaps look like blockers or trainable issues.",
+        hardBlockers: flags
+          .filter((item) => item.severity === "high")
+          .map((item) => item.title)
+          .slice(0, scanType === "quick" ? 2 : 5),
+        strongRequirements: matchedSkills.slice(0, scanType === "quick" ? 2 : 5),
+        trainableGaps: missingSkills.slice(0, scanType === "quick" ? 2 : 5),
+        niceToHaves: missing.slice(0, scanType === "quick" ? 2 : 4),
+        transferableEvidence: matchedSkills.slice(0, scanType === "quick" ? 2 : 5),
+        recruiterRealityCheck: scanType === "quick" ? [] : missingSkills.slice(0, 4).map((skill) => ({
+          gap: skill,
+          category: "trainable_gap",
+          recruiterImpact: missingSkills.length >= 3 ? "medium" : "low",
+          reasoning: "The fallback scan treats this as a visible gap to address, not a hard blocker unless the listing makes it mandatory.",
+          mitigation: "Bridge it with adjacent evidence if accurate, or ask whether it is essential."
+        }))
+      },
       scores,
       flags,
       topReasons,
@@ -1123,6 +1142,7 @@
       decisionVerdict: verdict,
       decisionLabel: getDecisionLabel(verdict),
       starterDecisionLabel: getStarterDecisionLabel(safeResult, verdict),
+      fitBand: getFitBand(safeResult, verdict),
       planBadge: scanPlanBadge(scanType),
       verdictExplanation: getVerdictExplanation(safeResult, verdict),
       recommendedNextStep: getRecommendedNextStep(safeResult, verdict),
@@ -1144,14 +1164,14 @@
 
   function getDecisionVerdict(result) {
     const verdict = String(result?.decisionVerdict || result?.overallVerdict || "").toLowerCase();
-    if (verdict === "apply" || verdict === "strong_fit" || verdict === "high_potential") return "apply";
-    if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid" || verdict === "poor_fit" || verdict === "low_potential") return "skip";
-    if (verdict === "maybe" || verdict === "partial_fit" || verdict === "needs_review") return "maybe";
+    if (verdict === "apply" || verdict === "strong_fit" || verdict === "strong fit" || verdict === "competitive_fit" || verdict === "competitive fit" || verdict === "high_potential") return "apply";
+    if (verdict === "skip" || verdict === "high_risk" || verdict === "avoid" || verdict === "poor_fit" || verdict === "poor fit" || verdict === "low_fit" || verdict === "low fit" || verdict === "low_potential") return "skip";
+    if (verdict === "maybe" || verdict === "partial_fit" || verdict === "partial fit" || verdict === "possible_fit" || verdict === "possible fit" || verdict === "stretch_fit" || verdict === "stretch fit" || verdict === "needs_review") return "maybe";
 
     const decision = String(result?.decision || result?.starterDecisionLabel || result?.decisionLabel || result?.shouldApply?.decision || "").toLowerCase();
-    if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
-    if (decision.includes("needs review") || decision.includes("partial fit") || decision.includes("possible fit") || decision.includes("weak fit")) return "maybe";
-    if (decision.includes("low potential") || decision.includes("poor fit") || decision.includes("avoid")) return "skip";
+    if (decision.includes("high potential") || decision.includes("strong fit") || decision.includes("competitive fit")) return "apply";
+    if (decision.includes("needs review") || decision.includes("partial fit") || decision.includes("possible fit") || decision.includes("stretch fit") || decision.includes("weak fit")) return "maybe";
+    if (decision.includes("low potential") || decision.includes("poor fit") || decision.includes("low fit") || decision.includes("avoid")) return "skip";
     if (isConditionalApplyDecision(decision)) return "maybe";
     if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
     if (decision.includes("apply")) return "apply";
@@ -1177,6 +1197,23 @@
     if (verdict === "apply") return "High Potential";
     if (verdict === "skip") return Number.isFinite(score) && score < 38 ? "Avoid" : "Weak Fit";
     return Number.isFinite(score) && score < 55 ? "Weak Fit" : "Possible Fit";
+  }
+
+  function getFitBand(result, verdict = getDecisionVerdict(result)) {
+    const direct = cleanText(result?.fitBand || result?.fit_band || result?.calibration?.fitBand || result?.scoreCalibration?.fitBand).toLowerCase();
+    if (direct.includes("strong")) return "Strong Fit";
+    if (direct.includes("competitive")) return "Competitive Fit";
+    if (direct.includes("possible")) return "Possible Fit";
+    if (direct.includes("stretch")) return "Stretch Fit";
+    if (direct.includes("low")) return "Low Fit";
+    const score = Number(result?.overallScore ?? result?.fitScore);
+    if (verdict === "skip" && Number.isFinite(score) && score < 35) return "Low Fit";
+    if (!Number.isFinite(score)) return verdict === "apply" ? "Competitive Fit" : verdict === "skip" ? "Stretch Fit" : "Possible Fit";
+    if (score >= 80) return "Strong Fit";
+    if (score >= 65) return "Competitive Fit";
+    if (score >= 50) return "Possible Fit";
+    if (score >= 35) return "Stretch Fit";
+    return "Low Fit";
   }
 
   function scanPlanBadge(scanType) {
@@ -1210,6 +1247,10 @@
       skip: "Low Potential",
       high_risk: "Low Potential",
       strong_fit: "High Potential",
+      competitive_fit: "High Potential",
+      possible_fit: "Needs Review",
+      stretch_fit: "Needs Review",
+      low_fit: "Low Potential",
       partial_fit: "Needs Review",
       poor_fit: "Low Potential",
       high_potential: "High Potential",
@@ -1794,6 +1835,7 @@
     getDecisionVerdict,
     getDecisionLabel,
     getStarterDecisionLabel,
+    getFitBand,
     getVerdictDisplayLabel,
     scanPlanBadge,
     getVerdictExplanation,

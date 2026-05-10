@@ -32,7 +32,7 @@
     result: null,
     resultJobHash: "",
     resultScanType: "",
-    profile: { ...Shared.DEFAULT_PROFILE },
+    profile: contentSafeProfileState(Shared.DEFAULT_PROFILE),
     credits: { ...Shared.DEFAULT_CREDITS },
     panelOpen: Boolean(window.RoleSiftPreview),
     panelExpanded: false,
@@ -51,6 +51,7 @@
     resultCached: false,
     cacheStored: null,
     serverUsage: null,
+    accountStatus: null,
     previewMode: Boolean(window.RoleSiftPreview),
     isRescan: false,
     scanInFlight: false,
@@ -185,9 +186,10 @@
     const response = await sendMessage({ type: "GET_BOOTSTRAP" });
     if (isContentScriptInactive()) return false;
     if (response?.ok) {
-      state.profile = { ...Shared.DEFAULT_PROFILE, ...(response.profile || {}) };
+      state.profile = contentSafeProfileState(response.profile);
       state.credits = { ...Shared.DEFAULT_CREDITS, ...(response.credits || {}) };
       state.serverUsage = response.scanAllowance || null;
+      state.accountStatus = response.accountStatus?.ok ? response.accountStatus : null;
       return true;
     }
     return false;
@@ -339,7 +341,7 @@
     if (message.type === "ROLESIFT_ACCOUNT_STATUS_UPDATED") {
       const nextState = message.state || {};
       state.serverUsage = nextState.scanAllowance || state.serverUsage;
-      if (nextState.profile) state.profile = { ...Shared.DEFAULT_PROFILE, ...(nextState.profile || {}) };
+      if (nextState.profile) state.profile = contentSafeProfileState(nextState.profile);
       render({ reason: "account_status_updated", preserveScroll: true });
       return { ok: true };
     }
@@ -730,8 +732,7 @@
       type: "SCAN_JOB",
       requestId,
       job: state.currentJob,
-      scanType: normalizedScanType,
-      profile: state.profile
+      scanType: normalizedScanType
     }));
     if (isContentScriptInactive()) return;
 
@@ -845,6 +846,14 @@
     };
   }
 
+  function contentSafeProfileState(profile = {}) {
+    const safeProfile = profile && typeof profile === "object" && !Array.isArray(profile) ? profile : {};
+    return {
+      backendUrl: Shared.cleanText(safeProfile.backendUrl || Shared.DEFAULT_PROFILE.backendUrl || ""),
+      backendUrlMode: Shared.cleanText(safeProfile.backendUrlMode || Shared.DEFAULT_PROFILE.backendUrlMode || "production")
+    };
+  }
+
   function showOverlayStatus(status) {
     detectJob();
     state.panelOpen = true;
@@ -855,6 +864,7 @@
     state.errorDetails = {
       ...(status.details || {}),
       helpText: status.helpText || "",
+      setupUrl: status.setupUrl || "",
       upgradeUrl: status.upgradeUrl || ""
     };
     render({ reason: "overlay_status", preserveScroll: true });
@@ -906,6 +916,12 @@
     }
     if (response.code === "RATE_LIMITED") {
       return response.error || "Too many scan attempts. Please wait before trying again.";
+    }
+    if (response.code === "RATE_LIMIT_UNAVAILABLE") {
+      return response.error || "Scan protection is temporarily unavailable. Please try again shortly.";
+    }
+    if (response.code === "PROFILE_SETUP_REQUIRED") {
+      return response.error || "Complete your RoleSift profile before scanning jobs.";
     }
     if (response.code === "EMAIL_CONFIRMATION_REQUIRED") {
       return response.error || "Please confirm your email before using free scans.";
@@ -1132,6 +1148,16 @@
 
     const normalizedScanType = normalizeScanType(scanType);
     const plan = normalizePlanKey(usage.currentPlan || usage.planKey || "free");
+    if (accountRequiresSetup(usage)) {
+      return {
+        code: "PROFILE_SETUP_REQUIRED",
+        message: "Complete your profile to start scanning.",
+        helpText: "RoleSift needs your preferences before it can judge whether a job is worth your time.",
+        showPricing: false,
+        showSetup: true,
+        setupUrl: usage.setupUrl || usage.setup_url || "/site/setup.html"
+      };
+    }
     if (usage.requiresConfirmedEmail && usage.emailConfirmed === false) {
       return {
         code: "EMAIL_CONFIRMATION_REQUIRED",
@@ -1196,6 +1222,15 @@
     if (!allowed.length) return true;
     const publicType = normalizeScanType(scanType) === "full" ? "full_cv" : normalizeScanType(scanType);
     return allowed.includes(publicType);
+  }
+
+  function accountRequiresSetup(usage) {
+    return Boolean(usage && (
+      usage.setupRequired ||
+      usage.setup_required ||
+      usage.profileComplete === false ||
+      usage.profile_complete === false
+    ));
   }
 
   function disallowedScanMessage(plan, scanType, usage = null) {
@@ -1374,6 +1409,7 @@
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
     if (state.errorCode === "RATE_LIMITED") return "This anti-abuse limit also applies to Pro users. Wait a moment, then try again.";
+    if (state.errorCode === "PROFILE_SETUP_REQUIRED") return "RoleSift needs your preferences before it can judge whether a job is worth your time.";
     if (state.errorCode === "PROFILE_REQUIRED") return "Complete your RoleSift profile before using Profile Match or Application Strategy scans.";
     if (state.errorCode === "NO_JOB_DETECTED") return "Try selecting the job description text on the page, then scan again. RoleSift works best on graduate schemes, internships, and entry-level listings.";
     if (state.errorCode === "OPENAI_INVALID_JSON") return "The AI response could not be turned into a clean RoleSift result. No successful scan should be saved; try again, or choose a shorter selected-text scan.";
@@ -1384,6 +1420,10 @@
   }
 
   function renderErrorAction() {
+    if (state.errorCode === "PROFILE_SETUP_REQUIRED") {
+      const setupUrl = state.errorDetails?.setupUrl || "/site/setup.html";
+      return `<button class="rc-secondary-action" data-action="open-profile-setup" data-setup-url="${escapeHtml(setupUrl)}">Finish setup</button>`;
+    }
     if (state.errorCode !== "SCAN_LIMIT_REACHED" && !state.errorDetails?.upgradeUrl) return "";
     const upgradeUrl = state.errorDetails?.upgradeUrl || "/site/pricing.html";
     return `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="${escapeHtml(upgradeUrl)}">View plans</button>`;
@@ -1420,6 +1460,7 @@
     const timeSaved = estimatedTimeSaved(result);
     const score = Number(result.overallScore ?? result.fitScore);
     const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
+    const fitBand = result.fitBand || (Shared.getFitBand ? Shared.getFitBand(result, verdict) : "");
     const heading = isQuickScanResult() ? starterDecisionLabel(result) : decisionLabel(result);
     return `
       <section class="rc-verdict rc-verdict-${verdict}">
@@ -1429,7 +1470,7 @@
           <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
           <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
         </div>
-        <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small></strong>
+        <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small>${fitBand ? `<b>${escapeHtml(fitBand)}</b>` : ""}</strong>
       </section>
     `;
   }
@@ -2411,6 +2452,7 @@
         ${selectedBlock ? `
           <div class="rc-limit-inline">
             <strong>${escapeHtml(selectedBlock.message)}</strong>
+            ${selectedBlock.showSetup ? `<button class="rc-secondary-action" data-action="open-profile-setup" data-setup-url="${escapeHtml(selectedBlock.setupUrl || "/site/setup.html")}">Finish setup</button>` : ""}
             ${selectedBlock.showPricing ? `<button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>` : ""}
           </div>
         ` : notEnoughForAnyScan ? `
@@ -2563,6 +2605,9 @@
     if (action === "open-upgrade") {
       openUpgradePage(target.dataset.upgradeUrl || "/site/pricing.html");
     }
+    if (action === "open-profile-setup") {
+      openSetupPage(target.dataset.setupUrl || "/site/setup.html");
+    }
     if (scanType) {
       state.scanType = scanType;
       renderKeepingPanelPosition("scan_type_selected");
@@ -2595,6 +2640,7 @@
       state.errorDetails = {
         code: selectedBlock.code,
         helpText: selectedBlock.helpText,
+        setupUrl: selectedBlock.setupUrl || "",
         upgradeUrl: selectedBlock.showPricing ? "/site/pricing.html" : ""
       };
       state.error = selectedBlock.message;
@@ -2804,6 +2850,14 @@
     const targetUrl = backendUrl
       ? `${backendUrl}${path === "/pricing" ? "/site/pricing.html" : path}`
       : path;
+    window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function openSetupPage(path) {
+    trackRoleSiftEvent("profile_setup_clicked", { source: "scan_gate" });
+    const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
+    const safePath = String(path || "/site/setup.html").startsWith("/") ? String(path || "/site/setup.html") : "/site/setup.html";
+    const targetUrl = backendUrl ? `${backendUrl}${safePath}` : safePath;
     window.open(targetUrl, "_blank", "noopener,noreferrer");
   }
 
@@ -3544,6 +3598,7 @@
       .rc-verdict-score { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 68px; border: 1px solid rgba(15,23,42,.08); border-radius: 12px; background: rgba(255,255,255,.62); padding: 9px 10px; font-size: 22px !important; }
       .rc-verdict-score span { color: #64748b; font-size: 9px; font-weight: 900; text-transform: uppercase; }
       .rc-verdict-score small { font-size: 10px !important; color: #8b98aa; }
+      .rc-verdict-score b { max-width: 88px; color: #334155; font-size: 10px; line-height: 1.15; text-align: right; }
       .rc-verdict-kicker { display: inline-flex; align-items: center; border-radius: 999px; background: rgba(255,255,255,.68); padding: 5px 8px; font-size: 10px; font-weight: 950; text-transform: uppercase; letter-spacing: .03em; color: #172033; }
       .rc-verdict-apply { background: linear-gradient(135deg, #effdf5 0, #f8fffb 100%); border-color: #b9efd1; }
       .rc-verdict-maybe { background: linear-gradient(135deg, #fff9e8 0, #fffdf5 100%); border-color: #f7dc82; }

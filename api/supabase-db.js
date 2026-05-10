@@ -55,6 +55,21 @@ async function getProfileSettings(req) {
   return sanitizeProfileSettings(profile);
 }
 
+async function getProfileCompletionStatus(req) {
+  const [settingsResult, profileResult] = await Promise.allSettled([
+    getProfileSettings(req),
+    getJobFitProfile(req)
+  ]);
+
+  if (settingsResult.status === "rejected") throw settingsResult.reason;
+
+  if (profileResult.status === "rejected" && !isMissingTableError(profileResult.reason)) {
+    throw profileResult.reason;
+  }
+  const jobFitProfile = profileResult.status === "fulfilled" ? profileResult.value : null;
+  return assessProfileCompletion(settingsResult.value, jobFitProfile);
+}
+
 async function saveProfileSettings(req, input = {}) {
   const { user } = await getDatabaseContext(req);
   await createUserProfileIfMissing(req);
@@ -514,6 +529,87 @@ function sanitizeJobFitProfileRow(row) {
   };
 }
 
+function assessProfileCompletion(settings = {}, jobFitProfileRow = null) {
+  const safeSettings = sanitizeProfileSettings(settings || {});
+  const hasStructuredProfile = Boolean(jobFitProfileRow?.profile_json);
+  const profile = hasStructuredProfile ? sanitizeJobFitProfile(jobFitProfileRow.profile_json || {}) : null;
+  const hasCvEvidence = hasStructuredCvEvidence(profile);
+  const hasPreferences = hasUsableJobPreferences(safeSettings, profile);
+  const missingFields = [];
+
+  if (!hasStructuredProfile) {
+    missingFields.push("structured_profile");
+  } else if (!hasCvEvidence) {
+    missingFields.push("cv_evidence");
+  }
+  if (!hasPreferences) missingFields.push("job_preferences");
+
+  const profileComplete = missingFields.length === 0;
+  return {
+    ok: true,
+    profileComplete,
+    setupRequired: !profileComplete,
+    setupUrl: "/site/setup.html",
+    profileMissingFields: missingFields,
+    profileStatus: profileComplete ? "complete" : "incomplete",
+    profileUpdatedAt: jobFitProfileRow?.updated_at || safeSettings.updated_at || null
+  };
+}
+
+function hasStructuredCvEvidence(profile = null) {
+  if (!profile || typeof profile !== "object") return false;
+  const facts = profile.cv_facts && typeof profile.cv_facts === "object" ? profile.cv_facts : profile;
+  const completeness = String(profile.profile_completeness || facts.profile_completeness || "").toLowerCase();
+  if (["medium", "high"].includes(completeness)) return true;
+
+  const evidenceScore = [
+    facts.education_level,
+    facts.degree_subject,
+    facts.graduation_year,
+    arrayHasItems(facts.education_summary),
+    arrayHasItems(facts.experience_summary),
+    arrayHasItems(facts.skills),
+    arrayHasItems(facts.tools_platforms),
+    arrayHasItems(facts.project_experience) || arrayHasItems(facts.commercial_experience),
+    arrayHasItems(facts.leadership_examples) || arrayHasItems(facts.certifications)
+  ].filter(Boolean).length;
+  return evidenceScore >= 3;
+}
+
+function hasUsableJobPreferences(settings = {}, profile = null) {
+  const preferences = profile?.job_preferences && typeof profile.job_preferences === "object"
+    ? profile.job_preferences
+    : {};
+  const completeness = String(profile?.preferences_completeness || preferences.preferences_completeness || "").toLowerCase();
+  if (["partial", "complete"].includes(completeness)) return true;
+
+  return Boolean(
+    arrayHasItems(preferences.target_roles) ||
+    arrayHasItems(preferences.target_industries) ||
+    arrayHasItems(preferences.target_locations) ||
+    preferences.work_authorisation_summary ||
+    preferences.start_availability_type ||
+    preferences.preferred_start_window ||
+    preferences.additional_preferences ||
+    objectHasTruthyValue(preferences.role_preferences) ||
+    objectHasTruthyValue(preferences.preferred_work_style) ||
+    safeSettingsText(settings.target_roles) ||
+    safeSettingsText(settings.career_goals)
+  );
+}
+
+function arrayHasItems(value) {
+  return Array.isArray(value) && value.some((item) => String(item || "").trim());
+}
+
+function objectHasTruthyValue(value) {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.values(value).some(Boolean));
+}
+
+function safeSettingsText(value) {
+  return String(value || "").trim();
+}
+
 function cleanJobFitProfileSource(value) {
   const source = cleanOptionalText(value, 40);
   return source === "manual" ? "manual" : "cv_extraction";
@@ -677,9 +773,11 @@ function encodeValue(value) {
 }
 
 module.exports = {
+  assessProfileCompletion,
   getUserProfile,
   createUserProfileIfMissing,
   getProfileSettings,
+  getProfileCompletionStatus,
   saveProfileSettings,
   saveCv,
   getUserCv,

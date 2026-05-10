@@ -7,6 +7,8 @@ const MAX_AUTH_BODY_BYTES = 20_000;
 const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
 const EXTENSION_AUTH_CODE_VERSION = "v1";
 const EXTENSION_AUTH_CODE_TYPE = "rolesift_extension_auth";
+const EXTENSION_AUTH_REPLAY_TABLE = "extension_auth_code_exchanges";
+const EXTENSION_AUTH_REPLAY_HASH_PREFIX = "rolesift_extension_auth_code_v1";
 const consumedExtensionAuthCodes = new Map();
 
 async function handleAuthRoute(req, res, action) {
@@ -23,22 +25,24 @@ async function handleAuthRoute(req, res, action) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: `auth:${action}`,
     windowMs: 10 * 60_000,
     max: ["login", "signup", "resend", "extension-code", "extension-exchange"].includes(action) ? 10 : 30,
     message: "Too many auth requests. Please wait before trying again."
-  })) return;
+  }))) return;
 
   try {
     const body = await readJsonBody(req);
     const result = await proxyAuthRequest(req, action, body);
     sendJson(res, 200, result);
   } catch (error) {
-    sendJson(res, error.statusCode || 400, {
+    const payload = {
       ok: false,
-      error: error.message || "Auth request failed."
-    });
+      error: error.code || error.message || "Auth request failed."
+    };
+    if (error.code) payload.message = error.message || "Auth request failed.";
+    sendJson(res, error.statusCode || 400, payload);
   }
 }
 
@@ -156,7 +160,7 @@ async function createExtensionAuthCode(req, body) {
   };
 }
 
-function exchangeExtensionAuthCode(body) {
+async function exchangeExtensionAuthCode(body) {
   const state = validateExtensionAuthState(body?.state);
   const code = validateExtensionAuthCode(body?.code);
   const payload = decryptExtensionAuthPayload(code);
@@ -165,7 +169,7 @@ function exchangeExtensionAuthCode(body) {
   if (payload.type !== EXTENSION_AUTH_CODE_TYPE) throw badRequest("Invalid extension auth code.");
   if (payload.state !== state) throw badRequest("Invalid extension auth state.");
   if (!payload.exp || payload.exp < nowSeconds) throw badRequest("Extension auth code expired.");
-  markExtensionAuthCodeConsumed(payload.jti, payload.exp);
+  await markExtensionAuthCodeConsumed(payload);
   if (!payload.access_token || !payload.refresh_token || !payload.user?.id) {
     throw badRequest("Extension auth code is missing a valid session.");
   }
@@ -274,11 +278,63 @@ function sanitizeAuthMetadata(metadata) {
   }, {});
 }
 
-function markExtensionAuthCodeConsumed(jti, expiresAtSeconds) {
+async function markExtensionAuthCodeConsumed(payload) {
+  const jti = payload?.jti;
+  const expiresAtSeconds = Number(payload?.exp || 0);
   if (!jti) throw badRequest("Invalid extension auth code.");
   pruneConsumedExtensionAuthCodes();
-  if (consumedExtensionAuthCodes.has(jti)) throw badRequest("Extension auth code already used.");
+  if (consumedExtensionAuthCodes.has(jti)) throw extensionAuthCodeAlreadyUsed();
+
+  try {
+    await markExtensionAuthCodeConsumedInSharedStore(payload);
+    consumedExtensionAuthCodes.set(jti, expiresAtSeconds * 1000);
+    return;
+  } catch (error) {
+    if (error?.code === "AUTH_CODE_REPLAYED") throw error;
+    if (extensionAuthReplayStoreRequired()) throw extensionAuthReplayStoreUnavailable(error);
+    markExtensionAuthCodeConsumedInMemory(jti, expiresAtSeconds);
+  }
+}
+
+function markExtensionAuthCodeConsumedInMemory(jti, expiresAtSeconds) {
+  if (consumedExtensionAuthCodes.has(jti)) throw extensionAuthCodeAlreadyUsed();
   consumedExtensionAuthCodes.set(jti, Number(expiresAtSeconds || 0) * 1000);
+}
+
+async function markExtensionAuthCodeConsumedInSharedStore(payload) {
+  const userId = String(payload?.user?.id || "").trim() || null;
+  const expiresAtSeconds = Number(payload?.exp || 0);
+  const issuedAtSeconds = Number(payload?.iat || 0);
+  const row = {
+    jti_hash: extensionAuthReplayHash("jti", payload.jti),
+    state_hash: extensionAuthReplayHash("state", payload.state),
+    user_id: userId,
+    issued_at: issuedAtSeconds ? new Date(issuedAtSeconds * 1000).toISOString() : null,
+    expires_at: new Date(expiresAtSeconds * 1000).toISOString(),
+    metadata: {
+      code_type: EXTENSION_AUTH_CODE_TYPE,
+      version: EXTENSION_AUTH_CODE_VERSION
+    }
+  };
+
+  await pruneExpiredExtensionAuthCodeExchanges().catch(() => {});
+  try {
+    await supabaseAuthServiceRest(EXTENSION_AUTH_REPLAY_TABLE, {
+      method: "POST",
+      prefer: "return=minimal",
+      body: row
+    });
+  } catch (error) {
+    if (error.statusCode === 409 || error.code === "23505") throw extensionAuthCodeAlreadyUsed();
+    throw error;
+  }
+}
+
+async function pruneExpiredExtensionAuthCodeExchanges() {
+  await supabaseAuthServiceRest(`${EXTENSION_AUTH_REPLAY_TABLE}?expires_at=lt.${encodeURIComponent(new Date().toISOString())}`, {
+    method: "DELETE",
+    prefer: "return=minimal"
+  });
 }
 
 function pruneConsumedExtensionAuthCodes() {
@@ -286,6 +342,98 @@ function pruneConsumedExtensionAuthCodes() {
   consumedExtensionAuthCodes.forEach((expiresAt, jti) => {
     if (!expiresAt || expiresAt < now) consumedExtensionAuthCodes.delete(jti);
   });
+}
+
+function extensionAuthReplayHash(kind, value) {
+  const text = String(value || "").trim();
+  if (!text) throw badRequest("Invalid extension auth code.");
+  return crypto
+    .createHash("sha256")
+    .update(`${EXTENSION_AUTH_REPLAY_HASH_PREFIX}:${kind}:${text}`)
+    .digest("hex");
+}
+
+function extensionAuthCodeAlreadyUsed() {
+  const error = badRequest("Extension auth code already used.", "AUTH_CODE_REPLAYED");
+  return error;
+}
+
+function extensionAuthReplayStoreRequired() {
+  return process.env.ROLESIFT_REQUIRE_EXTENSION_AUTH_REPLAY_STORE === "true" ||
+    process.env.VERCEL_ENV === "production" ||
+    process.env.NODE_ENV === "production";
+}
+
+function extensionAuthReplayStoreUnavailable(cause) {
+  const error = new Error("Extension auth replay protection is not configured.");
+  error.statusCode = 503;
+  error.code = "AUTH_REPLAY_STORE_UNAVAILABLE";
+  return error;
+}
+
+async function supabaseAuthServiceRest(path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase auth replay storage is not configured.");
+    error.statusCode = 503;
+    error.code = "AUTH_REPLAY_STORE_UNAVAILABLE";
+    throw error;
+  }
+
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!serviceRoleKey) {
+    const error = new Error("SUPABASE_SERVICE_ROLE_KEY is not configured for extension auth replay protection.");
+    error.statusCode = 503;
+    error.code = "AUTH_REPLAY_STORE_UNAVAILABLE";
+    throw error;
+  }
+
+  const headers = {
+    "apikey": serviceRoleKey,
+    "Authorization": `Bearer ${serviceRoleKey}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  let response;
+  let text = "";
+  try {
+    response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    });
+    text = await response.text();
+  } catch {
+    const error = new Error("Could not reach extension auth replay storage.");
+    error.statusCode = 503;
+    error.code = "AUTH_REPLAY_STORE_UNAVAILABLE";
+    throw error;
+  }
+
+  const data = text ? parseJsonBodyText(text) : null;
+  if (!response.ok) {
+    const error = new Error(safeSupabaseAuthStoreError(data, response.status));
+    error.statusCode = response.status;
+    error.code = data?.code || (response.status === 404 ? "AUTH_REPLAY_STORE_UNAVAILABLE" : "AUTH_REPLAY_STORE_ERROR");
+    throw error;
+  }
+  return data;
+}
+
+function parseJsonBodyText(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function safeSupabaseAuthStoreError(data, statusCode) {
+  if (statusCode === 409) return "Extension auth code already used.";
+  if (!data || typeof data !== "object") return "Extension auth replay storage request failed.";
+  return data.message || data.hint || "Extension auth replay storage request failed.";
 }
 
 function buildEmailRedirectUrl(req, requestedRedirect) {
@@ -450,9 +598,10 @@ function isRlsFailure(data, statusCode) {
     text.includes("permission denied");
 }
 
-function badRequest(message) {
+function badRequest(message, code = "") {
   const error = new Error(message);
   error.statusCode = 400;
+  if (code) error.code = code;
   return error;
 }
 

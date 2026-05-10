@@ -31,20 +31,20 @@ async function handleDashboardSummary(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "dashboard-summary:ip",
     windowMs: 5 * 60_000,
     max: 60
-  })) return;
+  }))) return;
 
   try {
     const context = await getDashboardContext(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "dashboard-summary:user",
       key: context.user.id,
       windowMs: 5 * 60_000,
       max: 60
-    })) return;
+    }))) return;
     const summary = await buildDashboardSummary(context);
     sendJson(res, 200, summary);
   } catch (error) {
@@ -71,20 +71,20 @@ async function handleScanHistory(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "scan-history:ip",
     windowMs: 5 * 60_000,
     max: 60
-  })) return;
+  }))) return;
 
   try {
     const context = await getDashboardContext(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "scan-history:user",
       key: context.user.id,
       windowMs: 5 * 60_000,
       max: 60
-    })) return;
+    }))) return;
     const limit = parseLimit(req.url);
     const history = await readScanHistory(context.accessToken, context.user.id, limit);
     sendJson(res, 200, {

@@ -14,6 +14,7 @@ const statusPill = document.getElementById("statusPill");
 const signedOutPanel = document.getElementById("signedOutPanel");
 const connectionPanel = document.getElementById("connectionPanel");
 const connectionMessage = document.getElementById("connectionMessage");
+const profileSetupPanel = document.getElementById("profileSetupPanel");
 const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
@@ -73,8 +74,18 @@ function bindPopupControls() {
   document.querySelectorAll("#dashboardButton, #signedOutDashboardButton, #connectionDashboardButton, #emptyDashboardButton").forEach((button) => {
     button.addEventListener("click", openDashboardPage);
   });
+  document.querySelectorAll("#profileDashboardButton").forEach((button) => {
+    button.addEventListener("click", openDashboardPage);
+  });
   document.querySelectorAll("#editProfileButton, #emptyProfileButton").forEach((button) => {
     button.addEventListener("click", openProfilePage);
+  });
+  document.getElementById("finishProfileButton")?.addEventListener("click", openProfilePage);
+  document.getElementById("refreshProfileButton")?.addEventListener("click", () => {
+    statusEl.textContent = "Refreshing profile status...";
+    refreshAccountStatus().then(() => renderPopupState()).catch(() => {
+      statusEl.textContent = "Could not refresh profile status. Try again.";
+    });
   });
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
@@ -288,13 +299,15 @@ function renderPopupState() {
   const accountReady = Boolean(currentAccountStatus?.ok);
   const checkingAccount = isAccountChecking();
   const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady);
+  const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(currentAccountStatus);
   const jobDetected = Boolean(currentTabContext?.detected);
 
   setVisibility(signedOutPanel, !signedIn && !checkingAccount);
   setVisibility(connectionPanel, signedIn && blocked && !checkingAccount);
+  setVisibility(profileSetupPanel, signedIn && !blocked && profileSetupRequired && !checkingAccount);
   setVisibility(signedInSummary, checkingAccount || signedIn && !blocked);
-  setVisibility(noJobPanel, signedIn && !blocked && !jobDetected && !checkingAccount);
-  setVisibility(scanPanel, signedIn && !blocked && jobDetected && !checkingAccount);
+  setVisibility(noJobPanel, signedIn && !blocked && !profileSetupRequired && !jobDetected && !checkingAccount);
+  setVisibility(scanPanel, signedIn && !blocked && !profileSetupRequired && jobDetected && !checkingAccount);
   authStatusEl.hidden = true;
   if (logoutButton) logoutButton.hidden = !signedIn || checkingAccount;
 
@@ -312,6 +325,9 @@ function renderPopupState() {
         ? backendUnavailableMessage()
         : "Open Settings to confirm the backend connection.";
     document.body.dataset.popupState = "blocked";
+  } else if (profileSetupRequired) {
+    statusPill.textContent = "Finish setup";
+    document.body.dataset.popupState = "profile-setup";
   } else if (jobDetected) {
     statusPill.textContent = "Ready";
     jobSummary.textContent = detectedJobLabel(currentTabContext);
@@ -454,6 +470,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   const hasNoCredits = signedIn && accountReady && remaining === 0;
   const hasSomeInsufficientScans = signedIn && accountReady && hasInsufficientScan(accountStatus);
   const needsEmailConfirmation = signedIn && accountReady && requiresConfirmedEmail(accountStatus);
+  const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(accountStatus);
 
   if (checkingAccount) {
     authStatusEl.textContent = "Checking account...";
@@ -467,6 +484,8 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
     authStatusEl.textContent = backendUnavailableMessage();
   } else if (needsEmailConfirmation) {
     authStatusEl.textContent = "Please confirm your email before using free scans.";
+  } else if (profileSetupRequired) {
+    authStatusEl.textContent = "Complete your profile to start scanning.";
   } else if (hasNoCredits) {
     authStatusEl.textContent = "No credits remaining.";
   } else if (hasSomeInsufficientScans) {
@@ -478,7 +497,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   loginButton.hidden = !requiresLogin;
   loginButton.disabled = authFlowInProgress;
   loginButton.textContent = authFlowInProgress ? "Opening secure login..." : "Log in / Create account";
-  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation);
+  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation && !profileSetupRequired);
   renderScanButtons(accountStatus, signedIn, backendReady);
   renderPopupState();
 }
@@ -488,7 +507,7 @@ function renderScanButtons(accountStatus, signedIn, backendReady) {
   document.querySelectorAll("[data-scan]").forEach((button) => {
     const scanType = button.dataset.scan;
     const block = scanBlockInfo(scanType, accountStatus);
-    const unavailableState = !signedIn || !backendReady || !currentProfile?.backendUrl || !accountReady;
+    const unavailableState = !signedIn || !backendReady || !currentProfile?.backendUrl || !accountReady || accountRequiresSetup(accountStatus);
     const blockedByState = unavailableState || Boolean(block);
     button.disabled = unavailableState;
     button.classList.toggle("insufficient", signedIn && accountReady && Boolean(block));
@@ -552,6 +571,7 @@ function handleScanClick(scanType) {
         code: block.code,
         message: block.message,
         helpText: block.helpText,
+        setupUrl: block.setupUrl || "",
         upgradeUrl: block.showPricing ? "/site/pricing.html" : ""
       }
     });
@@ -602,6 +622,16 @@ function scanBlockInfo(scanType, accountStatus) {
 
   const normalizedScanType = normalizeScanType(scanType);
   const currentPlan = normalizePlan(accountStatus.plan || accountStatus.planKey);
+  if (accountRequiresSetup(accountStatus)) {
+    return {
+      code: "PROFILE_SETUP_REQUIRED",
+      message: "Complete your profile to start scanning.",
+      helpText: "RoleSift needs your preferences before it can judge whether a job is worth your time.",
+      showPricing: false,
+      showSetup: true,
+      setupUrl: accountStatus.setupUrl || accountStatus.setup_url || "/site/setup.html"
+    };
+  }
   if (requiresConfirmedEmail(accountStatus)) {
     return {
       code: "EMAIL_CONFIRMATION_REQUIRED",
@@ -667,6 +697,7 @@ function scanButtonTitle(scanType, signedIn, backendReady, accountStatus) {
   if (isAccountChecking()) return "Checking account status.";
   if (currentBackendError === "ACCOUNT_STATUS_ERROR") return accountStatusErrorMessage();
   if (!backendReady || !accountStatus?.ok) return backendUnavailableMessage();
+  if (accountRequiresSetup(accountStatus)) return "Complete your profile before scanning jobs.";
   const block = scanBlockInfo(scanType, accountStatus);
   if (block) return block.message;
   return "";
@@ -677,6 +708,7 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
     return currentBackendError === "AUTHENTICATION_REQUIRED" ? "Please log in again" : "Log in before scanning";
   }
   if (!currentProfile?.backendUrl) return "Backend URL missing";
+  if (accountReady && accountRequiresSetup(currentAccountStatus)) return "Profile setup required";
   if (accountReady && backendReady) return "Account connected";
   if (isAccountChecking()) return "Checking account...";
   if (currentBackendError === "AUTHENTICATION_REQUIRED") return "Please log in again";
@@ -753,6 +785,15 @@ function isAllowedScanType(scanType, accountStatus) {
 
 function requiresConfirmedEmail(accountStatus) {
   return Boolean(accountStatus?.requires_confirmed_email) && accountStatus?.email_confirmed === false;
+}
+
+function accountRequiresSetup(accountStatus) {
+  return Boolean(accountStatus?.ok && (
+    accountStatus.setupRequired ||
+    accountStatus.setup_required ||
+    accountStatus.profileComplete === false ||
+    accountStatus.profile_complete === false
+  ));
 }
 
 function isProDeepLimitReached(scanType, accountStatus) {

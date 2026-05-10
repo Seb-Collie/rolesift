@@ -280,6 +280,7 @@
       return `Not enough credits on ${planName} plan (${data.creditsUsed ?? data.scansUsed}/${allowed}). Upgrade to continue.`;
     }
     if (data?.error === "RATE_LIMITED") return data.message || "Too many scan attempts. Please wait before trying again.";
+    if (data?.error === "RATE_LIMIT_UNAVAILABLE") return data.message || "Scan protection is temporarily unavailable. Please try again shortly.";
     if (data?.error === "EMAIL_CONFIRMATION_REQUIRED") return data.message || "Please confirm your email before using free scans.";
     if (data?.error === "SCAN_TYPE_NOT_ALLOWED") return data.message || "This scan type is not included in your current plan.";
     if (
@@ -290,6 +291,7 @@
     ) return data.message || "You've used your Application Strategy scans for this week.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
     if (data?.error === "NO_JOB_TEXT") return "We couldn’t read enough of this job listing. Try opening the full job description, scrolling once, then scanning again.";
+    if (data?.error === "PROFILE_SETUP_REQUIRED") return data.message || "Complete your RoleSift profile before scanning jobs.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";

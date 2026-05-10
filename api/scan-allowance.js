@@ -15,20 +15,20 @@ async function handleScanAllowance(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "scan-allowance:ip",
     windowMs: 5 * 60_000,
     max: 60
-  })) return;
+  }))) return;
 
   try {
     const user = await getAuthenticatedUser(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "scan-allowance:user",
       key: user.id,
       windowMs: 5 * 60_000,
       max: 60
-    })) return;
+    }))) return;
 
     const allowance = await getCreditAllowance(user, user.accessToken);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;

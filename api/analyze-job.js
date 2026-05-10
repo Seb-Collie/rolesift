@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
+const { getProfileCompletionStatus } = require("./supabase-db");
 const { recordOperationalError } = require("./monitoring");
 const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
 
@@ -64,7 +65,8 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_INVALID_JSON",
   "OPENAI_OUTPUT_TRUNCATED",
   "CREDIT_RESERVATION_UNAVAILABLE",
-  "SCAN_REQUEST_ID_MISMATCH"
+  "SCAN_REQUEST_ID_MISMATCH",
+  "PROFILE_SETUP_REQUIRED"
 ]);
 const {
   canRunScan,
@@ -109,27 +111,27 @@ async function handleAnalyzeJob(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "analyze-job:ip",
     windowMs: 10 * 60_000,
     max: 60
-  })) return;
+  }))) return;
 
-  if (!hasBearerToken(req) && !enforceRateLimit(req, res, {
+  if (!hasBearerToken(req) && !(await enforceRateLimit(req, res, {
     namespace: "analyze-job:unauthenticated",
     windowMs: 10 * 60_000,
     max: 3
-  })) return;
+  }))) return;
 
   try {
     const user = await timedStage(timing, "authMs", () => getAuthenticatedUser(req));
     scanUserId = user.id;
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "analyze-job:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 20
-    })) return;
+    }))) return;
 
     const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
     const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
@@ -139,6 +141,10 @@ async function handleAnalyzeJob(req, res) {
     setTimingMeta(timing, "jobChars", input.jobDescription.length);
     setTimingMeta(timing, "cvChars", input.cvText.length);
     setTimingMeta(timing, "profilePresent", Boolean(input.jobFitProfile || input.cvText));
+    const profileCompletion = await timedStage(timing, "profileMs", () => getProfileCompletionStatus(req));
+    if (!profileCompletion.profileComplete) {
+      throw createProfileSetupRequiredError(profileCompletion);
+    }
     const cacheKey = buildScanCacheKey(user.id, input);
     const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
@@ -243,6 +249,12 @@ async function handleAnalyzeJob(req, res) {
       message: safeErrorMessage(error, status),
       error_category: error.category || analysisErrorCategory(error.code, status, error.providerErrorType)
     };
+    if (error.code === "PROFILE_SETUP_REQUIRED") {
+      payload.setupUrl = error.setupUrl || "/site/setup.html";
+      payload.profileComplete = false;
+      payload.setupRequired = true;
+      payload.profileMissingFields = Array.isArray(error.profileMissingFields) ? error.profileMissingFields : [];
+    }
     if (Number.isInteger(error.providerStatus)) payload.providerStatus = error.providerStatus;
     if (error.providerErrorType) payload.providerErrorType = error.providerErrorType;
     await recordScanFailure(req, timing, scanUserId, error, payload, status).catch(() => {});
@@ -370,6 +382,18 @@ function scanBlockPayload(allowance) {
     scansRemaining: scansRemaining(allowance),
     upgradeUrl: "/site/pricing.html"
   };
+}
+
+function createProfileSetupRequiredError(profileCompletion = {}) {
+  const error = new Error("Complete your RoleSift profile before scanning jobs.");
+  error.statusCode = 403;
+  error.code = "PROFILE_SETUP_REQUIRED";
+  error.category = "profile_required";
+  error.setupUrl = profileCompletion.setupUrl || "/site/setup.html";
+  error.profileMissingFields = Array.isArray(profileCompletion.profileMissingFields)
+    ? profileCompletion.profileMissingFields
+    : [];
+  return error;
 }
 
 function usageAfterSuccessfulScan(allowance) {
@@ -787,6 +811,7 @@ function buildProviderPrompt(input) {
     tierInstructions: scanTierInstructions(promptInput.scanType),
     outputRules: outputRulesForScan(promptInput.scanType),
     graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
+    scoreCalibrationInstructions: scoreCalibrationInstructions(promptInput.scanType),
     startDateAnalysisInstructions: [
       "Use user start date preferences to assess whether the job's start date, intake date, or implied urgency is realistic.",
       "If the job listing does not mention start date, intake, urgency, or timing information, mark start date fit as unknown.",
@@ -801,6 +826,32 @@ function buildProviderPrompt(input) {
     preferences: promptInput.preferences,
     requiredJsonShape: analysisShape(promptInput.scanType)
   });
+}
+
+function scoreCalibrationInstructions(scanType = "full") {
+  const normalizedScanType = normalizeScanType(scanType);
+  const tierNote = normalizedScanType === "quick"
+    ? "Starter should surface only visible blockers and trainable gaps at a summary level; do not reveal Plus/Pro recruiter psychology, ROI, or strategy detail."
+    : normalizedScanType === "deep"
+      ? "Pro should include the most detailed recruiter reality check and positioning implications."
+      : "Plus should include practical recruiter risk and effort implications without Pro-only strategy depth.";
+  return [
+    "Calibrate realism, not optimism. Do not simply make scores higher.",
+    "Before scoring, classify visible requirements into: hard blockers, strong requirements, trainable gaps, and nice-to-have/wishlist items.",
+    "Hard blockers are eligibility or serious rejection risks: right-to-work, required location, mandatory language, mandatory certification, non-negotiable degree, or seniority clearly above the applicant.",
+    "Strong requirements are core capabilities for the role, such as sales ability for SDR roles, analytical ability for analyst roles, coding ability for technical roles, or stakeholder communication for client-facing roles.",
+    "Trainable gaps are tools, platforms, sector vocabulary, internal process knowledge, or specific software that can reasonably be learned on the job, especially for student, graduate, internship, placement, or entry-level roles.",
+    "Nice-to-have/wishlist items include preferred, bonus, vague, generic, inflated, or broad personality requirements. Do not heavily reduce fit for these by themselves.",
+    "Do not treat every job description bullet as equally important. Do not heavily penalise missing exact keywords when the profile shows credible adjacent or transferable evidence.",
+    "Treat missing profile evidence or limited CV evidence as lower confidence and say what is not evidenced. Do not automatically turn missing evidence into Low Fit unless core capability is absent.",
+    "Use Low Fit only when there are clear hard blockers, a major missing core capability, or several serious unmitigated gaps.",
+    "For student, graduate, intern, placement, and entry-level roles, reward transferable evidence: coursework, projects, part-time work, volunteering, societies, sport/team experience, leadership, communication, commercial awareness, and learning potential.",
+    "For senior or specialist roles, be stricter about direct experience, seniority, required certification, and evidence of ownership.",
+    "Ask a recruiter reality check for each major gap: would a real recruiter likely reject this candidate for it, or is it trainable/preferred/wishlist?",
+    "Use fit bands: 80-100 Strong Fit, 65-79 Competitive Fit, 50-64 Possible Fit, 35-49 Stretch Fit, 0-34 Low Fit.",
+    "Recommended actions: Strong Fit = Apply; Competitive Fit = Apply with targeted tailoring; Possible Fit = Apply if interested, tailor carefully; Stretch Fit = only apply if high interest or strong motivation; Low Fit = usually skip.",
+    tierNote
+  ];
 }
 
 function startDatePreferencesForPromptInput(input = {}) {
@@ -921,20 +972,20 @@ function outputRulesForScan(scanType = "full") {
   if (normalizedScanType === "quick") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 2; summaryCautions max 3; flags max 2; positiveSignals max 2; missingInformation max 2; briefTailoringPlan max 3; howToImproveFit max 3; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
+      listLimits: "topReasons max 2; summaryCautions max 3; flags max 2; positiveSignals max 2; missingInformation max 2; briefTailoringPlan max 3; howToImproveFit max 3; calibration arrays max 2 each and recruiterRealityCheck must be empty; questionsToAsk must be empty; lockedPreviews max 5 short teaser objects.",
       tierGating: "Do not include Plus/Pro analysis fields. Do not include actual recruiter red flags, rejection-risk reasoning, ROI analysis, or tailoring heatmap content."
     };
   }
   if (normalizedScanType === "deep") {
     return {
       ...baseRules,
-      listLimits: "topReasons max 3; summaryCautions max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; pro_strategy CV bullet ideas max 3; shortlist/rejection reasons max 4 each; heatmap max 6 items; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
+      listLimits: "topReasons max 3; summaryCautions max 3; calibration arrays max 6 and recruiterRealityCheck max 5; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; application_strategy steps max 5; application_strategy recruiter_questions max 3; pro_strategy CV bullet ideas max 3; shortlist/rejection reasons max 4 each; heatmap max 6 items; howToImproveFit max 4; flags max 5; positiveSignals max 4; missingInformation max 4; questionsToAsk max 5; CV arrays max 3 each; every deepDive array max 2 short items; granularScores max 6 numeric keys.",
       hardCap: "The complete JSON must fit comfortably under the output token limit. Prioritize specific useful bullets over exhaustive coverage."
     };
   }
   return {
     ...baseRules,
-    listLimits: "topReasons max 3; summaryCautions max 3; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each.",
+    listLimits: "topReasons max 3; summaryCautions max 3; calibration arrays max 5 and recruiterRealityCheck max 4; recruiter_red_flags max 4; what_to_emphasise max 5; screening_risks max 4; cv_emphasis max 5; howToImproveFit max 4; flags max 4; positiveSignals max 3; missingInformation max 3; questionsToAsk max 5; CV arrays max 3 each.",
     tierGating: "Do not include Pro-only hidden role reality, tailoring heatmap, full strategy, shortlist/rejection reasoning, or final decision fields."
   };
 }
@@ -1589,6 +1640,22 @@ function buildPlaceholderAnalysis(input, source) {
       !hasSalary ? "Check salary or compensation before investing heavy tailoring time." : "Keep tailoring focused on the role outcomes, not generic motivation."
     ].filter(Boolean).slice(0, 3) : [],
     scores,
+    fitBand: normalizeFitBand("", average, overallVerdict),
+    calibration: {
+      scoreRationale: "Placeholder calibration balances listing clarity, safety signals, and broad profile evidence until model-backed analysis is enabled.",
+      hardBlockers: flags.filter((item) => item.severity === "high").map((item) => item.title).slice(0, input.scanType === "quick" ? 2 : 5),
+      strongRequirements: positiveSignals.slice(0, input.scanType === "quick" ? 2 : 5),
+      trainableGaps: missingInformation.slice(0, input.scanType === "quick" ? 2 : 5),
+      niceToHaves: [],
+      transferableEvidence: positiveSignals.slice(0, input.scanType === "quick" ? 2 : 5),
+      recruiterRealityCheck: input.scanType === "quick" ? [] : missingInformation.slice(0, 4).map((item) => ({
+        gap: item,
+        category: "trainable_gap",
+        recruiterImpact: "medium",
+        reasoning: "The placeholder scan treats this as a gap to check rather than a hard blocker unless the listing makes it mandatory.",
+        mitigation: "Clarify the requirement or bridge it with accurate adjacent evidence."
+      }))
+    },
     flags,
     positiveSignals,
     missingInformation,
@@ -1629,6 +1696,9 @@ function normalizeAnalysisResult(result, source, context = {}) {
   const normalizedScanType = normalizeScanType(context.scanType || safeResult.scanType || safeResult.roleSiftMeta?.scanType || legacyMeta?.scanType || "full");
   const overallScore = clampNumber(safeResult.overallScore ?? safeResult.fitScore, 0, 100, 50);
   const overallVerdict = oneOf(safeResult.overallVerdict, ["apply", "maybe", "skip", "high_risk"], decisionToVerdict(safeResult.decision));
+  const decisionVerdict = decisionVerdictFromResult(safeResult, overallVerdict, overallScore);
+  const fitBand = normalizeFitBand(safeResult.fitBand || safeResult.fit_band || safeResult.calibration?.fitBand || safeResult.scoreCalibration?.fitBand, overallScore, overallVerdict);
+  const calibration = normalizeScoreCalibration(safeResult, { fitBand, overallScore, overallVerdict, scanType: normalizedScanType });
   const scamSafety = clampNumber(safeResult.scores?.scamRisk ?? (100 - clampNumber(safeResult.riskScore, 0, 100, 50)), 0, 100, 50);
   const applicationStrategySource = safeResult.application_strategy || safeResult.applicationStrategyPlan || (
     safeResult.applicationStrategy && typeof safeResult.applicationStrategy === "object" && !Array.isArray(safeResult.applicationStrategy)
@@ -1642,12 +1712,20 @@ function normalizeAnalysisResult(result, source, context = {}) {
     decision: verdictToDecision(overallVerdict),
     overallVerdict,
     overallScore,
-    decisionVerdict: decisionVerdictFromResult(safeResult, overallVerdict, overallScore),
-    decisionLabel: verdictToDecision(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    fitBand,
+    calibration,
+    hardBlockers: calibration.hardBlockers,
+    strongRequirements: calibration.strongRequirements,
+    trainableGaps: calibration.trainableGaps,
+    niceToHaves: calibration.niceToHaves,
+    transferableEvidence: calibration.transferableEvidence,
+    recruiterRealityCheck: calibration.recruiterRealityCheck,
+    decisionVerdict,
+    decisionLabel: verdictToDecision(decisionVerdict),
     starterDecisionLabel: starterDecisionLabelFromResult(safeResult, overallVerdict, overallScore),
     planBadge: scanPlanBadge(normalizedScanType),
-    verdictExplanation: decisionExplanation(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
-    recommendedNextStep: recommendedNextStepFromResult(safeResult, decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    verdictExplanation: decisionExplanation(safeResult, decisionVerdict),
+    recommendedNextStep: recommendedNextStepFromResult(safeResult, decisionVerdict),
     upgradePrompt: upgradePromptFromResult(safeResult, normalizedScanType),
     confidence: oneOf(safeResult.confidence, ["low", "medium", "high"], "low"),
     confidenceLevel: normalizeConfidenceLevel(safeResult.confidenceLevel || safeResult.confidence || safeResult.shouldApply?.confidence),
@@ -1672,8 +1750,8 @@ function normalizeAnalysisResult(result, source, context = {}) {
     briefTailoringPlan: normalizedScanType === "quick" ? briefTailoringPlanFromResult(safeResult) : [],
     howToImproveFit: improvementSuggestionsFromResult(safeResult),
     startDateFit: normalizeStartDateFit(safeResult.startDateFit || safeResult.start_date_fit, context),
-    timeWorthiness: timeWorthinessFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
-    estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdictFromResult(safeResult, overallVerdict, overallScore)),
+    timeWorthiness: timeWorthinessFromVerdict(decisionVerdict),
+    estimatedTimeSaved: estimatedTimeSavedFromVerdict(decisionVerdict),
     graduateFitBreakdown: normalizedScanType === "quick" ? [] : graduateFitBreakdownFromResult(safeResult, context),
     screeningRisks: normalizedScanType === "quick" ? [] : normalizeScreeningRisks(safeResult.screening_risks || safeResult.screeningRisks),
     cvEmphasis: normalizedScanType === "quick" ? [] : normalizeCvEmphasis(safeResult.cv_emphasis || safeResult.cvEmphasis),
@@ -1710,6 +1788,78 @@ function normalizeAnalysisResult(result, source, context = {}) {
     deepDive: normalizeDeepDive(safeResult.deepDive),
     analysisSource: source
   };
+}
+
+function normalizeFitBand(value, score, verdict = "") {
+  const text = cleanText(value).toLowerCase().replace(/[_-]+/g, " ");
+  if (text.includes("strong")) return "Strong Fit";
+  if (text.includes("competitive")) return "Competitive Fit";
+  if (text.includes("possible")) return "Possible Fit";
+  if (text.includes("stretch")) return "Stretch Fit";
+  if (text.includes("low")) return "Low Fit";
+  if (verdict === "high_risk") return "Low Fit";
+  const numericScore = Number(score);
+  if (!Number.isFinite(numericScore)) return "Possible Fit";
+  if (numericScore >= 80) return "Strong Fit";
+  if (numericScore >= 65) return "Competitive Fit";
+  if (numericScore >= 50) return "Possible Fit";
+  if (numericScore >= 35) return "Stretch Fit";
+  return "Low Fit";
+}
+
+function normalizeScoreCalibration(result = {}, context = {}) {
+  const source = result && typeof result === "object" && !Array.isArray(result) ? result : {};
+  const nested = source.calibration && typeof source.calibration === "object" && !Array.isArray(source.calibration)
+    ? source.calibration
+    : source.scoreCalibration && typeof source.scoreCalibration === "object" && !Array.isArray(source.scoreCalibration)
+      ? source.scoreCalibration
+      : source.requirementCalibration && typeof source.requirementCalibration === "object" && !Array.isArray(source.requirementCalibration)
+        ? source.requirementCalibration
+        : {};
+  const isQuick = normalizeScanType(context.scanType) === "quick";
+  const textLimit = isQuick ? 2 : 6;
+  const recruiterRealityCheck = isQuick
+    ? []
+    : normalizeRecruiterRealityCheck(nested.recruiterRealityCheck || nested.recruiter_reality_check || source.recruiterRealityCheck || source.recruiter_reality_check, 5);
+  return {
+    fitBand: normalizeFitBand(nested.fitBand || nested.fit_band || source.fitBand || source.fit_band, context.overallScore, context.overallVerdict),
+    scoreRationale: sentenceLimit(cleanText(nested.scoreRationale || nested.score_rationale || nested.rationale || source.scoreRationale || ""), isQuick ? 180 : 260),
+    hardBlockers: arrayOfText(nested.hardBlockers || nested.hard_blockers || source.hardBlockers || source.hard_blockers, isQuick ? 2 : 5),
+    strongRequirements: arrayOfText(nested.strongRequirements || nested.strong_requirements || source.strongRequirements || source.strong_requirements, isQuick ? 2 : 6),
+    trainableGaps: arrayOfText(nested.trainableGaps || nested.trainable_gaps || source.trainableGaps || source.trainable_gaps, textLimit),
+    niceToHaves: arrayOfText(nested.niceToHaves || nested.nice_to_haves || source.niceToHaves || source.nice_to_haves, textLimit),
+    transferableEvidence: arrayOfText(nested.transferableEvidence || nested.transferable_evidence || source.transferableEvidence || source.transferableStrengths, textLimit),
+    recruiterRealityCheck
+  };
+}
+
+function normalizeRecruiterRealityCheck(value, limit = 5) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const source = item && typeof item === "object" && !Array.isArray(item) ? item : {};
+      const gap = cleanText(source.gap || source.requirement || source.risk || source.title || item);
+      const reasoning = cleanText(source.reasoning || source.reason || source.summary || source.impact || "");
+      if (!gap && !reasoning) return null;
+      return {
+        gap: gap || "Application gap",
+        category: normalizeRequirementCategory(source.category || source.type),
+        recruiterImpact: oneOf(cleanText(source.recruiterImpact || source.recruiter_impact || source.severity || "").toLowerCase(), ["low", "medium", "high"], "medium"),
+        reasoning: sentenceLimit(reasoning, 180),
+        mitigation: sentenceLimit(cleanText(source.mitigation || source.suggestedAction || source.suggested_action || source.action || ""), 160)
+      };
+    })
+    .filter(Boolean)
+    .slice(0, limit);
+}
+
+function normalizeRequirementCategory(value) {
+  const text = cleanText(value).toLowerCase().replace(/[\s-]+/g, "_");
+  if (["hard_blocker", "blocker", "mandatory", "eligibility"].includes(text)) return "hard_blocker";
+  if (["strong_requirement", "core_requirement", "requirement", "core"].includes(text)) return "strong_requirement";
+  if (["trainable_gap", "trainable", "gap"].includes(text)) return "trainable_gap";
+  if (["nice_to_have", "nice", "wishlist", "preferred", "bonus"].includes(text)) return "nice_to_have";
+  return "strong_requirement";
 }
 
 function normalizeStartDateFit(value, context = {}) {
@@ -2027,14 +2177,14 @@ function normalizeDeepDive(value) {
 
 function decisionVerdictFromResult(result, fallbackVerdict, fallbackScore) {
   const direct = cleanText(result.decisionVerdict || result.overallVerdict || "").toLowerCase();
-  if (direct === "apply" || direct === "strong_fit" || direct === "high_potential") return "apply";
-  if (direct === "maybe" || direct === "partial_fit" || direct === "needs_review") return "maybe";
-  if (["skip", "avoid", "high_risk", "high risk", "poor_fit", "low_potential"].includes(direct)) return "skip";
+  if (direct === "apply" || direct === "strong_fit" || direct === "strong fit" || direct === "competitive_fit" || direct === "competitive fit" || direct === "high_potential") return "apply";
+  if (direct === "maybe" || direct === "partial_fit" || direct === "partial fit" || direct === "possible_fit" || direct === "possible fit" || direct === "stretch_fit" || direct === "stretch fit" || direct === "needs_review") return "maybe";
+  if (["skip", "avoid", "high_risk", "high risk", "poor_fit", "poor fit", "low_fit", "low fit", "low_potential"].includes(direct)) return "skip";
 
   const decision = cleanText(result.decision || result.shouldApply?.decision || "").toLowerCase();
-  if (decision.includes("high potential") || decision.includes("strong fit")) return "apply";
-  if (decision.includes("needs review") || decision.includes("partial fit")) return "maybe";
-  if (decision.includes("low potential") || decision.includes("poor fit")) return "skip";
+  if (decision.includes("high potential") || decision.includes("strong fit") || decision.includes("competitive fit")) return "apply";
+  if (decision.includes("needs review") || decision.includes("partial fit") || decision.includes("possible fit") || decision.includes("stretch fit")) return "maybe";
+  if (decision.includes("low potential") || decision.includes("poor fit") || decision.includes("low fit")) return "skip";
   if (isConditionalApplyDecision(decision)) return "maybe";
   if (isNegativeApplyDecision(decision) || decision.includes("skip") || decision.includes("avoid")) return "skip";
   if (decision.includes("apply")) return "apply";
@@ -2806,9 +2956,9 @@ function sanitizeScoreRecord(record) {
 
 function decisionToVerdict(decision) {
   const cleanDecision = String(decision || "").trim().toLowerCase();
-  if (cleanDecision === "yes" || cleanDecision === "apply" || cleanDecision === "strong_fit" || cleanDecision === "high_potential" || cleanDecision === "high potential") return "apply";
-  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "avoid" || cleanDecision === "poor_fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
-  if (cleanDecision === "partial_fit" || cleanDecision === "possible fit" || cleanDecision === "weak fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
+  if (cleanDecision === "yes" || cleanDecision === "apply" || cleanDecision === "strong_fit" || cleanDecision === "strong fit" || cleanDecision === "competitive_fit" || cleanDecision === "competitive fit" || cleanDecision === "high_potential" || cleanDecision === "high potential") return "apply";
+  if (cleanDecision === "no" || cleanDecision === "skip" || cleanDecision === "avoid" || cleanDecision === "poor_fit" || cleanDecision === "poor fit" || cleanDecision === "low_fit" || cleanDecision === "low fit" || cleanDecision === "low_potential" || cleanDecision === "low potential") return "skip";
+  if (cleanDecision === "partial_fit" || cleanDecision === "partial fit" || cleanDecision === "possible_fit" || cleanDecision === "possible fit" || cleanDecision === "stretch_fit" || cleanDecision === "stretch fit" || cleanDecision === "weak fit" || cleanDecision === "needs_review" || cleanDecision === "needs review") return "maybe";
   return "maybe";
 }
 
@@ -2832,9 +2982,37 @@ function analysisShape(scanType = "full") {
     upgradePrompt: "Optional short upgrade prompt appropriate to this tier.",
     overallVerdict: "apply | maybe | skip | high_risk",
     overallScore: 0,
+    fitBand: "Strong Fit | Competitive Fit | Possible Fit | Stretch Fit | Low Fit",
     confidence: "low | medium | high",
     confidenceLevel: "High | Medium | Low",
     summary: "",
+    calibration: {
+      scoreRationale: "Short explanation of why the score and fit band are calibrated this way.",
+      hardBlockers: [
+        "Eligibility or serious rejection risks only, e.g. right-to-work, required location, mandatory language/certification, non-negotiable degree, or seniority clearly too high."
+      ],
+      strongRequirements: [
+        "Core role capabilities that matter to the job."
+      ],
+      trainableGaps: [
+        "Tools, platforms, sector vocabulary, or process knowledge that can reasonably be learned on the job."
+      ],
+      niceToHaves: [
+        "Preferred, bonus, vague, generic, inflated, or broad wishlist requirements that should not heavily reduce fit by themselves."
+      ],
+      transferableEvidence: [
+        "Credible adjacent evidence from CV/profile, coursework, projects, part-time work, volunteering, societies, sport/teamwork, leadership, communication, or commercial awareness."
+      ],
+      recruiterRealityCheck: [
+        {
+          gap: "Specific gap or requirement",
+          category: "hard_blocker | strong_requirement | trainable_gap | nice_to_have",
+          recruiterImpact: "low | medium | high",
+          reasoning: "Would a real recruiter likely reject the candidate for this, or is it trainable/preferred/wishlist?",
+          mitigation: "How to address it honestly without overstating experience."
+        }
+      ]
+    },
     scores: {
       cvFit: 0,
       salaryRealism: 0,
@@ -3066,9 +3244,19 @@ function analysisShape(scanType = "full") {
       upgradePrompt: "Optional subtle teaser for Plus/Pro certainty. Do not include locked analysis.",
       overallVerdict: "apply | maybe | skip | high_risk",
       overallScore: 0,
+      fitBand: "Strong Fit | Competitive Fit | Possible Fit | Stretch Fit | Low Fit",
       confidence: "low | medium | high",
       confidenceLevel: "High | Medium | Low",
       summary: "3-5 concise sentences: whether the role deserves a closer look, the main reason, and the main uncertainties/blockers.",
+      calibration: {
+        scoreRationale: "One short calibration note. Keep Starter-level.",
+        hardBlockers: ["Maximum 2 visible hard blockers, if any."],
+        strongRequirements: ["Maximum 2 visible core requirements."],
+        trainableGaps: ["Maximum 2 visible trainable gaps."],
+        niceToHaves: ["Maximum 2 wishlist/preferred requirements."],
+        transferableEvidence: ["Maximum 2 safe transferable signals if profile evidence is available."],
+        recruiterRealityCheck: []
+      },
       topReasons: ["Maximum 2 short signals from the job listing."],
       biggestBlocker: "The biggest visible blocker or 'Not visible'.",
       summaryCautions: [
@@ -3157,7 +3345,7 @@ function timeoutUserMessage() {
 function analysisErrorCategory(code = "", status = 500, providerErrorType = "") {
   const cleanCode = String(code || "");
   const cleanProviderType = String(providerErrorType || "").toLowerCase();
-  if (cleanCode === "PROFILE_REQUIRED") return "profile_required";
+  if (cleanCode === "PROFILE_REQUIRED" || cleanCode === "PROFILE_SETUP_REQUIRED") return "profile_required";
   if (status === 413 || cleanCode === "OPENAI_OUTPUT_TRUNCATED" || /context|length|max.*token|too_large|payload/.test(cleanProviderType)) return "payload_too_large";
   if (cleanCode === "AI_BACKEND_NOT_CONFIGURED" || cleanCode === "OPENAI_AUTH_FAILED") return "authentication/config";
   if (cleanCode === "OPENAI_RATE_LIMITED") return "rate_limit";

@@ -39,20 +39,20 @@ async function handleBetaFeedback(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "beta-feedback:ip",
     windowMs: 10 * 60_000,
     max: 30
-  })) return;
+  }))) return;
 
   try {
     const user = await requireSupabaseUser(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "beta-feedback:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 10
-    })) return;
+    }))) return;
 
     const accessToken = extractBearerToken(req);
     const input = parseJsonBody(await readRequestBody(req));

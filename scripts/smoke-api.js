@@ -11,6 +11,9 @@ const EXPLICIT_BASE_URL = String(process.env.ROLESIFT_SMOKE_BASE_URL || process.
 if (!process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING) {
   process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING = "true";
 }
+if (!process.env.ROLESIFT_RATE_LIMIT_STORE) {
+  process.env.ROLESIFT_RATE_LIMIT_STORE = "memory";
+}
 
 let baseUrl = (EXPLICIT_BASE_URL || `http://${DEFAULT_HOST}:${DEFAULT_PORT}`).replace(/\/$/, "");
 let smokeServer = null;
@@ -91,8 +94,48 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job binds credit idempotency to a server billing fingerprint", async () => {
-    const harness = loadAnalyzeJobWithMockAuth();
+  await test("POST /api/analyze-job blocks incomplete profiles before credits or AI", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      profileCompletion: {
+        ok: true,
+        profileComplete: false,
+        setupRequired: true,
+        setupUrl: "/site/setup.html",
+        profileMissingFields: ["structured_profile"],
+        profileStatus: "incomplete"
+      }
+    });
+    const originalFetch = global.fetch;
+    let aiCalled = false;
+    try {
+      global.fetch = async (url, options) => {
+        if (String(url || "").includes("api.openai.com")) {
+          aiCalled = true;
+        }
+        return originalFetch(url, options);
+      };
+
+      const response = await harness.postAnalyze({
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 403);
+      expectError(response, "PROFILE_SETUP_REQUIRED");
+      expectNoCreditDeduction(harness);
+      if (harness.reserveCalls.length !== 0) {
+        throw new Error(`Expected no credit reservation, received ${harness.reserveCalls.length}.`);
+      }
+      if (aiCalled) {
+        throw new Error("AI provider should not be called when profile setup is required.");
+      }
+    } finally {
+      global.fetch = originalFetch;
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job rejects reused request ids when the billing fingerprint changes before AI", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({ enforceCreditIdempotency: true });
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
       "ROLE" + "CHECK_USE_OPENAI",
@@ -104,6 +147,7 @@ async function run() {
       "SUPABASE_SERVICE_ROLE_KEY"
     ]);
     const originalFetch = global.fetch;
+    const openAiCalls = [];
     try {
       process.env.ROLESIFT_USE_OPENAI = "true";
       delete process.env["ROLE" + "CHECK_USE_OPENAI"];
@@ -113,8 +157,9 @@ async function run() {
       delete process.env.NEXT_PUBLIC_SUPABASE_URL;
       delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-      global.fetch = async (url) => {
+      global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
+          openAiCalls.push({ url: String(url || ""), body: String(options?.body || "") });
           return {
             ok: true,
             json: async () => ({
@@ -127,7 +172,7 @@ async function run() {
             })
           };
         }
-        return originalFetch(url);
+        return originalFetch(url, options);
       };
 
       const baseBody = {
@@ -142,16 +187,36 @@ async function run() {
       };
       const first = await harness.postAnalyze(baseBody);
       const second = await harness.postAnalyze(baseBody);
-      const third = await harness.postAnalyze({
+      const beforeJobMismatch = snapshotIdempotencyHarness(harness, openAiCalls);
+      const changedJob = await harness.postAnalyze({
         ...baseBody,
         job_text: `${validJobText()} This version adds a different assessment centre requirement and different intake timing.`
+      });
+      const beforeScanTypeMismatch = snapshotIdempotencyHarness(harness, openAiCalls);
+      const changedScanType = await harness.postAnalyze({
+        ...baseBody,
+        scan_type: "full",
+        jobFitProfile: validJobFitProfile()
       });
 
       expectStatus(first, 200);
       expectStatus(second, 200);
-      expectStatus(third, 200);
-      if (harness.reserveCalls.length !== 3) {
-        throw new Error(`Expected 3 credit reservation attempts, received ${harness.reserveCalls.length}.`);
+      expectStatus(changedJob, 409);
+      expectError(changedJob, "SCAN_REQUEST_ID_MISMATCH");
+      expectStatus(changedScanType, 409);
+      expectError(changedScanType, "SCAN_REQUEST_ID_MISMATCH");
+
+      if (harness.reserveCalls.length !== 4) {
+        throw new Error(`Expected 4 credit reservation attempts, received ${harness.reserveCalls.length}.`);
+      }
+      if (harness.creditDebits.length !== 1) {
+        throw new Error(`Expected one accepted credit debit for repeated identical request id, received ${harness.creditDebits.length}.`);
+      }
+      if (harness.reservationMismatches.length !== 2) {
+        throw new Error(`Expected two request-id mismatch rejections, received ${harness.reservationMismatches.length}.`);
+      }
+      if (openAiCalls.length !== 2) {
+        throw new Error(`Expected AI to be called only for the two successful same-payload requests, received ${openAiCalls.length}.`);
       }
 
       const fingerprints = harness.reserveCalls.map((args) => args[6]);
@@ -163,6 +228,107 @@ async function run() {
       }
       if (fingerprints[0] === fingerprints[2]) {
         throw new Error("Same request id with different job text should produce a different billing fingerprint.");
+      }
+      if (fingerprints[0] === fingerprints[3]) {
+        throw new Error("Same request id with different scan type/cost should produce a different billing fingerprint.");
+      }
+      assertNoIdempotencySideEffects("job text mismatch", beforeJobMismatch, harness, openAiCalls);
+      assertNoIdempotencySideEffects("scan type/cost mismatch", beforeScanTypeMismatch, harness, openAiCalls);
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/auth/extension-exchange rejects replayed extension auth codes through shared store", async () => {
+    const harness = loadAuthRoutesWithMockSupabase();
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "EXTENSION_AUTH_CODE_SECRET",
+      "ROLESIFT_REQUIRE_EXTENSION_AUTH_REPLAY_STORE",
+      "NODE_ENV",
+      "VERCEL_ENV"
+    ]);
+    const originalFetch = global.fetch;
+    const replayRows = new Map();
+    const replayRequests = [];
+    const state = "smoke-extension-auth-state-token";
+    const mismatchState = "smoke-extension-auth-other-state";
+
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+      process.env.EXTENSION_AUTH_CODE_SECRET = "smoke-extension-auth-code-secret-minimum-32-bytes";
+      process.env.ROLESIFT_REQUIRE_EXTENSION_AUTH_REPLAY_STORE = "true";
+      delete process.env.VERCEL_ENV;
+      delete process.env.NODE_ENV;
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("/rest/v1/extension_auth_code_exchanges?expires_at=lt.")) {
+          return fetchResponse(204, null);
+        }
+        if (requestUrl.endsWith("/rest/v1/extension_auth_code_exchanges")) {
+          const body = JSON.parse(String(options.body || "{}"));
+          replayRequests.push(body);
+          assertReplayRowDoesNotStoreSecrets(body);
+          if (replayRows.has(body.jti_hash)) {
+            return fetchResponse(409, {
+              code: "23505",
+              message: "duplicate key value violates unique constraint"
+            });
+          }
+          replayRows.set(body.jti_hash, body);
+          return fetchResponse(201, null);
+        }
+        throw new Error(`Unexpected Supabase replay-store request: ${requestUrl}`);
+      };
+
+      const created = await harness.postAuth("extension-code", {
+        state,
+        refresh_token: "smoke-refresh-token",
+        expires_in: 3600
+      });
+      expectStatus(created, 200);
+      if (!created.json?.code) throw new Error("Expected extension-code to return an encrypted auth code.");
+
+      const firstExchange = await harness.postAuth("extension-exchange", {
+        state,
+        code: created.json.code
+      });
+      expectStatus(firstExchange, 200);
+      if (firstExchange.json?.access_token !== "smoke-access-token" || firstExchange.json?.refresh_token !== "smoke-refresh-token") {
+        throw new Error("Expected first exchange to return the original session tokens.");
+      }
+
+      const replayExchange = await harness.postAuth("extension-exchange", {
+        state,
+        code: created.json.code
+      });
+      expectStatus(replayExchange, 400);
+      expectError(replayExchange, "AUTH_CODE_REPLAYED");
+
+      const mismatchCreated = await harness.postAuth("extension-code", {
+        state,
+        refresh_token: "smoke-refresh-token-2",
+        expires_in: 3600
+      });
+      expectStatus(mismatchCreated, 200);
+      const beforeMismatchRequests = replayRequests.length;
+      const mismatchedState = await harness.postAuth("extension-exchange", {
+        state: mismatchState,
+        code: mismatchCreated.json.code
+      });
+      expectStatus(mismatchedState, 400);
+      if (replayRequests.length !== beforeMismatchRequests) {
+        throw new Error("State mismatch should fail before consuming the auth code in the replay store.");
+      }
+      if (replayRows.size !== 1) {
+        throw new Error(`Expected one shared replay record after one successful code exchange, received ${replayRows.size}.`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -178,11 +344,65 @@ async function run() {
       socket: { remoteAddress: "203.0.113.10" }
     };
     const namespace = `smoke:rate-limit:${Date.now()}:${Math.random()}`;
-    const first = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
-    const second = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
-    const third = checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    const first = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    const second = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+    const third = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
     if (!first.allowed || !second.allowed || third.allowed || third.retryAfterSeconds < 1) {
       throw new Error(`Rate limiter did not block as expected: ${JSON.stringify({ first, second, third })}`);
+    }
+  });
+
+  await test("persistent rate limiter calls shared Supabase RPC without raw keys", async () => {
+    const { checkRateLimit } = require(path.join("..", "api", "rate-limit"));
+    const env = preserveEnv([
+      "ROLESIFT_RATE_LIMIT_STORE",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let calls = 0;
+    try {
+      process.env.ROLESIFT_RATE_LIMIT_STORE = "supabase";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+      global.fetch = async (url, options = {}) => {
+        if (!String(url || "").includes("/rest/v1/rpc/consume_api_rate_limit")) {
+          throw new Error(`Unexpected rate-limit request URL: ${url}`);
+        }
+        const body = JSON.parse(String(options.body || "{}"));
+        if (String(body.target_key_hash || "").includes("203.0.113")) {
+          throw new Error("Persistent rate limiter sent a raw IP instead of a hashed key.");
+        }
+        calls += 1;
+        const allowed = calls <= 2;
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          text: async () => JSON.stringify([{
+            allowed,
+            limit_count: 2,
+            remaining_count: allowed ? Math.max(0, 2 - calls) : 0,
+            retry_after_seconds: allowed ? 0 : 60
+          }])
+        };
+      };
+      const req = {
+        headers: { "x-forwarded-for": "203.0.113.77" },
+        socket: { remoteAddress: "203.0.113.77" }
+      };
+      const namespace = `smoke:persistent-rate-limit:${Date.now()}:${Math.random()}`;
+      const first = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+      const second = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+      const third = await checkRateLimit(req, { namespace, windowMs: 60_000, max: 2 });
+      if (!first.allowed || !second.allowed || third.allowed || third.retryAfterSeconds !== 60 || calls !== 3) {
+        throw new Error(`Persistent rate limiter did not return expected results: ${JSON.stringify({ first, second, third, calls })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
     }
   });
 
@@ -282,13 +502,26 @@ async function requestJson(pathname, options = {}) {
   };
 }
 
-function loadAnalyzeJobWithMockAuth() {
+function loadAnalyzeJobWithMockAuth(options = {}) {
   const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
+  const supabaseDbPath = require.resolve(path.join("..", "api", "supabase-db"));
   const analyzeJobPath = require.resolve(path.join("..", "api", "analyze-job"));
   const originalScanAccess = require.cache[scanAccessPath];
+  const originalSupabaseDb = require.cache[supabaseDbPath];
   const originalAnalyzeJob = require.cache[analyzeJobPath];
   const recordCalls = [];
   const reserveCalls = [];
+  const creditDebits = [];
+  const reservationMismatches = [];
+  const reservationLedger = new Map();
+  const profileCompletion = options.profileCompletion || {
+    ok: true,
+    profileComplete: true,
+    setupRequired: false,
+    setupUrl: "/site/setup.html",
+    profileMissingFields: [],
+    profileStatus: "complete"
+  };
 
   delete require.cache[analyzeJobPath];
   require.cache[scanAccessPath] = {
@@ -315,7 +548,6 @@ function loadAnalyzeJobWithMockAuth() {
         scansAllowed: 30,
         scansRemaining: 30
       }),
-      checkScanRateLimit: () => ({ allowed: true }),
       getCreditAllowance: async () => ({
         currentPlan: "starter",
         creditsUsed: 0,
@@ -347,6 +579,9 @@ function loadAnalyzeJobWithMockAuth() {
       recordBetaUsageEvent: async () => false,
       reserveScanCredits: async (...args) => {
         reserveCalls.push(args);
+        if (options.enforceCreditIdempotency) {
+          return reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits, reservationMismatches);
+        }
         return { reserved: true, eventId: "smoke-credit-reservation", creditsRemaining: 28 };
       },
       refundScanCreditReservation: async () => false,
@@ -356,17 +591,130 @@ function loadAnalyzeJobWithMockAuth() {
       }
     }
   };
+  require.cache[supabaseDbPath] = {
+    id: supabaseDbPath,
+    filename: supabaseDbPath,
+    loaded: true,
+    exports: {
+      getProfileCompletionStatus: async () => profileCompletion
+    }
+  };
 
   const { handleAnalyzeJob } = require(analyzeJobPath);
   return {
     recordCalls,
     reserveCalls,
+    creditDebits,
+    reservationMismatches,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);
+      restoreRequireCache(supabaseDbPath, originalSupabaseDb);
       restoreRequireCache(analyzeJobPath, originalAnalyzeJob);
     }
   };
+}
+
+function loadAuthRoutesWithMockSupabase() {
+  const authRoutesPath = require.resolve(path.join("..", "api", "auth-routes"));
+  const supabaseAuthPath = require.resolve(path.join("..", "api", "supabase-auth"));
+  const originalAuthRoutes = require.cache[authRoutesPath];
+  const originalSupabaseAuth = require.cache[supabaseAuthPath];
+
+  delete require.cache[authRoutesPath];
+  require.cache[supabaseAuthPath] = {
+    id: supabaseAuthPath,
+    filename: supabaseAuthPath,
+    loaded: true,
+    exports: {
+      getSupabasePublicConfig: () => ({
+        url: "https://smoke.supabase.co",
+        anonKey: "smoke-anon-key",
+        configured: true,
+        configError: "",
+        configWarning: ""
+      }),
+      extractBearerToken: () => "smoke-access-token",
+      requireSupabaseUser: async () => ({
+        id: "00000000-0000-4000-8000-000000000001",
+        email: "tester@example.com",
+        confirmed_at: new Date().toISOString(),
+        email_confirmed_at: new Date().toISOString(),
+        user_metadata: {
+          name: "Smoke Tester"
+        }
+      })
+    }
+  };
+
+  const { handleAuthRoute } = require(authRoutesPath);
+  return {
+    postAuth: (action, body) => invokePostHandler(
+      (req, res) => handleAuthRoute(req, res, action),
+      `/api/auth/${action}`,
+      body
+    ),
+    restore() {
+      restoreRequireCache(supabaseAuthPath, originalSupabaseAuth);
+      restoreRequireCache(authRoutesPath, originalAuthRoutes);
+    }
+  };
+}
+
+function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits, reservationMismatches) {
+  const [userId, _allowance, scanType, creditCostOverride, source, requestId, billingFingerprint] = args;
+  const normalizedScanType = normalizeScanType(scanType);
+  const creditCost = Math.max(0, Number(creditCostOverride ?? scanCost(normalizedScanType)));
+  const safeRequestId = String(requestId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
+  const safeFingerprint = String(billingFingerprint || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 128);
+  const ledgerKey = `${userId}:${safeRequestId || `no-request-${reservationLedger.size + 1}`}`;
+
+  if (safeRequestId && !safeFingerprint) {
+    const error = new Error("SCAN_REQUEST_FINGERPRINT_REQUIRED");
+    error.code = "SCAN_REQUEST_FINGERPRINT_REQUIRED";
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const existing = safeRequestId ? reservationLedger.get(ledgerKey) : null;
+  if (existing) {
+    if (
+      existing.billingFingerprint !== safeFingerprint ||
+      existing.scanType !== normalizedScanType ||
+      existing.creditCost !== creditCost
+    ) {
+      reservationMismatches.push({
+        requestId: safeRequestId,
+        previousScanType: existing.scanType,
+        nextScanType: normalizedScanType,
+        previousCreditCost: existing.creditCost,
+        nextCreditCost: creditCost
+      });
+      const error = new Error("This scan request no longer matches the original job or scan type. Please start the scan again.");
+      error.code = "SCAN_REQUEST_ID_MISMATCH";
+      error.statusCode = 409;
+      throw error;
+    }
+    return existing.response;
+  }
+
+  const response = {
+    reserved: true,
+    eventId: `smoke-credit-reservation-${creditDebits.length + 1}`,
+    creditsRemaining: Math.max(0, 30 - creditCost),
+    source: "smoke_scan_credit_events_rpc"
+  };
+  const entry = {
+    requestId: safeRequestId,
+    billingFingerprint: safeFingerprint,
+    scanType: normalizedScanType,
+    creditCost,
+    source,
+    response
+  };
+  if (safeRequestId) reservationLedger.set(ledgerKey, entry);
+  creditDebits.push(entry);
+  return response;
 }
 
 function loadCheckoutWithMockAuth() {
@@ -574,6 +922,48 @@ function expectNoCreditDeduction(harness) {
   }
 }
 
+function snapshotIdempotencyHarness(harness, openAiCalls) {
+  return {
+    openAiCalls: openAiCalls.length,
+    creditDebits: harness.creditDebits.length,
+    recordCalls: harness.recordCalls.length
+  };
+}
+
+function assertNoIdempotencySideEffects(label, before, harness, openAiCalls) {
+  if (openAiCalls.length !== before.openAiCalls) {
+    throw new Error(`Expected ${label} to fail before AI call.`);
+  }
+  if (harness.creditDebits.length !== before.creditDebits) {
+    throw new Error(`Expected ${label} to fail without accepting an extra credit debit.`);
+  }
+  if (harness.recordCalls.length !== before.recordCalls) {
+    throw new Error(`Expected ${label} to fail without recording a successful scan.`);
+  }
+}
+
+function assertReplayRowDoesNotStoreSecrets(row) {
+  if (!/^[a-f0-9]{64}$/.test(String(row.jti_hash || ""))) {
+    throw new Error("Replay store row must contain a hashed jti.");
+  }
+  if (!/^[a-f0-9]{64}$/.test(String(row.state_hash || ""))) {
+    throw new Error("Replay store row must contain a hashed state.");
+  }
+  for (const forbidden of ["code", "jti", "state", "access_token", "refresh_token"]) {
+    if (Object.prototype.hasOwnProperty.call(row, forbidden)) {
+      throw new Error(`Replay store row must not store ${forbidden}.`);
+    }
+  }
+}
+
+function fetchResponse(status, data) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => data === null || data === undefined ? "" : JSON.stringify(data)
+  };
+}
+
 function parseJson(text, label, contentType = "", url = "") {
   try {
     return JSON.parse(text);
@@ -591,6 +981,39 @@ function validJobText() {
     "Graduate software engineer role focused on JavaScript, testing, and customer-facing product work.",
     "The listing includes clear responsibilities, location expectations, salary discussion, and interview stages."
   ].join(" ");
+}
+
+function validJobFitProfile() {
+  return {
+    cv_facts: {
+      education_level: "undergraduate",
+      degree_subject: "Business and analytics",
+      graduation_year: 2026,
+      education_summary: ["Final-year business and analytics student"],
+      experience_summary: ["Customer-facing internship with basic CRM reporting"],
+      skills: ["Excel", "communication", "data analysis"],
+      tools_platforms: ["Microsoft Excel", "CRM"],
+      seniority_level: "student",
+      profile_completeness: "medium"
+    },
+    job_preferences: {
+      target_roles: ["Graduate analyst"],
+      target_industries: ["technology"],
+      target_locations: ["United Kingdom"],
+      preferred_work_style: {
+        remote: false,
+        hybrid: true,
+        onsite: true
+      },
+      role_preferences: {
+        graduate_scheme: true,
+        internship: false,
+        entry_level: true,
+        placement: false
+      },
+      availability: "Flexible from September 2026"
+    }
+  };
 }
 
 function normalizeScanType(scanType) {

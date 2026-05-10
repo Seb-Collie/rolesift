@@ -91,7 +91,7 @@ async function handleMessage(message, sender = {}) {
     let auth = initialAuth;
     const backendState = await loadBackendAccountStateForBootstrap(profile, auth);
     if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
-    return {
+    return bootstrapResponseForContext({
       ok: true,
       profile,
       credits,
@@ -107,7 +107,7 @@ async function handleMessage(message, sender = {}) {
       backendRefreshing: Boolean(backendState.backendRefreshing),
       accountStatusCached: Boolean(backendState.accountStatusCached),
       accountStatusFetchedAt: backendState.accountStatusFetchedAt || 0
-    };
+    }, authorization.context);
   }
 
   if (message.type === "REFRESH_ACCOUNT_STATUS") {
@@ -145,7 +145,7 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "SYNC_SITE_PROFILE_CONTEXT") {
     const profile = await syncProfileContextFromSite(message.profileContext || {}, message.backendUrl);
-    return { ok: true, profile };
+    return { ok: true, profile: contentSafeProfile(profile) };
   }
 
   if (message.type === "CLEAR_SITE_AUTH_SESSION") {
@@ -209,7 +209,11 @@ async function handleMessage(message, sender = {}) {
   }
 
   if (message.type === "SCAN_JOB") {
-    return scanJob(message.job, message.scanType || "full", message.profile || null, message.requestId || "");
+    const profileOverride = authorization.context?.kind === "job_content_script" ? null : message.profile || null;
+    const response = await scanJob(message.job, message.scanType || "full", profileOverride, message.requestId || "");
+    return authorization.context?.kind === "job_content_script"
+      ? contentSafeScanResponse(response)
+      : response;
   }
 
   if (message.type === "SUBMIT_SCAN_FEEDBACK") {
@@ -221,6 +225,194 @@ async function handleMessage(message, sender = {}) {
   }
 
   return { ok: false, error: `Unhandled message type: ${message.type}` };
+}
+
+function bootstrapResponseForContext(response, context = {}) {
+  if (context?.kind !== "job_content_script") return response;
+  return {
+    ok: true,
+    profile: contentSafeProfile(response.profile),
+    credits: contentSafeCredits(response.credits),
+    permissions: {},
+    scanAllowance: contentSafeScanAllowance(response.scanAllowance),
+    accountStatus: contentSafeAccountStatus(response.accountStatus),
+    backendAvailable: Boolean(response.backendAvailable),
+    backendError: response.backendError || "",
+    backendMessage: response.backendMessage || "",
+    backendStatusCode: Number(response.backendStatusCode || 0),
+    backendUrl: response.backendUrl || response.profile?.backendUrl || "",
+    backendRefreshing: Boolean(response.backendRefreshing),
+    accountStatusCached: Boolean(response.accountStatusCached),
+    accountStatusFetchedAt: Number(response.accountStatusFetchedAt || 0)
+  };
+}
+
+function contentSafeProfile(profile = {}) {
+  const safeProfile = profile && typeof profile === "object" && !Array.isArray(profile) ? profile : {};
+  return {
+    backendUrl: normalizeBackendUrlForBuild(safeProfile.backendUrl || Shared.PRODUCTION_APP_URL),
+    backendUrlMode: backendUrlModeFor(safeProfile.backendUrl || Shared.PRODUCTION_APP_URL, safeProfile.backendUrlMode)
+  };
+}
+
+function contentSafeCredits(credits = {}) {
+  const safeCredits = credits && typeof credits === "object" && !Array.isArray(credits) ? credits : {};
+  return {
+    remaining: Math.max(0, Number(safeCredits.remaining ?? 0)),
+    totalUsed: Math.max(0, Number(safeCredits.totalUsed ?? 0)),
+    lastReset: Number(safeCredits.lastReset || 0),
+    plan: Shared.normalizePlanKey ? Shared.normalizePlanKey(safeCredits.plan || "free") : String(safeCredits.plan || "free"),
+    planSchemaVersion: Number(safeCredits.planSchemaVersion || 0)
+  };
+}
+
+function contentSafeScanAllowance(allowance = null) {
+  if (!allowance || typeof allowance !== "object" || Array.isArray(allowance)) return null;
+  return pickSafeFields(allowance, [
+    "ok",
+    "currentPlan",
+    "planKey",
+    "planDisplayName",
+    "emailConfirmed",
+    "requiresConfirmedEmail",
+    "creditsUsed",
+    "creditsAllowed",
+    "creditsRemaining",
+    "creditWindow",
+    "subscriptionStatus",
+    "profileComplete",
+    "setupRequired",
+    "setupUrl",
+    "profileMissingFields",
+    "betaStatus",
+    "betaActive",
+    "betaExpired",
+    "betaExpiresAt",
+    "betaDaysRemaining",
+    "privateBetaBlocked",
+    "privateBetaStatus",
+    "privateBetaMessage",
+    "privateBetaProfileMatchScansRemaining",
+    "privateBetaDeepScanCredits",
+    "privateBetaQuickScanCredits",
+    "allowedScanTypes",
+    "deepScansUsed",
+    "deepScansAllowed",
+    "deepScansRemaining",
+    "scanCreditCosts",
+    "scansUsed",
+    "scansAllowed",
+    "scansRemaining",
+    "allowed"
+  ]);
+}
+
+function contentSafeAccountStatus(accountStatus = null) {
+  if (!accountStatus || typeof accountStatus !== "object" || Array.isArray(accountStatus)) return null;
+  return pickSafeFields(accountStatus, [
+    "ok",
+    "plan",
+    "plan_label",
+    "planKey",
+    "planDisplayName",
+    "plan_source",
+    "subscription_status",
+    "profileComplete",
+    "setupRequired",
+    "setupUrl",
+    "profile_complete",
+    "setup_required",
+    "setup_url",
+    "profileMissingFields",
+    "profile_missing_fields",
+    "profileStatus",
+    "profile_status",
+    "profileUpdatedAt",
+    "profile_updated_at",
+    "credits_remaining",
+    "creditsRemaining",
+    "weekly_credit_allowance",
+    "weeklyCreditLimit",
+    "credit_allowance",
+    "base_credit_allowance",
+    "testing_credit_grant",
+    "credit_window",
+    "lifetime_credits_remaining_if_applicable",
+    "email_confirmed",
+    "requires_confirmed_email",
+    "credit_ledger_status",
+    "allowed_scan_types",
+    "private_beta_required",
+    "private_beta_approved",
+    "private_beta_blocked",
+    "private_beta_status",
+    "private_beta_expires_at",
+    "private_beta_message",
+    "private_beta_max_level",
+    "private_beta_quick_scan_credits",
+    "private_beta_profile_match_scans_remaining",
+    "private_beta_deep_scan_credits",
+    "beta_status",
+    "beta_active",
+    "beta_expired",
+    "beta_expires_at",
+    "beta_days_remaining",
+    "beta_weekly_credits",
+    "beta_application_strategy_cap",
+    "application_strategy_scans_used",
+    "application_strategy_scans_allowed",
+    "application_strategy_scans_remaining",
+    "deep_scans_remaining_if_applicable",
+    "scan_costs"
+  ]);
+}
+
+function contentSafeScanResponse(response = {}) {
+  if (!response || typeof response !== "object" || Array.isArray(response)) return response;
+  return {
+    ...response,
+    credits: response.credits ? contentSafeCredits(response.credits) : response.credits,
+    serverUsage: contentSafeScanAllowance(response.serverUsage),
+    accountStatus: contentSafeAccountStatus(response.accountStatus),
+    timing: stripProfileTiming(response.timing),
+    result: stripResultProfileTiming(response.result)
+  };
+}
+
+function stripResultProfileTiming(result = null) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+  const nextResult = { ...result };
+  const metaKey = nextResult.roleSiftMeta ? "roleSiftMeta" : nextResult["role" + "CheckMeta"] ? "role" + "CheckMeta" : "";
+  if (metaKey && nextResult[metaKey] && typeof nextResult[metaKey] === "object") {
+    nextResult[metaKey] = {
+      ...nextResult[metaKey],
+      debugTiming: stripProfileTiming(nextResult[metaKey].debugTiming)
+    };
+  }
+  return nextResult;
+}
+
+function stripProfileTiming(timing = null) {
+  if (!timing || typeof timing !== "object" || Array.isArray(timing)) return timing;
+  const input = timing.input && typeof timing.input === "object" && !Array.isArray(timing.input)
+    ? { ...timing.input }
+    : null;
+  if (input) {
+    delete input.profilePresent;
+    delete input.cvChars;
+  }
+  return {
+    ...timing,
+    input
+  };
+}
+
+function pickSafeFields(source, keys) {
+  const picked = {};
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(source, key)) picked[key] = source[key];
+  }
+  return picked;
 }
 
 async function submitScanFeedback(feedback) {
@@ -587,6 +779,7 @@ async function startExtensionAuthFlow(message = {}) {
       interactive: true
     });
   } catch (error) {
+    await clearStoredExtensionAuthFlow();
     const messageText = String(error?.message || "");
     if (/cancel|closed|denied|user/i.test(messageText)) {
       return { ok: false, code: "AUTH_CANCELLED", error: "Login cancelled. Please try again when you are ready." };
@@ -627,6 +820,14 @@ async function startExtensionAuthFlow(message = {}) {
       code: error.code || "AUTH_CALLBACK_INVALID",
       error: extensionAuthErrorMessage(error)
     };
+  }
+}
+
+async function clearStoredExtensionAuthFlow() {
+  try {
+    await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
+  } catch {
+    // Pending auth context is best-effort cleanup; the next flow overwrites it.
   }
 }
 
@@ -1165,6 +1366,15 @@ function analysisFailureResponse(error, credits, cost) {
       cost
     };
   }
+  if (error.code === "RATE_LIMIT_UNAVAILABLE" || details.error === "RATE_LIMIT_UNAVAILABLE") {
+    return {
+      ok: false,
+      code: "RATE_LIMIT_UNAVAILABLE",
+      error: details.message || error.message || "Scan protection is temporarily unavailable. Please try again shortly.",
+      credits,
+      cost
+    };
+  }
   if (error.code === "NO_JOB_TEXT" || details.error === "NO_JOB_TEXT") {
     return {
       ok: false,
@@ -1173,6 +1383,20 @@ function analysisFailureResponse(error, credits, cost) {
       helpText: "Open the full job description, scroll once so the listing loads, then try again. You can also select the advert text and scan selected text.",
       credits,
       cost
+    };
+  }
+  if (error.code === "PROFILE_SETUP_REQUIRED" || details.error === "PROFILE_SETUP_REQUIRED") {
+    return {
+      ok: false,
+      code: "PROFILE_SETUP_REQUIRED",
+      error: details.message || error.message || "Complete your RoleSift profile before scanning jobs.",
+      helpText: "RoleSift needs your preferences before it can judge whether a job is worth your time.",
+      setupUrl: details.setupUrl || "/site/setup.html",
+      profileComplete: false,
+      setupRequired: true,
+      profileMissingFields: Array.isArray(details.profileMissingFields) ? details.profileMissingFields : [],
+      credits,
+      cost: 0
     };
   }
   if (["EMAIL_CONFIRMATION_REQUIRED", "SCAN_TYPE_NOT_ALLOWED", "DEEP_SCAN_LIMIT_REACHED", "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED", "PRO_DEEP_LIMIT_REACHED"].includes(error.code) ||
@@ -1209,6 +1433,7 @@ function analysisFailureResponse(error, credits, cost) {
 function analysisHelpText(code = "", category = "") {
   const cleanCode = String(code || "");
   const cleanCategory = String(category || "");
+  if (cleanCode === "PROFILE_SETUP_REQUIRED") return "Open RoleSift setup, save your structured job-fit profile, then refresh the extension.";
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
   if (cleanCategory === "payload_too_large") return "We found too much page text and could not isolate the job advert. Use Quick Check or paste only the job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
@@ -1435,6 +1660,19 @@ function scanAllowanceFromAccountStatus(accountStatus) {
     creditsRemaining: Number(remainingCredits),
     creditWindow: accountStatus.credit_window || (accountStatus.plan === "free" ? "lifetime" : "week"),
     subscriptionStatus: accountStatus.subscription_status || "none",
+    profileComplete: accountStatus.profileComplete ?? accountStatus.profile_complete ?? null,
+    setupRequired: Boolean(
+      accountStatus.setupRequired ||
+      accountStatus.setup_required ||
+      accountStatus.profileComplete === false ||
+      accountStatus.profile_complete === false
+    ),
+    setupUrl: accountStatus.setupUrl || accountStatus.setup_url || "/site/setup.html",
+    profileMissingFields: Array.isArray(accountStatus.profileMissingFields)
+      ? accountStatus.profileMissingFields
+      : Array.isArray(accountStatus.profile_missing_fields)
+        ? accountStatus.profile_missing_fields
+        : [],
     betaStatus: accountStatus.beta_status || null,
     betaActive: Boolean(accountStatus.beta_active),
     betaExpired: Boolean(accountStatus.beta_expired),

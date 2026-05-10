@@ -13,7 +13,7 @@ try {
 const REQUIRED_TABLES = [
   {
     name: "profiles",
-    migration: "20260501000000_create_rolesift_user_data.sql, 20260508030000_lock_profile_plan_client_writes.sql, 20260509010000_add_start_date_preferences_to_profiles.sql",
+    migration: "20260501000000_create_rolesift_user_data.sql, 20260508030000_lock_profile_plan_client_writes.sql, 20260509010000_add_start_date_preferences_to_profiles.sql, 20260510090000_production_schema_rls_readiness_fixups.sql",
     columns: [
       "id", "user_id", "email", "plan", "display_name", "target_roles",
       "target_salary", "location", "remote_preference", "contract_preference",
@@ -24,7 +24,7 @@ const REQUIRED_TABLES = [
   },
   {
     name: "job_fit_profiles",
-    migration: "20260505000000_create_job_fit_profiles.sql",
+    migration: "20260505000000_create_job_fit_profiles.sql, 20260510090000_production_schema_rls_readiness_fixups.sql",
     columns: ["id", "user_id", "profile_json", "source", "raw_cv_stored", "consent_given_at"]
   },
   {
@@ -55,8 +55,24 @@ const REQUIRED_TABLES = [
     columns: ["id", "source", "event_type", "severity", "created_at"]
   },
   {
+    name: "extension_auth_code_exchanges",
+    migration: "20260510110000_extension_auth_code_replay_protection.sql",
+    columns: [
+      "jti_hash", "state_hash", "user_id", "issued_at", "expires_at",
+      "exchanged_at", "metadata"
+    ]
+  },
+  {
+    name: "api_rate_limits",
+    migration: "20260510130000_shared_api_rate_limits.sql",
+    columns: [
+      "namespace", "key_hash", "window_start", "window_seconds",
+      "request_count", "expires_at", "updated_at"
+    ]
+  },
+  {
     name: "beta_access",
-    migration: "20260508000000_create_beta_access.sql, 20260508010000_add_beta_profile_match_allowance.sql",
+    migration: "20260508000000_create_beta_access.sql, 20260508010000_add_beta_profile_match_allowance.sql, 20260510090000_production_schema_rls_readiness_fixups.sql",
     columns: [
       "id", "email", "approved", "max_level", "profile_match_scans_remaining",
       "deep_scan_credits", "expires_at"
@@ -114,6 +130,8 @@ const ANON_BLOCKED_TABLES = [
   "scan_results",
   "stripe_webhook_events",
   "operational_error_events",
+  "extension_auth_code_exchanges",
+  "api_rate_limits",
   "subscriptions",
   "cvs",
   "job_scans",
@@ -158,6 +176,17 @@ const RPC_CHECKS = [
       target_scan_type: "quick"
     },
     expectedError: "BETA_ACCESS_USER_NOT_FOUND"
+  },
+  {
+    name: "consume_api_rate_limit",
+    migration: "20260510130000_shared_api_rate_limits.sql",
+    body: {
+      target_namespace: "",
+      target_key_hash: "",
+      target_window_seconds: 60,
+      target_max_attempts: 10
+    },
+    expectedError: "RATE_LIMIT_NAMESPACE_REQUIRED"
   }
 ];
 
@@ -190,6 +219,9 @@ const EXPECTED_INDEXES = [
   ["scan_results", "scan_results_user_lookup_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
+  ["extension_auth_code_exchanges", "extension_auth_code_exchanges_expires_idx"],
+  ["extension_auth_code_exchanges", "extension_auth_code_exchanges_user_idx"],
+  ["api_rate_limits", "api_rate_limits_expires_idx"],
   ["beta_access", "beta_access_approved_expires_idx"],
   ["beta_access", "beta_access_lower_email_unique_idx"]
 ];
@@ -214,6 +246,8 @@ const PROTECTED_WRITE_TABLES = new Set([
   "subscriptions",
   "stripe_webhook_events",
   "operational_error_events",
+  "extension_auth_code_exchanges",
+  "api_rate_limits",
   "beta_access",
   "beta_trials"
 ]);
@@ -250,14 +284,24 @@ async function main() {
   await runRpcChecks(config);
   await runAnonGrantChecks(config);
 
+  if (config.dbUrl) {
+    pass("Direct Postgres catalog credentials available", "SUPABASE_DB_URL is set. The connection string is not printed.");
+  } else {
+    fail(
+      "Direct Postgres catalog credentials available",
+      "SUPABASE_DB_URL is missing.",
+      "Add SUPABASE_DB_URL to your local ignored .env.local file. Never use NEXT_PUBLIC variables for the database password and never commit the value."
+    );
+  }
+
   const catalog = loadCatalogSnapshot(config);
   if (catalog) {
     runCatalogChecks(catalog);
   } else {
     warn(
       "Direct Postgres catalog checks skipped",
-      "REST probes ran, but exact RLS policies, table grants, column grants, and indexes need SUPABASE_DB_URL/DATABASE_URL/POSTGRES_URL plus psql.",
-      "Set SUPABASE_DB_URL to a read-only or admin Postgres connection string, install psql, then rerun npm run verify:supabase."
+      "REST probes ran, but exact RLS policies, table grants, column grants, and indexes need SUPABASE_DB_URL plus psql.",
+      "Set SUPABASE_DB_URL in local .env.local, install psql, then rerun npm run verify:supabase."
     );
   }
 
@@ -351,7 +395,7 @@ async function runAnonGrantChecks(config) {
   }
 
   for (const tableName of ANON_BLOCKED_TABLES) {
-    const response = await supabaseRest(config, `${tableName}?select=*&limit=1`, {
+    const response = await supabaseRest(config, `${tableName}?select=${anonProbeColumnFor(tableName)}&limit=1`, {
       role: "anon"
     });
     if (response.status === 0) {
@@ -374,18 +418,40 @@ async function runAnonGrantChecks(config) {
       );
       continue;
     }
+    if (Array.isArray(response.data) && response.data.length === 0) {
+      pass(
+        `Anon blocked from ${tableName}`,
+        "Anonymous REST probe returned no visible rows. RLS did not leak protected records through the public anon key."
+      );
+      continue;
+    }
     fail(
       `Anon blocked from ${tableName}`,
-      "Anonymous REST read returned HTTP 200.",
-      "Review grants/RLS. Protected RoleSift tables must not be anonymously readable."
+      "Anonymous REST read returned visible data.",
+      "Review grants/RLS immediately. Protected RoleSift tables must not expose rows to anonymous requests."
     );
   }
 }
 
+function anonProbeColumnFor(tableName) {
+  if (tableName === "extension_auth_code_exchanges") return "jti_hash";
+  if (tableName === "api_rate_limits") return "namespace";
+  return "id";
+}
+
 function loadCatalogSnapshot(config) {
   const dbUrl = config.dbUrl;
-  const hasSplitPgEnv = Boolean(process.env.PGHOST && process.env.PGDATABASE && process.env.PGUSER);
-  if (!dbUrl && !hasSplitPgEnv) return null;
+  if (!dbUrl) return null;
+
+  const dbUrlCheck = validatePostgresConnectionUrl(dbUrl);
+  if (!dbUrlCheck.ok) {
+    warn(
+      "SUPABASE_DB_URL format",
+      dbUrlCheck.message,
+      "Use a postgresql:// URI from Supabase Project Settings -> Database. URL-encode any special characters in the password."
+    );
+    return null;
+  }
 
   const psqlVersion = spawnSync("psql", ["--version"], {
     encoding: "utf8",
@@ -401,9 +467,7 @@ function loadCatalogSnapshot(config) {
   }
 
   const query = catalogQuery();
-  const args = ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1"];
-  if (dbUrl) args.push(dbUrl);
-  args.push("-c", query);
+  const args = ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", `--dbname=${dbUrl}`, "-c", query];
 
   const output = spawnSync("psql", args, {
     encoding: "utf8",
@@ -416,7 +480,7 @@ function loadCatalogSnapshot(config) {
     warn(
       "Direct Postgres catalog query",
       sanitizeSecret(String(output.stderr || output.error?.message || "Catalog query failed."), config),
-      "Check SUPABASE_DB_URL/DATABASE_URL/POSTGRES_URL or PGHOST/PGDATABASE/PGUSER/PGPASSWORD, then rerun."
+      "Check SUPABASE_DB_URL in local .env.local, then rerun."
     );
     return null;
   }
@@ -432,6 +496,30 @@ function loadCatalogSnapshot(config) {
       "Rerun with psql and verify the database connection can run read-only catalog queries."
     );
     return null;
+  }
+}
+
+function validatePostgresConnectionUrl(dbUrl) {
+  try {
+    const parsed = new URL(dbUrl);
+    if (!["postgresql:", "postgres:"].includes(parsed.protocol)) {
+      return { ok: false, message: "SUPABASE_DB_URL must start with postgresql:// or postgres://." };
+    }
+    if (!parsed.hostname || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+      return { ok: false, message: "SUPABASE_DB_URL did not parse to a remote Supabase database host." };
+    }
+    if (!parsed.username) {
+      return { ok: false, message: "SUPABASE_DB_URL is missing a database username." };
+    }
+    if (!parsed.password) {
+      return { ok: false, message: "SUPABASE_DB_URL is missing a database password." };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      message: "SUPABASE_DB_URL is not a valid URI. Special password characters may need URL encoding."
+    };
   }
 }
 
@@ -481,6 +569,7 @@ function runCatalogChecks(catalog) {
   checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260509160000_bind_scan_credit_idempotency_fingerprint.sql");
   checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
+  checkFunctionSignature(functions, "consume_api_rate_limit", "target_key_hash text", "20260510130000_shared_api_rate_limits.sql");
 
   checkProtectedWriteGrants(tableGrants);
   checkSensitiveProfileColumnGrants(columnGrants);
@@ -510,7 +599,7 @@ function checkProtectedWriteGrants(tableGrants) {
       fail(
         `Authenticated write grants on ${table}`,
         `Unsafe grants: ${unsafe.map((grant) => grant.privilege).join(", ")}`,
-        "Revoke authenticated write grants; trusted server/service-role code must own billing/credit/subscription writes."
+        "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql"
       );
     } else {
       pass(`Authenticated write grants on ${table}`, "No authenticated write grants found.");
@@ -555,7 +644,7 @@ function checkSensitiveProfileColumnGrants(columnGrants) {
 
 function catalogQuery() {
   const tables = sqlArray(REQUIRED_TABLES.map((table) => table.name));
-  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan"]);
+  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan", "consume_api_rate_limit"]);
   return `
     select json_build_object(
       'tables', coalesce((
@@ -646,12 +735,7 @@ function readConfig() {
   );
   const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   const anonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
-  const dbUrl = String(
-    process.env.SUPABASE_DB_URL ||
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL ||
-    ""
-  ).trim();
+  const dbUrl = String(process.env.SUPABASE_DB_URL || "").trim();
   const label = process.env.ROLESIFT_VERIFY_SUPABASE_TARGET ||
     (supabaseUrl ? new URL(supabaseUrl).hostname : "not configured");
   return { supabaseUrl, serviceRoleKey, anonKey, dbUrl, label };
@@ -705,7 +789,7 @@ function printUsage() {
     "Recommended for anon-block probes:",
     "  NEXT_PUBLIC_SUPABASE_ANON_KEY=<public anon key>",
     "",
-    "Optional for exact RLS/grants/policies/index/catalog checks:",
+    "Required for exact RLS/grants/policies/index/catalog checks:",
     "  SUPABASE_DB_URL=<Postgres connection string>",
     "  psql must be available on PATH",
     "",

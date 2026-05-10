@@ -45,18 +45,18 @@ async function handleExtractProfile(req, res) {
   }
 
   try {
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "extract-profile:ip",
       windowMs: 10 * 60_000,
       max: 30
-    })) return;
+    }))) return;
     const user = await requireSupabaseUser(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "extract-profile:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 10
-    })) return;
+    }))) return;
 
     const body = parseExtractionBody(req, await readRequestBody(req));
     parsedBody = body;

@@ -29,6 +29,15 @@ Rules:
 - If CV is missing, make CV fit provisional.
 - Penalize vague responsibilities, unrealistic requirements, unpaid work signals, commission-only ambiguity, suspicious contact methods, and unclear employer identity.
 - Reward clear salary, clear contract type, realistic responsibilities, transparent company identity, skill alignment, flexibility, and career progression.
+- Calibrate fit realistically before scoring. Classify requirements into hard blockers, strong requirements, trainable gaps, and nice-to-have/wishlist items.
+- Hard blockers are eligibility or serious rejection risks such as right-to-work, required location, mandatory language, mandatory certification, non-negotiable degree, or seniority clearly above the applicant.
+- Strong requirements are core role capabilities. Trainable gaps are tools, platforms, sector vocabulary, or process knowledge a student/graduate/entry-level candidate could reasonably learn. Nice-to-haves include preferred, bonus, generic, vague, or inflated job-board requirements.
+- Do not treat every job bullet as equally important. Do not heavily penalise missing exact keywords when the profile shows credible adjacent or transferable evidence.
+- Treat missing profile evidence as lower confidence, not automatic poor fit. Use Low Fit only for clear hard blockers, major missing core capability, or several serious unmitigated gaps.
+- For student, graduate, intern, placement, and entry-level roles, reward transferable evidence such as coursework, projects, part-time work, volunteering, societies, sport/team experience, leadership, communication, commercial awareness, and learning potential.
+- For senior or specialist roles, be stricter about direct experience, seniority, required certifications, and evidence of ownership.
+- Include a recruiter reality check: would a real recruiter likely reject the candidate for this gap, or is it trainable/preferred/wishlist?
+- Use fit bands: 80-100 Strong Fit, 65-79 Competitive Fit, 50-64 Possible Fit, 35-49 Stretch Fit, 0-34 Low Fit.
 - For "deep" scans, provide strategic reasoning, recruiter priorities, tailoring heatmap, and final decision support rather than just a longer report.
 - For "quick" scans, keep the output concise but make the summary specific, decision-useful, and as sharp as a Pro summary intro. Include 2-3 visible cautions where available, but avoid deep CV tailoring, recruiter psychology, rejection-risk detail, ROI detail, or strategy.
 - For "full" / Plus scans, make risk, ROI, effort, red flags, and emphasis visibly more useful than Starter.
@@ -56,8 +65,26 @@ Return this exact JSON structure:
 {
   "overallVerdict": "apply | maybe | skip | high_risk",
   "overallScore": 0,
+  "fitBand": "Strong Fit | Competitive Fit | Possible Fit | Stretch Fit | Low Fit",
   "confidence": "low | medium | high",
   "summary": "",
+  "calibration": {
+    "scoreRationale": "Short explanation of why the score and fit band are calibrated this way.",
+    "hardBlockers": [],
+    "strongRequirements": [],
+    "trainableGaps": [],
+    "niceToHaves": [],
+    "transferableEvidence": [],
+    "recruiterRealityCheck": [
+      {
+        "gap": "specific gap or requirement",
+        "category": "hard_blocker | strong_requirement | trainable_gap | nice_to_have",
+        "recruiterImpact": "low | medium | high",
+        "reasoning": "Would this likely cause rejection, or is it trainable/preferred/wishlist?",
+        "mitigation": "Practical way to address it without overstating experience."
+      }
+    ]
+  },
   "scores": {
     "cvFit": 0,
     "salaryRealism": 0,

@@ -1,5 +1,6 @@
 const { getAdminAuthorization } = require("./admin-validation");
 const { requireSupabaseUser } = require("./supabase-auth");
+const { enforceRateLimit } = require("./rate-limit");
 
 const MAX_BODY_BYTES = 16_000;
 const MAX_PROMPT_CHARS = 1_600;
@@ -8,8 +9,6 @@ const DEFAULT_IMAGE_FORMAT = "png";
 const DEFAULT_IMAGE_TIMEOUT_MS = 60_000;
 const MIN_IMAGE_TIMEOUT_MS = 5_000;
 const MAX_IMAGE_TIMEOUT_MS = 110_000;
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_MAX_ATTEMPTS = 4;
 
 const ALLOWED_IMAGE_SIZES = new Set([
   "256x256",
@@ -21,8 +20,6 @@ const ALLOWED_IMAGE_SIZES = new Set([
   "1792x1024"
 ]);
 const ALLOWED_FORMATS = new Set(["png", "jpeg", "webp"]);
-const imageAttemptsByUser = new Map();
-
 async function handleGenerateImage(req, res) {
   setCorsHeaders(req, res);
 
@@ -49,16 +46,13 @@ async function handleGenerateImage(req, res) {
       return;
     }
 
-    const rateLimit = checkImageRateLimit(user.id);
-    if (!rateLimit.allowed) {
-      sendJson(res, 429, {
-        ok: false,
-        error: "IMAGE_GENERATION_RATE_LIMITED",
-        message: "Too many image generation attempts. Please wait before trying again.",
-        retryAfterSeconds: rateLimit.retryAfterSeconds
-      });
-      return;
-    }
+    if (!(await enforceRateLimit(req, res, {
+      namespace: "generate-image:user",
+      key: user.id,
+      windowMs: 15 * 60 * 1000,
+      max: 4,
+      message: "Too many image generation attempts. Please wait before trying again."
+    }))) return;
 
     const payload = parseJsonBody(await readRequestBody(req));
     const input = validateImagePayload(payload);
@@ -252,22 +246,6 @@ function createOpenAIImageError(code, message, statusCode = 502, providerStatus 
   error.providerStatus = providerStatus;
   error.providerErrorType = providerErrorType;
   return error;
-}
-
-function checkImageRateLimit(userId) {
-  const now = Date.now();
-  const key = String(userId || "anonymous");
-  const retained = (imageAttemptsByUser.get(key) || []).filter((timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS);
-  if (retained.length >= RATE_LIMIT_MAX_ATTEMPTS) {
-    imageAttemptsByUser.set(key, retained);
-    return {
-      allowed: false,
-      retryAfterSeconds: Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - retained[0])) / 1000))
-    };
-  }
-  retained.push(now);
-  imageAttemptsByUser.set(key, retained);
-  return { allowed: true };
 }
 
 async function readRequestBody(req) {

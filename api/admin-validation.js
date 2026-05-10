@@ -25,20 +25,20 @@ async function handleAdminValidation(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "admin-validation:ip",
     windowMs: 10 * 60_000,
     max: 5
-  })) return;
+  }))) return;
 
   try {
     const user = await requireSupabaseUser(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "admin-validation:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 5
-    })) return;
+    }))) return;
 
     const admin = await getAdminAuthorization(user);
     if (!admin.allowed) {
@@ -76,20 +76,20 @@ async function handleAdminGrantTestCredits(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "admin-grant-test-credits:ip",
     windowMs: 10 * 60_000,
     max: 5
-  })) return;
+  }))) return;
 
   try {
     const user = await requireSupabaseUser(req);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "admin-grant-test-credits:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 5
-    })) return;
+    }))) return;
 
     const admin = await getAdminAuthorization(user);
     if (!admin.allowed) {

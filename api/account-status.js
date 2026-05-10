@@ -4,7 +4,7 @@ const {
   getScanCreditCost,
   planDisplayName
 } = require("./scan-access");
-const { getProfileSettings } = require("./supabase-db");
+const { getProfileCompletionStatus, getProfileSettings } = require("./supabase-db");
 const { enforceRateLimit } = require("./rate-limit");
 
 async function handleAccountStatus(req, res) {
@@ -22,24 +22,33 @@ async function handleAccountStatus(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "account-status:ip",
     windowMs: 5 * 60_000,
     max: 60
-  })) return;
+  }))) return;
 
   try {
     const user = await timeAccountStage("auth", () => getAuthenticatedUser(req), startedAt);
-    if (!enforceRateLimit(req, res, {
+    if (!(await enforceRateLimit(req, res, {
       namespace: "account-status:user",
       key: user.id,
       windowMs: 5 * 60_000,
       max: 60
-    })) return;
+    }))) return;
 
-    const [allowance, profileSettings] = await Promise.all([
+    const [allowance, profileSettings, profileCompletion] = await Promise.all([
       timeAccountStage("allowance", () => getCreditAllowance(user, user.accessToken), startedAt),
-      timeAccountStage("profile", () => getProfileSettings(req).catch(() => null), startedAt)
+      timeAccountStage("profile", () => getProfileSettings(req).catch(() => null), startedAt),
+      timeAccountStage("profileCompletion", () => getProfileCompletionStatus(req).catch(() => ({
+        ok: true,
+        profileComplete: false,
+        setupRequired: true,
+        setupUrl: "/site/setup.html",
+        profileMissingFields: ["structured_profile"],
+        profileStatus: "incomplete",
+        profileUpdatedAt: null
+      })), startedAt)
     ]);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     const planDisplayNameValue = allowance.currentPlan === "beta"
@@ -57,6 +66,22 @@ async function handleAccountStatus(req, res) {
       planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource || "free",
       subscription_status: allowance.subscriptionStatus || "none",
+      profileComplete: Boolean(profileCompletion.profileComplete),
+      setupRequired: Boolean(profileCompletion.setupRequired),
+      setupUrl: profileCompletion.setupUrl || "/site/setup.html",
+      profile_complete: Boolean(profileCompletion.profileComplete),
+      setup_required: Boolean(profileCompletion.setupRequired),
+      setup_url: profileCompletion.setupUrl || "/site/setup.html",
+      profileMissingFields: Array.isArray(profileCompletion.profileMissingFields)
+        ? profileCompletion.profileMissingFields
+        : [],
+      profile_missing_fields: Array.isArray(profileCompletion.profileMissingFields)
+        ? profileCompletion.profileMissingFields
+        : [],
+      profileStatus: profileCompletion.profileStatus || (profileCompletion.profileComplete ? "complete" : "incomplete"),
+      profile_status: profileCompletion.profileStatus || (profileCompletion.profileComplete ? "complete" : "incomplete"),
+      profileUpdatedAt: profileCompletion.profileUpdatedAt || null,
+      profile_updated_at: profileCompletion.profileUpdatedAt || null,
       credits_remaining: allowance.creditsRemaining,
       weekly_credit_allowance: allowance.creditWindow === "week" ? allowance.creditsAllowed : 0,
       creditsRemaining: allowance.creditsRemaining,

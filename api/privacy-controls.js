@@ -19,11 +19,11 @@ async function handleExportData(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "privacy:export",
     windowMs: 10 * 60_000,
     max: 10
-  })) return;
+  }))) return;
 
   try {
     const exportData = await exportUserData(req);
@@ -50,11 +50,11 @@ async function handleDeleteScanHistory(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "privacy:delete-scan-history",
     windowMs: 10 * 60_000,
     max: 5
-  })) return;
+  }))) return;
 
   try {
     const deleted = await deleteScanHistory(req);
@@ -82,11 +82,11 @@ async function handleDeleteProfileData(req, res) {
     return;
   }
 
-  if (!enforceRateLimit(req, res, {
+  if (!(await enforceRateLimit(req, res, {
     namespace: "privacy:delete-profile",
     windowMs: 10 * 60_000,
     max: 5
-  })) return;
+  }))) return;
 
   try {
     const deleted = await deleteProfileData(req);

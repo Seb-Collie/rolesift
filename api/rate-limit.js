@@ -1,57 +1,33 @@
 const crypto = require("node:crypto");
+const { getSupabasePublicConfig } = require("./supabase-auth");
 
-const buckets = new Map();
+const localBuckets = new Map();
 let lastSweepAt = 0;
 
-function enforceRateLimit(req, res, options = {}) {
-  const result = checkRateLimit(req, options);
-  if (result.allowed) return true;
-  sendRateLimitResponse(res, result, options);
-  return false;
+async function enforceRateLimit(req, res, options = {}) {
+  try {
+    const result = await checkRateLimit(req, options);
+    if (result.allowed) return true;
+    sendRateLimitResponse(res, result, options);
+    return false;
+  } catch (error) {
+    sendRateLimitUnavailableResponse(res, error);
+    return false;
+  }
 }
 
-function checkRateLimit(req, options = {}) {
+async function checkRateLimit(req, options = {}) {
   const namespace = safeNamespace(options.namespace || "global");
   const windowMs = Math.max(1000, Number(options.windowMs || 60_000));
   const max = Math.max(1, Math.floor(Number(options.max || 60)));
   const rawKey = options.key || options.userId || clientIp(req) || "unknown";
-  const bucketKey = `${namespace}:${hashKey(rawKey)}`;
-  const now = Date.now();
+  const keyHash = hashKey(rawKey);
 
-  sweepExpiredBuckets(now);
-
-  const current = buckets.get(bucketKey);
-  if (!current || current.resetAt <= now || current.windowMs !== windowMs) {
-    buckets.set(bucketKey, {
-      count: 1,
-      resetAt: now + windowMs,
-      windowMs
-    });
-    return {
-      allowed: true,
-      limit: max,
-      remaining: max - 1,
-      retryAfterSeconds: 0
-    };
+  if (useLocalRateLimitStore(options)) {
+    return checkLocalRateLimit(namespace, keyHash, windowMs, max);
   }
 
-  if (current.count >= max) {
-    return {
-      allowed: false,
-      limit: max,
-      remaining: 0,
-      retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1000))
-    };
-  }
-
-  current.count += 1;
-  buckets.set(bucketKey, current);
-  return {
-    allowed: true,
-    limit: max,
-    remaining: Math.max(0, max - current.count),
-    retryAfterSeconds: 0
-  };
+  return consumePersistentRateLimit(namespace, keyHash, windowMs, max);
 }
 
 function hasBearerToken(req) {
@@ -77,9 +53,141 @@ function sendRateLimitResponse(res, result, options = {}) {
   res.end(JSON.stringify({
     ok: false,
     error: "RATE_LIMITED",
-    message: options.message || "Too many requests. Please try again shortly.",
+    message: options.message || "Too many requests. Please wait before trying again.",
     retryAfterSeconds
   }));
+}
+
+function sendRateLimitUnavailableResponse(res, error) {
+  res.writeHead(503, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify({
+    ok: false,
+    error: "RATE_LIMIT_UNAVAILABLE",
+    message: "Abuse protection is temporarily unavailable. Please try again shortly."
+  }));
+}
+
+async function consumePersistentRateLimit(namespace, keyHash, windowMs, max) {
+  const rows = await supabaseServiceRest("rpc/consume_api_rate_limit", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      target_namespace: namespace,
+      target_key_hash: keyHash,
+      target_window_seconds: Math.max(1, Math.ceil(windowMs / 1000)),
+      target_max_attempts: max
+    }
+  });
+  const row = rows[0] || {};
+  return {
+    allowed: row.allowed === true,
+    limit: Number(row.limit_count || max),
+    remaining: Math.max(0, Number(row.remaining_count || 0)),
+    retryAfterSeconds: Math.max(0, Number(row.retry_after_seconds || 0)),
+    store: "supabase"
+  };
+}
+
+async function supabaseServiceRest(path, options = {}) {
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase rate limiting is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!serviceRoleKey) {
+    const error = new Error("SUPABASE_SERVICE_ROLE_KEY is required for shared rate limiting.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const headers = {
+    "apikey": serviceRoleKey,
+    "Authorization": `Bearer ${serviceRoleKey}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await response.text();
+  const data = text ? parseJsonResponse(text) : null;
+
+  if (!response.ok) {
+    const error = new Error(safeDatabaseError(data));
+    error.statusCode = response.status;
+    throw error;
+  }
+
+  if (Array.isArray(data)) return data;
+  if (data === null) return [];
+  return [data];
+}
+
+function checkLocalRateLimit(namespace, keyHash, windowMs, max) {
+  const bucketKey = `${namespace}:${keyHash}`;
+  const now = Date.now();
+
+  sweepExpiredBuckets(now);
+
+  const current = localBuckets.get(bucketKey);
+  if (!current || current.resetAt <= now || current.windowMs !== windowMs) {
+    localBuckets.set(bucketKey, {
+      count: 1,
+      resetAt: now + windowMs,
+      windowMs
+    });
+    return {
+      allowed: true,
+      limit: max,
+      remaining: max - 1,
+      retryAfterSeconds: 0,
+      store: "memory"
+    };
+  }
+
+  if (current.count >= max) {
+    return {
+      allowed: false,
+      limit: max,
+      remaining: 0,
+      retryAfterSeconds: Math.max(1, Math.ceil((current.resetAt - now) / 1000)),
+      store: "memory"
+    };
+  }
+
+  current.count += 1;
+  localBuckets.set(bucketKey, current);
+  return {
+    allowed: true,
+    limit: max,
+    remaining: Math.max(0, max - current.count),
+    retryAfterSeconds: 0,
+    store: "memory"
+  };
+}
+
+function useLocalRateLimitStore(options = {}) {
+  if (options.store === "memory") return true;
+  if (process.env.ROLESIFT_RATE_LIMIT_STORE === "memory") return true;
+  if (process.env.ROLESIFT_RATE_LIMIT_LOCAL_FALLBACK === "true" && !isProductionRuntime()) {
+    const config = getSupabasePublicConfig();
+    return !config.configured || !String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  }
+  return false;
+}
+
+function isProductionRuntime() {
+  return process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
 }
 
 function firstHeader(req, name) {
@@ -89,19 +197,34 @@ function firstHeader(req, name) {
 }
 
 function hashKey(value) {
-  return crypto.createHash("sha256").update(String(value || "unknown")).digest("hex").slice(0, 24);
+  return crypto.createHash("sha256").update(String(value || "unknown")).digest("hex");
 }
 
 function safeNamespace(value) {
-  return String(value || "global").replace(/[^a-zA-Z0-9_.:-]/g, "_").slice(0, 80) || "global";
+  return String(value || "global").replace(/[^a-zA-Z0-9_.:-]/g, "_").slice(0, 120) || "global";
 }
 
 function sweepExpiredBuckets(now) {
-  if (now - lastSweepAt < 60_000 && buckets.size < 5000) return;
+  if (now - lastSweepAt < 60_000 && localBuckets.size < 5000) return;
   lastSweepAt = now;
-  for (const [key, bucket] of buckets) {
-    if (!bucket || bucket.resetAt <= now) buckets.delete(key);
+  for (const [key, bucket] of localBuckets) {
+    if (!bucket || bucket.resetAt <= now) localBuckets.delete(key);
   }
+}
+
+function parseJsonResponse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error("Rate-limit database response was not valid JSON.");
+    error.statusCode = 502;
+    throw error;
+  }
+}
+
+function safeDatabaseError(data) {
+  if (!data || typeof data !== "object") return "Rate-limit database request failed.";
+  return data.message || data.hint || "Rate-limit database request failed.";
 }
 
 module.exports = {

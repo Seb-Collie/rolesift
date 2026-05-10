@@ -65,13 +65,6 @@ const PLAN_SCAN_RULES = {
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
 
-const RATE_LIMITS = [
-  { windowMs: 60_000, maxAttempts: 5 },
-  { windowMs: 60 * 60_000, maxAttempts: 30 }
-];
-
-const scanAttemptsByUser = new Map();
-
 async function getAuthenticatedUser(req) {
   const accessToken = extractBearerToken(req);
   const user = await requireSupabaseUser(req);
@@ -970,27 +963,6 @@ function classifyCreditReservationError(error) {
   return mapped;
 }
 
-function checkScanRateLimit(userId) {
-  const now = Date.now();
-  const existing = scanAttemptsByUser.get(userId) || [];
-  const retained = existing.filter((timestamp) => now - timestamp < RATE_LIMITS[RATE_LIMITS.length - 1].windowMs);
-
-  for (const limit of RATE_LIMITS) {
-    const attempts = retained.filter((timestamp) => now - timestamp < limit.windowMs).length;
-    if (attempts >= limit.maxAttempts) {
-      scanAttemptsByUser.set(userId, retained);
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.max(1, Math.ceil((limit.windowMs - (now - retained[0])) / 1000))
-      };
-    }
-  }
-
-  retained.push(now);
-  scanAttemptsByUser.set(userId, retained);
-  return { allowed: true };
-}
-
 function getCurrentMonthWindow(now = new Date()) {
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
@@ -1381,7 +1353,6 @@ module.exports = {
   recordSuccessfulScan,
   getCurrentMonthWindow,
   getCurrentWeekWindow,
-  checkScanRateLimit,
   normalizePlan,
   normalizeScanType,
   getScanCreditCost,
