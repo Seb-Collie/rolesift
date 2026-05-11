@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { normalizeInviteCode, redeemInviteCodeForUser } = require("../api/invite-codes");
 
 const tests = [];
@@ -57,6 +59,23 @@ test("maxed code maps to safe user-facing status", async () => {
   assert.equal(result.ok, false);
   assert.equal(result.status, "fully_redeemed");
   assert.equal(result.creditsGranted, 0);
+});
+
+test("invite code redemption mirrors active beta users into beta allowance", () => {
+  const migrationPath = path.join(
+    process.cwd(),
+    "supabase",
+    "migrations",
+    "20260511110000_invite_code_grants_private_beta_allowance.sql"
+  );
+  const sql = fs.readFileSync(migrationPath, "utf8");
+
+  assert.match(sql, /create or replace function public\.redeem_invite_code/i);
+  assert.match(sql, /from auth\.users/i);
+  assert.match(sql, /update public\.beta_access/i);
+  assert.match(sql, /quick_scan_credits\s*=\s*public\.beta_access\.quick_scan_credits\s*\+\s*code_row\.credits_granted/i);
+  assert.match(sql, /public\.beta_access\.approved is true/i);
+  assert.match(sql, /public\.beta_access\.expires_at is null or public\.beta_access\.expires_at > now\(\)/i);
 });
 
 async function run() {

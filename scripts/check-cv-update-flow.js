@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { isValidEncryptedPayloadEnvelope } = require("../api/supabase-db");
 
 const root = path.resolve(__dirname, "..");
 const files = {
@@ -14,6 +15,21 @@ const files = {
 const source = Object.fromEntries(
   Object.entries(files).map(([key, file]) => [key, fs.readFileSync(file, "utf8")])
 );
+
+const validJsonEnvelope = JSON.stringify({
+  version: "rolesift:v1",
+  algorithm: "aes-256-gcm",
+  iv: Buffer.alloc(12, 1).toString("base64url"),
+  ciphertext: Buffer.alloc(32, 2).toString("base64url"),
+  tag: Buffer.alloc(16, 3).toString("base64url")
+});
+const validCompactEnvelope = [
+  "rsenc",
+  "v1",
+  Buffer.alloc(12, 4).toString("base64url"),
+  Buffer.alloc(32, 5).toString("base64url"),
+  Buffer.alloc(16, 6).toString("base64url")
+].join(".");
 
 const requiredChecks = [
   {
@@ -47,6 +63,26 @@ const requiredChecks = [
   {
     name: "CSS styles CV management cards",
     ok: source.css.includes(".cv-current-card") && source.css.includes(".cv-management-card")
+  },
+  {
+    name: "encrypted CV validator rejects plaintext",
+    ok: !isValidEncryptedPayloadEnvelope("Education: Example University\nExperience: Plaintext CV")
+  },
+  {
+    name: "encrypted CV validator accepts JSON envelope",
+    ok: isValidEncryptedPayloadEnvelope(validJsonEnvelope)
+  },
+  {
+    name: "encrypted CV validator accepts compact envelope",
+    ok: isValidEncryptedPayloadEnvelope(validCompactEnvelope)
+  },
+  {
+    name: "encrypted CV validator rejects malformed envelope",
+    ok: !isValidEncryptedPayloadEnvelope(JSON.stringify({
+      version: "rolesift:v1",
+      algorithm: "aes-256-gcm",
+      ciphertext: Buffer.alloc(32, 2).toString("base64url")
+    }))
   }
 ];
 

@@ -3,6 +3,7 @@ const { getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = req
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
 const { normalizeInviteCode, redeemInviteCodeForUser } = require("./invite-codes");
+const { allowedCorsOrigin } = require("./cors");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
@@ -649,22 +650,6 @@ function setJsonHeaders(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
-}
-
-function allowedCorsOrigin(origin) {
-  if (!origin) return "*";
-  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (configured.length && configured.includes(origin)) return origin;
-  if (/^chrome-extension:\/\//.test(origin)) {
-    const extensionId = String(process.env.EXTENSION_ID || "").trim();
-    if (!extensionId) return origin;
-    return origin === `chrome-extension://${extensionId}` ? origin : "";
-  }
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-  return "";
 }
 
 function sendJson(res, statusCode, payload) {

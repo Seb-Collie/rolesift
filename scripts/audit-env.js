@@ -2,6 +2,12 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const {
+  STRIPE_PLAN_PRICE_ENV,
+  configuredLegacyStripePriceEnv,
+  configuredStripePlanPrices,
+  duplicateStripePlanPriceIds
+} = require("../api/stripe-plan-prices");
 
 try {
   require("dotenv").config({ path: ".env.local", override: false });
@@ -123,7 +129,9 @@ function main() {
   console.log("Values are read from environment variables and are never printed.\n");
 
   auditRequiredEnv();
+  auditExtensionCorsConfig();
   auditDirectDbEnv();
+  auditStripePlanPrices();
   const source = scanSource();
   auditFrontendSecretUsage(source);
   auditNextPublicSecretNames(source);
@@ -132,6 +140,60 @@ function main() {
   printResults();
 
   process.exitCode = results.some((result) => result.status === "FAIL") ? 1 : 0;
+}
+
+function auditStripePlanPrices() {
+  const duplicates = duplicateStripePlanPriceIds(process.env);
+  if (duplicates.length) {
+    const conflicts = duplicates
+      .map((duplicate) => duplicate.entries.map((entry) => `${entry.plan}:${entry.envName}`).join(" / "))
+      .join("; ");
+    record(
+      "FAIL",
+      "Stripe plan price ID uniqueness",
+      `Duplicate Stripe price IDs are configured across plan env vars: ${conflicts}`,
+      "Give each RoleSift plan a unique Stripe price ID. Checkout and webhooks refuse ambiguous price mappings."
+    );
+  } else {
+    const configured = configuredStripePlanPrices(process.env);
+    record(
+      "PASS",
+      "Stripe plan price ID uniqueness",
+      configured.length
+        ? `No duplicate price IDs across configured plan env vars: ${configured.map((entry) => entry.envName).join(", ")}.`
+        : "No Stripe plan price env vars are configured in this environment."
+    );
+  }
+
+  const missing = Object.values(STRIPE_PLAN_PRICE_ENV).filter((envName) => !envValue(envName));
+  if (isStripeCheckoutEnabled() && missing.length) {
+    record(
+      "FAIL",
+      "Stripe checkout price env completeness",
+      `Checkout is enabled but missing: ${missing.join(", ")}`,
+      "Set every public plan price env var before enabling Stripe Checkout."
+    );
+  } else if (missing.length) {
+    record(
+      "WARN",
+      "Stripe checkout price env completeness",
+      `Missing optional checkout price env vars while checkout is disabled or not explicitly enabled: ${missing.join(", ")}.`
+    );
+  } else {
+    record("PASS", "Stripe checkout price env completeness", "Starter, Plus, and Pro price env vars are present.");
+  }
+
+  const legacy = configuredLegacyStripePriceEnv(process.env);
+  if (legacy.length) {
+    record(
+      "WARN",
+      "Legacy Stripe price env names",
+      `Ignored legacy price env var(s) are still present: ${legacy.map((entry) => entry.envName).join(", ")}.`,
+      "Remove legacy Stripe price env names. Use STRIPE_STARTER_PRICE_ID, STRIPE_PLUS_PRICE_ID, and STRIPE_PRO_PLAN_PRICE_ID only."
+    );
+  } else {
+    record("PASS", "Legacy Stripe price env names", "No ignored legacy Stripe price env names are configured.");
+  }
 }
 
 function auditRequiredEnv() {
@@ -153,6 +215,38 @@ function auditRequiredEnv() {
       : `${spec.classification}; present.`;
     record("PASS", `Env ${spec.name}`, detail);
   }
+}
+
+function auditExtensionCorsConfig() {
+  const extensionId = envValue("EXTENSION_ID").trim().toLowerCase();
+  const allowedOrigins = envValue("ROLESIFT_ALLOWED_ORIGINS");
+  const chromeOrigins = allowedOrigins
+    .split(",")
+    .map((item) => item.trim().replace(/\/$/, ""))
+    .filter((origin) => origin.startsWith("chrome-extension://"));
+  const mismatched = chromeOrigins.filter((origin) => {
+    const match = origin.match(/^chrome-extension:\/\/([a-p]{32})$/i);
+    return !match || !extensionId || match[1].toLowerCase() !== extensionId;
+  });
+
+  if (mismatched.length) {
+    record(
+      "FAIL",
+      "Extension CORS origin allowlist",
+      "ROLESIFT_ALLOWED_ORIGINS contains Chrome extension origin(s) that do not match EXTENSION_ID.",
+      "Remove unrelated chrome-extension origins or set EXTENSION_ID to the intended RoleSift extension ID."
+    );
+    return;
+  }
+
+  record(
+    extensionId ? "PASS" : "WARN",
+    "Extension CORS origin allowlist",
+    extensionId
+      ? "Protected API CORS can restrict Chrome extension origins to EXTENSION_ID."
+      : "EXTENSION_ID is missing, so production must not rely on broad Chrome extension CORS.",
+    extensionId ? "" : "Set EXTENSION_ID for production extension API access."
+  );
 }
 
 function auditDirectDbEnv() {
@@ -420,6 +514,10 @@ function stripeMode(value) {
 
 function envValue(name) {
   return String(process.env[name] || "").trim();
+}
+
+function isStripeCheckoutEnabled() {
+  return ["1", "true", "yes", "on"].includes(envValue("ROLESIFT_ENABLE_STRIPE_CHECKOUT").toLowerCase());
 }
 
 function envFix(spec) {

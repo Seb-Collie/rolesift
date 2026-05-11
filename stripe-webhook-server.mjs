@@ -1,13 +1,15 @@
 import express from "express";
 import dotenv from "dotenv";
+import { createRequire } from "node:module";
 
 dotenv.config({ path: ".env.local" });
+const require = createRequire(import.meta.url);
+const { stripePlanFromPriceId } = require("./api/stripe-plan-prices");
 
 const app = express();
 const PORT = Number(process.env.STRIPE_WEBHOOK_PORT || 4242);
 const HOST = process.env.STRIPE_WEBHOOK_HOST || "127.0.0.1";
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
-const KNOWN_PLANS = new Set(["starter", "plus", "pro", "beta_pro"]);
 let stripeClient = null;
 let stripeConstructorPromise = null;
 
@@ -65,22 +67,26 @@ async function handleStripeEvent(event) {
 
 async function handleCheckoutSessionCompleted(session) {
   const userId = cleanUserId(session.metadata?.supabase_user_id || session.client_reference_id);
-  const plan = normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
-  if (!userId || !plan || !session.subscription) {
-    console.warn("Checkout session missing RoleSift user, plan, or subscription metadata; skipped database update.");
+  if (!userId || !session.subscription) {
+    console.warn("Checkout session missing RoleSift user or subscription metadata; skipped database update.");
     return;
   }
 
   const stripe = await getStripeClient();
   const subscription = await stripe.subscriptions.retrieve(session.subscription);
+  const plan = planFromStripeSubscription(subscription);
+  if (!plan) {
+    console.warn("Checkout session missing a recognized RoleSift Stripe price; skipped database update.");
+    return;
+  }
   await upsertSubscriptionForUser(userId, plan, subscription);
 }
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
+  const plan = planFromStripeSubscription(subscription);
   if (!userId || !plan) {
-    console.warn("Subscription event missing RoleSift user or plan metadata; skipped database update.");
+    console.warn("Subscription event missing RoleSift user or recognized Stripe price; skipped database update.");
     return;
   }
   await upsertSubscriptionForUser(userId, plan, subscription);
@@ -176,10 +182,10 @@ function getRequiredEnv(name) {
   return value;
 }
 
-function normalizePlan(value) {
-  const plan = String(value || "").trim().toLowerCase();
-  if (plan === "sprint") return "pro";
-  return KNOWN_PLANS.has(plan) ? plan : "";
+function planFromStripeSubscription(subscription) {
+  const priceId = String(subscription?.items?.data?.[0]?.price?.id || "").trim();
+  if (!priceId) return "";
+  return stripePlanFromPriceId(priceId);
 }
 
 function cleanUserId(value) {

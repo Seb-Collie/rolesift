@@ -440,7 +440,7 @@ Option B, Supabase CLI if you have it configured:
 supabase db push
 ```
 
-This repo does not print or require secret values. Local auth still expects these env var names to exist in `.env.local` when using the Node server. For Stripe prices, prefer the public-name variables shown below; legacy fallbacks remain supported during migration.
+This repo does not print or require secret values. Local auth still expects these env var names to exist in `.env.local` when using the Node server. For Stripe prices, each public plan must use the exact price variable shown below; legacy price fallbacks are intentionally not accepted.
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL
@@ -532,7 +532,7 @@ STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
 ```
 
-For backwards compatibility, `STRIPE_PRO_PRICE_ID` is still accepted as the legacy price ID for the public Plus plan, and `STRIPE_SPRINT_PRICE_ID` is still accepted as the legacy price ID for the public Pro plan. Prefer the new public-name variables when updating Vercel.
+Do not set legacy Stripe price variables such as `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. Checkout and webhooks use only `STRIPE_STARTER_PRICE_ID`, `STRIPE_PLUS_PRICE_ID`, and `STRIPE_PRO_PLAN_PRICE_ID`, and each configured Stripe price ID must belong to exactly one RoleSift plan.
 
 The RoleSift dev/preview server and Stripe webhook listener are separate:
 

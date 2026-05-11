@@ -4,6 +4,7 @@ const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-pr
 const { getJobFitProfile, getProfileCompletionStatus } = require("./supabase-db");
 const { recordOperationalError } = require("./monitoring");
 const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
+const { allowedCorsOrigin } = require("./cors");
 
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
@@ -3526,18 +3527,6 @@ function extractBalancedJsonObject(text) {
     }
   }
 
-  return "";
-}
-
-function allowedCorsOrigin(origin) {
-  if (!origin) return "*";
-  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (configured.length && configured.includes(origin)) return origin;
-  if (/^chrome-extension:\/\//.test(origin)) return origin;
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
   return "";
 }
 

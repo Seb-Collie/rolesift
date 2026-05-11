@@ -14,6 +14,13 @@ const MAX_TEXT_CHARS = 2_000;
 const MAX_LONG_TEXT_CHARS = 5_000;
 const MAX_START_DATE_NOTES_CHARS = 500;
 const DEFAULT_SCAN_LIMIT = 50;
+const ENCRYPTED_PAYLOAD_VERSIONS = new Set([
+  "rolesift:v1",
+  "rolesift-encrypted-payload-v1",
+  "v1"
+]);
+const ENCRYPTED_PAYLOAD_ALGORITHMS = new Set(["aes-256-gcm"]);
+const BASE64ISH_PATTERN = /^[A-Za-z0-9+/_-]+={0,2}$/;
 const START_AVAILABILITY_TYPES = new Set([
   "available_immediately",
   "specific_date",
@@ -524,10 +531,130 @@ function rejectRawSensitiveFields(input, fieldNames) {
 }
 
 function requiredEncryptedText(value, fieldName) {
-  const text = cleanRequiredText(value, fieldName, MAX_ENCRYPTED_TEXT_CHARS);
-  // TODO: Replace this format check with authenticated encryption metadata validation
-  // once the production encryption envelope is implemented.
+  const text = normalizeEncryptedPayloadText(value, fieldName);
+  if (!isValidEncryptedPayloadEnvelope(text)) {
+    const error = new Error(`${fieldName} must be a valid RoleSift encrypted payload envelope.`);
+    error.statusCode = 400;
+    error.code = "INVALID_ENCRYPTED_PAYLOAD";
+    throw error;
+  }
   return text;
+}
+
+function normalizeEncryptedPayloadText(value, fieldName) {
+  if (value === undefined || value === null || value === "") {
+    const error = new Error(`${fieldName} is required.`);
+    error.statusCode = 400;
+    throw error;
+  }
+
+  let text;
+  if (typeof value === "object" && !Array.isArray(value)) {
+    text = JSON.stringify(value);
+  } else {
+    text = String(value).trim();
+  }
+
+  if (!text) {
+    const error = new Error(`${fieldName} is required.`);
+    error.statusCode = 400;
+    throw error;
+  }
+  if (text.length > MAX_ENCRYPTED_TEXT_CHARS) {
+    const error = new Error(`Text field exceeds ${MAX_ENCRYPTED_TEXT_CHARS} characters.`);
+    error.statusCode = 413;
+    throw error;
+  }
+  return text;
+}
+
+function isValidEncryptedPayloadEnvelope(value) {
+  const text = typeof value === "string"
+    ? value.trim()
+    : value && typeof value === "object" && !Array.isArray(value)
+      ? JSON.stringify(value)
+      : "";
+  if (!text || text.length > MAX_ENCRYPTED_TEXT_CHARS) return false;
+  if (text.startsWith("{")) return isValidJsonEncryptedEnvelope(text);
+  return isValidCompactEncryptedEnvelope(text);
+}
+
+function isValidJsonEncryptedEnvelope(text) {
+  let envelope;
+  try {
+    envelope = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) return false;
+
+  const allowedKeys = new Set([
+    "version",
+    "v",
+    "algorithm",
+    "alg",
+    "iv",
+    "nonce",
+    "ciphertext",
+    "ct",
+    "tag",
+    "authTag",
+    "keyId",
+    "kid",
+    "createdAt"
+  ]);
+  if (Object.keys(envelope).some((key) => !allowedKeys.has(key))) return false;
+
+  const version = cleanEnvelopeValue(envelope.version ?? envelope.v).toLowerCase();
+  const algorithm = cleanEnvelopeValue(envelope.algorithm ?? envelope.alg).toLowerCase();
+  const iv = cleanEnvelopeValue(envelope.iv ?? envelope.nonce);
+  const ciphertext = cleanEnvelopeValue(envelope.ciphertext ?? envelope.ct);
+  const tag = cleanEnvelopeValue(envelope.tag ?? envelope.authTag);
+
+  return ENCRYPTED_PAYLOAD_VERSIONS.has(version) &&
+    ENCRYPTED_PAYLOAD_ALGORITHMS.has(algorithm) &&
+    hasDecodedBytes(iv, 12) &&
+    hasDecodedBytes(ciphertext, 16) &&
+    hasDecodedBytes(tag, 16);
+}
+
+function isValidCompactEncryptedEnvelope(text) {
+  const dotParts = text.split(".");
+  if (dotParts.length === 5 && dotParts[0] === "rsenc" && dotParts[1] === "v1") {
+    return hasDecodedBytes(dotParts[2], 12) &&
+      hasDecodedBytes(dotParts[3], 16) &&
+      hasDecodedBytes(dotParts[4], 16);
+  }
+
+  const colonParts = text.split(":");
+  if (
+    colonParts.length === 6 &&
+    colonParts[0] === "rolesift" &&
+    colonParts[1] === "v1" &&
+    ENCRYPTED_PAYLOAD_ALGORITHMS.has(colonParts[2].toLowerCase())
+  ) {
+    return hasDecodedBytes(colonParts[3], 12) &&
+      hasDecodedBytes(colonParts[4], 16) &&
+      hasDecodedBytes(colonParts[5], 16);
+  }
+
+  return false;
+}
+
+function cleanEnvelopeValue(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function hasDecodedBytes(value, minimumBytes) {
+  const text = cleanEnvelopeValue(value);
+  if (!text || !BASE64ISH_PATTERN.test(text)) return false;
+  try {
+    const normalized = text.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+    return Buffer.from(padded, "base64").length >= minimumBytes;
+  } catch {
+    return false;
+  }
 }
 
 function cleanRequiredText(value, fieldName, maxLength) {
@@ -854,5 +981,6 @@ module.exports = {
   recordConsent,
   exportUserData,
   deleteScanHistory,
-  deleteProfileData
+  deleteProfileData,
+  isValidEncryptedPayloadEnvelope
 };

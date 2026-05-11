@@ -50,14 +50,13 @@ Run the migration before enabling new checkout writes in production.
 
 Current code maps Stripe prices as follows:
 
-| Public plan | Internal key | Preferred env var | Legacy env var kept for compatibility |
-| --- | --- | --- | --- |
-| Starter | `starter` | `STRIPE_STARTER_PRICE_ID` | none |
-| Plus | `plus` | `STRIPE_PLUS_PRICE_ID` | `STRIPE_PRO_PRICE_ID` |
-| Pro | `pro` | `STRIPE_PRO_PLAN_PRICE_ID` | `STRIPE_SPRINT_PRICE_ID` |
+| Public plan | Internal key | Required env var |
+| --- | --- | --- |
+| Starter | `starter` | `STRIPE_STARTER_PRICE_ID` |
+| Plus | `plus` | `STRIPE_PLUS_PRICE_ID` |
+| Pro | `pro` | `STRIPE_PRO_PLAN_PRICE_ID` |
 
-Existing subscriptions using the old Pro price ID are interpreted as `plus`.
-Existing subscriptions using the old Sprint price ID are interpreted as `pro`.
+Legacy price env vars are no longer accepted at runtime because each Stripe price ID must map to exactly one RoleSift entitlement. Existing Stripe subscriptions should be updated or recreated so their active price IDs match the required public-plan env vars above.
 
 ## Compatibility Notes
 
@@ -80,7 +79,7 @@ The legacy error code `PRO_DEEP_LIMIT_REACHED` remains accepted by clients for o
   - `STRIPE_STARTER_PRICE_ID`
   - `STRIPE_PLUS_PRICE_ID`
   - `STRIPE_PRO_PLAN_PRICE_ID`
-- Keep legacy env vars only while old subscriptions still rely on them:
+- Remove legacy Stripe price env vars; they are intentionally ignored:
   - `STRIPE_PRO_PRICE_ID`
   - `STRIPE_SPRINT_PRICE_ID`
 - Complete a test checkout for Starter, Plus, and Pro.

@@ -90,7 +90,7 @@ const REQUIRED_TABLES = [
   },
   {
     name: "invite_codes",
-    migration: "20260510190000_create_invite_code_credit_grants.sql",
+    migration: "20260510190000_create_invite_code_credit_grants.sql, 20260511110000_invite_code_grants_private_beta_allowance.sql",
     columns: [
       "id", "code", "credits_granted", "max_redemptions",
       "current_redemptions", "expires_at", "is_active",
@@ -99,7 +99,7 @@ const REQUIRED_TABLES = [
   },
   {
     name: "invite_code_redemptions",
-    migration: "20260510190000_create_invite_code_credit_grants.sql",
+    migration: "20260510190000_create_invite_code_credit_grants.sql, 20260511110000_invite_code_grants_private_beta_allowance.sql",
     columns: [
       "id", "code_id", "user_id", "credits_granted",
       "redeemed_at", "reason", "campaign", "credit_event_id"
@@ -202,6 +202,28 @@ const RPC_CHECKS = [
     expectedError: "BETA_ACCESS_USER_NOT_FOUND"
   },
   {
+    name: "reserve_beta_access_scan",
+    migration: "20260511090000_pre_ai_private_beta_scan_reservations.sql",
+    body: {
+      target_user_id: null,
+      target_scan_type: "quick",
+      target_source: "schema-verifier",
+      target_request_id: "schema-verifier-noop",
+      target_billing_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "BETA_ACCESS_USER_NOT_FOUND"
+  },
+  {
+    name: "refund_beta_access_scan_reservation",
+    migration: "20260511090000_pre_ai_private_beta_scan_reservations.sql",
+    body: {
+      target_user_id: null,
+      target_event_id: null,
+      target_reason: "schema_verifier"
+    },
+    expectedError: "BETA_SCAN_REFUND_TARGET_REQUIRED"
+  },
+  {
     name: "consume_api_rate_limit",
     migration: "20260510130000_shared_api_rate_limits.sql",
     body: {
@@ -251,6 +273,7 @@ const EXPECTED_INDEXES = [
   ["scan_credit_events", "scan_credit_events_user_request_id_idx"],
   ["scan_credit_events", "scan_credit_events_user_request_debit_uidx"],
   ["scan_credit_events", "scan_credit_events_user_request_billing_idx"],
+  ["scan_credit_events", "scan_credit_events_beta_user_request_uidx"],
   ["scan_results", "scan_results_user_lookup_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
@@ -609,8 +632,14 @@ function runCatalogChecks(catalog) {
   checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260509160000_bind_scan_credit_idempotency_fingerprint.sql");
   checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
+  checkFunctionSignature(functions, "reserve_beta_access_scan", "target_billing_fingerprint text", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
+  checkFunctionSignature(functions, "refund_beta_access_scan_reservation", "target_event_id uuid", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
   checkFunctionSignature(functions, "consume_api_rate_limit", "target_key_hash text", "20260510130000_shared_api_rate_limits.sql");
-  checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260510190000_create_invite_code_credit_grants.sql");
+  checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260511110000_invite_code_grants_private_beta_allowance.sql");
+  checkFunctionDefinitionContains(functions, "redeem_invite_code", [
+    "update public.beta_access",
+    "quick_scan_credits = public.beta_access.quick_scan_credits + code_row.credits_granted"
+  ], "20260511110000_invite_code_grants_private_beta_allowance.sql");
 
   checkProtectedWriteGrants(tableGrants);
   checkSensitiveProfileColumnGrants(columnGrants);
@@ -627,6 +656,30 @@ function checkFunctionSignature(functions, name, requiredArg, migration) {
     return;
   }
   fail(`Function ${name}`, `Function exists but no signature includes ${requiredArg}.`, `Apply/check migration: ${migration}`);
+}
+
+function checkFunctionDefinitionContains(functions, name, requiredSnippets, migration) {
+  const matches = functions.filter((fn) => fn.name === name && fn.definition);
+  if (!matches.length) {
+    fail(`Function ${name} implementation`, "Function definition was not available from catalog checks.", `Run direct Postgres catalog checks and apply/check migration: ${migration}`);
+    return;
+  }
+
+  const hasExpectedBody = matches.some((fn) => {
+    const definition = normalizeSqlForSearch(fn.definition);
+    return requiredSnippets.every((snippet) => definition.includes(normalizeSqlForSearch(snippet)));
+  });
+
+  if (hasExpectedBody) {
+    pass(`Function ${name} implementation`, "Expected private beta allowance update exists.");
+    return;
+  }
+
+  fail(`Function ${name} implementation`, "Function does not mirror invite-code grants into beta_access.", `Apply/check migration: ${migration}`);
+}
+
+function normalizeSqlForSearch(value) {
+  return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 function checkProtectedWriteGrants(tableGrants) {
@@ -685,7 +738,15 @@ function checkSensitiveProfileColumnGrants(columnGrants) {
 
 function catalogQuery() {
   const tables = sqlArray(REQUIRED_TABLES.map((table) => table.name));
-  const functions = sqlArray(["reserve_scan_credits", "refund_scan_credit_reservation", "consume_beta_access_scan", "consume_api_rate_limit", "redeem_invite_code"]);
+  const functions = sqlArray([
+    "reserve_scan_credits",
+    "refund_scan_credit_reservation",
+    "consume_beta_access_scan",
+    "reserve_beta_access_scan",
+    "refund_beta_access_scan_reservation",
+    "consume_api_rate_limit",
+    "redeem_invite_code"
+  ]);
   return `
     select json_build_object(
       'tables', coalesce((
@@ -757,7 +818,8 @@ function catalogQuery() {
         select json_agg(json_build_object(
           'name', p.proname,
           'args', pg_get_function_identity_arguments(p.oid),
-          'securityDefiner', p.prosecdef
+          'securityDefiner', p.prosecdef,
+          'definition', pg_get_functiondef(p.oid)
         ) order by p.proname, pg_get_function_identity_arguments(p.oid))
         from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace

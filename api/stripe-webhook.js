@@ -1,14 +1,9 @@
 const { recordOperationalError, sanitizeMetadata } = require("./monitoring");
+const { stripePlanFromPriceId } = require("./stripe-plan-prices");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const WEBHOOK_PROCESSING_STALE_MS = 10 * 60_000;
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
-const KNOWN_PLANS = new Set(["starter", "plus", "pro", "beta_pro"]);
-const PLAN_PRICE_ENV = {
-  starter: ["STRIPE_STARTER_PRICE_ID"],
-  plus: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
-  pro: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
-};
 
 let StripeConstructor = null;
 
@@ -94,8 +89,7 @@ async function handleCheckoutSessionCompleted(session) {
   }
 
   const subscription = await getStripeClient().subscriptions.retrieve(session.subscription);
-  const plan = planFromStripeSubscription(subscription) ||
-    normalizePlan(session.metadata?.rolesift_plan || session.metadata?.["role" + "check_plan"]);
+  const plan = planFromStripeSubscription(subscription);
   if (!plan) {
     return skippedWebhookResult("checkout_session_missing_plan", stripeObjectContext(subscription, { userId }));
   }
@@ -110,8 +104,7 @@ async function handleCheckoutSessionCompleted(session) {
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = planFromStripeSubscription(subscription) ||
-    normalizePlan(subscription.metadata?.rolesift_plan || subscription.metadata?.["role" + "check_plan"]);
+  const plan = planFromStripeSubscription(subscription);
   if (!userId || !plan) {
     return skippedWebhookResult("subscription_missing_user_or_plan", stripeObjectContext(subscription, { userId }));
   }
@@ -396,28 +389,10 @@ function getRequiredEnv(name) {
   return value;
 }
 
-function normalizePlan(value) {
-  const plan = String(value || "").trim().toLowerCase();
-  if (plan === "sprint") return "pro";
-  return KNOWN_PLANS.has(plan) ? plan : "";
-}
-
 function planFromStripeSubscription(subscription) {
   const priceId = String(subscription?.items?.data?.[0]?.price?.id || "").trim();
   if (!priceId) return "";
-  const mapped = pricePlanMap()[priceId];
-  return mapped || "";
-}
-
-function pricePlanMap() {
-  const result = {};
-  for (const [plan, envNames] of Object.entries(PLAN_PRICE_ENV)) {
-    for (const envName of envNames) {
-      const priceId = String(process.env[envName] || "").trim();
-      if (priceId && !result[priceId]) result[priceId] = plan;
-    }
-  }
-  return result;
+  return stripePlanFromPriceId(priceId);
 }
 
 function cleanUserId(value) {

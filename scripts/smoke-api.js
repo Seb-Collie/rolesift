@@ -31,6 +31,76 @@ run()
 async function run() {
   await prepareSmokeTarget();
 
+  await test("protected API CORS rejects arbitrary Chrome extension origins in production", async () => {
+    const { allowedCorsOrigin } = require("../api/cors");
+    const env = preserveEnv([
+      "NODE_ENV",
+      "VERCEL_ENV",
+      "ROLESIFT_ENV",
+      "ROLESIFT_APP_ENV",
+      "EXTENSION_ID",
+      "ROLESIFT_ALLOWED_ORIGINS",
+      "ROLESIFT_STRICT_EXTENSION_CORS",
+      "ROLESIFT_ALLOW_LOCALHOST_CORS"
+    ]);
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.EXTENSION_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+      process.env.ROLESIFT_ALLOWED_ORIGINS = "https://rolesift.com,https://www.rolesift.com";
+      delete process.env.ROLESIFT_STRICT_EXTENSION_CORS;
+      delete process.env.ROLESIFT_ALLOW_LOCALHOST_CORS;
+
+      if (allowedCorsOrigin("chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") !== "") {
+        throw new Error("Arbitrary Chrome extension origin should be rejected in production.");
+      }
+      if (allowedCorsOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") !== "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+        throw new Error("Configured RoleSift extension origin should be allowed.");
+      }
+      if (allowedCorsOrigin("https://rolesift.com") !== "https://rolesift.com") {
+        throw new Error("Configured website origin should be allowed.");
+      }
+      if (allowedCorsOrigin("http://localhost:4173") !== "") {
+        throw new Error("Localhost should not be implicitly allowed in production.");
+      }
+    } finally {
+      restoreEnv(env);
+    }
+  });
+
+  await test("protected API CORS preserves local extension and localhost development", async () => {
+    const { allowedCorsOrigin } = require("../api/cors");
+    const env = preserveEnv([
+      "NODE_ENV",
+      "VERCEL_ENV",
+      "ROLESIFT_ENV",
+      "ROLESIFT_APP_ENV",
+      "EXTENSION_ID",
+      "ROLESIFT_ALLOWED_ORIGINS",
+      "ROLESIFT_STRICT_EXTENSION_CORS",
+      "ROLESIFT_ALLOW_LOCALHOST_CORS"
+    ]);
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      delete process.env.ROLESIFT_ENV;
+      delete process.env.ROLESIFT_APP_ENV;
+      delete process.env.EXTENSION_ID;
+      process.env.ROLESIFT_ALLOWED_ORIGINS = "https://rolesift.com";
+      delete process.env.ROLESIFT_STRICT_EXTENSION_CORS;
+      delete process.env.ROLESIFT_ALLOW_LOCALHOST_CORS;
+
+      const localExtension = "chrome-extension://cccccccccccccccccccccccccccccccc";
+      if (allowedCorsOrigin(localExtension) !== localExtension) {
+        throw new Error("Unpacked local extension origin should remain allowed in development.");
+      }
+      if (allowedCorsOrigin("http://localhost:4173") !== "http://localhost:4173") {
+        throw new Error("Localhost should remain allowed in development.");
+      }
+    } finally {
+      restoreEnv(env);
+    }
+  });
+
   await test("GET /api/account-status unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/account-status");
     expectStatus(response, 401);
@@ -234,6 +304,204 @@ async function run() {
       }
       assertNoIdempotencySideEffects("job text mismatch", beforeJobMismatch, harness, openAiCalls);
       assertNoIdempotencySideEffects("scan type/cost mismatch", beforeScanTypeMismatch, harness, openAiCalls);
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job reserves private beta allowance before AI and records success once", async () => {
+    let betaReservedBeforeAi = false;
+    const harness = loadAnalyzeJobWithMockAuth({
+      currentPlan: "beta",
+      reserveScanCredits: async (_userId, allowance, scanType) => {
+        if (allowance.currentPlan !== "beta") throw new Error("Expected private beta allowance.");
+        betaReservedBeforeAi = true;
+        return {
+          reserved: true,
+          privateBetaReservation: true,
+          eventId: "smoke-private-beta-reservation",
+          creditsRemaining: scanType === "quick" ? 0 : null,
+          source: "private_beta_access_rpc"
+        };
+      }
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const openAiCalls = [];
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url) => {
+        if (String(url || "").includes("api.openai.com")) {
+          if (!betaReservedBeforeAi) throw new Error("AI was called before private beta reservation.");
+          openAiCalls.push(String(url || ""));
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify({
+                overallScore: 72,
+                overallVerdict: "maybe",
+                confidence: "medium",
+                summary: "The role has enough relevant early-career signal to check before tailoring."
+              })
+            })
+          };
+        }
+        return originalFetch(url);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-private-beta-reserve-before-ai",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 200);
+      if (harness.reserveCalls.length !== 1) {
+        throw new Error(`Expected one private beta reservation, received ${harness.reserveCalls.length}.`);
+      }
+      if (openAiCalls.length !== 1) {
+        throw new Error(`Expected one AI call after reservation, received ${openAiCalls.length}.`);
+      }
+      if (harness.recordCalls.length !== 1) {
+        throw new Error(`Expected one successful scan record, received ${harness.recordCalls.length}.`);
+      }
+      const source = String(harness.recordCalls[0]?.[5] || "");
+      if (!source.includes("private-beta") || !source.includes("reserved-credit")) {
+        throw new Error(`Expected successful beta scan to use reserved-credit source, received ${source}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job blocks exhausted private beta allowance before AI", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      currentPlan: "beta",
+      reserveScanCredits: async () => {
+        const error = new Error("You've used your beta scan allowance.");
+        error.code = "SCAN_LIMIT_REACHED";
+        error.statusCode = 402;
+        throw error;
+      }
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let aiCalled = false;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url, options) => {
+        if (String(url || "").includes("api.openai.com")) {
+          aiCalled = true;
+        }
+        return originalFetch(url, options);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-private-beta-exhausted-before-ai",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 402);
+      expectError(response, "SCAN_LIMIT_REACHED");
+      if (aiCalled) throw new Error("AI provider should not be called when beta reservation fails.");
+      if (harness.recordCalls.length !== 0) throw new Error("Blocked beta scan must not record success.");
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job refunds private beta reservation when AI fails", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      currentPlan: "beta",
+      reserveScanCredits: async () => ({
+        reserved: true,
+        privateBetaReservation: true,
+        eventId: "smoke-private-beta-failed-reservation",
+        creditsRemaining: 0,
+        source: "private_beta_access_rpc"
+      })
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url) => {
+        if (String(url || "").includes("api.openai.com")) {
+          throw new Error("simulated provider outage");
+        }
+        return originalFetch(url);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-private-beta-refund-on-ai-failure",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      if (response.status < 500) {
+        throw new Error(`Expected provider failure status, received ${response.status}.`);
+      }
+      if (harness.refundCalls.length !== 1) {
+        throw new Error(`Expected private beta reservation refund, received ${harness.refundCalls.length}.`);
+      }
+      if (harness.recordCalls.length !== 0) {
+        throw new Error("Failed private beta scan must not record a successful scan.");
+      }
     } finally {
       global.fetch = originalFetch;
       restoreEnv(env);
@@ -450,6 +718,102 @@ async function run() {
     }
   });
 
+  await test("POST /api/create-checkout-session ignores legacy STRIPE_PRO_PRICE_ID for Plus", async () => {
+    const harness = loadCheckoutWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_STARTER_PRICE_ID",
+      "STRIPE_PLUS_PRICE_ID",
+      "STRIPE_PRO_PRICE_ID",
+      "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_SPRINT_PRICE_ID"
+    ]);
+    try {
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      delete process.env.STRIPE_STARTER_PRICE_ID;
+      delete process.env.STRIPE_PLUS_PRICE_ID;
+      process.env.STRIPE_PRO_PRICE_ID = "price_legacy_plus_should_be_ignored";
+      delete process.env.STRIPE_PRO_PLAN_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_NOT_CONFIGURED");
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session rejects duplicate Stripe price IDs across plans", async () => {
+    const harness = loadCheckoutWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
+      "STRIPE_SECRET_KEY",
+      "STRIPE_STARTER_PRICE_ID",
+      "STRIPE_PLUS_PRICE_ID",
+      "STRIPE_PRO_PRICE_ID",
+      "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_SPRINT_PRICE_ID"
+    ]);
+    try {
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_duplicate";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_duplicate";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_PRICE_ID_CONFLICT");
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("shared Stripe price mapping is one-to-one for checkout and webhooks", async () => {
+    const {
+      getStripePlanPriceId,
+      stripePlanFromPriceId
+    } = require(path.join("..", "api", "stripe-plan-prices"));
+    const env = {
+      STRIPE_STARTER_PRICE_ID: "price_smoke_starter",
+      STRIPE_PLUS_PRICE_ID: "price_smoke_plus",
+      STRIPE_PRO_PRICE_ID: "price_smoke_legacy_ignored",
+      STRIPE_PRO_PLAN_PRICE_ID: "price_smoke_pro",
+      STRIPE_SPRINT_PRICE_ID: "price_smoke_sprint_ignored"
+    };
+
+    if (getStripePlanPriceId("plus", env) !== "price_smoke_plus") {
+      throw new Error("Checkout did not resolve the exact Plus price env var.");
+    }
+    if (stripePlanFromPriceId("price_smoke_plus", env) !== "plus") {
+      throw new Error("Webhook mapping did not resolve the Plus price consistently.");
+    }
+    if (stripePlanFromPriceId("price_smoke_legacy_ignored", env) !== "") {
+      throw new Error("Legacy STRIPE_PRO_PRICE_ID must not map to any active plan.");
+    }
+
+    let conflictRejected = false;
+    try {
+      stripePlanFromPriceId("price_smoke_duplicate", {
+        ...env,
+        STRIPE_PLUS_PRICE_ID: "price_smoke_duplicate",
+        STRIPE_PRO_PLAN_PRICE_ID: "price_smoke_duplicate"
+      });
+    } catch (error) {
+      conflictRejected = error.code === "STRIPE_PRICE_ID_CONFLICT";
+    }
+    if (!conflictRejected) {
+      throw new Error("Duplicate Stripe plan price IDs must be rejected.");
+    }
+  });
+
   printSummary();
 }
 
@@ -511,9 +875,11 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const originalAnalyzeJob = require.cache[analyzeJobPath];
   const recordCalls = [];
   const reserveCalls = [];
+  const refundCalls = [];
   const creditDebits = [];
   const reservationMismatches = [];
   const reservationLedger = new Map();
+  const currentPlan = options.currentPlan || "starter";
   const profileCompletion = options.profileCompletion || {
     ok: true,
     profileComplete: true,
@@ -531,39 +897,52 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     exports: {
       canRunScan: async (_user, _token, scanType = "quick") => ({
         allowed: true,
-        currentPlan: "starter",
+        currentPlan,
         creditsUsed: 0,
-        creditsAllowed: 30,
-        creditsRemaining: 30,
-        creditWindow: "week",
+        creditsAllowed: currentPlan === "beta" ? 1 : 30,
+        creditsRemaining: currentPlan === "beta" ? 1 : 30,
+        creditWindow: currentPlan === "beta" ? "private_beta" : "week",
+        planSource: currentPlan === "beta" ? "beta_access" : "subscription",
         subscriptionStatus: "active",
-        scanCreditCost: scanCost(scanType),
+        scanCreditCost: currentPlan === "beta" ? 1 : scanCost(scanType),
         scanType: normalizeScanType(scanType),
         emailConfirmed: true,
-        allowedScanTypes: ["quick", "full_cv"],
+        allowedScanTypes: currentPlan === "beta" ? ["quick", "full_cv"] : ["quick", "full_cv"],
+        privateBetaApproved: currentPlan === "beta",
+        privateBetaBlocked: false,
+        privateBetaStatus: currentPlan === "beta" ? "active" : "",
+        privateBetaQuickScanCredits: currentPlan === "beta" ? 1 : 0,
+        privateBetaProfileMatchScansRemaining: currentPlan === "beta" ? 1 : 0,
+        privateBetaDeepScanCredits: 0,
         deepScansUsed: 0,
         deepScansAllowed: 0,
         deepScansRemaining: 0,
         scansUsed: 0,
-        scansAllowed: 30,
-        scansRemaining: 30
+        scansAllowed: currentPlan === "beta" ? 1 : 30,
+        scansRemaining: currentPlan === "beta" ? 1 : 30
       }),
       getCreditAllowance: async () => ({
-        currentPlan: "starter",
+        currentPlan,
         creditsUsed: 0,
-        creditsAllowed: 30,
-        creditsRemaining: 30,
+        creditsAllowed: currentPlan === "beta" ? 1 : 30,
+        creditsRemaining: currentPlan === "beta" ? 1 : 30,
         scanCreditCost: 0,
         scanType: "quick",
         emailConfirmed: true,
         allowedScanTypes: ["quick", "full_cv"],
+        privateBetaApproved: currentPlan === "beta",
+        privateBetaBlocked: false,
+        privateBetaStatus: currentPlan === "beta" ? "active" : "",
+        privateBetaQuickScanCredits: currentPlan === "beta" ? 1 : 0,
+        privateBetaProfileMatchScansRemaining: currentPlan === "beta" ? 1 : 0,
+        privateBetaDeepScanCredits: 0,
         deepScansUsed: 0,
         deepScansAllowed: 0,
         deepScansRemaining: 0,
         scansUsed: 0,
-        scansAllowed: 30,
-        scansRemaining: 30,
-        creditWindow: "week"
+        scansAllowed: currentPlan === "beta" ? 1 : 30,
+        scansRemaining: currentPlan === "beta" ? 1 : 30,
+        creditWindow: currentPlan === "beta" ? "private_beta" : "week"
       }),
       getAuthenticatedUser: async () => ({
         id: "smoke-user",
@@ -579,12 +958,21 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
       recordBetaUsageEvent: async () => false,
       reserveScanCredits: async (...args) => {
         reserveCalls.push(args);
+        if (typeof options.reserveScanCredits === "function") {
+          return options.reserveScanCredits(...args);
+        }
         if (options.enforceCreditIdempotency) {
           return reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits, reservationMismatches);
         }
         return { reserved: true, eventId: "smoke-credit-reservation", creditsRemaining: 28 };
       },
-      refundScanCreditReservation: async () => false,
+      refundScanCreditReservation: async (...args) => {
+        refundCalls.push(args);
+        if (typeof options.refundScanCreditReservation === "function") {
+          return options.refundScanCreditReservation(...args);
+        }
+        return true;
+      },
       recordSuccessfulScan: async (...args) => {
         recordCalls.push(args);
         return { id: "smoke-usage-event" };
@@ -610,6 +998,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   return {
     recordCalls,
     reserveCalls,
+    refundCalls,
     creditDebits,
     reservationMismatches,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),

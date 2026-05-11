@@ -1,5 +1,6 @@
 const { getCreditAllowance, getAuthenticatedUser } = require("./scan-access");
 const { enforceRateLimit } = require("./rate-limit");
+const { allowedCorsOrigin } = require("./cors");
 
 async function handleScanAllowance(req, res) {
   setCorsHeaders(req, res);
@@ -98,18 +99,6 @@ function setCorsHeaders(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
-}
-
-function allowedCorsOrigin(origin) {
-  if (!origin) return "*";
-  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (configured.length && configured.includes(origin)) return origin;
-  if (/^chrome-extension:\/\//.test(origin)) return origin;
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-  return "";
 }
 
 function sendJson(res, statusCode, payload) {

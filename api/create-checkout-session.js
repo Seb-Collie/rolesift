@@ -1,27 +1,15 @@
 const { getAuthenticatedUser, getUserPlan, normalizePlan } = require("./scan-access");
 const { buildSiteUrl, isLocalUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
+const { allowedCorsOrigin } = require("./cors");
+const {
+  STRIPE_PLAN_NAMES,
+  STRIPE_PLAN_ORDER,
+  getStripePlanPriceId,
+  normalizeStripePlanKey
+} = require("./stripe-plan-prices");
 
 const MAX_BODY_BYTES = 10_000;
-
-const PLAN_PRICE_ENV = {
-  starter: ["STRIPE_STARTER_PRICE_ID"],
-  plus: ["STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PRICE_ID"],
-  pro: ["STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_SPRINT_PRICE_ID"]
-};
-
-const PLAN_NAMES = {
-  starter: "Starter",
-  plus: "Plus",
-  pro: "Pro"
-};
-
-const PLAN_ORDER = {
-  free: 0,
-  starter: 1,
-  plus: 2,
-  pro: 3
-};
 
 let StripeConstructor = null;
 
@@ -91,7 +79,7 @@ async function handleCreateCheckoutSession(req, res) {
       url: session.url,
       sessionId: session.id,
       plan,
-      planName: PLAN_NAMES[plan],
+      planName: STRIPE_PLAN_NAMES[plan],
       currentPlan: normalizeCheckoutPlan(currentPlan)
     });
   } catch (error) {
@@ -165,22 +153,14 @@ function normalizeAbsoluteReturnUrl(value) {
 }
 
 function getPlanPriceId(plan) {
-  const envNames = PLAN_PRICE_ENV[plan] || [];
-  for (const envName of envNames) {
-    const priceId = String(process.env[envName] || "").trim();
-    if (priceId) return priceId;
-  }
-  const error = new Error(`${envNames.join(" or ")} is not configured.`);
-  error.statusCode = 503;
-  error.code = "STRIPE_NOT_CONFIGURED";
-  throw error;
+  return getStripePlanPriceId(plan);
 }
 
 function assertPlanCanCheckout(currentPlan, requestedPlan) {
   const current = normalizeCheckoutPlan(currentPlan);
   const requested = validatePlan(requestedPlan);
-  const currentRank = PLAN_ORDER[current];
-  const requestedRank = PLAN_ORDER[requested];
+  const currentRank = STRIPE_PLAN_ORDER[current];
+  const requestedRank = STRIPE_PLAN_ORDER[requested];
 
   if (requestedRank === currentRank) {
     throw checkoutPlanError("PLAN_ALREADY_ACTIVE", "You are already on this plan.", 409, current, requested);
@@ -205,8 +185,8 @@ function normalizeCheckoutPlan(plan) {
 }
 
 function validatePlan(value) {
-  const plan = String(value || "").trim().toLowerCase();
-  if (!Object.prototype.hasOwnProperty.call(PLAN_PRICE_ENV, plan)) {
+  const plan = normalizeStripePlanKey(value);
+  if (!plan) {
     const error = new Error("plan must be one of: starter, plus, pro.");
     error.statusCode = 400;
     throw error;
@@ -254,18 +234,6 @@ function setCorsHeaders(req, res) {
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
-}
-
-function allowedCorsOrigin(origin) {
-  if (!origin) return "*";
-  const configured = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-  if (configured.length && configured.includes(origin)) return origin;
-  if (/^chrome-extension:\/\//.test(origin)) return origin;
-  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return origin;
-  return "";
 }
 
 function sendJson(res, statusCode, payload) {

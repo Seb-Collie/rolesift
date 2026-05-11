@@ -598,11 +598,11 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
 async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
-  if (String(source || "").includes("private-beta")) {
-    return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
-  }
   if (String(source || "").includes("reserved-credit")) {
     return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId, billingFingerprint);
+  }
+  if (String(source || "").includes("private-beta")) {
+    return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
   }
   const ledgerRecorded = await recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId, source, requestId, billingFingerprint)
     .catch((error) => {
@@ -643,7 +643,10 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
   const safeRequestId = sanitizeCreditRequestId(requestId);
   const safeBillingFingerprint = sanitizeBillingFingerprint(billingFingerprint);
-  if (allowance?.currentPlan === PRIVATE_BETA_PLAN || creditCost <= 0) {
+  if (allowance?.currentPlan === PRIVATE_BETA_PLAN) {
+    return reservePrivateBetaScanCredit(userId, allowance, normalizedScanType, source, safeRequestId, safeBillingFingerprint);
+  }
+  if (creditCost <= 0) {
     return {
       reserved: false,
       eventId: null,
@@ -682,10 +685,67 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
   }
 }
 
+async function reservePrivateBetaScanCredit(userId, allowance, normalizedScanType, source, safeRequestId, safeBillingFingerprint) {
+  try {
+    const rows = await supabaseServiceRest("rpc/reserve_beta_access_scan", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        target_user_id: userId,
+        target_scan_type: normalizedScanType,
+        target_source: source,
+        target_request_id: safeRequestId,
+        target_billing_fingerprint: safeBillingFingerprint
+      }
+    });
+    const row = rows[0] || {};
+    return {
+      reserved: true,
+      privateBetaReservation: true,
+      eventId: row.event_id || row.id || null,
+      creditsDelta: Number(row.credits_delta || 0),
+      creditsRemaining: row.credits_remaining ?? privateBetaCreditsRemainingFromRow(row, normalizedScanType, allowance),
+      privateBetaQuickScanCredits: row.quick_scan_credits ?? null,
+      privateBetaProfileMatchScansRemaining: row.profile_match_scans_remaining ?? null,
+      privateBetaDeepScanCredits: row.deep_scan_credits ?? null,
+      source: "private_beta_access_rpc"
+    };
+  } catch (error) {
+    throw classifyCreditReservationError(error);
+  }
+}
+
+function privateBetaCreditsRemainingFromRow(row, normalizedScanType, allowance) {
+  if (normalizedScanType === "deep") return row.deep_scan_credits ?? allowance?.privateBetaDeepScanCredits ?? null;
+  if (normalizedScanType === "full") return row.profile_match_scans_remaining ?? allowance?.privateBetaProfileMatchScansRemaining ?? null;
+  return row.quick_scan_credits ?? allowance?.privateBetaQuickScanCredits ?? allowance?.creditsRemaining ?? null;
+}
+
 async function refundScanCreditReservation(userId, reservation, reason = "scan_failed") {
   if (!reservation?.reserved || !reservation.eventId) return false;
+  if (reservation.privateBetaReservation) {
+    return refundPrivateBetaScanCreditReservation(userId, reservation, reason);
+  }
   try {
     await supabaseServiceRest("rpc/refund_scan_credit_reservation", {
+      method: "POST",
+      prefer: "return=minimal",
+      body: {
+        target_user_id: userId,
+        target_event_id: reservation.eventId,
+        target_reason: reason
+      }
+    });
+    return true;
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
+    throw error;
+  }
+}
+
+async function refundPrivateBetaScanCreditReservation(userId, reservation, reason = "scan_failed") {
+  try {
+    await supabaseServiceRest("rpc/refund_beta_access_scan_reservation", {
       method: "POST",
       prefer: "return=minimal",
       body: {
@@ -950,6 +1010,40 @@ function classifyCreditReservationError(error) {
     mapped.statusCode = 400;
     mapped.code = "SCAN_REQUEST_FINGERPRINT_REQUIRED";
     mapped.message = "Scan request verification is missing. Please start the scan again.";
+    return mapped;
+  }
+  if (message.includes("BETA_ACCESS_USER_NOT_FOUND") || message.includes("BETA_ACCESS_NOT_APPROVED")) {
+    mapped.statusCode = 403;
+    mapped.code = "PRIVATE_BETA_NOT_APPROVED";
+    mapped.message = "RoleSift is currently in private beta. This account has not been approved for tester access yet.";
+    return mapped;
+  }
+  if (message.includes("BETA_ACCESS_EXPIRED")) {
+    mapped.statusCode = 403;
+    mapped.code = "PRIVATE_BETA_EXPIRED";
+    mapped.message = "Your beta access has expired.";
+    return mapped;
+  }
+  if (message.includes("BETA_SCAN_LEVEL_NOT_ALLOWED")) {
+    mapped.statusCode = 403;
+    mapped.code = "SCAN_TYPE_NOT_ALLOWED";
+    mapped.message = "This scan type is not included in your beta access.";
+    return mapped;
+  }
+  if (
+    message.includes("BETA_QUICK_CREDITS_EXHAUSTED") ||
+    message.includes("BETA_PROFILE_MATCH_CREDITS_EXHAUSTED") ||
+    message.includes("BETA_DEEP_CREDITS_EXHAUSTED")
+  ) {
+    mapped.statusCode = 402;
+    mapped.code = "SCAN_LIMIT_REACHED";
+    mapped.message = "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
+    return mapped;
+  }
+  if (message.includes("BETA_SCAN_REFUND_TARGET_REQUIRED") || message.includes("BETA_SCAN_RESERVATION_NOT_FOUND")) {
+    mapped.statusCode = 400;
+    mapped.code = "BETA_SCAN_RESERVATION_INVALID";
+    mapped.message = "Beta scan reservation could not be found.";
     return mapped;
   }
 
