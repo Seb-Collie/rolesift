@@ -10,6 +10,15 @@ RoleSift should ship to a private tester group or unlisted selective-access rele
 - Privacy policy URL: `https://rolesift.com/site/privacy-policy.html`
 - Support/contact: use the support email or contact page listed on the RoleSift site.
 - Private install URL: Chrome Web Store private/unlisted link coming soon.
+- Supported browser for this release: desktop Google Chrome.
+- Not claimed for this release: Edge, Brave, Opera, other Chromium-based browsers, Firefox, Safari, or mobile browsers until installation, auth, and scan QA are completed there.
+
+## Browser Support
+
+- Current support copy: `RoleSift currently supports Google Chrome.`
+- Website Chrome users should see the normal `Add RoleSift to Chrome` CTA and Chrome Web Store link.
+- Website non-Chrome and mobile users should see desktop-Chrome guidance instead of a misleading install button.
+- Private package path for release QA: `npm run package:extension:private`.
 
 ## Full Description Draft
 
@@ -52,14 +61,15 @@ Provide testers with:
 3. test account instructions if using shared testers;
 4. profile setup instructions;
 5. supported page examples;
-6. known limitation: PDF CV upload is best-effort; paste/TXT is most reliable.
+6. known limitation: PDF CV upload is best-effort; paste/TXT is most reliable;
+7. known browser scope: install and scan QA must use desktop Google Chrome.
 
 ## Pre-Submission Checks
 
 - `npm run check`
 - `npm run build:extension:private`
 - `npm run package:extension:private`
-- Fresh install from the ZIP or unpacked folder.
+- Fresh install from the ZIP or unpacked folder in desktop Google Chrome.
 - Log in from extension/options.
 - Confirm no API keys, `.env` files, `node_modules`, source maps, or raw test data are included in the ZIP.
 - Confirm Quick Check, Profile Match, and Application Strategy show 2/5/10 credit costs before scanning.
@@ -126,11 +136,11 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 - Browser under test: Chrome `148.0.7778.97`.
 - Command-line extension loading did **not** install the extension in this Chrome build. Opening `chrome-extension://acbejamelfjgaknicnlfpdnlbffggfgi/src/popup/popup.html` returned `ERR_BLOCKED_BY_CLIENT`.
 - Retried with `--enable-unsafe-extension-debugging`; the extension page was still blocked.
-- This does **not** count as a completed manual install. Use the real `chrome://extensions` > Developer mode > Load unpacked flow, or a Chrome-for-Testing/Chromium build that still supports automated extension loading.
+- This does **not** count as a completed manual install. Use the real desktop Chrome `chrome://extensions` > Developer mode > Load unpacked flow, or a Chrome-for-Testing build that still supports automated extension loading.
 
 ### Manual QA Still Required Before Wider Release
 
-- Fresh manual install from the unpacked private package or uploaded private Chrome Web Store item.
+- Fresh manual install in desktop Google Chrome from the unpacked private package or uploaded private Chrome Web Store item.
 - Open extension popup while signed out.
 - Start secure login from the extension and complete login.
 - Confirm redirect returns to the extension context and account status refreshes.
@@ -140,6 +150,7 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 - Test live LinkedIn job page.
 - Test at least one additional supported production job site from the manifest.
 - Test unsupported/non-job page safe failure with no intrusive UI.
+- Confirm public install CTAs link to Chrome Web Store in desktop Chrome and show desktop-Chrome guidance on mobile/non-Chrome browsers.
 - Confirm Quick Check, Profile Match, and Application Strategy display `2/5/10` costs before scanning.
 - Run allowed scan levels if credits permit.
 - Confirm scan request reaches backend and successful result renders without `[object Object]`.

@@ -242,11 +242,75 @@
   }
 
   function hydrateChromeStoreLinks() {
+    const support = getChromeInstallSupport();
+    document.documentElement.dataset.extensionInstallTarget = support.canInstall ? "chrome-desktop" : support.mobile ? "mobile" : "non-chrome";
     document.querySelectorAll('a[href*="chromewebstore.google.com/detail/rolesift"]').forEach((link) => {
       link.setAttribute("href", CHROME_WEB_STORE_URL);
       link.setAttribute("target", "_blank");
       link.setAttribute("rel", "noopener noreferrer");
+      if (!support.canInstall) replaceChromeInstallLink(link, support);
     });
+  }
+
+  function getChromeInstallSupport() {
+    const mobile = isMobileBrowser();
+    return {
+      canInstall: !mobile && isGoogleChromeBrowser(),
+      mobile,
+      guidance: mobile
+        ? "RoleSift currently supports Google Chrome on desktop. Open this page on desktop Chrome to install the extension."
+        : "RoleSift currently supports Google Chrome. Open this page in Chrome on desktop to install the extension."
+    };
+  }
+
+  function isGoogleChromeBrowser() {
+    const ua = navigator.userAgent || "";
+    if (navigator.brave) return false;
+    const brands = Array.isArray(navigator.userAgentData?.brands) ? navigator.userAgentData.brands : [];
+    if (brands.length) {
+      const brandNames = brands.map((brand) => brand.brand);
+      return brandNames.includes("Google Chrome") && !brandNames.some((brand) => /Microsoft Edge|Opera|Brave/i.test(brand));
+    }
+    return /\bChrome\//.test(ua) && !/\b(Edg|OPR|Opera|Brave|SamsungBrowser|CriOS|FxiOS)\//.test(ua);
+  }
+
+  function isMobileBrowser() {
+    const ua = navigator.userAgent || "";
+    const platform = navigator.platform || "";
+    return Boolean(navigator.userAgentData?.mobile) ||
+      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua) ||
+      (platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  }
+
+  function replaceChromeInstallLink(link, support) {
+    const note = document.createElement("span");
+    note.className = chromeInstallNoteClass(link);
+    note.setAttribute("role", "note");
+    note.textContent = chromeInstallGuidance(link, support);
+    link.replaceWith(note);
+  }
+
+  function chromeInstallNoteClass(link) {
+    if (link.classList.contains("mobile-sticky-cta")) return "mobile-sticky-browser-support";
+    if (link.classList.contains("nav-cta")) return "nav-browser-support";
+    if (link.classList.contains("button")) return "browser-support-message";
+    return "browser-support-inline";
+  }
+
+  function chromeInstallGuidance(link, support = getChromeInstallSupport()) {
+    const compact = link.classList.contains("nav-cta") || link.classList.contains("mobile-sticky-cta") || link.closest("footer");
+    if (compact) return support.mobile ? "Desktop Chrome needed" : "Available for Google Chrome.";
+    return support.guidance;
+  }
+
+  function chromeInstallCtaMarkup(className, analyticsEvent, label = "Add RoleSift to Chrome") {
+    const support = getChromeInstallSupport();
+    if (support.canInstall) {
+      return `<a class="${className}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="${analyticsEvent}">${label}</a>`;
+    }
+    const noteClass = className.includes("nav-cta") ? "nav-browser-support" : "browser-support-message";
+    const guidance = className.includes("nav-cta") ? (support.mobile ? "Desktop Chrome needed" : "Available for Google Chrome.") : support.guidance;
+    return `<span class="${noteClass}" role="note">${guidance}</span>`;
   }
 
   function trackRoleSiftEvent(name, detail = {}) {
@@ -700,12 +764,12 @@
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
         <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_account_clicked">Account</a>
-        <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+        ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
       `;
     }
     return `
       <a class="nav-login ${isCurrentPage("login.html") ? "active" : ""}" href="${routes.login}" data-analytics-event="nav_login_clicked">Log in</a>
-      <a class="nav-cta ${mobile ? "mobile-primary" : ""}" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+      ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
     `;
   }
 
@@ -3226,7 +3290,7 @@
         <div class="dashboard-head-actions" aria-label="Dashboard actions">
           ${dashboardLogoutButtonMarkup()}
           <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
-          <a class="button secondary light" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          ${chromeInstallCtaMarkup("button secondary light", "chrome_extension_install_clicked")}
           <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
           <p id="dashboardLogoutStatus" class="dashboard-logout-status" role="status" aria-live="polite" data-logout-status hidden></p>
         </div>
@@ -3277,7 +3341,7 @@
           <h2>Install the Chrome extension</h2>
           <p>Use RoleSift directly on supported job sites like LinkedIn to scan listings before you spend time applying.</p>
           <div class="hero-actions">
-            <a class="button primary dark" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+            ${chromeInstallCtaMarkup("button primary dark", "chrome_extension_install_clicked")}
             <a class="button secondary light" href="${routes.download}">Setup guide</a>
           </div>
         </article>

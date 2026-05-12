@@ -6,7 +6,8 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 
 - [ ] Open `https://rolesift.com/` and `/site/index.html`.
 - [ ] Confirm homepage headline, product preview, pricing teaser, and final CTA render correctly.
-- [ ] Confirm navbar links work: Features, Scan types, Pricing, Log in, Add to Chrome.
+- [ ] Confirm navbar links work: Features, Scan types, Pricing, Log in, Add to Chrome in desktop Google Chrome.
+- [ ] Confirm non-Chrome desktop and mobile browsers show desktop-Chrome install guidance rather than a misleading Chrome Web Store install button.
 - [ ] Confirm `Scan types` opens `/site/pricing.html#scan-types` and the sticky navbar does not cover the section heading.
 - [ ] Confirm `/site/features.html` renders as a complete feature page.
 - [ ] Confirm `/site/pricing.html` shows Free, Starter, Plus, Pro, and Beta Pro Trial where relevant.
@@ -78,6 +79,8 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 - [ ] Build the private extension package.
 - [ ] Validate manifest references.
 - [ ] Load `dist/rolesift-private-test` unpacked in Chrome.
+- [ ] Confirm browser support copy says Google Chrome is currently supported and does not claim Edge, Brave, Opera, Firefox, Safari, or mobile browser support.
+- [ ] Confirm `npm run package:extension:private` remains the private package path for Chrome Web Store/private release QA.
 - [ ] Confirm popup opens without `ERR_FILE_NOT_FOUND`.
 - [ ] Confirm options page opens.
 - [ ] Confirm icons render at 16, 32, 48, and 128px.
@@ -143,6 +146,7 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 - [ ] Submit sitemap to Google Search Console.
 - [ ] Request reindexing after favicon deployment.
 - [ ] Confirm Chrome Web Store listing has accurate single-purpose, data-use, permission, privacy, and support text.
+- [ ] Confirm Chrome Web Store and website copy set expectations before install: current supported browser is Google Chrome.
 - [ ] Upload fresh screenshots/GIFs from the current product.
 
 ## Deployment And Monitoring
