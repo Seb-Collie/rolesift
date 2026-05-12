@@ -63,6 +63,13 @@
     cacheStored: null,
     serverUsage: null,
     accountStatus: null,
+    backendAvailable: false,
+    backendError: "",
+    backendMessage: "",
+    backendStatusCode: 0,
+    backendRefreshing: false,
+    accountStatusCached: false,
+    accountStatusFetchedAt: 0,
     previewMode: Boolean(window.RoleSiftPreview),
     isRescan: false,
     scanInFlight: false,
@@ -201,11 +208,27 @@
     if (response?.ok) {
       state.profile = contentSafeProfileState(response.profile);
       state.credits = { ...Shared.DEFAULT_CREDITS, ...(response.credits || {}) };
-      state.serverUsage = response.scanAllowance || null;
-      state.accountStatus = response.accountStatus?.ok ? response.accountStatus : null;
+      applyBackendOverlayState(response);
       return true;
     }
     return false;
+  }
+
+  function applyBackendOverlayState(nextState = {}) {
+    if (!nextState || typeof nextState !== "object" || Array.isArray(nextState)) return;
+    if (Object.prototype.hasOwnProperty.call(nextState, "scanAllowance")) {
+      state.serverUsage = nextState.scanAllowance || null;
+    }
+    if (Object.prototype.hasOwnProperty.call(nextState, "accountStatus")) {
+      state.accountStatus = nextState.accountStatus?.ok ? nextState.accountStatus : null;
+    }
+    state.backendAvailable = Boolean(nextState.backendAvailable);
+    state.backendError = Shared.cleanText ? Shared.cleanText(nextState.backendError || "") : String(nextState.backendError || "");
+    state.backendMessage = Shared.cleanText ? Shared.cleanText(nextState.backendMessage || "") : String(nextState.backendMessage || "");
+    state.backendStatusCode = Number(nextState.backendStatusCode || 0);
+    state.backendRefreshing = Boolean(nextState.backendRefreshing);
+    state.accountStatusCached = Boolean(nextState.accountStatusCached);
+    state.accountStatusFetchedAt = Number(nextState.accountStatusFetchedAt || 0);
   }
 
   function bindPageListeners() {
@@ -355,8 +378,8 @@
     }
     if (message.type === "ROLESIFT_ACCOUNT_STATUS_UPDATED") {
       const nextState = message.state || {};
-      state.serverUsage = nextState.scanAllowance || state.serverUsage;
       if (nextState.profile) state.profile = contentSafeProfileState(nextState.profile);
+      applyBackendOverlayState(nextState);
       render({ reason: "account_status_updated", preserveScroll: true });
       return { ok: true };
     }
@@ -1003,6 +1026,13 @@
     state.resultCached = Boolean(response.cached || response.isRescan || responseMeta.cached);
     state.cacheStored = response.cacheStored ?? responseMeta.cacheStored ?? null;
     state.serverUsage = response.serverUsage || response.result?.serverUsage || null;
+    state.accountStatus = response.accountStatus?.ok ? response.accountStatus : state.accountStatus;
+    if (state.serverUsage) {
+      state.backendAvailable = true;
+      state.backendError = "";
+      state.backendMessage = "";
+      state.backendRefreshing = false;
+    }
     state.isRescan = Boolean(response.isRescan);
     state.overlayState = "score_ready";
     state.activeTab = "decision";
@@ -1297,6 +1327,8 @@
       if (state.serverUsage) {
         return `${formatPlanName(state.serverUsage.currentPlan)} · ${scanUsageLabel(state.serverUsage)}`;
       }
+      if (isAccountStatusChecking()) return "Checking account status";
+      if (state.backendMessage) return state.backendMessage;
       return "Server credits";
     }
     return `${state.credits.remaining} / ${Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining}`;
@@ -1312,9 +1344,14 @@
   function scanCreditLabel() {
     if (state.previewMode) return "No credits used";
     if (state.profile.backendUrl && state.serverUsage) return scanUsageLabel(state.serverUsage);
+    if (state.profile.backendUrl && isAccountStatusChecking()) return "Checking credits";
     if (state.profile.backendUrl) return "Credits unavailable";
     const allowance = Shared.PLAN_LIMITS[state.credits.plan] || state.credits.remaining;
     return `${state.credits.remaining} / ${allowance} local credits`;
+  }
+
+  function isAccountStatusChecking() {
+    return state.backendRefreshing || state.backendError === "ACCOUNT_STATUS_REFRESHING";
   }
 
   function scanUsageLabel(usage) {
@@ -1379,9 +1416,25 @@
 
   function scanAccessBlock(scanType, usage, explicitCost) {
     if (!usage) {
+      if (isAccountStatusChecking()) {
+        return {
+          code: "ACCOUNT_STATUS_REFRESHING",
+          message: "Checking account status.",
+          helpText: "Credits will appear as soon as RoleSift finishes syncing your account.",
+          showPricing: false
+        };
+      }
+      if (state.backendError === "AUTHENTICATION_REQUIRED") {
+        return {
+          code: "AUTHENTICATION_REQUIRED",
+          message: "Log in to RoleSift to scan.",
+          helpText: "Open the extension popup and sign in again.",
+          showPricing: false
+        };
+      }
       return {
         code: "ACCOUNT_STATUS_UNAVAILABLE",
-        message: "Account status unavailable.",
+        message: state.backendMessage || "Account status unavailable.",
         helpText: "Open Extension Settings to confirm the backend connection.",
         showPricing: false
       };

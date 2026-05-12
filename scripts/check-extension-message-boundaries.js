@@ -61,6 +61,7 @@ async function main() {
   assertLegacyPasswordAuthRemoved();
   assertSecureChromeIdentityFlowPresent();
   assertAccountStatusRefreshAfterLogin();
+  assertOverlayReceivesAsyncAccountStatusRefresh();
   assertLogoutAndInvalidSessionClearing();
   await assertBackgroundAuthLogoutClearsSessionAndCache();
   await assertBackgroundBackend401ClearsStalePopupAuthAndCache();
@@ -206,6 +207,18 @@ function assertAccountStatusRefreshAfterLogin() {
   assert.match(popupSource, /const showPricing = !inviteAccessBlocked/, "invite-access blocked accounts should not be routed to pricing as if they only lacked credits");
   assert.match(popupSource, /document\.body\.dataset\.popupState = "invite-access"/, "popup should render a dedicated invite-access state");
   assert.match(popupSource, /function openInviteAccessPage\(\)/, "popup should provide an access-code action for signed-in users without invite access");
+}
+
+function assertOverlayReceivesAsyncAccountStatusRefresh() {
+  assert.match(backgroundSource, /function broadcastAccountStatusUpdate\(state, reason\)[\s\S]*broadcastRuntimeMessage\([\s\S]*ROLESIFT_ACCOUNT_STATUS_UPDATED/, "account-status refreshes should still update open extension pages");
+  assert.match(backgroundSource, /state:\s*runtimeSafeAccountStateUpdate\(state\)/, "runtime account-status broadcasts should avoid raw backend account payloads");
+  assert.match(backgroundSource, /function broadcastAccountStatusUpdate\(state, reason\)[\s\S]*broadcastContentScriptMessage\([\s\S]*state:\s*contentSafeAccountStateUpdate\(state\)/, "account-status refreshes should send sanitized updates to content overlays");
+  assert.match(backgroundSource, /rememberContentScriptContext\(authorization\.context\)/, "background should remember content tabs that bootstrap the overlay");
+  assert.match(backgroundSource, /function broadcastContentScriptMessage\(message\)[\s\S]*chrome\.tabs\.query\(\{\}\)[\s\S]*chrome\.tabs\.sendMessage\(tabId, message\)/, "background should deliver async account-status updates with tab messaging");
+  assert.match(contentSource, /function applyBackendOverlayState\(nextState = \{\}\)[\s\S]*state\.serverUsage = nextState\.scanAllowance \|\| null/, "overlay should replace stale unavailable usage when account status refreshes");
+  assert.match(contentSource, /ROLESIFT_ACCOUNT_STATUS_UPDATED"[\s\S]*applyBackendOverlayState\(nextState\)/, "overlay should apply async account-status broadcasts");
+  assert.equal(contentSource.includes("state.serverUsage = nextState.scanAllowance || state.serverUsage"), false, "overlay should not keep a stale unavailable/old allowance after account-status refresh");
+  assert.match(contentSource, /function isAccountStatusChecking\(\)[\s\S]*ACCOUNT_STATUS_REFRESHING/, "overlay should distinguish checking account status from a hard unavailable state");
 }
 
 function assertLogoutAndInvalidSessionClearing() {

@@ -11,6 +11,7 @@ const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
+const contentScriptTabIds = new Set();
 
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
@@ -89,6 +90,7 @@ async function handleMessage(message, sender = {}) {
     runtimeId: chrome.runtime.id
   });
   if (!authorization.ok) return authorization.response;
+  rememberContentScriptContext(authorization.context);
 
   if (message.type === "GET_BOOTSTRAP") {
     const [profile, credits, initialAuth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
@@ -251,6 +253,36 @@ function bootstrapResponseForContext(response, context = {}) {
     accountStatusCached: Boolean(response.accountStatusCached),
     accountStatusFetchedAt: Number(response.accountStatusFetchedAt || 0)
   };
+}
+
+function contentSafeAccountStateUpdate(state = {}) {
+  const safeState = state && typeof state === "object" && !Array.isArray(state) ? state : {};
+  const response = {
+    scanAllowance: contentSafeScanAllowance(safeState.scanAllowance),
+    accountStatus: contentSafeAccountStatus(safeState.accountStatus),
+    backendAvailable: Boolean(safeState.backendAvailable),
+    backendError: safeState.backendError || "",
+    backendMessage: safeState.backendMessage || "",
+    backendStatusCode: Number(safeState.backendStatusCode || 0),
+    backendRefreshing: Boolean(safeState.backendRefreshing),
+    accountStatusCached: Boolean(safeState.accountStatusCached),
+    accountStatusFetchedAt: Number(safeState.accountStatusFetchedAt || 0)
+  };
+  if (safeState.profile) response.profile = contentSafeProfile(safeState.profile);
+  return response;
+}
+
+function runtimeSafeAccountStateUpdate(state = {}) {
+  const safeState = state && typeof state === "object" && !Array.isArray(state) ? state : {};
+  const response = contentSafeAccountStateUpdate(safeState);
+  if (safeState.auth) {
+    response.auth = {
+      authenticated: Boolean(safeState.auth.authenticated),
+      displayName: safeState.auth.displayName || "",
+      expiresAt: Number(safeState.auth.expiresAt || 0)
+    };
+  }
+  return response;
 }
 
 function contentSafeProfile(profile = {}) {
@@ -503,23 +535,14 @@ async function refreshBackendAccountState(backendUrl, reason = "refresh") {
 
   if (nextState.accountStatus?.ok) {
     await saveAccountStatusCache(cleanBackendUrl, nextState);
-    broadcastRuntimeMessage({
-      type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
-      reason,
-      state: nextState
-    });
   } else if (nextState.backendError === "AUTHENTICATION_REQUIRED") {
     await clearExtensionSessionState({ clearAuthSession: false });
     nextState.auth = await Auth.getAuthState();
-    broadcastRuntimeMessage({
-      type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
-      reason,
-      state: nextState
-    });
   } else if (nextState.backendError === "BACKEND_URL_MISSING") {
     await clearAccountStatusCache();
   }
 
+  broadcastAccountStatusUpdate(nextState, reason);
   return nextState;
 }
 
@@ -693,6 +716,43 @@ function broadcastRuntimeMessage(message) {
   } catch {
     // No listeners are expected when the popup is closed.
   }
+}
+
+function rememberContentScriptContext(context = {}) {
+  if (context?.kind !== "job_content_script" || !context.tabId) return;
+  contentScriptTabIds.add(Number(context.tabId));
+}
+
+function broadcastAccountStatusUpdate(state, reason) {
+  broadcastRuntimeMessage({
+    type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
+    reason,
+    state: runtimeSafeAccountStateUpdate(state)
+  });
+  broadcastContentScriptMessage({
+    type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
+    reason,
+    state: contentSafeAccountStateUpdate(state)
+  }).catch(() => {});
+}
+
+async function broadcastContentScriptMessage(message) {
+  if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) return;
+  const tabIds = new Set(contentScriptTabIds);
+  let tabs = [];
+  try {
+    tabs = await chrome.tabs.query({});
+  } catch {
+    tabs = [];
+  }
+  for (const tab of tabs || []) {
+    if (tab?.id) tabIds.add(Number(tab.id));
+  }
+  await Promise.allSettled(
+    [...tabIds]
+      .filter((tabId) => tabId)
+      .map((tabId) => chrome.tabs.sendMessage(tabId, message))
+  );
 }
 
 async function testBackendConnection(backendUrl) {
