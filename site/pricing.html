@@ -70,15 +70,78 @@
         </div>
         <div class="pricing-grid plan-grid" data-plan-cards></div>
         <p class="price-note" data-checkout-status>Paid plans are not live yet. RoleSift access is currently invite-only.</p>
-        <article class="pricing-credit-card" aria-label="How credits work">
-          <h3>How credits work</h3>
-          <p>Credits let you choose scan depth depending on role priority. Quick Check costs 2 credits, Profile Match costs 5, and Application Strategy costs 10.</p>
-          <div class="credit-chip-row" aria-label="Scan credit costs">
-            <span>Quick Check · 2 credits</span>
-            <span>Profile Match · 5 credits</span>
-            <span>Application Strategy · 10 credits</span>
-          </div>
-        </article>
+      </section>
+
+      <section class="section pricing-credit-card credits-work-card" aria-labelledby="creditsWorkTitle">
+        <div class="credits-work-header">
+          <h2 id="creditsWorkTitle">How credits work</h2>
+          <p>Credits let you choose scan depth based on role priority. The deeper the scan, the better the results and the more credits it costs.</p>
+        </div>
+
+        <ol class="credit-depth-list" aria-label="Scan depth progression">
+          <li class="credit-depth-card quick-check-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M13 2 4 14h7l-1 8 10-13h-7l0-7Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Quick Check</h3>
+                <span class="credit-pill">2 credits</span>
+              </div>
+              <p>Basic scan to quickly filter low-fit roles.</p>
+            </div>
+          </li>
+
+          <li class="credit-depth-card profile-match-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-4.4 0-8 2.4-8 5.4V21h16v-1.6c0-3-3.6-5.4-8-5.4Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Profile Match</h3>
+                <span class="credit-pill">5 credits</span>
+              </div>
+              <p>Deeper match using your profile to find high-fit opportunities.</p>
+            </div>
+          </li>
+
+          <li class="credit-depth-card application-strategy-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7V2Zm0 5a5 5 0 1 0 5 5h-3a2 2 0 1 1-2-2V7Zm6.7-4.7-2.8 2.8v2.6l-4.6 4.6 2.1 2.1L18 9.8h2.6l2.8-2.8h-3.7V3.3h-1Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Application Strategy</h3>
+                <span class="credit-pill">10 credits</span>
+              </div>
+              <p>Deepest scan with strategic insights and tailored application guidance.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="credit-progress" aria-label="Scan depth milestones">
+          <span class="credit-progress-rail" aria-hidden="true"></span>
+          <ol class="credit-milestones">
+            <li class="quick-check-milestone">
+              <strong>Good</strong>
+              <span>Basic filtering</span>
+            </li>
+            <li class="profile-match-milestone">
+              <strong>Better</strong>
+              <span>High-fit matches</span>
+            </li>
+            <li class="application-strategy-milestone">
+              <strong>Best</strong>
+              <span>Optimal results</span>
+            </li>
+          </ol>
+        </div>
       </section>
 
       <section class="section pricing-cta-panel">
