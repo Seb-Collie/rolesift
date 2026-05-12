@@ -6,6 +6,7 @@ const Auth = self.RoleSiftSupabaseAuth;
 const MessageSecurity = self.RoleSiftMessageSecurity;
 
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const MIN_SCAN_JOB_TEXT_CHARS = 120;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
@@ -58,6 +59,7 @@ async function sendSelectionToTab(tabId, message) {
         "src/content/extractors/linkedinJobs.js",
         "src/content/extractors/googleJobs.js",
         "src/content/extractors/genericJobBoards.js",
+        "src/content/extractors/universalJobPosting.js",
         "src/content/extractors/genericSelection.js",
         "src/content/index.js"
       ]
@@ -183,14 +185,6 @@ async function handleMessage(message, sender = {}) {
     await chrome.storage.local.remove(Object.values(STORAGE_KEYS));
     await Auth.clearSession();
     return { ok: true };
-  }
-
-  if (message.type === "AUTH_SIGNUP") {
-    return authenticateExtension(message, Auth.signUp);
-  }
-
-  if (message.type === "AUTH_LOGIN") {
-    return authenticateExtension(message, Auth.signIn);
   }
 
   if (message.type === "AUTH_LOGOUT") {
@@ -718,28 +712,14 @@ async function unauthenticatedAccountStatusIsReachable(backendUrl) {
 
 function formatPlanName(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  if (cleanPlan === "beta") return "Beta Pro Trial";
+  if (cleanPlan === "beta") return "Invite Access";
   return Shared.planDisplayName ? Shared.planDisplayName(cleanPlan) : {
     free: "Free",
     starter: "Starter",
     plus: "Plus",
     pro: "Pro",
-    beta_pro: "Beta Pro Trial"
+    beta_pro: "Early Access Pro"
   }[cleanPlan] || "Free";
-}
-
-async function authenticateExtension(message, authMethod) {
-  const profile = await getProfile();
-  const backendUrl = normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL);
-  if (!backendUrl) return { ok: false, error: "Add a backend URL before logging in." };
-  if (!message.email || !message.password) return { ok: false, error: "Email and password are required." };
-
-  try {
-    const auth = await authMethod(backendUrl, message.email, message.password, message.inviteCode || message.invite_code || "");
-    return { ok: true, auth };
-  } catch (error) {
-    return { ok: false, error: error.message || "Authentication failed.", auth: await Auth.getAuthState() };
-  }
 }
 
 async function startExtensionAuthFlow(message = {}) {
@@ -998,7 +978,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
   }
 
   const scanJobText = Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || "");
-  if (scanJobText.length < 40) {
+  if (scanJobText.length < MIN_SCAN_JOB_TEXT_CHARS) {
     return {
       ok: false,
       code: "NO_JOB_TEXT",
@@ -1290,7 +1270,7 @@ function scanInputCounts(job = {}, profile = {}) {
 }
 
 function jobTextReadFailureMessage() {
-  return "We could not find enough usable job advert text on this page.";
+  return "We could not extract enough job details from this page. Try opening the full job advert.";
 }
 
 function safeTimingObject(value) {

@@ -8,8 +8,10 @@
   const TRUNCATED_JOB_NOTICE_TEXT = "This scan is using the most relevant parts of a long job posting.";
   const SCAN_TIMEOUT_TITLE = "This job posting took too long to process.";
   const SCAN_TIMEOUT_HELP_TEXT = "Try Quick Check or paste the main job description.";
-  const NO_USABLE_JOB_TEXT_TITLE = "We could not find enough usable job advert text on this page.";
-  const NO_USABLE_JOB_TEXT_HELP_TEXT = "Try pasting the job description manually.";
+  const MIN_SCAN_JOB_TEXT_CHARS = 120;
+  const NON_JOB_PAGE_MESSAGE = "This page does not look like a single job posting. Open a specific job advert and try again.";
+  const NO_USABLE_JOB_TEXT_TITLE = "We could not extract enough job details from this page. Try opening the full job advert.";
+  const NO_USABLE_JOB_TEXT_HELP_TEXT = "Try opening the full job advert or select the main job description text.";
 
   if (window.__ROLESIFT_LOADED__) {
     if (typeof window.__ROLESIFT_DISPOSE__ === "function") {
@@ -53,6 +55,7 @@
     error: "",
     errorCode: "",
     errorDetails: null,
+    extractionRejection: null,
     lastCost: null,
     lastElapsedMs: null,
     lastTiming: null,
@@ -315,7 +318,9 @@
         title: state.currentJob?.title || "",
         company: state.currentJob?.company || "",
         location: state.currentJob?.location || "",
-        hasSelection: Boolean(window.RoleSiftSelection?.hasSelection())
+        hasSelection: Boolean(window.RoleSiftSelection?.hasSelection()),
+        rejectionCode: state.extractionRejection?.code || "",
+        rejectionReason: state.extractionRejection?.message || ""
       };
     }
 
@@ -361,6 +366,7 @@
   function detectJob(options = {}) {
     if (isContentScriptInactive()) return null;
     let job = null;
+    state.extractionRejection = null;
     if (window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
     }
@@ -368,7 +374,24 @@
       job = window.RoleSiftExtractors.extractGoogleJob();
     }
     if (!job && window.RoleSiftExtractors?.extractGenericJobBoard) {
-      job = window.RoleSiftExtractors.extractGenericJobBoard();
+      const genericJob = window.RoleSiftExtractors.extractGenericJobBoard();
+      const listingRejection = genericJob && window.RoleSiftExtractors.detectListingPageRejection
+        ? window.RoleSiftExtractors.detectListingPageRejection()
+        : null;
+      if (listingRejection) state.extractionRejection = listingRejection;
+      else job = genericJob;
+    }
+    if (!job && window.RoleSiftExtractors?.extractJsonLdJobPosting) {
+      job = window.RoleSiftExtractors.extractJsonLdJobPosting();
+      if (!job && window.RoleSiftExtractors.getUniversalJobPostingRejection) {
+        state.extractionRejection = window.RoleSiftExtractors.getUniversalJobPostingRejection();
+      }
+    }
+    if (!job && window.RoleSiftExtractors?.extractUniversalDomJob) {
+      job = window.RoleSiftExtractors.extractUniversalDomJob();
+      if (!job && window.RoleSiftExtractors.getUniversalJobPostingRejection) {
+        state.extractionRejection = window.RoleSiftExtractors.getUniversalJobPostingRejection();
+      }
     }
     if (!job && options.preserveResultJob && state.result && state.currentJob) {
       state.overlayState = "score_ready";
@@ -400,7 +423,7 @@
         bestJob = candidate;
         bestLength = candidateLength;
       }
-      if (candidateLength >= 40) {
+      if (candidateLength >= MIN_SCAN_JOB_TEXT_CHARS) {
         state.currentJob = candidate;
         return { ok: true, job: candidate, length: candidateLength };
       }
@@ -413,7 +436,7 @@
         bestJob = selectedJob;
         bestLength = selectedLength;
       }
-      if (selectedLength >= 40) {
+      if (selectedLength >= MIN_SCAN_JOB_TEXT_CHARS) {
         state.currentJob = selectedJob;
         return { ok: true, job: selectedJob, length: selectedLength };
       }
@@ -442,6 +465,7 @@
 
   function enrichJobWithPageFallback(job) {
     if (!job && !isSupportedJobPageForFallback()) return null;
+    if (/^(?:jsonld-job-posting|universal-dom-job)$/i.test(String(job?.extractorId || ""))) return job;
     const fallbackText = readBestPageJobText();
     if (!job && fallbackText.length < 80) return null;
     const current = job || {};
@@ -486,7 +510,8 @@
     selectors.forEach((selector, index) => {
       document.querySelectorAll(selector).forEach((node) => {
         if (isRoleSiftNode(node)) return;
-        const text = Shared.cleanText(node.innerText || node.textContent || "");
+        if (isFallbackHiddenNode(node)) return;
+        const text = readCleanPageFallbackText(node);
         if (text) candidates.push({
           text,
           selector,
@@ -527,19 +552,67 @@
   }
 
   function readBodyTextWithoutRoleSift() {
-    const body = document.body;
-    if (!body) return "";
-    const clone = body.cloneNode(true);
+    return readCleanPageFallbackText(document.body);
+  }
+
+  function readCleanPageFallbackText(node) {
+    if (!node) return "";
+    const clone = node.cloneNode(true);
     clone.querySelectorAll([
       "script",
       "style",
       "noscript",
+      "svg",
+      "iframe",
+      "canvas",
+      "nav",
+      "footer",
+      "aside",
+      "input",
+      "textarea",
+      "select",
+      "option",
+      "[hidden]",
+      "[aria-hidden='true']",
+      "[role='navigation']",
+      "[role='contentinfo']",
+      "[style*='display: none' i]",
+      "[style*='display:none' i]",
+      "[style*='visibility: hidden' i]",
+      "[style*='visibility:hidden' i]",
+      "[class*='cookie' i]",
+      "[id*='cookie' i]",
+      "[class*='banner' i]",
+      "[id*='banner' i]",
+      "[class*='advert' i]",
+      "[id*='advert' i]",
+      "[class*='recommend' i]",
+      "[id*='recommend' i]",
+      "[class*='similar' i]",
+      "[id*='similar' i]",
+      "[class*='related' i]",
+      "[id*='related' i]",
+      "[class*='social' i]",
+      "[class*='share' i]",
       `#${HOST_ID}`,
       `#${LEGACY_HOST_ID}`,
       "[data-rolesift-host='true']",
       "[data-rolesift-overlay-style]"
     ].join(", ")).forEach((node) => node.remove());
-    return Shared.cleanText(clone.textContent || body.innerText || "");
+    return Shared.cleanText(clone.innerText || clone.textContent || "");
+  }
+
+  function isFallbackHiddenNode(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (node.hidden || node.getAttribute("aria-hidden") === "true") return true;
+    const style = node.getAttribute("style") || "";
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style)) return true;
+    try {
+      const computed = window.getComputedStyle?.(node);
+      return computed?.display === "none" || computed?.visibility === "hidden";
+    } catch {
+      return false;
+    }
   }
 
   function readPageTitleFallback() {
@@ -726,9 +799,13 @@
     if (!state.currentJob) {
       withContentTiming(extensionTiming, "detectJobMs", () => detectJob());
       if (!state.currentJob) {
-        state.error = "We couldn't read this job listing.";
-        state.errorCode = "NO_JOB_DETECTED";
-        state.errorDetails = null;
+        const rejection = state.extractionRejection || null;
+        state.error = rejection?.message || NON_JOB_PAGE_MESSAGE;
+        state.errorCode = rejection?.code || "NO_JOB_DETECTED";
+        state.errorDetails = {
+          code: rejection?.code || "NO_JOB_DETECTED",
+          helpText: rejection?.helpText || rejection?.message || NON_JOB_PAGE_MESSAGE
+        };
         state.overlayState = "error";
         state.panelOpen = true;
         extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
@@ -1068,6 +1145,7 @@
       response.code === "DEEP_SCAN_LIMIT_REACHED" ||
       response.code === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       response.code === "PRO_DEEP_LIMIT_REACHED" ||
+      response.code === "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       response.code === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) {
       return response.error || "You've used your Application Strategy scans for this week.";
@@ -1280,9 +1358,9 @@
   function privateBetaLimitMessage(scanType, usage) {
     const plan = normalizePlanKey(usage?.currentPlan || usage?.planKey);
     if (plan !== "beta") return "";
-    if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
-    if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
-    return "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
+    if (normalizeScanType(scanType) === "full") return "Your Invite Access includes 2 Profile Match scans.";
+    if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this invite-access account.";
+    return "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access.";
   }
 
   function scanAccessBlock(scanType, usage, explicitCost) {
@@ -1318,9 +1396,9 @@
 
     if (usage.privateBetaBlocked || usage.private_beta_blocked) {
       return {
-        code: usage.privateBetaStatus === "expired" || usage.private_beta_status === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
-        message: usage.privateBetaMessage || usage.private_beta_message || "RoleSift is currently in private beta. This account has not been approved for tester access yet.",
-        helpText: "Use the approved tester email or join the waitlist.",
+        code: usage.privateBetaStatus === "expired" || usage.private_beta_status === "expired" ? "INVITE_ACCESS_EXPIRED" : "INVITE_ACCESS_REQUIRED",
+        message: usage.privateBetaMessage || usage.private_beta_message || "Access is currently invite-only. Use the account that was invited or request a fresh access code.",
+        helpText: "Use the invited email or request access.",
         showPricing: false
       };
     }
@@ -1338,11 +1416,11 @@
       const allowed = usage.deepScansAllowed;
       const used = Number(usage.deepScansUsed || 0);
       if (allowed !== null && allowed !== undefined && used >= Number(allowed)) {
-        const isBeta = plan === "beta_pro";
+        const isEarlyAccess = plan === "beta_pro";
         return {
-          code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
-          message: isBeta
-            ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
+          code: isEarlyAccess ? "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
+          message: isEarlyAccess
+            ? "Your Early Access Pro plan includes 2 Application Strategy scans per week."
             : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans.",
           helpText: "Quick Check and Profile Match remain available if you have credits.",
           showPricing: true
@@ -1383,8 +1461,8 @@
   }
 
   function disallowedScanMessage(plan, scanType, usage = null) {
-    if (plan === "beta" && scanType !== "quick") return "This private beta account is not approved for this scan level.";
-    if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
+    if (plan === "beta" && scanType !== "quick") return "This invite-access account is not approved for this scan level.";
+    if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Early Access Pro period has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
     if (scanType === "deep") return "This scan type requires Plus or Pro.";
@@ -1401,12 +1479,12 @@
 
   function formatPlanName(plan) {
     const cleanPlan = normalizePlanKey(plan);
-    if (cleanPlan === "beta") return "Beta Pro Trial";
+    if (cleanPlan === "beta") return "Invite Access";
     return Shared.planDisplayName ? Shared.planDisplayName(cleanPlan) : {
       free: "Free",
       starter: "Starter",
       plus: "Plus",
-      beta_pro: "Beta Pro Trial",
+      beta_pro: "Early Access Pro",
       pro: "Pro"
     }[cleanPlan] || "Free";
   }
@@ -3741,7 +3819,7 @@
       .rc-panel-dragging .rc-panel-head { cursor: grabbing; }
       .rc-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; }
       .rc-brand > div { min-width: 0; }
-      .rc-shield { --rc-logo-x: -4px; --rc-logo-y: -1px; position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; border-radius: 16px; background: #091126; color: transparent; font-size: 0; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
+      .rc-shield { --rc-logo-x: -4px; --rc-logo-y: -1px; position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; border-radius: 16px; background: #091126; color: #fff; font-size: 13px; font-weight: 950; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
       .rc-shield::before, .rc-outline-shield::before, .rc-spinner::before { content: ""; position: absolute; inset: 0; background: transparent url("${logoUrl}") center / 100% 100% no-repeat; transform: translate(var(--rc-logo-x, 0), var(--rc-logo-y, 0)); transform-origin: center; pointer-events: none; }
       .rc-title { font-size: 15px; font-weight: 950; color: #fff; }
       .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #cbd5e1; margin-top: 3px; }
@@ -3758,7 +3836,7 @@
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; animation: rc-fade-up .22s ease both; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }
-      .rc-outline-shield { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 54px; height: 54px; margin: 0 auto; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: transparent; background: #091126; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 0; overflow: hidden; isolation: isolate; }
+      .rc-outline-shield { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 54px; height: 54px; margin: 0 auto; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: #fff; background: #091126; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 16px; font-weight: 950; overflow: hidden; isolation: isolate; }
       .rc-spinner { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #091126; box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
       .rc-spinner::after { content: ""; position: absolute; inset: 3px; border-radius: 18px; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(36,240,245,.92); border-right-color: rgba(124,92,255,.74); animation: rc-spinner-ring .85s linear infinite; pointer-events: none; }
       .rc-loading-state { min-height: 330px; }

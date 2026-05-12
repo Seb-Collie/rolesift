@@ -264,8 +264,8 @@ Needs work:
 
 Supabase:
 
-- Apply all migrations through `20260508030000_lock_profile_plan_client_writes.sql`.
-- Apply `20260508040000_create_operational_reliability_tables.sql`.
+- Apply all migrations in timestamp order through the latest file in `supabase/migrations/` before staging or production verification.
+- Prefer `supabase db push` for managed environments. If any migration was pasted through Supabase SQL Editor, confirm migration history still matches the remote schema before the next CLI-managed apply.
 - Verify `profiles.plan` and `subscriptions.plan` contain only current public keys.
 - Verify authenticated users cannot update plan/subscription fields.
 - Verify `stripe_webhook_events` and `operational_error_events` are service-role-only.

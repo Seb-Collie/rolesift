@@ -52,9 +52,7 @@ async function handleAccountStatus(req, res) {
       })), startedAt)
     ]);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
-    const planDisplayNameValue = allowance.currentPlan === "beta"
-      ? "Beta Pro Trial"
-      : allowance.planLabel || planDisplayNameFromAllowance(allowance);
+    const planDisplayNameValue = allowance.planLabel || planDisplayNameFromAllowance(allowance);
     sendJson(res, 200, {
       ok: true,
       user: {

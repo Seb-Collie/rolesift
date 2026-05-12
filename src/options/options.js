@@ -225,7 +225,7 @@ function configureBackendControls() {
   if (lockedStatus) {
     lockedStatus.textContent = developerBackendControlsEnabled
       ? "Developer backend controls are enabled for this local build."
-      : "This build uses the secure RoleSift production backend. Local backend switching is hidden for testers.";
+      : "This build uses the secure RoleSift production backend. Local backend switching is hidden for normal users.";
   }
   document.getElementById("backendUrl").value = RoleSiftShared.PRODUCTION_APP_URL;
   renderBackendModeStatus(RoleSiftShared.PRODUCTION_APP_URL, "production");
@@ -350,13 +350,13 @@ async function sendRuntimeMessage(message) {
 
 function formatPlanName(plan) {
   const cleanPlan = String(plan || "free").trim().toLowerCase();
-  if (cleanPlan === "beta") return "Beta Pro Trial";
+  if (cleanPlan === "beta") return "Invite Access";
   return RoleSiftShared.planDisplayName ? RoleSiftShared.planDisplayName(cleanPlan) : {
     free: "Free",
     starter: "Starter",
     plus: "Plus",
     pro: "Pro",
-    beta_pro: "Beta Pro Trial"
+    beta_pro: "Early Access Pro"
   }[cleanPlan] || "Free";
 }
 

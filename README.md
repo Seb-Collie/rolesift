@@ -24,13 +24,13 @@ For the current local testing, extension packaging, and Vercel deployment comman
   - before-scan decision: Yes / Maybe / No
   - after-result decision: Prioritise / Consider after checking gaps / Deprioritise
   - optional simple result usefulness in the extension
-  - one dedicated beta feedback form for fuller usefulness, trust, reuse, and willingness-to-pay feedback.
+  - one dedicated feedback form for fuller usefulness, trust, reuse, and willingness-to-pay feedback.
 - Mock analysis engine so the extension works without a backend.
 - Backend API abstraction for later AI integration.
 - Static graduate-focused marketing website at `site/index.html`.
 - Supabase email/password login and signup page at `site/login.html`.
 - Student insights dashboard at `site/dashboard.html`.
-- Server-authorized validation admin dashboard at `/admin/validation` for reviewing private MVP tester outcomes.
+- Server-authorized validation admin dashboard at `/admin/validation` for reviewing limited-access participant outcomes.
 - Preview sandbox at `preview/index.html`.
 - Preview scans use fixed demo analyses and do not spend credits, scan allowance, or API calls.
 
@@ -54,11 +54,7 @@ rolesift-extension/
     supabase-db.js
   supabase/
     migrations/
-      20260501000000_create_rolesift_user_data.sql
-      20260502000000_profile_creation_notes.sql
-      20260503000000_create_scan_results_cache.sql
-      20260503020000_create_scan_credit_events.sql
-      20260504000000_create_scan_validation_events.sql
+      *.sql timestamped Supabase migrations
   site/
     index.html
     features.html
@@ -107,7 +103,7 @@ rolesift-extension/
 
 ## MVP Validation Test Loop
 
-RoleSift's immediate private-test question is: do students change their application decision after using the scanner?
+RoleSift's immediate limited-access question is: do students change their application decision after using the scanner?
 
 For each test scan, the overlay now asks:
 
@@ -115,7 +111,7 @@ For each test scan, the overlay now asks:
 2. After seeing the result: `Prioritise`, `Consider after checking gaps`, or `Deprioritise`.
 3. Optional quick usefulness: `Yes`, `Somewhat`, or `No`.
 
-Longer tester feedback lives on the single dedicated beta feedback page at `/site/feedback.html`. Do not duplicate long survey prompts inside the extension.
+Longer participant feedback lives on the single dedicated feedback page at `/site/feedback.html`. Do not duplicate long survey prompts inside the extension.
 
 Apply the Supabase migration:
 
@@ -124,7 +120,7 @@ supabase/migrations/20260504000000_create_scan_validation_events.sql
 supabase/migrations/20260506000000_create_beta_feedback.sql
 ```
 
-The scan validation table stores decisions and optional usefulness only. The beta feedback table stores general tester survey responses. Neither table should store raw CV text or raw job descriptions. If a migration is not applied, scans still run, but feedback persistence returns a migration-required error.
+The scan validation table stores decisions and optional usefulness only. The feedback table stores general participant survey responses. Neither table should store raw CV text or raw job descriptions. If a migration is not applied, scans still run, but feedback persistence returns a migration-required error.
 
 ### Internal Validation Admin Dashboard
 
@@ -140,7 +136,7 @@ On Vercel it is available at:
 https://your-rolesift-domain.example/admin/validation
 ```
 
-The page itself is static, but all tester metrics come from `GET /api/admin/validation-summary`, which requires:
+The page itself is static, but all participant metrics come from `GET /api/admin/validation-summary`, which requires:
 
 - a valid Supabase user session;
 - server-side admin authorization;
@@ -153,7 +149,7 @@ Admin authorization currently supports these safe server-side gates:
 2. `ADMIN_EMAILS` allowlist, for example `ADMIN_EMAILS=sebcolliedog@gmail.com,admin@example.com`.
 3. Optional `profiles.role = 'admin'` if you later add and protect a `role` column. The bundled base migrations do not create this column, so the bootstrap email plus `ADMIN_EMAILS` are the practical MVP gates.
 
-The dashboard shows total scans, completed scans, unique testers, verdict distribution, decision-change percentage, scan usefulness/trust averages where available, estimated hours saved, recent scan outcomes, and separate general beta feedback responses. It also includes an admin-only CSV export of non-sensitive scan validation fields.
+The dashboard shows total scans, completed scans, unique participants, verdict distribution, decision-change percentage, scan usefulness/trust averages where available, estimated hours saved, recent scan outcomes, and separate general feedback responses. It also includes an admin-only CSV export of non-sensitive scan validation fields.
 
 When an authorised admin opens `site/dashboard.html`, the student dashboard is replaced by an internal admin dashboard shell with links to `/admin/validation`, account/credit status, scan/credit checks, Stripe/webhook checklist notes, Supabase migration reminders, and privacy/security links. Normal authenticated users still see the student dashboard.
 
@@ -381,9 +377,31 @@ supabase/migrations/20260503020000_create_scan_credit_events.sql
 supabase/migrations/20260504000000_create_scan_validation_events.sql
 supabase/migrations/20260505000000_create_job_fit_profiles.sql
 supabase/migrations/20260505010000_add_consent_record_context.sql
+supabase/migrations/20260506000000_create_beta_feedback.sql
+supabase/migrations/20260507000000_create_beta_trials.sql
+supabase/migrations/20260508000000_create_beta_access.sql
+supabase/migrations/20260508010000_add_beta_profile_match_allowance.sql
+supabase/migrations/20260508020000_rename_paid_plans_starter_plus_pro.sql
+supabase/migrations/20260508030000_lock_profile_plan_client_writes.sql
+supabase/migrations/20260508040000_create_operational_reliability_tables.sql
+supabase/migrations/20260508050000_atomic_scan_credit_reservations.sql
+supabase/migrations/20260509010000_add_start_date_preferences_to_profiles.sql
+supabase/migrations/20260509020000_scan_credit_request_id_idempotency.sql
+supabase/migrations/20260509160000_bind_scan_credit_idempotency_fingerprint.sql
+supabase/migrations/20260510090000_production_schema_rls_readiness_fixups.sql
+supabase/migrations/20260510110000_extension_auth_code_replay_protection.sql
+supabase/migrations/20260510120000_revoke_sensitive_authenticated_write_grants.sql
+supabase/migrations/20260510130000_shared_api_rate_limits.sql
+supabase/migrations/20260510180000_add_compact_profile_summaries.sql
+supabase/migrations/20260510190000_create_invite_code_credit_grants.sql
+supabase/migrations/20260511090000_pre_ai_private_beta_scan_reservations.sql
+supabase/migrations/20260511100000_validate_encrypted_cv_envelope.sql
+supabase/migrations/20260511110000_invite_code_grants_private_beta_allowance.sql
+supabase/migrations/20260511120000_revoke_invite_code_redemptions_authenticated_write.sql
+supabase/migrations/20260511130000_enforce_job_scan_and_profile_privacy.sql
 ```
 
-It creates these privacy-sensitive user-data tables:
+Together they create and harden these app-owned tables:
 
 ```text
 profiles
@@ -394,10 +412,20 @@ subscriptions
 consent_records
 scan_results
 scan_credit_events
+scan_validation_events
 job_fit_profiles
+beta_feedback
+beta_trials
+beta_access
+stripe_webhook_events
+operational_error_events
+extension_auth_code_exchanges
+api_rate_limits
+invite_codes
+invite_code_redemptions
 ```
 
-RLS is enabled on every table. Authenticated users can only access rows where `auth.uid() = user_id`. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, or consent records.
+RLS is enabled on the app-owned tables created by these migrations. User data tables are owner-scoped through `auth.uid() = user_id`; legacy access rows are scoped to the authenticated email; invite redemptions are scoped to the redeeming user; and operational, rate-limit, extension auth exchange, and invite-code administration tables are service-role-only or otherwise restricted. There is no public/anon access to CVs, job descriptions, scan history, usage events, subscriptions, consent records, legacy access state, operational logs, or invite-code administration data.
 
 Profile creation is handled at the app/API level after signup, login, and app load with the logged-in user's access token. This keeps profile inserts under RLS, so `profiles.user_id` must equal `auth.uid()`. Do not create a trigger on `auth.users` for this MVP; Supabase hosted projects may reject that with `must be owner of relation users`.
 
@@ -415,24 +443,28 @@ The schema is ready for encrypted storage only:
 - `scan_credit_events` is the immutable server-side credit ledger. Authenticated users can select their own rows for export/transparency, but they cannot insert, update, or delete ledger rows. Backend/service-role code writes ledger entries only after successful scans. Privacy scan-history deletion must not delete this table.
 - `job_fit_profiles` stores reviewed structured job-fit profile JSON only after explicit storage consent. `raw_cv_stored` is always false; the original CV text/file is not stored.
 - `consent_records` stores explicit CV/profile processing and profile-storage consent records. Apply `20260505010000_add_consent_record_context.sql` to add consent version/source context columns used by the MVP flow.
+- Later May migrations add feedback/trials/access compatibility tables, paid-plan key normalization, profile plan write lockdown, operational reliability tables, atomic scan credit reservation/refund RPCs, request idempotency, start-date preferences, production RLS/grant hardening, extension auth code replay protection, shared API rate limits, compact profile summaries, invite-code credit grants, invite-access pre-AI reservations, encrypted CV envelope validation, and JSON privacy constraints for scan/profile payloads.
 
-### Apply The Migration Manually
+### Apply Migrations
+
+Prefer Supabase CLI-managed applies for staging and production:
+
+```bash
+supabase db push
+```
+
+The CLI records applied versions in Supabase migration history. If you paste migration SQL directly into the Supabase SQL Editor, the schema changes can succeed without matching rows in the migration history table. That can desync the remote schema from local migration history, causing later `supabase db push` runs to re-attempt already-applied changes or report drift. If you use SQL Editor for an emergency/manual apply, keep a timestamped checklist of exactly which files were run and reconcile migration history before returning to CLI-managed deploys.
 
 Option A, Supabase SQL Editor:
 
 1. Open your Supabase project.
 2. Go to SQL Editor.
-3. Paste and run the full contents of `supabase/migrations/20260501000000_create_rolesift_user_data.sql`.
-4. Paste and run the full contents of `supabase/migrations/20260503000000_create_scan_results_cache.sql`.
-5. Paste and run the full contents of `supabase/migrations/20260503010000_add_profile_preferences_to_profiles.sql`.
-6. Paste and run the full contents of `supabase/migrations/20260503020000_create_scan_credit_events.sql`.
-7. Paste and run the full contents of `supabase/migrations/20260504000000_create_scan_validation_events.sql`.
-8. Paste and run the full contents of `supabase/migrations/20260505000000_create_job_fit_profiles.sql`.
-9. Paste and run the full contents of `supabase/migrations/20260505010000_add_consent_record_context.sql`.
-10. Do not run any `auth.users` trigger SQL for this MVP.
-11. Confirm RLS is enabled for all user-data tables in Table Editor, including `scan_results`, `scan_credit_events`, `scan_validation_events`, and `job_fit_profiles`.
-12. Confirm `public.profiles` has the profile preference columns from the new migration.
-13. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
+3. Paste and run the full contents of every migration file listed above in timestamp order, from `20260501000000_create_rolesift_user_data.sql` through `20260511130000_enforce_job_scan_and_profile_privacy.sql`. Record each filename externally because SQL Editor does not reliably preserve CLI migration history.
+4. Treat `20260502000000_profile_creation_notes.sql` as operational guidance. It is comment-only, but still record that you reviewed it when tracking manual applies.
+5. Do not run any `auth.users` trigger SQL for this MVP.
+6. Confirm RLS is enabled for all app-owned tables in Table Editor, including `scan_results`, `scan_credit_events`, `scan_validation_events`, `job_fit_profiles`, `beta_access`, `beta_trials`, `beta_feedback`, `stripe_webhook_events`, `operational_error_events`, `extension_auth_code_exchanges`, `api_rate_limits`, `invite_codes`, and `invite_code_redemptions`.
+7. Confirm `public.profiles` has the profile preference and start-date preference columns from the later profile migrations.
+8. If you already created a test user before this fix, use the manual one-row backfill pattern in `supabase/migrations/20260502000000_profile_creation_notes.sql`.
 
 Option B, Supabase CLI if you have it configured:
 
@@ -1001,19 +1033,21 @@ Before MVP testing, reload the unpacked extension and verify these states:
 5. Paid plan: confirm Starter/Plus/Pro account status enables only the scan types allowed by the backend.
 6. Duplicate cached scan: scan the same job twice with the same scan type and confirm the second result is marked cached with no extra credits charged.
 
-Packaged builds default to the deployed RoleSift backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private testers can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
+Packaged builds default to the deployed RoleSift backend configured in `src/lib/shared.js` as `PRODUCTION_APP_URL`. Extension Options has `Use production backend` and `Use local dev backend` buttons so private QA users can reset stale local settings without editing storage by hand. For local testing, open Extension Options and choose the local dev backend (`http://127.0.0.1:4173`).
 
-## Private Tester Extension Package
+## Private QA Extension Package
 
 Use the development `manifest.json` for local work because it includes localhost host permissions. Do not upload that manifest to Chrome Web Store review.
 
-For private tester packaging, build the production-safe extension folder:
+For private QA packaging, build the production-safe extension folder:
 
 ```bash
 npm run build:extension:private
 ```
 
-For a Chrome Web Store beta upload ZIP, run:
+Before packaging, run the safe validation checks that apply to the release: `npm run check`, `npm run build:extension:private`, `npm run validate:extension`, and `npm run smoke` where a suitable backend is available. Do not package a private QA build if these checks fail.
+
+For private extension distribution, `npm run package:extension:private` is the package-only release path for creating the Chrome Web Store upload ZIP:
 
 ```bash
 npm run package:extension:private
@@ -1034,11 +1068,11 @@ The private-test package uses `manifest.private-test.json` as its `manifest.json
 - `https://www.google.com/search*`
 - `https://www.google.co.uk/search*`
 
-The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. Tester-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
+The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. QA-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
 
-Private tester install guide:
+Private QA install guide:
 
-1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store beta ZIP.
+1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store ZIP.
 2. Open Chrome and go to `chrome://extensions`.
 3. Turn on `Developer mode`.
 4. Click `Load unpacked`.
@@ -1049,7 +1083,7 @@ Private tester install guide:
 9. Test on a supported LinkedIn Jobs or Google Jobs page.
 10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolesift.com`, and click `Test backend connection`.
 
-Private tester QA states:
+Private QA states:
 
 - Logged out: popup says `Not signed in`, scan buttons are disabled, and `Log in to scan this job` opens the RoleSift login page.
 - Backend unavailable: popup shows `Account status unavailable`, plan `Unavailable`, credits `-- / --`, and a Settings CTA. It must not show a fake Free plan.
@@ -1057,52 +1091,23 @@ Private tester QA states:
 - Paid plan: Starter/Plus/Pro plan and credits come from `/api/account-status`; scan buttons enable only when the backend says that scan type is allowed.
 - Cached scan: scanning the same job with the same scan type should show the cached/no-charge notice in the overlay when the backend returns `cached: true`.
 
-## Private Beta Access
+## Invite Access
 
-RoleSift private beta access is controlled by `public.beta_access`, not by hidden frontend buttons or user-selectable free plans. A tester must create and confirm a Supabase Auth account with the approved email, then an admin can whitelist that email in Supabase.
+RoleSift limited access is controlled by admin-created access codes in `public.invite_codes`. New accounts must enter a valid code during signup; successful redemption grants the internal access row used by scan allowance checks.
 
-Private beta scan allowance is count-based: `quick_scan_credits` controls Quick Check scans, `profile_match_scans_remaining` controls Profile Match scans, and `deep_scan_credits` controls Application Strategy where `max_level = 3`. The default beta setup allows 30 Quick Checks, 2 Profile Match scans, and no Application Strategy scans.
+Create a 20-use invite-access code from the terminal:
 
-Approve one tester in the Supabase SQL editor:
-
-```sql
-insert into public.beta_access (email, approved, plan, quick_scan_credits, profile_match_scans_remaining, deep_scan_credits, max_level, expires_at, notes)
-values (lower('student@example.com'), true, 'beta', 30, 2, 0, 2, now() + interval '30 days', 'Private beta tester')
-on conflict (email)
-do update set
-  approved = true,
-  plan = 'beta',
-  quick_scan_credits = excluded.quick_scan_credits,
-  profile_match_scans_remaining = excluded.profile_match_scans_remaining,
-  deep_scan_credits = excluded.deep_scan_credits,
-  max_level = excluded.max_level,
-  expires_at = excluded.expires_at,
-  notes = excluded.notes,
-  updated_at = now();
+```bash
+npm run code:create -- --code ACCESS20 --access invite-access --credits 30 --max-uses 20 --reason invite_access_grant --campaign may_2026
 ```
 
-Approve all confirmed users at once:
+Create an Early Access Pro code with the same default use limit unless overridden:
 
-```sql
-insert into public.beta_access (email, approved, plan, quick_scan_credits, profile_match_scans_remaining, deep_scan_credits, max_level, expires_at, notes)
-select lower(email), true, 'beta', 30, 2, 0, 2, now() + interval '30 days', 'Bulk private beta cohort'
-from auth.users
-where email_confirmed_at is not null
-  and email is not null
-on conflict (email)
-do update set
-  approved = true,
-  plan = 'beta',
-  quick_scan_credits = excluded.quick_scan_credits,
-  profile_match_scans_remaining = excluded.profile_match_scans_remaining,
-  deep_scan_credits = excluded.deep_scan_credits,
-  max_level = excluded.max_level,
-  expires_at = excluded.expires_at,
-  notes = excluded.notes,
-  updated_at = now();
+```bash
+npm run code:create -- --access early-access-pro --credits 50 --reason early_access_pro_grant --campaign may_2026
 ```
 
-During private beta, paid checkout is disabled unless `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true` is deliberately set server-side. Do not use Stripe to grant beta access.
+Paid checkout is disabled unless `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true` is deliberately set server-side. Do not use Stripe to grant invite access.
 
 ## Chrome Web Store Draft Checklist
 
@@ -1147,7 +1152,7 @@ Before requesting a Safe Browsing or Search Console review:
    - `/site/download-extension.html`
 4. Confirm login, signup, pricing, and extension setup pages include RoleSift branding and legal/support links.
 5. Confirm public pages do not expose developer credentials, internal pricing assumptions, or public admin dashboards.
-6. Confirm extension wording says private tester/developer-mode setup until the Chrome Web Store listing is approved.
+6. Confirm extension wording says private QA/developer-mode setup until the Chrome Web Store listing is approved.
 7. Confirm no deployed public page links to `localhost`, `127.0.0.1`, or a broken legal route.
 8. Confirm no secrets, API keys, service-role keys, Stripe secrets, or reviewer/test tokens are present in screenshots, docs, client JavaScript, or HTML.
 9. Only request review after the fixes are deployed. Requesting review before the warning cause is fixed can delay resolution.

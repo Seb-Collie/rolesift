@@ -26,8 +26,6 @@
     "SET_BACKEND_URL",
     "GET_CREDITS",
     "RESET_LOCAL_DATA",
-    "AUTH_SIGNUP",
-    "AUTH_LOGIN",
     "AUTH_LOGOUT",
     "START_EXTENSION_AUTH_FLOW",
     "TEST_BACKEND_CONNECTION"
@@ -112,7 +110,14 @@
       /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(href) ||
       /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(href) ||
       /^https:\/\/(www\.)?prospects\.ac\.uk\//i.test(href) ||
-      /^https:\/\/(www\.)?milkround\.com\//i.test(href);
+      /^https:\/\/(www\.)?milkround\.com\//i.test(href) ||
+      isUserInvokedUniversalJobContentUrl(url);
+  }
+
+  function isUserInvokedUniversalJobContentUrl(url) {
+    if (!["http:", "https:"].includes(url.protocol)) return false;
+    if (isTrustedSiteBridgeUrl(url)) return false;
+    return !/^(?:chrome|chromewebstore)\.google\.com$/i.test(url.hostname);
   }
 
   function sanitizeMessageType(type) {
@@ -140,6 +145,7 @@
     senderContext,
     allowedMessageTypesForContext,
     isTrustedSiteBridgeUrl,
-    isSupportedJobContentUrl
+    isSupportedJobContentUrl,
+    isUserInvokedUniversalJobContentUrl
   };
 })();

@@ -46,6 +46,37 @@ function getStripePlanPriceId(plan, env = process.env) {
   throw error;
 }
 
+function isStripeLiveModeExpected(env = process.env) {
+  return String(env.NODE_ENV || "").trim().toLowerCase() === "production" ||
+    String(env.VERCEL_ENV || "").trim().toLowerCase() === "production";
+}
+
+function stripeSecretKeyMode(value) {
+  const key = String(value || "").trim();
+  if (key.startsWith("sk_live_")) return "live";
+  if (key.startsWith("sk_test_")) return "test";
+  return "";
+}
+
+function assertStripeSecretKeyLiveMode(env = process.env) {
+  if (!isStripeLiveModeExpected(env)) return;
+  if (stripeSecretKeyMode(env.STRIPE_SECRET_KEY) === "live") return;
+  throw stripeModeMismatchError("Stripe live mode is required in production.");
+}
+
+function assertStripePriceLiveMode(price, env = process.env) {
+  if (!isStripeLiveModeExpected(env)) return;
+  if (price && price.livemode === true) return;
+  throw stripeModeMismatchError("Stripe live price IDs are required in production.");
+}
+
+function stripeModeMismatchError(message) {
+  const error = new Error(message);
+  error.statusCode = 503;
+  error.code = "STRIPE_MODE_MISMATCH";
+  return error;
+}
+
 function stripePlanFromPriceId(priceId, env = process.env) {
   assertUniqueStripePlanPriceIds(env);
   const cleanId = cleanPriceId(priceId);
@@ -113,6 +144,11 @@ module.exports = {
   LEGACY_STRIPE_PRICE_ENV,
   normalizeStripePlanKey,
   getStripePlanPriceId,
+  isStripeLiveModeExpected,
+  stripeSecretKeyMode,
+  assertStripeSecretKeyLiveMode,
+  assertStripePriceLiveMode,
+  stripeModeMismatchError,
   stripePlanFromPriceId,
   assertUniqueStripePlanPriceIds,
   duplicateStripePlanPriceIds,

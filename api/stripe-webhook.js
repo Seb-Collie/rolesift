@@ -1,9 +1,18 @@
 const { recordOperationalError, sanitizeMetadata } = require("./monitoring");
-const { stripePlanFromPriceId } = require("./stripe-plan-prices");
+const { STRIPE_PLAN_ORDER, stripePlanFromPriceId } = require("./stripe-plan-prices");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const WEBHOOK_PROCESSING_STALE_MS = 10 * 60_000;
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
+const SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted"
+]);
+const INVOICE_SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
+  "invoice.payment_succeeded",
+  "invoice.payment_failed"
+]);
 
 let StripeConstructor = null;
 
@@ -19,6 +28,12 @@ async function handleStripeWebhook(req, res) {
   try {
     const rawBody = await readRawBody(req);
     const signature = req.headers["stripe-signature"];
+    if (!signature) {
+      const error = new Error("Missing Stripe signature.");
+      error.statusCode = 400;
+      error.code = "STRIPE_WEBHOOK_SIGNATURE_MISSING";
+      throw error;
+    }
     event = getStripeClient().webhooks.constructEvent(
       rawBody,
       signature,
@@ -50,7 +65,7 @@ async function handleStripeWebhook(req, res) {
     const isSignatureError = String(error?.message || "").toLowerCase().includes("signature");
     sendJson(res, isSignatureError ? 400 : error.statusCode || 500, {
       received: false,
-      error: isSignatureError ? "STRIPE_WEBHOOK_SIGNATURE_FAILED" : "STRIPE_WEBHOOK_FAILED",
+      error: isSignatureError ? "STRIPE_WEBHOOK_SIGNATURE_FAILED" : error.code || "STRIPE_WEBHOOK_FAILED",
       message: isSignatureError ? "Webhook signature verification failed." : "Webhook handling failed."
     });
   }
@@ -61,14 +76,16 @@ async function handleStripeEvent(event) {
     return handleCheckoutSessionCompleted(event.data.object);
   }
 
-  if ([
-    "customer.subscription.created",
-    "customer.subscription.updated",
-    "customer.subscription.deleted"
-  ].includes(event.type)) {
+  if (SUBSCRIPTION_SYNC_EVENT_TYPES.has(event.type)) {
     return handleSubscriptionEvent(event.data.object);
   }
 
+  if (INVOICE_SUBSCRIPTION_SYNC_EVENT_TYPES.has(event.type)) {
+    return handleInvoicePaymentEvent(event.data.object);
+  }
+
+  // Other signed Stripe events are tracked as skipped because app subscription access is derived
+  // only from checkout, subscription, and invoice payment lifecycle events.
   return {
     status: "skipped",
     skipReason: "unsupported_event_type",
@@ -88,32 +105,95 @@ async function handleCheckoutSessionCompleted(session) {
     });
   }
 
-  const subscription = await getStripeClient().subscriptions.retrieve(session.subscription);
-  const plan = planFromStripeSubscription(subscription);
-  if (!plan) {
-    return skippedWebhookResult("checkout_session_missing_plan", stripeObjectContext(subscription, { userId }));
-  }
-  await upsertSubscriptionForUser(userId, plan, subscription);
-  return {
-    status: "succeeded",
+  return syncAuthoritativeSubscriptionState({
     userId,
-    plan,
-    ...stripeObjectContext(subscription, { userId })
-  };
+    subscriptionId: cleanStripeId(session.subscription),
+    customerId: cleanStripeId(session.customer),
+    objectId: cleanStripeId(session.id),
+    skipReason: "checkout_session_subscription_unresolved"
+  });
 }
 
 async function handleSubscriptionEvent(subscription) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
-  const plan = planFromStripeSubscription(subscription);
-  if (!userId || !plan) {
-    return skippedWebhookResult("subscription_missing_user_or_plan", stripeObjectContext(subscription, { userId }));
+  return syncAuthoritativeSubscriptionState({
+    userId,
+    subscriptionId: cleanStripeId(subscription.id),
+    customerId: cleanStripeId(subscription.customer),
+    objectId: cleanStripeId(subscription.id),
+    skipReason: "subscription_unresolved"
+  });
+}
+
+async function handleInvoicePaymentEvent(invoice) {
+  const subscriptionId = subscriptionIdFromInvoice(invoice);
+  if (!subscriptionId) {
+    return skippedWebhookResult("invoice_missing_subscription", {
+      objectId: cleanStripeId(invoice.id),
+      customerId: cleanStripeId(invoice.customer)
+    });
   }
-  await upsertSubscriptionForUser(userId, plan, subscription);
+
+  return syncAuthoritativeSubscriptionState({
+    subscriptionId,
+    customerId: cleanStripeId(invoice.customer),
+    objectId: cleanStripeId(invoice.id),
+    skipReason: "invoice_subscription_unresolved"
+  });
+}
+
+async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, customerId, objectId, skipReason }) {
+  // Treat webhook events as signed triggers, not mutable subscription snapshots.
+  // Fetching current Stripe state keeps out-of-order deliveries from moving app access backwards.
+  const seedSubscription = await retrieveStripeSubscription(subscriptionId);
+  if (!seedSubscription) {
+    return skippedWebhookResult(skipReason || "subscription_unresolved", {
+      userId,
+      objectId,
+      subscriptionId,
+      customerId
+    });
+  }
+
+  const resolvedCustomerId = cleanStripeId(customerId || seedSubscription.customer);
+  const subscriptions = await listStripeSubscriptionsForCustomer(resolvedCustomerId, seedSubscription);
+  const selectedSubscription = selectAuthoritativeSubscription(subscriptions);
+  if (!selectedSubscription) {
+    return skippedWebhookResult("customer_subscription_state_empty", {
+      userId,
+      objectId,
+      subscriptionId,
+      customerId: resolvedCustomerId
+    });
+  }
+
+  const resolvedUserId = cleanUserId(userId || selectedSubscription.metadata?.supabase_user_id || seedSubscription.metadata?.supabase_user_id);
+  const status = subscriptionStatus(selectedSubscription);
+  const selectedPlan = planFromStripeSubscription(selectedSubscription);
+  if (!resolvedUserId || (ACTIVE_SUBSCRIPTION_STATUSES.has(status) && !selectedPlan)) {
+    return skippedWebhookResult("authoritative_subscription_missing_user_or_plan", stripeObjectContext(selectedSubscription, {
+      userId: resolvedUserId,
+      objectId,
+      customerId: resolvedCustomerId
+    }));
+  }
+
+  const storedPlan = selectedPlan || "free";
+  await upsertSubscriptionForUser(resolvedUserId, storedPlan, selectedSubscription);
   return {
     status: "succeeded",
-    userId,
-    plan,
-    ...stripeObjectContext(subscription, { userId })
+    userId: resolvedUserId,
+    plan: ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? storedPlan : "free",
+    ...stripeObjectContext(selectedSubscription, {
+      userId: resolvedUserId,
+      objectId,
+      customerId: resolvedCustomerId
+    }),
+    metadata: {
+      selectedSubscriptionStatus: status,
+      selectedSubscriptionPlan: storedPlan,
+      selectedSubscriptionId: cleanStripeId(selectedSubscription.id)
+    }
   };
 }
 
@@ -150,7 +230,12 @@ async function upsertProfilePlan(userId, plan) {
 
 async function claimStripeWebhookEvent(event) {
   const eventId = cleanStripeId(event?.id);
-  if (!eventId) return { duplicate: false, status: "untracked", tracked: false };
+  if (!eventId) {
+    if (isProductionEnvironment()) {
+      throw idempotencyUnavailableError("Stripe webhook event ID is missing.");
+    }
+    return { duplicate: false, status: "untracked", tracked: false };
+  }
 
   const payload = stripeWebhookEventPayload(event, {
     status: "processing",
@@ -183,6 +268,10 @@ async function claimStripeWebhookEvent(event) {
           reason: "missing_table_or_schema_cache"
         }
       }).catch(() => {});
+      if (isProductionEnvironment()) {
+        throw idempotencyUnavailableError("Stripe webhook idempotency storage is unavailable.");
+      }
+      // Local/dev smoke tests may run before the operational table exists; production must not.
       return { duplicate: false, status: "untracked", tracked: false };
     }
     throw error;
@@ -287,10 +376,118 @@ function skippedWebhookResult(skipReason, context = {}) {
 function stripeObjectContext(object = {}, fallback = {}) {
   return {
     userId: cleanUserId(fallback.userId || object.metadata?.supabase_user_id),
-    objectId: cleanStripeId(object.id),
+    objectId: cleanStripeId(fallback.objectId || object.id),
     subscriptionId: cleanStripeId(object.subscription || object.id),
-    customerId: cleanStripeId(object.customer)
+    customerId: cleanStripeId(fallback.customerId || object.customer)
   };
+}
+
+async function retrieveStripeSubscription(subscriptionId) {
+  const cleanSubscriptionId = cleanStripeId(subscriptionId);
+  if (!cleanSubscriptionId) return null;
+  try {
+    return await getStripeClient().subscriptions.retrieve(cleanSubscriptionId);
+  } catch (error) {
+    if (error?.statusCode === 404) return null;
+    throw error;
+  }
+}
+
+async function listStripeSubscriptionsForCustomer(customerId, seedSubscription) {
+  const cleanCustomerId = cleanStripeId(customerId);
+  const subscriptionsById = new Map();
+  if (seedSubscription?.id) subscriptionsById.set(cleanStripeId(seedSubscription.id), seedSubscription);
+  if (!cleanCustomerId) return [...subscriptionsById.values()];
+
+  let startingAfter = "";
+  do {
+    const page = await getStripeClient().subscriptions.list({
+      customer: cleanCustomerId,
+      status: "all",
+      limit: 100,
+      ...(startingAfter ? { starting_after: startingAfter } : {})
+    });
+    const pageSubscriptions = Array.isArray(page?.data) ? page.data : [];
+    for (const subscription of pageSubscriptions) {
+      const id = cleanStripeId(subscription?.id);
+      if (id) subscriptionsById.set(id, subscription);
+    }
+    startingAfter = page?.has_more && pageSubscriptions.length
+      ? cleanStripeId(pageSubscriptions[pageSubscriptions.length - 1].id)
+      : "";
+  } while (startingAfter);
+
+  return [...subscriptionsById.values()];
+}
+
+function selectAuthoritativeSubscription(subscriptions) {
+  const validSubscriptions = (Array.isArray(subscriptions) ? subscriptions : [])
+    .filter((subscription) => cleanStripeId(subscription?.id));
+  if (!validSubscriptions.length) return null;
+
+  const activeSubscriptions = validSubscriptions.filter((subscription) => ACTIVE_SUBSCRIPTION_STATUSES.has(subscriptionStatus(subscription)));
+  if (activeSubscriptions.length) {
+    return activeSubscriptions.sort(compareActiveSubscriptions)[0];
+  }
+
+  return validSubscriptions.sort(compareInactiveSubscriptions)[0];
+}
+
+function compareActiveSubscriptions(left, right) {
+  return compareDescending(planRank(left), planRank(right)) ||
+    compareDescending(subscriptionPeriodEnd(left), subscriptionPeriodEnd(right)) ||
+    compareDescending(subscriptionCreated(left), subscriptionCreated(right)) ||
+    compareStableSubscriptionId(left, right);
+}
+
+function compareInactiveSubscriptions(left, right) {
+  return compareDescending(subscriptionPeriodEnd(left), subscriptionPeriodEnd(right)) ||
+    compareDescending(subscriptionCreated(left), subscriptionCreated(right)) ||
+    compareDescending(planRank(left), planRank(right)) ||
+    compareStableSubscriptionId(left, right);
+}
+
+function compareDescending(left, right) {
+  return right - left;
+}
+
+function compareStableSubscriptionId(left, right) {
+  return cleanStripeId(left.id).localeCompare(cleanStripeId(right.id));
+}
+
+function planRank(subscription) {
+  return STRIPE_PLAN_ORDER[planFromStripeSubscription(subscription)] || 0;
+}
+
+function subscriptionStatus(subscription) {
+  return String(subscription?.status || "").trim().toLowerCase();
+}
+
+function subscriptionPeriodEnd(subscription) {
+  return Number(subscription?.current_period_end || subscription?.items?.data?.[0]?.current_period_end || 0) || 0;
+}
+
+function subscriptionCreated(subscription) {
+  return Number(subscription?.created || 0) || 0;
+}
+
+function subscriptionIdFromInvoice(invoice = {}) {
+  return cleanStripeId(invoice.subscription) ||
+    cleanStripeId(invoice.parent?.subscription_details?.subscription) ||
+    cleanStripeId(invoice.lines?.data?.find((line) => cleanStripeId(line.subscription))?.subscription) ||
+    cleanStripeId(invoice.lines?.data?.find((line) => cleanStripeId(line.parent?.subscription_item_details?.subscription))?.parent?.subscription_item_details?.subscription);
+}
+
+function idempotencyUnavailableError(message) {
+  const error = new Error(message);
+  error.statusCode = 503;
+  error.code = "STRIPE_WEBHOOK_IDEMPOTENCY_UNAVAILABLE";
+  return error;
+}
+
+function isProductionEnvironment() {
+  return String(process.env.NODE_ENV || "").trim().toLowerCase() === "production" ||
+    String(process.env.VERCEL_ENV || "").trim().toLowerCase() === "production";
 }
 
 async function recordStripeWebhookFailure(req, event, error, claim) {

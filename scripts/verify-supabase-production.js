@@ -90,11 +90,11 @@ const REQUIRED_TABLES = [
   },
   {
     name: "invite_codes",
-    migration: "20260510190000_create_invite_code_credit_grants.sql, 20260511110000_invite_code_grants_private_beta_allowance.sql",
+    migration: "20260510190000_create_invite_code_credit_grants.sql, 20260511110000_invite_code_grants_private_beta_allowance.sql, 20260512100000_invite_code_limited_access.sql",
     columns: [
       "id", "code", "credits_granted", "max_redemptions",
       "current_redemptions", "expires_at", "is_active",
-      "reason", "campaign", "created_at", "updated_at"
+      "granted_plan", "reason", "campaign", "created_at", "updated_at"
     ]
   },
   {
@@ -287,6 +287,288 @@ const EXPECTED_INDEXES = [
   ["invite_code_redemptions", "invite_code_redemptions_code_redeemed_idx"]
 ];
 
+const EXPECTED_CONSTRAINTS = [
+  {
+    table: "cvs",
+    name: "cvs_encrypted_cv_text_envelope",
+    migration: "20260511100000_validate_encrypted_cv_envelope.sql",
+    snippets: [
+      "is_rolesift_encrypted_payload_envelope(encrypted_cv_text)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_encrypted_job_description_envelope",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "encrypted_job_description is not null",
+      "is_rolesift_encrypted_payload_envelope(encrypted_job_description)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_no_raw_payload_keys",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_forbidden_raw_payload_key(analysis_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_safe_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_scan_analysis_json_has_safe_shape(analysis_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_known_value_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_invalid_known_value_shape(analysis_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_size_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "length",
+      "analysis_json",
+      "60000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_string_value_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_oversized_string_value(analysis_json, 1200)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_scans",
+    name: "job_scans_analysis_json_total_string_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_total_string_length(analysis_json)",
+      "12000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_no_raw_cv_keys",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_forbidden_raw_payload_key(profile_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_safe_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_job_fit_profile_has_safe_shape(profile_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_known_value_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_invalid_known_value_shape(profile_json)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_size_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "length",
+      "profile_json",
+      "30000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_string_value_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_oversized_string_value(profile_json, 800)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_json_total_string_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_total_string_length(profile_json)",
+      "7000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_summary_no_raw_cv_keys",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_forbidden_raw_payload_key(profile_summary)",
+      "length",
+      "profile_summary",
+      "16000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_summary_safe_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_compact_profile_summary_has_safe_shape(profile_summary)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_summary_known_value_shape_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_invalid_known_value_shape(profile_summary)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_summary_string_value_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_has_oversized_string_value(profile_summary, 800)"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_profile_summary_total_string_length_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippets: [
+      "rolesift_jsonb_total_string_length(profile_summary)",
+      "5000"
+    ],
+    notValid: true
+  },
+  {
+    table: "job_fit_profiles",
+    name: "job_fit_profiles_no_raw_cv_check",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    snippetGroups: [
+      ["raw_cv_stored is false"],
+      ["raw_cv_stored = false"]
+    ],
+    allowValidated: true
+  }
+];
+
+const EXPECTED_PRIVACY_FUNCTIONS = [
+  {
+    name: "is_rolesift_encrypted_payload_envelope",
+    arg: "payload text",
+    migration: "20260511100000_validate_encrypted_cv_envelope.sql",
+    definitionSnippets: ["aes-256-gcm"]
+  },
+  {
+    name: "rolesift_normalized_json_key",
+    arg: "key_name text",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["regexp_replace"]
+  },
+  {
+    name: "rolesift_jsonb_has_forbidden_raw_payload_key",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["raw_cv_text", "raw_job_description"]
+  },
+  {
+    name: "rolesift_jsonb_has_oversized_string_value",
+    arg: "payload jsonb, max_string_length integer",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["max_string_length", "jsonb_array_elements"]
+  },
+  {
+    name: "rolesift_jsonb_total_string_length",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["total", "jsonb_array_elements"]
+  },
+  {
+    name: "rolesift_jsonb_object_keys_are_subset",
+    arg: "payload jsonb, allowed_keys text[]",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["jsonb_object_keys", "allowed_keys"]
+  },
+  {
+    name: "rolesift_field_confidence_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["low", "medium", "high"]
+  },
+  {
+    name: "rolesift_role_preferences_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["graduate_scheme", "entry_level"]
+  },
+  {
+    name: "rolesift_work_style_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["remote", "hybrid", "onsite"]
+  },
+  {
+    name: "rolesift_job_preferences_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["target_roles", "preferred_work_style"]
+  },
+  {
+    name: "rolesift_compact_profile_summary_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["workPreferences", "evidenceDetails"]
+  },
+  {
+    name: "rolesift_job_fit_profile_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["cv_facts", "job_preferences"]
+  },
+  {
+    name: "rolesift_scan_analysis_json_has_safe_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["overallScore", "roleSiftMeta"]
+  },
+  {
+    name: "rolesift_jsonb_has_invalid_known_value_shape",
+    arg: "payload jsonb",
+    migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
+    definitionSnippets: ["known_keys", "text_scalar_keys", "text_array_keys"]
+  }
+];
+
 const SENSITIVE_PROFILE_COLUMNS = new Set([
   "plan",
   "subscription_tier",
@@ -360,6 +642,7 @@ async function main() {
   const catalog = loadCatalogSnapshot(config);
   if (catalog) {
     runCatalogChecks(catalog);
+    runPrivacyFunctionProbeChecks(config, catalog);
   } else {
     warn(
       "Direct Postgres catalog checks skipped",
@@ -550,7 +833,7 @@ function loadCatalogSnapshot(config) {
 
   try {
     const json = JSON.parse(String(output.stdout || "").trim());
-    pass("Direct Postgres catalog query", "Loaded table, RLS, policy, grant, index, and function metadata.");
+    pass("Direct Postgres catalog query", "Loaded table, RLS, policy, grant, index, constraint, and function metadata.");
     return json;
   } catch (error) {
     warn(
@@ -591,6 +874,7 @@ function runCatalogChecks(catalog) {
   const columns = new Set((catalog.columns || []).map((row) => `${row.table}.${row.column}`));
   const policies = new Set((catalog.policies || []).map((row) => `${row.table}.${row.name}`));
   const indexes = new Set((catalog.indexes || []).map((row) => `${row.table}.${row.name}`));
+  const constraints = catalog.constraints || [];
   const functions = catalog.functions || [];
   const tableGrants = catalog.tableGrants || [];
   const columnGrants = catalog.columnGrants || [];
@@ -629,20 +913,75 @@ function runCatalogChecks(catalog) {
     }
   }
 
+  for (const constraint of EXPECTED_CONSTRAINTS) {
+    checkConstraint(constraints, constraint);
+  }
+
   checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260509160000_bind_scan_credit_idempotency_fingerprint.sql");
   checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
   checkFunctionSignature(functions, "reserve_beta_access_scan", "target_billing_fingerprint text", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
   checkFunctionSignature(functions, "refund_beta_access_scan_reservation", "target_event_id uuid", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
   checkFunctionSignature(functions, "consume_api_rate_limit", "target_key_hash text", "20260510130000_shared_api_rate_limits.sql");
-  checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260511110000_invite_code_grants_private_beta_allowance.sql");
+  checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260512100000_invite_code_limited_access.sql");
   checkFunctionDefinitionContains(functions, "redeem_invite_code", [
-    "update public.beta_access",
-    "quick_scan_credits = public.beta_access.quick_scan_credits + code_row.credits_granted"
-  ], "20260511110000_invite_code_grants_private_beta_allowance.sql");
+    "insert into public.beta_access",
+    "current_redemptions = current_redemptions + 1"
+  ], "20260512100000_invite_code_limited_access.sql");
+  for (const fn of EXPECTED_PRIVACY_FUNCTIONS) {
+    checkFunctionSignature(functions, fn.name, fn.arg, fn.migration);
+    checkFunctionDefinitionContains(functions, fn.name, fn.definitionSnippets, fn.migration);
+  }
 
   checkProtectedWriteGrants(tableGrants);
   checkSensitiveProfileColumnGrants(columnGrants);
+}
+
+function checkConstraint(constraints, expected) {
+  const match = constraints.find((constraint) =>
+    constraint.table === expected.table &&
+    constraint.name === expected.name
+  );
+  if (!match) {
+    fail(`Constraint ${expected.table}.${expected.name}`, "Expected check constraint is missing.", `Apply/check migration: ${expected.migration}`);
+    return;
+  }
+
+  if (match.type !== "c") {
+    fail(`Constraint ${expected.table}.${expected.name}`, `Expected a CHECK constraint, found type ${match.type}.`, `Review/apply migration: ${expected.migration}`);
+    return;
+  }
+
+  const definition = normalizeSqlForSearch(match.definition);
+  const snippetGroups = expected.snippetGroups || [expected.snippets || []];
+  const matchingGroup = snippetGroups.find((group) =>
+    group.every((snippet) => definition.includes(normalizeSqlForSearch(snippet)))
+  );
+  if (!matchingGroup) {
+    const expectedTerms = snippetGroups
+      .map((group) => group.join(" + "))
+      .join(" OR ");
+    fail(
+      `Constraint ${expected.table}.${expected.name}`,
+      `Constraint exists but definition is missing expected privacy term(s): ${expectedTerms}`,
+      `Apply/check migration: ${expected.migration}`
+    );
+    return;
+  }
+
+  if (expected.notValid && match.validated && !expected.allowValidated) {
+    fail(
+      `Constraint ${expected.table}.${expected.name}`,
+      "Constraint is validated; verifier expected NOT VALID so legacy rows are not retroactively blocked.",
+      `Review/apply migration: ${expected.migration}`
+    );
+    return;
+  }
+
+  pass(
+    `Constraint ${expected.table}.${expected.name}`,
+    expected.notValid && !match.validated ? "Expected NOT VALID privacy check exists." : "Expected privacy check exists."
+  );
 }
 
 function checkFunctionSignature(functions, name, requiredArg, migration) {
@@ -671,15 +1010,159 @@ function checkFunctionDefinitionContains(functions, name, requiredSnippets, migr
   });
 
   if (hasExpectedBody) {
-    pass(`Function ${name} implementation`, "Expected private beta allowance update exists.");
+    pass(`Function ${name} implementation`, "Expected implementation term(s) found.");
     return;
   }
 
-  fail(`Function ${name} implementation`, "Function does not mirror invite-code grants into beta_access.", `Apply/check migration: ${migration}`);
+  fail(`Function ${name} implementation`, "Function definition does not contain expected implementation term(s).", `Apply/check migration: ${migration}`);
 }
 
 function normalizeSqlForSearch(value) {
   return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function runPrivacyFunctionProbeChecks(config, catalog) {
+  const functionNames = new Set((catalog.functions || []).map((fn) => fn.name));
+  const missing = EXPECTED_PRIVACY_FUNCTIONS
+    .map((fn) => fn.name)
+    .filter((name) => !functionNames.has(name));
+  if (missing.length) return;
+
+  const output = spawnSync("psql", [
+    "-X",
+    "-A",
+    "-t",
+    "-v",
+    "ON_ERROR_STOP=1",
+    `--dbname=${config.dbUrl}`,
+    "-c",
+    privacyProbeQuery()
+  ], {
+    encoding: "utf8",
+    env: process.env,
+    maxBuffer: 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+
+  if (output.error || output.status !== 0) {
+    fail(
+      "Privacy function probes",
+      sanitizeSecret(String(output.stderr || output.error?.message || "Privacy probes failed."), config),
+      "Review privacy guard functions in 20260511130000_enforce_job_scan_and_profile_privacy.sql."
+    );
+    return;
+  }
+
+  let probeResults;
+  try {
+    probeResults = JSON.parse(String(output.stdout || "").trim());
+  } catch (error) {
+    fail(
+      "Privacy function probes",
+      `Probe output was not valid JSON: ${safeError(error)}`,
+      "Review scripts/verify-supabase-production.js privacyProbeQuery()."
+    );
+    return;
+  }
+
+  for (const [name, ok] of Object.entries(probeResults || {})) {
+    if (ok === true) {
+      pass(`Privacy probe ${name}`, "Expected allow/reject behavior confirmed.");
+    } else {
+      fail(
+        `Privacy probe ${name}`,
+        "Unexpected privacy guard result.",
+        "Review DB privacy functions and constraints before applying to production."
+      );
+    }
+  }
+}
+
+function privacyProbeQuery() {
+  const validEnvelope = JSON.stringify({
+    version: "rolesift:v1",
+    algorithm: "aes-256-gcm",
+    iv: "abcdefghijklmnop",
+    ciphertext: "abcdefghijklmnopqrstuvwxyz",
+    tag: "abcdefghijklmnopqrstuvwxyz"
+  }).replace(/'/g, "''");
+  const structuredProfile = JSON.stringify({
+    cv_facts: {
+      skills: ["SQL"]
+    },
+    job_preferences: {
+      target_locations: ["UK"]
+    }
+  }).replace(/'/g, "''");
+  const structuredSummary = JSON.stringify({
+    targetRoles: ["Analyst"],
+    skillsTools: ["SQL"],
+    source: "structured_job_fit_profile"
+  }).replace(/'/g, "''");
+  const structuredAnalysis = JSON.stringify({
+    scanType: "quick",
+    summary: "Compact scan summary.",
+    scores: {
+      cvFit: 80
+    },
+    roleSiftMeta: {
+      scanType: "quick"
+    }
+  }).replace(/'/g, "''");
+
+  return `
+    select json_build_object(
+      'encryptedPlaintextBlocked',
+        not public.is_rolesift_encrypted_payload_envelope('plain job text'),
+      'encryptedEnvelopeAllowed',
+        public.is_rolesift_encrypted_payload_envelope('${validEnvelope}'),
+      'profileUnknownKeyBlocked',
+        not public.rolesift_job_fit_profile_has_safe_shape('{"cv_facts":{"skills":["SQL"]},"document":{"part1":"raw"}}'::jsonb),
+      'profileNestedScalarContainerBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"education_summary":{"part1":"raw"}}'::jsonb),
+      'profileNestedArrayObjectBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"skills":[{"part1":"raw"}]}'::jsonb),
+      'profileArrayChunkingBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('skills', jsonb_build_array(repeat('x', 301)))),
+      'profileArrayAggregateBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('skills', jsonb_build_array(repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 1)))),
+      'profileArrayItemCountBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('skills', jsonb_build_array('a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u'))),
+      'profileRolePreferenceContainerBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"role_preferences":{"graduate_scheme":{"part1":"raw"}}}'::jsonb),
+      'profileStructuredAllowed',
+        public.rolesift_job_fit_profile_has_safe_shape('${structuredProfile}'::jsonb)
+        and not public.rolesift_jsonb_has_invalid_known_value_shape('${structuredProfile}'::jsonb)
+        and not public.rolesift_jsonb_has_forbidden_raw_payload_key('${structuredProfile}'::jsonb)
+        and not public.rolesift_jsonb_has_oversized_string_value('${structuredProfile}'::jsonb, 800),
+      'summaryUnknownKeyBlocked',
+        not public.rolesift_compact_profile_summary_has_safe_shape('{"targetRoles":["Analyst"],"document":{"part1":"raw"}}'::jsonb),
+      'summaryStructuredAllowed',
+        public.rolesift_compact_profile_summary_has_safe_shape('${structuredSummary}'::jsonb)
+        and not public.rolesift_jsonb_has_invalid_known_value_shape('${structuredSummary}'::jsonb)
+        and not public.rolesift_jsonb_has_forbidden_raw_payload_key('${structuredSummary}'::jsonb)
+        and not public.rolesift_jsonb_has_oversized_string_value('${structuredSummary}'::jsonb, 800),
+      'analysisUnknownKeyBlocked',
+        not public.rolesift_scan_analysis_json_has_safe_shape('{"scanType":"quick","document":{"part1":"raw"}}'::jsonb),
+      'analysisNestedScalarContainerBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"summary":{"part1":"raw"}}'::jsonb),
+      'analysisNumericContainerBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"fitScore":{"part1":"raw"}}'::jsonb),
+      'analysisAllowedObjectUnknownKeyBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape('{"plusAnalysis":{"part1":"raw"}}'::jsonb),
+      'analysisArrayChunkingBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('hardBlockers', jsonb_build_array(repeat('x', 301)))),
+      'analysisArrayAggregateBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('hardBlockers', jsonb_build_array(repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 300), repeat('x', 1)))),
+      'analysisArrayItemCountBlocked',
+        public.rolesift_jsonb_has_invalid_known_value_shape(jsonb_build_object('hardBlockers', jsonb_build_array('a','b','c','d','e','f','g','h','i','j','k','l','m','n','o','p','q','r','s','t','u'))),
+      'analysisStructuredAllowed',
+        public.rolesift_scan_analysis_json_has_safe_shape('${structuredAnalysis}'::jsonb)
+        and not public.rolesift_jsonb_has_invalid_known_value_shape('${structuredAnalysis}'::jsonb)
+        and not public.rolesift_jsonb_has_forbidden_raw_payload_key('${structuredAnalysis}'::jsonb)
+        and not public.rolesift_jsonb_has_oversized_string_value('${structuredAnalysis}'::jsonb, 1200)
+    )::text;
+  `;
 }
 
 function checkProtectedWriteGrants(tableGrants) {
@@ -693,7 +1176,7 @@ function checkProtectedWriteGrants(tableGrants) {
       fail(
         `Authenticated write grants on ${table}`,
         `Unsafe grants: ${unsafe.map((grant) => grant.privilege).join(", ")}`,
-        "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql"
+        "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql (or 20260511120000_revoke_invite_code_redemptions_authenticated_write.sql for invite_code_redemptions)."
       );
     } else {
       pass(`Authenticated write grants on ${table}`, "No authenticated write grants found.");
@@ -745,7 +1228,8 @@ function catalogQuery() {
     "reserve_beta_access_scan",
     "refund_beta_access_scan_reservation",
     "consume_api_rate_limit",
-    "redeem_invite_code"
+    "redeem_invite_code",
+    ...EXPECTED_PRIVACY_FUNCTIONS.map((fn) => fn.name)
   ]);
   return `
     select json_build_object(
@@ -813,6 +1297,20 @@ function catalogQuery() {
         from pg_indexes
         where schemaname = 'public'
           and tablename = any(${tables})
+      ), '[]'::json),
+      'constraints', coalesce((
+        select json_agg(json_build_object(
+          'table', c.relname,
+          'name', con.conname,
+          'type', con.contype,
+          'validated', con.convalidated,
+          'definition', pg_get_constraintdef(con.oid, true)
+        ) order by c.relname, con.conname)
+        from pg_constraint con
+        join pg_class c on c.oid = con.conrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relname = any(${tables})
       ), '[]'::json),
       'functions', coalesce((
         select json_agg(json_build_object(

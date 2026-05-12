@@ -127,15 +127,13 @@ async function buildDashboardSummary(context) {
   const metrics = buildMetrics(usageEvents, history.scans, validationEvents);
   const commonRiskFlags = commonFlags(history.scans);
   if (allowance.privateBetaBlocked) {
-    const error = new Error(allowance.privateBetaMessage || "RoleSift is currently in private beta. This account has not been approved for tester access yet.");
+    const error = new Error(allowance.privateBetaMessage || "Access is currently invite-only. Use the account that was invited or request a fresh access code.");
     error.statusCode = 403;
-    error.code = allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED";
+    error.code = allowance.privateBetaStatus === "expired" ? "INVITE_ACCESS_EXPIRED" : "INVITE_ACCESS_REQUIRED";
     throw error;
   }
   const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
-  const planDisplayNameValue = allowance.currentPlan === "beta"
-    ? "Beta Pro Trial"
-    : allowance.planLabel || planDisplayName(allowance.currentPlan);
+  const planDisplayNameValue = allowance.planLabel || planDisplayName(allowance.currentPlan);
 
   return {
     ok: true,

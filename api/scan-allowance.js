@@ -38,7 +38,7 @@ async function handleScanAllowance(req, res) {
       currentPlan: allowance.currentPlan,
       planLabel: allowance.planLabel,
       planKey,
-      planDisplayName: allowance.currentPlan === "beta" ? "Beta Pro Trial" : allowance.planLabel,
+      planDisplayName: allowance.planLabel,
       planSource: allowance.planSource,
       emailConfirmed: allowance.emailConfirmed,
       creditsUsed: allowance.creditsUsed,

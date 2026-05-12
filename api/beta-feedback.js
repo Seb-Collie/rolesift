@@ -236,18 +236,18 @@ function feedbackStatusCode(error) {
 
 function feedbackErrorCode(error, statusCode) {
   if (statusCode === 401) return "AUTHENTICATION_REQUIRED";
-  if (statusCode === 400) return "INVALID_BETA_FEEDBACK";
-  if (statusCode === 413) return "BETA_FEEDBACK_TOO_LARGE";
-  if (statusCode === 424) return "BETA_FEEDBACK_MIGRATION_REQUIRED";
+  if (statusCode === 400) return "INVALID_FEEDBACK";
+  if (statusCode === 413) return "FEEDBACK_TOO_LARGE";
+  if (statusCode === 424) return "FEEDBACK_MIGRATION_REQUIRED";
   if (statusCode === 503) return "SUPABASE_NOT_CONFIGURED";
-  return "BETA_FEEDBACK_ERROR";
+  return "FEEDBACK_ERROR";
 }
 
 function feedbackErrorMessage(error, statusCode) {
-  if (statusCode === 401) return "Log in before submitting beta feedback.";
-  if (statusCode === 424) return "Apply the beta feedback Supabase migration before saving feedback.";
+  if (statusCode === 401) return "Log in before submitting feedback.";
+  if (statusCode === 424) return "Apply the feedback Supabase migration before saving feedback.";
   if (statusCode === 400 || statusCode === 413) return error.message || "Feedback is invalid.";
-  return "Could not submit beta feedback.";
+  return "Could not submit feedback.";
 }
 
 function migrationLikelyRequired(error) {

@@ -2,7 +2,7 @@ const crypto = require("node:crypto");
 const { getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
-const { normalizeInviteCode, redeemInviteCodeForUser } = require("./invite-codes");
+const { normalizeInviteCode, redeemInviteCodeForUser, verifyInviteCodeAvailable } = require("./invite-codes");
 const { allowedCorsOrigin } = require("./cors");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
@@ -11,6 +11,11 @@ const EXTENSION_AUTH_CODE_VERSION = "v1";
 const EXTENSION_AUTH_CODE_TYPE = "rolesift_extension_auth";
 const EXTENSION_AUTH_REPLAY_TABLE = "extension_auth_code_exchanges";
 const EXTENSION_AUTH_REPLAY_HASH_PREFIX = "rolesift_extension_auth_code_v1";
+const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
+const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
+const ROLESIFT_EXTENSION_REDIRECT_ORIGIN = `https://${ROLESIFT_EXTENSION_ID}.chromiumapp.org`;
+const ROLESIFT_EXTENSION_REDIRECT_URI = `${ROLESIFT_EXTENSION_REDIRECT_ORIGIN}${ROLESIFT_EXTENSION_AUTH_PATH}`;
+const ROLESIFT_EXTENSION_CHROME_ORIGIN = `chrome-extension://${ROLESIFT_EXTENSION_ID}`;
 const consumedExtensionAuthCodes = new Map();
 
 async function handleAuthRoute(req, res, action) {
@@ -50,7 +55,7 @@ async function handleAuthRoute(req, res, action) {
 
 async function proxyAuthRequest(req, action, body) {
   if (action === "extension-code") return createExtensionAuthCode(req, body);
-  if (action === "extension-exchange") return exchangeExtensionAuthCode(body);
+  if (action === "extension-exchange") return exchangeExtensionAuthCode(req, body);
 
   let path = "";
   let requestBody = {};
@@ -59,6 +64,8 @@ async function proxyAuthRequest(req, action, body) {
 
   if (action === "signup") {
     const credentials = validateCredentials(body);
+    const codeAvailability = await verifyInviteCodeAvailable(inviteCode);
+    if (!codeAvailability?.ok) throw accessCodeError(codeAvailability);
     path = `/auth/v1/signup?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
     requestBody = { email: credentials.email, password: credentials.password };
   } else if (action === "login") {
@@ -133,8 +140,13 @@ async function proxyAuthRequest(req, action, body) {
     };
   }
 
-  if (action === "signup" && data.user?.id && inviteCode) {
+  if (action === "signup") {
+    if (!data.user?.id) throw accessCodeError({
+      status: "not_applied",
+      message: "Access code could not be applied. Try again or request a fresh code."
+    });
     data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);
+    if (!data.inviteCodeStatus?.ok) throw accessCodeError(data.inviteCodeStatus);
   }
 
   return { ok: true, ...data };
@@ -144,12 +156,16 @@ async function createExtensionAuthCode(req, body) {
   const user = await requireSupabaseUser(req);
   const accessToken = extractBearerToken(req);
   const state = validateExtensionAuthState(body?.state);
+  const redirectAudience = validateExtensionRedirectAudience(body?.redirect_uri || body?.redirectUri);
   const refreshToken = validateExtensionRefreshToken(body?.refresh_token);
   const now = Date.now();
   const expiresAt = normalizeExtensionTokenExpiry(body?.expires_at, body?.expires_in);
   const payload = {
     type: EXTENSION_AUTH_CODE_TYPE,
     state,
+    audience: redirectAudience.redirectUri,
+    redirect_uri: redirectAudience.redirectUri,
+    extension_id: redirectAudience.extensionId,
     access_token: accessToken,
     refresh_token: refreshToken,
     expires_at: expiresAt,
@@ -167,13 +183,20 @@ async function createExtensionAuthCode(req, body) {
   };
 }
 
-async function exchangeExtensionAuthCode(body) {
+async function exchangeExtensionAuthCode(req, body) {
+  validateExtensionExchangeOrigin(req);
   const state = validateExtensionAuthState(body?.state);
   const code = validateExtensionAuthCode(body?.code);
   const payload = decryptExtensionAuthPayload(code);
   const nowSeconds = Math.floor(Date.now() / 1000);
+  const requestedRedirectUri = body?.redirect_uri || body?.redirectUri;
 
   if (payload.type !== EXTENSION_AUTH_CODE_TYPE) throw badRequest("Invalid extension auth code.");
+  validateExtensionPayloadAudience(payload);
+  if (requestedRedirectUri) {
+    const requestedAudience = validateExtensionRedirectAudience(requestedRedirectUri);
+    if (requestedAudience.redirectUri !== payload.redirect_uri) throw badRequest("Invalid extension redirect audience.");
+  }
   if (payload.state !== state) throw badRequest("Invalid extension auth state.");
   if (!payload.exp || payload.exp < nowSeconds) throw badRequest("Extension auth code expired.");
   await markExtensionAuthCodeConsumed(payload);
@@ -254,6 +277,40 @@ function validateExtensionAuthCode(value) {
     throw badRequest("Invalid extension auth code.");
   }
   return code;
+}
+
+function validateExtensionRedirectAudience(value) {
+  const redirectUri = String(value || "").trim();
+  try {
+    const url = new URL(redirectUri);
+    if (url.protocol !== "https:") throw new Error("Invalid protocol.");
+    if (url.username || url.password || url.port || url.search || url.hash) throw new Error("Invalid redirect URI.");
+    if (url.hostname.toLowerCase() !== `${ROLESIFT_EXTENSION_ID}.chromiumapp.org`) throw new Error("Invalid extension host.");
+    if (url.pathname !== ROLESIFT_EXTENSION_AUTH_PATH) throw new Error("Invalid extension callback path.");
+  } catch {
+    throw badRequest("Invalid extension redirect audience.");
+  }
+  return {
+    redirectUri: ROLESIFT_EXTENSION_REDIRECT_URI,
+    extensionId: ROLESIFT_EXTENSION_ID
+  };
+}
+
+function validateExtensionPayloadAudience(payload) {
+  if (
+    payload?.audience !== ROLESIFT_EXTENSION_REDIRECT_URI ||
+    payload?.redirect_uri !== ROLESIFT_EXTENSION_REDIRECT_URI ||
+    payload?.extension_id !== ROLESIFT_EXTENSION_ID
+  ) {
+    throw badRequest("Invalid extension redirect audience.");
+  }
+}
+
+function validateExtensionExchangeOrigin(req) {
+  const origin = String(req?.headers?.origin || "").trim().replace(/\/$/, "").toLowerCase();
+  if (!origin) throw badRequest("Extension origin is required.");
+  if (origin === ROLESIFT_EXTENSION_CHROME_ORIGIN || origin === ROLESIFT_EXTENSION_REDIRECT_ORIGIN) return;
+  throw badRequest("Invalid extension origin.");
 }
 
 function validateExtensionRefreshToken(value) {
@@ -603,6 +660,30 @@ function isRlsFailure(data, statusCode) {
     statusCode === 403 ||
     text.includes("row-level security") ||
     text.includes("permission denied");
+}
+
+function accessCodeError(status = {}) {
+  const cleanStatus = String(status.status || "").toLowerCase();
+  const message = status.message || "Enter a valid access code to create a RoleSift account.";
+  const error = new Error(message);
+  error.code = "ACCESS_CODE_REQUIRED";
+  error.statusCode = 400;
+
+  if (cleanStatus === "invalid" || cleanStatus === "expired") {
+    error.code = "ACCESS_CODE_INVALID_OR_EXPIRED";
+    error.statusCode = 403;
+  } else if (cleanStatus === "inactive") {
+    error.code = "ACCESS_CODE_DISABLED";
+    error.statusCode = 403;
+  } else if (cleanStatus === "fully_redeemed") {
+    error.code = "ACCESS_CODE_USAGE_LIMIT_REACHED";
+    error.statusCode = 409;
+  } else if (cleanStatus === "unavailable" || cleanStatus === "not_applied") {
+    error.code = "ACCESS_CODE_UNAVAILABLE";
+    error.statusCode = 503;
+  }
+
+  return error;
 }
 
 function badRequest(message, code = "") {

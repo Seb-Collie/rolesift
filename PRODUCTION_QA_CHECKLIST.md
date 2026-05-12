@@ -119,6 +119,7 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 ## Supabase
 
 - [ ] Apply all migrations in order to staging and production.
+- [ ] If any migration was applied through Supabase SQL Editor, confirm migration history still matches the remote schema before the next `supabase db push`.
 - [ ] Confirm RLS is enabled on user data tables.
 - [ ] Confirm users can read only their own profiles, scans, subscriptions, and credit events.
 - [ ] Confirm authenticated clients cannot update `profiles.plan`.

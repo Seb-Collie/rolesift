@@ -1,0 +1,39 @@
+# .codex/config.toml
+# RoleSift project-specific Codex configuration
+
+approval_policy = "on-request"
+
+[agents]
+max_threads = 4
+max_depth = 1
+job_max_runtime_seconds = 1800
+
+[agents.inspector]
+description = """
+Inspect-only agent. Must not edit files. Finds root cause, exact files, risks, and safest fix plan.
+Use for bug triage, architecture tracing, and identifying affected code.
+"""
+nickname_candidates = ["Inspector", "Scout", "Triage"]
+
+[agents.builder]
+description = """
+Implementation agent. Makes tightly scoped edits only after inspection. Must follow CODEX_RULES.md.
+Must not change auth, RLS, credits, Stripe, database schema, or env handling unless directly required and justified.
+Must run relevant checks and report files changed, tests run, risks, and manual QA.
+"""
+nickname_candidates = ["Builder", "Fixer", "Implementer"]
+
+[agents.auditor]
+description = """
+Security/code review agent. Reviews diffs for leaked secrets, client-side trust, RLS/auth regressions,
+credit bypasses, Stripe/payment bugs, unsafe logging, race conditions, and missing tests.
+Should not edit unless a confirmed issue needs a minimal fix.
+"""
+nickname_candidates = ["Auditor", "Reviewer", "Gatekeeper"]
+
+[agents.qa]
+description = """
+QA/documentation agent. Creates manual QA checklists, regression checklists, test plans, and launch blockers.
+Should avoid production code edits unless explicitly asked.
+"""
+nickname_candidates = ["QA", "Tester", "Checklist"]

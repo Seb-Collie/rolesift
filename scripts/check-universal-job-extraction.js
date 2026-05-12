@@ -1,0 +1,417 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const rootDir = path.resolve(__dirname, "..");
+const sharedSource = fs.readFileSync(path.join(rootDir, "src", "lib", "shared.js"), "utf8");
+const contentIndexSource = fs.readFileSync(path.join(rootDir, "src", "content", "index.js"), "utf8");
+const genericJobBoardsSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "genericJobBoards.js"), "utf8");
+const universalSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "universalJobPosting.js"), "utf8");
+
+main();
+
+function main() {
+  assertExistingSupportedSiteStillWorks();
+  assertJsonLdJobPostingExtracts();
+  assertGenericCompanyDomExtracts();
+  assertListingPageRejected();
+  assertNonJobPageRejected();
+  assertLongUniversalPostingPreparedSafely();
+  assertLegacyFallbackPrivacyFilters();
+
+  console.log("PASS universal job extraction checks");
+}
+
+function assertExistingSupportedSiteStillWorks() {
+  const document = fakeDocument({
+    url: "https://www.targetjobs.co.uk/jobs/audit-graduate-scheme-123",
+    title: "Audit Graduate Scheme | targetjobs",
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], "Audit Graduate Scheme"),
+        el("div", { class: "employer-name" }, [], "Example LLP"),
+        el("div", { class: "location" }, [], "London, hybrid"),
+        el("article", { class: "vacancy-description" }, [], [
+          "About the role",
+          "Responsibilities include audit fieldwork, client communication, and analytical review.",
+          "Requirements include strong communication, numerical reasoning, and willingness to study for a qualification.",
+          "Benefits include study support, mentoring, and hybrid working.",
+          "Apply by 30 June 2026."
+        ].join("\n"))
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [genericJobBoardsSource]);
+  const job = sandbox.RoleSiftExtractors.extractGenericJobBoard();
+  assert.equal(job.title, "Audit Graduate Scheme");
+  assert.equal(job.company, "Example LLP");
+  assert.match(job.description, /Responsibilities include audit fieldwork/i);
+}
+
+function assertJsonLdJobPostingExtracts() {
+  const document = fakeDocument({
+    url: "https://boards.greenhouse.io/example/jobs/123",
+    title: "Graduate Product Analyst",
+    scripts: [
+      {
+        type: "application/ld+json",
+        text: JSON.stringify({
+          "@context": "https://schema.org",
+          "@type": "JobPosting",
+          title: "Graduate Product Analyst",
+          hiringOrganization: { "@type": "Organization", name: "Example Analytics" },
+          jobLocation: {
+            "@type": "Place",
+            address: {
+              addressLocality: "Manchester",
+              addressCountry: "United Kingdom"
+            }
+          },
+          baseSalary: {
+            currency: "GBP",
+            value: { minValue: 30000, maxValue: 34000, unitText: "YEAR" }
+          },
+          employmentType: "FULL_TIME",
+          validThrough: "2026-06-30",
+          description: [
+            "<p>About the role</p>",
+            "<p>You will analyse product usage, build weekly insight reports, and communicate findings to stakeholders.</p>",
+            "<p>Responsibilities include dashboard maintenance, customer research, and experiment reporting.</p>",
+            "<p>Requirements include analytical thinking, clear written communication, and willingness to learn SQL.</p>",
+            "<p>Benefits include mentoring, hybrid working, pension, and a graduate development programme.</p>"
+          ].join("")
+        })
+      }
+    ],
+    body: el("body", {}, [el("main", {}, [], "Graduate Product Analyst")])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractJsonLdJobPosting();
+  assert.equal(job.title, "Graduate Product Analyst");
+  assert.equal(job.company, "Example Analytics");
+  assert.equal(job.extractionSource, "jsonld");
+  assert.match(job.description, /willingness to learn SQL/i);
+}
+
+function assertGenericCompanyDomExtracts() {
+  const text = [
+    "About the role",
+    "You will support customer onboarding, analyse operational data, and improve internal processes.",
+    "Responsibilities",
+    "Own weekly reporting, work with product and sales teams, and communicate findings clearly.",
+    "Requirements",
+    "Strong analytical thinking, Excel skills, communication, and interest in SaaS operations.",
+    "Benefits",
+    "Salary GBP 32,000, mentoring, hybrid working, pension, and 25 days holiday.",
+    "Application process",
+    "Apply now with your CV and a short answer about why this role interests you."
+  ].join("\n");
+  const document = fakeDocument({
+    url: "https://example.com/careers/graduate-operations-analyst",
+    title: "Graduate Operations Analyst - ExampleCloud Careers",
+    body: el("body", {}, [
+      el("main", { class: "job-posting" }, [
+        el("h1", {}, [], "Graduate Operations Analyst"),
+        el("div", { class: "company-name" }, [], "ExampleCloud Ltd"),
+        el("div", { class: "job-location" }, [], "Bristol, hybrid"),
+        el("section", { class: "job-description" }, [], text),
+        el("a", { href: "/careers/graduate-operations-analyst/apply" }, [], "Apply now")
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractUniversalDomJob();
+  assert.equal(job.title, "Graduate Operations Analyst");
+  assert.equal(job.company, "ExampleCloud Ltd");
+  assert.equal(job.location, "Bristol, hybrid");
+  assert.equal(job.extractionSource, "universal-dom");
+  assert.match(job.description, /Responsibilities/i);
+}
+
+function assertListingPageRejected() {
+  const cards = Array.from({ length: 12 }, (_, index) =>
+    el("article", { class: "job-card" }, [
+      el("a", { href: `/jobs/graduate-analyst-${index}` }, [], `Graduate Analyst ${index}`),
+      el("span", {}, [], "London"),
+      el("button", {}, [], "Apply")
+    ])
+  );
+  const document = fakeDocument({
+    url: "https://example.com/jobs?q=analyst",
+    title: "Jobs search",
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], "Jobs"),
+        el("p", {}, [], "124 jobs found"),
+        ...cards
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  assert.equal(sandbox.RoleSiftExtractors.extractUniversalDomJob(), null);
+  assert.equal(sandbox.RoleSiftExtractors.getUniversalJobPostingRejection().code, "LISTING_PAGE");
+}
+
+function assertNonJobPageRejected() {
+  const document = fakeDocument({
+    url: "https://example.com/about",
+    title: "About Example",
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], "About Example"),
+        el("p", {}, [], repeated("We build useful software for customers and publish occasional company updates.", 20))
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  assert.equal(sandbox.RoleSiftExtractors.extractUniversalDomJob(), null);
+  assert.equal(sandbox.RoleSiftExtractors.getUniversalJobPostingRejection().code, "NON_JOB_PAGE");
+}
+
+function assertLongUniversalPostingPreparedSafely() {
+  const repeatedRequirement = repeated("Requirements include analytical thinking, written communication, and willingness to learn SQL.", 300);
+  const document = fakeDocument({
+    url: "https://example.com/roles/graduate-data-analyst",
+    title: "Graduate Data Analyst",
+    body: el("body", {}, [
+      el("main", { class: "posting" }, [
+        el("h1", {}, [], "Graduate Data Analyst"),
+        el("div", { class: "company-name" }, [], "Example Data Ltd"),
+        el("div", { class: "location" }, [], "London, hybrid"),
+        el("section", { class: "description" }, [], [
+          "About the role",
+          "You will analyse customer data, build reports, and present insights.",
+          "Requirements",
+          repeatedRequirement,
+          "Responsibilities",
+          repeated("Analyse data, improve dashboards, and communicate findings.", 160),
+          "Benefits",
+          "Salary GBP 31,000, mentoring, hybrid working, pension."
+        ].join("\n"))
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractUniversalDomJob();
+  const prepared = sandbox.RoleSiftShared.prepareJobTextForScan(job);
+  assert.ok(prepared.text.length <= 28_000, "prepared scan text should stay under shared cap");
+  assert.ok(prepared.text.length >= 300, "prepared scan text should retain useful role details");
+  assert.match(prepared.text, /Graduate Data Analyst/i);
+  const occurrences = (prepared.text.match(/Requirements include analytical thinking/g) || []).length;
+  assert.ok(occurrences < 20, "duplicate repeated lines should be removed before backend submission");
+}
+
+function assertLegacyFallbackPrivacyFilters() {
+  const requiredFilters = [
+    "\"input\"",
+    "\"textarea\"",
+    "\"select\"",
+    "\"[hidden]\"",
+    "\"[aria-hidden='true']\"",
+    "\"[class*='cookie' i]\"",
+    "\"[class*='recommend' i]\""
+  ];
+  for (const filter of requiredFilters) {
+    assert.ok(contentIndexSource.includes(filter), `legacy page fallback should strip ${filter}`);
+  }
+}
+
+function loadExtractorSandbox(document, href, sources) {
+  const sandbox = {
+    window: null,
+    document,
+    location: new URL(href),
+    URL,
+    JSON,
+    console,
+    setTimeout,
+    clearTimeout
+  };
+  sandbox.window = sandbox;
+  sandbox.window.location = sandbox.location;
+  sandbox.window.CSS = {
+    escape(value) {
+      return String(value).replace(/"/g, '\\"');
+    }
+  };
+  sandbox.window.getComputedStyle = () => ({ display: "block", visibility: "visible" });
+  document.location = sandbox.location;
+  document.defaultView = sandbox.window;
+  vm.runInNewContext(sharedSource, sandbox, { filename: "shared.js" });
+  for (const source of sources) {
+    vm.runInNewContext(source, sandbox, { filename: "extractor.js" });
+  }
+  return sandbox;
+}
+
+function fakeDocument({ url, title, body, scripts = [], metas = [] }) {
+  const scriptNodes = scripts.map((script) => el("script", { type: script.type }, [], script.text));
+  const metaNodes = metas.map((meta) => el("meta", meta, [], ""));
+  const documentElement = el("html", {}, [body, ...scriptNodes, ...metaNodes]);
+  const location = new URL(url);
+  const document = {
+    title,
+    body,
+    documentElement,
+    location,
+    defaultView: null,
+    createElement(tagName) {
+      return el(tagName);
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      return queryAll(documentElement, selector, true);
+    }
+  };
+  return document;
+}
+
+function el(tagName, attrs = {}, children = [], text = "") {
+  const node = {
+    tagName: String(tagName || "div").toUpperCase(),
+    nodeType: 1,
+    attrs: { ...attrs },
+    children: Array.isArray(children) ? children : [],
+    parentNode: null,
+    removed: false,
+    hidden: Boolean(attrs.hidden),
+    dataset: {},
+    _text: String(text || ""),
+    get id() {
+      return this.attrs.id || "";
+    },
+    get className() {
+      return this.attrs.class || "";
+    },
+    get textContent() {
+      return nodeText(this);
+    },
+    set textContent(value) {
+      this._text = String(value || "");
+    },
+    get innerText() {
+      return nodeText(this);
+    },
+    set innerText(value) {
+      this._text = String(value || "");
+    },
+    set innerHTML(value) {
+      this._text = String(value || "").replace(/<[^>]+>/g, " ");
+      this.children = [];
+    },
+    get innerHTML() {
+      return this._text;
+    },
+    getAttribute(name) {
+      return this.attrs[name] || "";
+    },
+    setAttribute(name, value) {
+      this.attrs[name] = String(value);
+    },
+    remove() {
+      this.removed = true;
+    },
+    cloneNode(deep) {
+      return el(this.tagName.toLowerCase(), { ...this.attrs }, deep ? this.children.map((child) => child.cloneNode(true)) : [], this._text);
+    },
+    closest(selector) {
+      let current = this;
+      while (current) {
+        if (matchesAny(current, selector)) return current;
+        current = current.parentNode;
+      }
+      return null;
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null;
+    },
+    querySelectorAll(selector) {
+      return queryAll(this, selector, false);
+    }
+  };
+  node.children.forEach((child) => {
+    child.parentNode = node;
+  });
+  if (attrs.dataset) node.dataset = attrs.dataset;
+  return node;
+}
+
+function queryAll(root, selector, includeRoot) {
+  const selectors = splitSelectors(selector);
+  const nodes = includeRoot ? [root, ...descendants(root)] : descendants(root);
+  return nodes.filter((node) => selectors.some((item) => matchesSimple(node, item)));
+}
+
+function descendants(node) {
+  return (node.children || []).flatMap((child) => [child, ...descendants(child)]);
+}
+
+function matchesAny(node, selector) {
+  return splitSelectors(selector).some((item) => matchesSimple(node, item));
+}
+
+function matchesSimple(node, selector) {
+  const clean = String(selector || "").trim();
+  if (!clean || node.removed) return false;
+  const tag = node.tagName.toLowerCase();
+  const className = String(node.attrs.class || "").toLowerCase();
+  const id = String(node.attrs.id || "").toLowerCase();
+  const role = String(node.attrs.role || "").toLowerCase();
+  const href = String(node.attrs.href || "");
+  const type = String(node.attrs.type || "");
+  const dataTestId = String(node.attrs["data-testid"] || "").toLowerCase();
+
+  if (clean === "*") return true;
+  if (/^[a-z]+$/i.test(clean)) return tag === clean.toLowerCase();
+  if (clean === "h1" || clean === "h2" || clean === "h3") return tag === clean;
+  if (clean === "h1, h2") return tag === "h1" || tag === "h2";
+  if (clean === "a[href]") return tag === "a" && Boolean(href);
+  if (clean === "button") return tag === "button";
+  if (clean === "[role='button']") return role === "button";
+  if (clean === "[role='main']") return role === "main";
+  if (clean === "script[type='application/ld+json']") return tag === "script" && type === "application/ld+json";
+  if (clean.startsWith("meta[")) {
+    const expected = clean.match(/(?:name|property)="([^"]+)"/)?.[1] || "";
+    return tag === "meta" && (node.attrs.name === expected || node.attrs.property === expected);
+  }
+  if (clean.startsWith(".")) return className.split(/\s+/).includes(clean.slice(1).toLowerCase());
+  if (clean.startsWith("#")) return id === clean.slice(1).toLowerCase();
+  if (clean.includes("[class*='")) {
+    const needle = clean.match(/\[class\*='([^']+)'/i)?.[1]?.toLowerCase() || "";
+    return Boolean(needle && className.includes(needle));
+  }
+  if (clean.includes("[id*='")) {
+    const needle = clean.match(/\[id\*='([^']+)'/i)?.[1]?.toLowerCase() || "";
+    return Boolean(needle && id.includes(needle));
+  }
+  if (clean.includes("[data-testid*='")) {
+    const needle = clean.match(/\[data-testid\*='([^']+)'/i)?.[1]?.toLowerCase() || "";
+    return Boolean(needle && dataTestId.includes(needle));
+  }
+  if (clean.includes("[href*='")) {
+    const needle = clean.match(/\[href\*='([^']+)'/i)?.[1] || "";
+    return tag === "a" && href.includes(needle);
+  }
+  return false;
+}
+
+function splitSelectors(selector) {
+  return String(selector || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function nodeText(node) {
+  if (!node || node.removed) return "";
+  return [node._text, ...(node.children || []).map(nodeText)].filter(Boolean).join("\n");
+}
+
+function repeated(value, count) {
+  return Array.from({ length: count }, () => value).join("\n");
+}

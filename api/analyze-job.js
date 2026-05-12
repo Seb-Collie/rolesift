@@ -8,6 +8,7 @@ const { allowedCorsOrigin } = require("./cors");
 
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
+const MIN_JOB_DESCRIPTION_CHARS = 120;
 const MAX_CV_TEXT_CHARS = 45_000;
 const MAX_CACHE_TEXT_CHARS = 500;
 const MAX_RECORD_KEYS = 40;
@@ -67,9 +68,12 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_OUTPUT_TRUNCATED",
   "CREDIT_RESERVATION_UNAVAILABLE",
   "SCAN_REQUEST_ID_MISMATCH",
-  "PROFILE_SETUP_REQUIRED"
+  "PROFILE_SETUP_REQUIRED",
+  "JOB_TEXT_INVALID",
+  "JOB_LISTING_PAGE"
 ]);
 const {
+  canAccessCachedScan,
   canRunScan,
   getCreditAllowance,
   getAuthenticatedUser,
@@ -152,34 +156,7 @@ async function handleAnalyzeJob(req, res) {
     const cacheKey = buildScanCacheKey(user.id, input);
     const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
     if (cachedScan) {
-      const allowance = await timedStage(timing, "allowanceMs", () => getCreditAllowance(user, user.accessToken));
-      if (allowance.privateBetaBlocked) {
-        const blockedAllowance = {
-          ...allowance,
-          reason: allowance.privateBetaStatus === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED"
-        };
-        const blockedStatus = scanBlockStatus(blockedAllowance);
-        sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload({
-          ...blockedAllowance,
-          allowed: false,
-          scanType: input.scanType,
-          scanCreditCost: 0,
-          error: blockedAllowance.reason,
-          message: allowance.privateBetaMessage
-        }), { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: blockedStatus }));
-        return;
-      }
-      const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () =>
-        normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input)
-      );
-      sendJson(res, 200, withDebugTiming(req, timing, {
-        ok: true,
-        cached: true,
-        credits_charged: 0,
-        scan_result_id: cachedScan.id,
-        result: cachedResult,
-        usage: usageSnapshot(allowance, input.scanType)
-      }, { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: 200 }));
+      await sendCachedScanResult(req, res, timing, user, input, cachedScan);
       return;
     }
 
@@ -208,6 +185,10 @@ async function handleAnalyzeJob(req, res) {
     creditReservation = await timedStage(timing, "creditReserveMs", () =>
       reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId, billingFingerprint)
     );
+    if (isDuplicateScanReservation(creditReservation)) {
+      await sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, creditReservation);
+      return;
+    }
     const result = attachScanBillingMetadata(await analyzeJobServerSide(input, timing), input, upgradeContext);
     await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
       user.id,
@@ -217,7 +198,8 @@ async function handleAnalyzeJob(req, res) {
       creditsToCharge,
       creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
       billingRequestId,
-      billingFingerprint
+      billingFingerprint,
+      creditReservation
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
       storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
@@ -232,12 +214,13 @@ async function handleAnalyzeJob(req, res) {
       credits_charged: creditsToCharge,
       upgrade: upgradeResponse(upgradeContext),
       cache_stored: Boolean(storedScan),
+      reservation_idempotency_state: creditReservation?.idempotencyState || null,
       scan_result_id: storedScan?.id || null,
       result,
       usage: responseUsage
     }, { cacheHit: false, cacheStored: Boolean(storedScan), scanType: input.scanType, statusCode: 200 }));
   } catch (error) {
-    if (scanUserId && creditReservation?.reserved) {
+    if (scanUserId && creditReservation?.reserved && reservationOwnedByCurrentRequest(creditReservation)) {
       await refundScanCreditReservation(scanUserId, creditReservation, error.code || "scan_failed").catch((refundError) =>
         recordCreditRefundFailure(req, timing, scanUserId, creditReservation, refundError).catch(() => {})
       );
@@ -264,6 +247,62 @@ async function handleAnalyzeJob(req, res) {
     await recordScanFailure(req, timing, scanUserId, error, payload, status).catch(() => {});
     sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false, statusCode: status }));
   }
+}
+
+async function sendCachedScanResult(req, res, timing, user, input, cachedScan, reservation = null) {
+  const allowance = await timedStage(timing, "allowanceMs", () => canAccessCachedScan(user, user.accessToken, input.scanType));
+  if (!allowance.allowed) {
+    const blockedStatus = scanBlockStatus(allowance);
+    sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload(allowance), {
+      cacheHit: true,
+      cacheStored: null,
+      scanType: input.scanType,
+      statusCode: blockedStatus
+    }));
+    return;
+  }
+  const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () =>
+    normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input)
+  );
+  sendJson(res, 200, withDebugTiming(req, timing, {
+    ok: true,
+    cached: true,
+    credits_charged: 0,
+    reservation_idempotency_state: reservation?.idempotencyState || null,
+    scan_result_id: cachedScan.id,
+    result: cachedResult,
+    usage: usageSnapshot(allowance, input.scanType)
+  }, { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: 200 }));
+}
+
+async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, reservation) {
+  const cachedScan = await timedStage(timing, "duplicateCacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
+  if (cachedScan) {
+    await sendCachedScanResult(req, res, timing, user, input, cachedScan, reservation);
+    return;
+  }
+
+  sendJson(res, 409, withDebugTiming(req, timing, {
+    ok: false,
+    error: "SCAN_ALREADY_IN_PROGRESS",
+    message: "This scan is already being processed. Please wait a moment and try again.",
+    credits_charged: 0,
+    cached: false,
+    reservation_idempotency_state: reservation?.idempotencyState || "work_duplicate",
+    scan_result_id: null,
+    result: null
+  }, { cacheHit: false, cacheStored: null, scanType: input.scanType, statusCode: 409 }));
+}
+
+function isDuplicateScanReservation(reservation) {
+  return Boolean(reservation?.reserved && reservation.idempotencyState && reservation.idempotencyState !== "new");
+}
+
+function reservationOwnedByCurrentRequest(reservation) {
+  if (!reservation?.reserved) return false;
+  if (reservation.ownsReservation === false) return false;
+  if (reservation.idempotencyState && reservation.idempotencyState !== "new") return false;
+  return true;
 }
 
 async function recordScanFailure(req, timing, userId, error, payload, status) {
@@ -320,11 +359,11 @@ async function recordCreditRefundFailure(req, timing, userId, reservation, error
 
 async function recordBetaBlockEvent(userId, allowance) {
   if (allowance?.currentPlan !== "beta_pro" && allowance?.currentPlan !== "beta") return;
-  if (allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED") {
+  if (allowance.reason === "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" || allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED") {
     await recordBetaUsageEvent(userId, "beta_application_strategy_cap_reached");
     return;
   }
-  if (allowance.reason === "BETA_PROFILE_MATCH_LIMIT_REACHED") {
+  if (allowance.reason === "INVITE_ACCESS_PROFILE_MATCH_LIMIT_REACHED" || allowance.reason === "BETA_PROFILE_MATCH_LIMIT_REACHED") {
     await recordBetaUsageEvent(userId, "beta_profile_match_cap_reached");
     return;
   }
@@ -336,12 +375,15 @@ async function recordBetaBlockEvent(userId, allowance) {
 function scanBlockStatus(allowance) {
   if (allowance.reason === "SCAN_LIMIT_REACHED") return 402;
   if (String(allowance.reason || "").startsWith("PRIVATE_BETA_")) return 403;
+  if (String(allowance.reason || "").startsWith("INVITE_ACCESS_")) return 403;
   if (allowance.reason === "EMAIL_CONFIRMATION_REQUIRED") return 403;
   if (allowance.reason === "SCAN_TYPE_NOT_ALLOWED") return 403;
   if (
     allowance.reason === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
     allowance.reason === "PRO_DEEP_LIMIT_REACHED" ||
     allowance.reason === "DEEP_SCAN_LIMIT_REACHED" ||
+    allowance.reason === "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
+    allowance.reason === "INVITE_ACCESS_PROFILE_MATCH_LIMIT_REACHED" ||
     allowance.reason === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" ||
     allowance.reason === "BETA_PROFILE_MATCH_LIMIT_REACHED"
   ) return 403;
@@ -479,7 +521,7 @@ function publicPlanKeyFromAllowance(allowance) {
 }
 
 function publicPlanDisplayNameFromAllowance(allowance) {
-  if (allowance?.currentPlan === "beta") return "Beta Pro Trial";
+  if (allowance?.currentPlan === "beta") return "Invite Access";
   return allowance?.planLabel || planDisplayName(allowance?.currentPlan || "free");
 }
 
@@ -1112,8 +1154,8 @@ function validateAnalysisPayload(payload) {
     throw error;
   }
 
-  if (jobDescription.length < 40) {
-    const error = new Error("job_text must be at least 40 characters.");
+  if (jobDescription.length < MIN_JOB_DESCRIPTION_CHARS) {
+    const error = new Error("We could not extract enough job details from this page. Try opening the full job advert.");
     error.statusCode = 400;
     error.code = "NO_JOB_TEXT";
     throw error;
@@ -1124,6 +1166,8 @@ function validateAnalysisPayload(payload) {
     error.statusCode = 413;
     throw error;
   }
+
+  validateJobDescriptionContent(jobDescription);
 
   if (cvText && cvText.length > MAX_CV_TEXT_CHARS) {
     const error = new Error(`cv_text must be ${MAX_CV_TEXT_CHARS} characters or fewer.`);
@@ -1148,6 +1192,61 @@ function validateAnalysisPayload(payload) {
     jobMetadata: sanitizeRecord(body.jobMetadata || {}),
     preferences: sanitizeRecord(body.preferences || {})
   };
+}
+
+function validateJobDescriptionContent(jobDescription) {
+  if (looksLikeJobListingSearchText(jobDescription)) {
+    const error = new Error("This looks like a list of jobs rather than one job posting. Open an individual job advert to scan it.");
+    error.statusCode = 400;
+    error.code = "JOB_LISTING_PAGE";
+    throw error;
+  }
+
+  const signalCount = [
+    /apply|application|deadline|closing date/i,
+    /responsibilit|what you(?:'|')ll do|you will|duties/i,
+    /requirement|qualification|skills?|experience|person specification/i,
+    /salary|benefits?|compensation|location|remote|hybrid|on-site|onsite/i,
+    /graduate|internship|placement|scheme|programme|trainee|apprentice|full-time|part-time|permanent|contract/i,
+    /about (?:the )?(?:role|job|team|company)|role overview|job description/i
+  ].filter((pattern) => pattern.test(jobDescription)).length;
+
+  if (signalCount < 2) {
+    const error = new Error("This page does not look like a single job posting. Open a specific job advert and try again.");
+    error.statusCode = 400;
+    error.code = "JOB_TEXT_INVALID";
+    throw error;
+  }
+}
+
+function looksLikeJobListingSearchText(text) {
+  const clean = cleanText(text);
+  const lines = clean
+    .split(/\n+/)
+    .map(cleanText)
+    .filter(Boolean);
+  if (lines.length < 12) return false;
+
+  const applyCount = (clean.match(/\bapply(?: now| today)?\b/gi) || []).length;
+  const jobsFoundText = /\b\d{2,}\s+(?:jobs|vacancies|roles|results)\b/i.test(clean);
+  const sectionSignalCount = [
+    /responsibilit|what you(?:'|')ll do|duties/i,
+    /requirement|qualification|person specification|skills?/i,
+    /about the role|role overview|job description/i
+  ].filter((pattern) => pattern.test(clean)).length;
+  const titleLikeLines = lines.filter((line) =>
+    line.length >= 10 &&
+    line.length <= 110 &&
+    /engineer|developer|analyst|consultant|assistant|associate|manager|designer|intern|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice/i.test(line) &&
+    !/responsibilit|requirement|qualification|benefit|about the role|job description/i.test(line)
+  ).length;
+  const shortLineRatio = lines.filter((line) => line.length <= 120).length / Math.max(1, lines.length);
+
+  return Boolean(
+    (jobsFoundText && titleLikeLines >= 5 && sectionSignalCount < 2) ||
+    (applyCount >= 6 && titleLikeLines >= 6 && sectionSignalCount < 2) ||
+    (titleLikeLines >= 10 && shortLineRatio > 0.72 && sectionSignalCount < 2 && clean.length < 12_000)
+  );
 }
 
 async function attachTrustedProfileContext(req, input = {}) {

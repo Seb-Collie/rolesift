@@ -14,9 +14,9 @@
     const user = await window.RoleSiftAuth.requireAuth(loginPath);
     if (!user) return;
 
-    const betaState = await privateBetaState();
-    if (betaState?.blocked && !isPrivateBetaPage()) {
-      window.location.href = `private-beta.html?reason=${encodeURIComponent(betaState.reason || "not_approved")}`;
+    const accessState = await privateBetaState();
+    if (accessState?.blocked && !isInviteAccessPage()) {
+      window.location.href = `invite-access.html?reason=${encodeURIComponent(accessState.reason || "not_approved")}`;
       return;
     }
 
@@ -56,7 +56,7 @@
     return { blocked: false };
   }
 
-  function isPrivateBetaPage() {
-    return /(?:^|\/)private-beta\.html$/i.test(window.location.pathname || "");
+  function isInviteAccessPage() {
+    return /(?:^|\/)(?:invite-access|private-beta)\.html$/i.test(window.location.pathname || "");
   }
 })();

@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleSift private beta access status.">
-    <title>RoleSift Private Beta</title>
+    <meta name="description" content="RoleSift invite-only access status.">
+    <title>RoleSift Invite Access</title>
     <link rel="stylesheet" href="site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
     <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
@@ -50,11 +50,11 @@
 
     <main class="dashboard-shell">
       <section class="auth-wall" id="privateBetaMessage">
-        <span class="eyebrow">Private beta</span>
-        <h1>RoleSift is currently in private beta.</h1>
-        <p>This account has not been approved for tester access yet. Join the waitlist or use the email you were approved with.</p>
+        <span class="eyebrow">Invite-only access</span>
+        <h1>RoleSift access is currently invite-only.</h1>
+        <p>This account does not have access yet. Enter a valid access code when creating an account, request an invite, or use the email you were invited with.</p>
         <div class="hero-actions">
-          <a class="button primary dark" href="contact-support.html">Join the waitlist</a>
+          <a class="button primary dark" href="contact-support.html">Request access</a>
           <a class="button secondary light" href="login.html">Use a different email</a>
         </div>
       </section>
@@ -69,8 +69,8 @@
         const reason = params.get("reason");
         const target = document.getElementById("privateBetaMessage");
         if (!target || reason !== "expired") return;
-        target.querySelector("h1").textContent = "Your beta access has expired.";
-        target.querySelector("p").textContent = "Join the waitlist or contact Seb if you were expecting continued access.";
+        target.querySelector("h1").textContent = "Your invite access has expired.";
+        target.querySelector("p").textContent = "Request a fresh access code or contact Seb if you were expecting continued access.";
       })();
     </script>
   </body>

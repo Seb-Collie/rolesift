@@ -10,6 +10,7 @@ const { handleAccountStatus } = require("./api/account-status");
 const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/admin-validation");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleBetaFeedback } = require("./api/beta-feedback");
+const { handleCreateBillingPortalSession } = require("./api/create-billing-portal-session");
 const { handleCreateCheckoutSession } = require("./api/create-checkout-session");
 const { handleDashboardSummary, handleScanHistory } = require("./api/dashboard-data");
 const { handleExtractProfile, handleExtractProfileDiagnostics } = require("./api/extract-profile");
@@ -157,6 +158,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/create-checkout-session") {
     await handleCreateCheckoutSession(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/create-billing-portal-session") {
+    await handleCreateBillingPortalSession(req, res);
     return;
   }
 

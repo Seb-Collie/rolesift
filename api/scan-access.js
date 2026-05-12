@@ -20,6 +20,8 @@ const BETA_PRO_APPLICATION_STRATEGY_CAP = 2;
 const PRIVATE_BETA_QUICK_SCAN_COST = 1;
 const PRIVATE_BETA_PROFILE_MATCH_SCAN_COST = 1;
 const PRIVATE_BETA_DEEP_SCAN_COST = 1;
+const INVITE_ACCESS_LABEL = "Invite Access";
+const EARLY_ACCESS_PRO_LABEL = "Early Access Pro";
 
 const PLAN_LIMITS = {
   free: { creditsAllowed: SHARED_PLAN_CONFIG.free.lifetimeCredits, window: "lifetime" },
@@ -401,7 +403,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed }) {
     creditWindow: "private_beta",
     creditLedgerStatus: "beta_access",
     planSource: "beta_access",
-    planLabel: "Beta Pro Trial",
+    planLabel: INVITE_ACCESS_LABEL,
     subscriptionStatus: planResolution.subscription?.status || "none",
     privateBetaRequired: true,
     privateBetaApproved: true,
@@ -475,11 +477,11 @@ function allowanceAllowsScanType(allowance, scanType) {
 }
 
 function privateBetaBlockReason(allowance) {
-  if (allowance?.privateBetaStatus === "expired") return "PRIVATE_BETA_EXPIRED";
+  if (allowance?.privateBetaStatus === "expired") return "INVITE_ACCESS_EXPIRED";
   if (allowance?.privateBetaStatus === "unavailable" || allowance?.privateBetaStatus === "table_missing" || allowance?.privateBetaStatus === "service_unavailable") {
-    return "PRIVATE_BETA_ACCESS_UNAVAILABLE";
+    return "INVITE_ACCESS_UNAVAILABLE";
   }
-  return "PRIVATE_BETA_NOT_APPROVED";
+  return "INVITE_ACCESS_REQUIRED";
 }
 
 async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOverride = null) {
@@ -497,7 +499,7 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       scanCreditCost,
       reason: privateBetaBlockReason(allowance),
       error: privateBetaBlockReason(allowance),
-      message: allowance.privateBetaMessage || "RoleSift is currently in private beta. This account has not been approved for tester access yet."
+      message: allowance.privateBetaMessage || "Access is currently invite-only. Enter a valid access code or use the account that was invited."
     });
   }
 
@@ -535,9 +537,9 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       allowed: false,
       scanType: normalizedScanType,
       scanCreditCost,
-      reason: "BETA_PROFILE_MATCH_LIMIT_REACHED",
-      error: "BETA_PROFILE_MATCH_LIMIT_REACHED",
-      message: "Your beta includes 2 Profile Match scans."
+      reason: "INVITE_ACCESS_PROFILE_MATCH_LIMIT_REACHED",
+      error: "INVITE_ACCESS_PROFILE_MATCH_LIMIT_REACHED",
+      message: "Your Invite Access includes 2 Profile Match scans."
     });
   }
 
@@ -545,16 +547,16 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       ["plus", BETA_PRO_PLAN].includes(allowance.currentPlan) &&
       allowance.deepScansAllowed !== null &&
       allowance.deepScansUsed >= allowance.deepScansAllowed) {
-    const isBeta = allowance.currentPlan === BETA_PRO_PLAN;
+    const isEarlyAccess = allowance.currentPlan === BETA_PRO_PLAN;
     return addLegacyAllowanceAliases({
       ...allowance,
       allowed: false,
       scanType: normalizedScanType,
       scanCreditCost,
-      reason: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
-      error: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
-      message: isBeta
-        ? `Your Beta Pro Trial includes ${BETA_PRO_APPLICATION_STRATEGY_CAP} Application Strategy scans per week.`
+      reason: isEarlyAccess ? "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
+      error: isEarlyAccess ? "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
+      message: isEarlyAccess
+        ? `Your Early Access Pro plan includes ${BETA_PRO_APPLICATION_STRATEGY_CAP} Application Strategy scans per week.`
         : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans."
     });
   }
@@ -580,9 +582,9 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       message: allowance.currentPlan === BETA_PRO_PLAN
         ? "You do not have enough credits for this scan."
         : allowance.currentPlan === PRIVATE_BETA_PLAN
-          ? "You've used your beta scan allowance. Please submit feedback or contact Seb for more access."
+          ? "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access."
         : allowance.betaExpired
-          ? "Your Beta Pro Trial has ended. You do not have enough free credits for this scan."
+          ? "Your Early Access Pro period has ended. You do not have enough free credits for this scan."
           : "You do not have enough credits for this scan."
     });
   }
@@ -595,11 +597,61 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
   });
 }
 
-async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
+async function canAccessCachedScan(userOrId, accessToken, scanType = "full") {
+  const allowance = await getCreditAllowance(userOrId, accessToken);
+  const normalizedScanType = normalizeScanType(scanType);
+  const scanCreditCost = 0;
+
+  if (allowance.privateBetaBlocked) {
+    const reason = privateBetaBlockReason(allowance);
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason,
+      error: reason,
+      message: allowance.privateBetaMessage || "Access is currently invite-only. Enter a valid access code or use the account that was invited."
+    });
+  }
+
+  if (allowance.currentPlan === "free" && !allowance.emailConfirmed) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "EMAIL_CONFIRMATION_REQUIRED",
+      error: "EMAIL_CONFIRMATION_REQUIRED",
+      message: "Please confirm your email before using free scans."
+    });
+  }
+
+  if (!allowanceAllowsScanType(allowance, normalizedScanType)) {
+    return addLegacyAllowanceAliases({
+      ...allowance,
+      allowed: false,
+      scanType: normalizedScanType,
+      scanCreditCost,
+      reason: "SCAN_TYPE_NOT_ALLOWED",
+      error: "SCAN_TYPE_NOT_ALLOWED",
+      message: disallowedScanMessage(allowance.currentPlan, normalizedScanType, allowance)
+    });
+  }
+
+  return addLegacyAllowanceAliases({
+    ...allowance,
+    allowed: true,
+    scanType: normalizedScanType,
+    scanCreditCost
+  });
+}
+
+async function recordSuccessfulScan(userId, accessToken, scanId = null, scanType = "full", creditCostOverride = null, source = "analyze-job", requestId = "", billingFingerprint = "", reservation = null) {
   const normalizedScanType = normalizeScanType(scanType);
   const creditCost = normalizedCreditCost(creditCostOverride, getScanCreditCost(normalizedScanType));
   if (String(source || "").includes("reserved-credit")) {
-    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId, billingFingerprint);
+    return recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source, requestId, billingFingerprint, reservation);
   }
   if (String(source || "").includes("private-beta")) {
     return recordPrivateBetaSuccessfulScan(userId, accessToken, scanId, normalizedScanType);
@@ -646,15 +698,6 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
   if (allowance?.currentPlan === PRIVATE_BETA_PLAN) {
     return reservePrivateBetaScanCredit(userId, allowance, normalizedScanType, source, safeRequestId, safeBillingFingerprint);
   }
-  if (creditCost <= 0) {
-    return {
-      reserved: false,
-      eventId: null,
-      creditsDelta: 0,
-      creditsRemaining: allowance?.creditsRemaining ?? null
-    };
-  }
-
   try {
     const rows = await supabaseServiceRest("rpc/reserve_scan_credits", {
       method: "POST",
@@ -672,12 +715,18 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
       }
     });
     const row = rows[0] || {};
+    const idempotencyState = normalizeReservationIdempotencyState(row.idempotency_state);
     return {
       reserved: true,
       eventId: row.event_id || row.id || null,
       creditsDelta: Number(row.credits_delta ?? -creditCost),
       creditsRemaining: row.credits_remaining ?? null,
       deepScansUsed: row.deep_scans_used ?? null,
+      idempotencyState,
+      reservationRequestId: row.reservation_request_id || null,
+      reservationBillingFingerprint: row.reservation_billing_fingerprint || null,
+      duplicateReservation: idempotencyState !== "new",
+      ownsReservation: idempotencyState === "new",
       source: "scan_credit_events_rpc"
     };
   } catch (error) {
@@ -699,6 +748,7 @@ async function reservePrivateBetaScanCredit(userId, allowance, normalizedScanTyp
       }
     });
     const row = rows[0] || {};
+    const idempotencyState = normalizeReservationIdempotencyState(row.idempotency_state);
     return {
       reserved: true,
       privateBetaReservation: true,
@@ -708,6 +758,11 @@ async function reservePrivateBetaScanCredit(userId, allowance, normalizedScanTyp
       privateBetaQuickScanCredits: row.quick_scan_credits ?? null,
       privateBetaProfileMatchScansRemaining: row.profile_match_scans_remaining ?? null,
       privateBetaDeepScanCredits: row.deep_scan_credits ?? null,
+      idempotencyState,
+      reservationRequestId: row.reservation_request_id || null,
+      reservationBillingFingerprint: row.reservation_billing_fingerprint || null,
+      duplicateReservation: idempotencyState !== "new",
+      ownsReservation: idempotencyState === "new",
       source: "private_beta_access_rpc"
     };
   } catch (error) {
@@ -761,21 +816,42 @@ async function refundPrivateBetaScanCreditReservation(userId, reservation, reaso
   }
 }
 
-async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit", requestId = "", billingFingerprint = "") {
-  await supabaseServiceRest("scan_credit_events", {
+async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, normalizedScanType, source = "analyze-job-reserved-credit", requestId = "", billingFingerprint = "", reservation = null) {
+  if (!reservation?.eventId) {
+    const error = new Error("Scan credit reservation could not be finalized.");
+    error.statusCode = 503;
+    error.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    throw error;
+  }
+
+  const finalizeRows = await supabaseServiceRest("rpc/finalize_scan_credit_reservation", {
     method: "POST",
-    prefer: "return=minimal",
+    prefer: "return=representation",
     body: {
-      user_id: userId,
-      event_type: "scan_completed",
-      scan_type: normalizedScanType,
-      credits_delta: 0,
-      scan_result_id: scanId || null,
-      source,
-      request_id: sanitizeCreditRequestId(requestId),
-      billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
+      target_user_id: userId,
+      target_event_id: reservation.eventId,
+      target_scan_result_id: scanId || null,
+      target_source: source,
+      target_request_id: sanitizeCreditRequestId(requestId),
+      target_billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
     }
   });
+  const finalized = finalizeRows[0] || {};
+  const finalizationState = String(finalized.idempotency_state || "").trim().toLowerCase();
+  if (!finalized.event_id || !["finalized", "already_finalized"].includes(finalizationState)) {
+    const error = new Error("Scan credit reservation finalization returned an invalid response.");
+    error.statusCode = 503;
+    error.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    throw error;
+  }
+  if (finalizationState === "already_finalized") {
+    return {
+      credit_ledger_recorded: true,
+      reserved_credit_finalized: true,
+      finalization_idempotency_state: "already_finalized",
+      event_id: finalized.event_id || null
+    };
+  }
 
   try {
     const usagePayload = [{
@@ -795,10 +871,27 @@ async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, n
       prefer: "return=representation",
       body: usagePayload
     });
-    return rows[0] || { credit_ledger_recorded: true, reserved_credit_finalized: true };
+    return rows[0] || {
+      credit_ledger_recorded: true,
+      reserved_credit_finalized: true,
+      finalization_idempotency_state: finalizationState,
+      event_id: finalized.event_id || null
+    };
   } catch {
-    return { credit_ledger_recorded: true, usage_event_recorded: false, reserved_credit_finalized: true };
+    return {
+      credit_ledger_recorded: true,
+      usage_event_recorded: false,
+      reserved_credit_finalized: true,
+      finalization_idempotency_state: finalizationState,
+      event_id: finalized.event_id || null
+    };
   }
+}
+
+function normalizeReservationIdempotencyState(value) {
+  const state = String(value || "new").trim().toLowerCase();
+  if (state === "request_replay" || state === "work_duplicate") return state;
+  return "new";
 }
 
 async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalizedScanType, creditCost) {
@@ -1014,20 +1107,20 @@ function classifyCreditReservationError(error) {
   }
   if (message.includes("BETA_ACCESS_USER_NOT_FOUND") || message.includes("BETA_ACCESS_NOT_APPROVED")) {
     mapped.statusCode = 403;
-    mapped.code = "PRIVATE_BETA_NOT_APPROVED";
-    mapped.message = "RoleSift is currently in private beta. This account has not been approved for tester access yet.";
+    mapped.code = "INVITE_ACCESS_REQUIRED";
+    mapped.message = "Access is currently invite-only. Enter a valid access code or use the account that was invited.";
     return mapped;
   }
   if (message.includes("BETA_ACCESS_EXPIRED")) {
     mapped.statusCode = 403;
-    mapped.code = "PRIVATE_BETA_EXPIRED";
-    mapped.message = "Your beta access has expired.";
+    mapped.code = "INVITE_ACCESS_EXPIRED";
+    mapped.message = "Your invite access has expired.";
     return mapped;
   }
   if (message.includes("BETA_SCAN_LEVEL_NOT_ALLOWED")) {
     mapped.statusCode = 403;
     mapped.code = "SCAN_TYPE_NOT_ALLOWED";
-    mapped.message = "This scan type is not included in your beta access.";
+    mapped.message = "This scan type is not included in your invite access.";
     return mapped;
   }
   if (
@@ -1037,13 +1130,13 @@ function classifyCreditReservationError(error) {
   ) {
     mapped.statusCode = 402;
     mapped.code = "SCAN_LIMIT_REACHED";
-    mapped.message = "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
+    mapped.message = "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access.";
     return mapped;
   }
   if (message.includes("BETA_SCAN_REFUND_TARGET_REQUIRED") || message.includes("BETA_SCAN_RESERVATION_NOT_FOUND")) {
     mapped.statusCode = 400;
-    mapped.code = "BETA_SCAN_RESERVATION_INVALID";
-    mapped.message = "Beta scan reservation could not be found.";
+    mapped.code = "INVITE_ACCESS_SCAN_RESERVATION_INVALID";
+    mapped.message = "Scan reservation could not be found.";
     return mapped;
   }
 
@@ -1306,12 +1399,12 @@ function clampBetaMaxLevel(value) {
 function privateBetaStatusMessage(betaAccess) {
   if (betaAccess.active) return "";
   if (betaAccess.status === "expired") {
-    return "Your beta access has expired. Join the waitlist or contact Seb if you were expecting continued access.";
+    return "Your invite access has expired. Request a fresh access code if you were expecting continued access.";
   }
   if (betaAccess.status === "table_missing" || betaAccess.status === "service_unavailable" || betaAccess.status === "unavailable") {
-    return "Private beta access could not be verified. Please try again later or contact Seb.";
+    return "Invite access could not be verified. Please try again later or contact Seb.";
   }
-  return "RoleSift is currently in private beta. This account has not been approved for tester access yet.";
+  return "Access is currently invite-only. Enter a valid access code or use the account that was invited.";
 }
 
 function daysRemainingUntil(value) {
@@ -1321,8 +1414,10 @@ function daysRemainingUntil(value) {
 }
 
 function planDisplayName(plan) {
-  if (normalizePlan(plan) === PRIVATE_BETA_PLAN) return "Beta Pro Trial";
-  return sharedPlanDisplayName(normalizePlan(plan));
+  const normalizedPlan = normalizePlan(plan);
+  if (normalizedPlan === PRIVATE_BETA_PLAN) return INVITE_ACCESS_LABEL;
+  if (normalizedPlan === BETA_PRO_PLAN) return EARLY_ACCESS_PRO_LABEL;
+  return sharedPlanDisplayName(normalizedPlan);
 }
 
 function getUserId(userOrId) {
@@ -1387,7 +1482,7 @@ function disallowedScanMessage(plan, scanType, allowance = null) {
     return "Deep scans are not included in Starter.";
   }
   if (normalizedPlan === "free" && allowance?.betaExpired && normalizedScanType !== "quick") {
-    return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
+    return "Your Early Access Pro period has ended. Profile Match and Application Strategy require a paid plan.";
   }
   if (normalizedPlan === "free" && normalizedScanType !== "quick") {
     return "Free users can only use Quick scans.";
@@ -1444,6 +1539,7 @@ module.exports = {
   getCreditUsage,
   getDeepScanUsage,
   getCreditAllowance,
+  canAccessCachedScan,
   canRunScan,
   reserveScanCredits,
   refundScanCreditReservation,

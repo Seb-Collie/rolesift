@@ -12,3 +12,4 @@ public/
 *.p12
 *.mobileprovision
 .vercel
+supabase/.temp/

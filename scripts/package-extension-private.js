@@ -25,7 +25,7 @@ if (result.status !== 0) {
   process.exit(result.status || 1);
 }
 
-console.log(`Chrome Web Store beta package created at ${path.relative(rootDir, zipPath)}`);
+console.log(`Chrome Web Store package created at ${path.relative(rootDir, zipPath)}`);
 
 function runNode(scriptPath, args = []) {
   const result = spawnSync(process.execPath, [scriptPath, ...args], {

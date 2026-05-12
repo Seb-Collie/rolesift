@@ -176,6 +176,7 @@ None remaining in the audited code path after the atomic reservation migration i
 1. Apply migrations through Supabase CLI or SQL editor:
    - `20260508030000_lock_profile_plan_client_writes.sql`
    - `20260508050000_atomic_scan_credit_reservations.sql`
+   - Prefer CLI for managed environments. SQL Editor applies schema changes but may not update Supabase migration history, so record manual applies and reconcile history before the next `supabase db push`.
 2. Verify authenticated users cannot:
    - update `public.profiles.plan`;
    - insert/update/delete `public.scan_credit_events`;

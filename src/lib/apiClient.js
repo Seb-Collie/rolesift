@@ -273,10 +273,13 @@
       data?.error === "DEEP_SCAN_LIMIT_REACHED" ||
       data?.error === "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       data?.error === "PRO_DEEP_LIMIT_REACHED" ||
+      data?.error === "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" ||
       data?.error === "BETA_APPLICATION_STRATEGY_LIMIT_REACHED"
     ) return data.message || "You've used your Application Strategy scans for this week.";
     if (data?.error === "AI_BACKEND_NOT_CONFIGURED") return data.message || "AI backend is not configured. Check server environment variables.";
-    if (data?.error === "NO_JOB_TEXT") return "We could not find enough usable job advert text on this page.";
+    if (data?.error === "NO_JOB_TEXT") return data.message || "We could not extract enough job details from this page. Try opening the full job advert.";
+    if (data?.error === "JOB_LISTING_PAGE") return data.message || "This looks like a list of jobs rather than one job posting. Open an individual job advert to scan it.";
+    if (data?.error === "JOB_TEXT_INVALID") return data.message || "This page does not look like a single job posting. Open a specific job advert and try again.";
     if (data?.error === "PROFILE_SETUP_REQUIRED") return data.message || "Complete your RoleSift profile before scanning jobs.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     const category = String(data?.error_category || data?.category || "").toLowerCase();

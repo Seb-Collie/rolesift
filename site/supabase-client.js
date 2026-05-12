@@ -313,7 +313,7 @@
     if (statusCode === 404 && !data.error && !data.error_description && !data.msg && !data.message) {
       throw new Error("RoleSift auth route was not found. Restart the app with `npm run dev` or `node server.js`; the Python/static server cannot handle /api/auth/signup.");
     }
-    const raw = data.error || data.error_description || data.msg || data.message || "Supabase request failed.";
+    const raw = data.message || data.error_description || data.msg || data.error || "Supabase request failed.";
     const lower = String(raw).toLowerCase();
     const error = new Error(mapAuthError(lower, raw));
     error.statusCode = statusCode;

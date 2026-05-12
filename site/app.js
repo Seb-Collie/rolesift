@@ -18,6 +18,9 @@
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
+  const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
+  const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
+  const ROLESIFT_EXTENSION_REDIRECT_URI = `https://${ROLESIFT_EXTENSION_ID}.chromiumapp.org${ROLESIFT_EXTENSION_AUTH_PATH}`;
   const TARGET_ROLE_OPTIONS = {
     "Marketing": ["Marketing Assistant", "Digital Marketing Executive", "Content Marketing Assistant", "Social Media Executive", "Brand Assistant", "Other / not sure yet"],
     "Finance": ["Finance Analyst", "Investment Banking Analyst", "Audit Associate", "Tax Associate", "Risk Analyst", "Other / not sure yet"],
@@ -207,6 +210,7 @@
     await initProfileSetup();
     await initAccountSettings();
     initPrivacyControls();
+    initBillingPortalButton();
     await renderUserDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
@@ -318,7 +322,7 @@
     }
 
     if (!isPaidCheckoutLive()) {
-      if (key === "free") return disabledPlanAction("Private beta only", "blocked-plan-card");
+      if (key === "free") return disabledPlanAction("Invite-only access", "blocked-plan-card");
       return disabledPlanAction("Paid plans not live yet", "blocked-plan-card");
     }
 
@@ -439,7 +443,7 @@
 
   async function startCheckout(plan, button) {
     if (!isPaidCheckoutLive()) {
-      showCheckoutStatus("Paid plans are not live yet. RoleSift is currently in private beta.", true);
+      showCheckoutStatus("Paid plans are not live yet. RoleSift access is currently invite-only.", true);
       return;
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
@@ -497,7 +501,7 @@
     if (!isPaidCheckoutLive()) {
       return {
         allowed: false,
-        message: "Paid plans are not live yet. RoleSift is currently in private beta."
+        message: "Paid plans are not live yet. RoleSift access is currently invite-only."
       };
     }
     if (pricingAccountState.status === "logged_out") {
@@ -1074,7 +1078,7 @@
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
-      <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Beta feedback</a>
+      <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Feedback</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
       <a class="${isCurrentPage("extension-options.html") ? "active-sub" : ""}" href="${routes.extensionOptions}" role="menuitem">Extension Options</a>
       <button type="button" role="menuitem" data-profile-logout>Log out</button>
@@ -1084,12 +1088,12 @@
   function accountAllowanceLabel(allowance) {
     if (allowance.privateBetaBlocked || allowance.private_beta_blocked) {
       return allowance.privateBetaStatus === "expired" || allowance.private_beta_status === "expired"
-        ? "Beta access expired"
-        : "Private beta approval required";
+        ? "Invite access expired"
+        : "Access code required";
     }
     if (allowance.currentPlan === "beta") {
       const remaining = remainingCredits(allowance);
-      return `${remaining} beta ${remaining === 1 ? "scan" : "scans"} remaining`;
+      return `${remaining} invite-access ${remaining === 1 ? "scan" : "scans"} remaining`;
     }
     if (allowance.currentPlan === "free") {
       const remaining = remainingCredits(allowance);
@@ -1113,7 +1117,7 @@
   }
 
   function formatPlanName(plan) {
-    const names = { free: "Free", beta: "Beta Pro Trial", starter: "Starter", beta_pro: "Beta Pro Trial", plus: "Plus", pro: "Pro", sprint: "Pro" };
+    const names = { free: "Free", beta: "Invite Access", starter: "Starter", beta_pro: "Early Access Pro", plus: "Plus", pro: "Pro", sprint: "Pro" };
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
@@ -1133,13 +1137,13 @@
   function pricingStatusMessage(account) {
     const currentPlan = normalizeSitePlan(account?.plan);
     if (!isPaidCheckoutLive()) {
-      return "Paid plans are not live yet. RoleSift is currently in private beta.";
+      return "Paid plans are not live yet. RoleSift access is currently invite-only.";
     }
     if (currentPlan === "beta") {
-      return "Beta Pro Trial access is active. Paid plans are not needed for beta testing.";
+      return "Invite Access is active. Paid plans are not needed during limited access.";
     }
     if (currentPlan === "beta_pro") {
-      return "Beta Pro Trial is active. It includes Pro-level beta credits without automatic billing; you can choose a paid plan when you are ready.";
+      return "Early Access Pro is active. It includes Pro-level early access credits without automatic billing; you can choose a paid plan when you are ready.";
     }
     if (currentPlan === "free") {
       return "You are on Free. Starter, Plus, and Pro are available when you are ready to upgrade.";
@@ -1187,7 +1191,7 @@
   }
 
   function accountCreditWindowLabel(account) {
-    if (normalizeSitePlan(account?.plan) === "beta") return "Beta trial";
+    if (normalizeSitePlan(account?.plan) === "beta") return "Invite access";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
   }
 
@@ -1432,8 +1436,14 @@
 
       try {
         setSignupLoading(true);
+        const accessCode = String(inviteCodeInput?.value || "").replace(/\s+/g, "").trim();
+        if (!accessCode) {
+          if (status) status.textContent = "Enter your access code to create a RoleSift account.";
+          inviteCodeInput?.focus();
+          return;
+        }
         if (status) status.textContent = "Creating account...";
-        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, inviteCodeInput?.value || "");
+        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, accessCode);
         const inviteStatus = result?.inviteCodeStatus || null;
         const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
         if (confirmationNeeded) {
@@ -1489,10 +1499,10 @@
       status.textContent = "Email confirmed. You can now return to RoleSift and log in.";
       status.classList.add("success");
     } else if (status && inviteStatus === "redeemed") {
-      status.textContent = "Account created. Your invite code was applied; confirm your email, then log in.";
+      status.textContent = "Account created. Your access code was accepted; confirm your email, then log in.";
       status.classList.add("success");
     } else if (status && inviteStatus) {
-      status.textContent = "Account created. That invite code could not be applied, but you can still confirm your email and continue.";
+      status.textContent = "Account created, but the access code could not be applied. Request a fresh code before continuing.";
       status.classList.add("error");
     }
 
@@ -2801,6 +2811,55 @@
     });
   }
 
+  function initBillingPortalButton() {
+    const button = document.getElementById("manageBillingButton");
+    if (!button) return;
+
+    button.addEventListener("click", async () => {
+      if (!window.RoleSiftAuth) {
+        renderBillingPortalStatus(authHelperMissingMessage(), true);
+        return;
+      }
+      const token = await window.RoleSiftAuth.getAccessToken();
+      if (!token) {
+        window.location.href = `login.html?from=${encodeURIComponent("settings.html")}`;
+        return;
+      }
+
+      const originalText = button.textContent;
+      try {
+        button.disabled = true;
+        button.textContent = "Opening billing...";
+        renderBillingPortalStatus("Opening Stripe billing...");
+        const response = await fetch("/api/create-billing-portal-session", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: "{}"
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.url) {
+          throw new Error(data.message || "Could not open billing.");
+        }
+        window.location.href = data.url;
+      } catch (error) {
+        renderBillingPortalStatus(error.message || "Could not open billing.", true);
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+    });
+  }
+
+  function renderBillingPortalStatus(message, isError = false) {
+    const status = document.getElementById("billingPortalStatus");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", Boolean(message && !isError));
+  }
+
   function renderPrivacyStatus(message, isError = false) {
     const status = document.getElementById("privacyControlStatus");
     if (!status) return;
@@ -3004,7 +3063,7 @@
         <button class="button secondary light" data-logout>Log out</button>
         <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
         <a class="button secondary light" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
-        <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
+        <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
       </section>
 
       ${renderBetaAccessNotice(account)}
@@ -3013,7 +3072,7 @@
       <section class="metric-grid">
         ${dashboardMetric(planName, "Current plan")}
         ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
-        ${account.beta_status ? dashboardMetric(betaTrialStatusLabel(account), "Beta trial") : ""}
+        ${account.beta_status ? dashboardMetric(betaTrialStatusLabel(account), "Early access") : ""}
         ${dashboardMetric(allowedScans, "Included scan types")}
         ${dashboardMetric(deepStatus, "Application Strategy allowance")}
         ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
@@ -3039,7 +3098,7 @@
             <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
             <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
-            ${account.beta_status ? `<div><span>Beta</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
+            ${account.beta_status ? `<div><span>Early access</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
             ${account.beta_active ? `<div><span>Application Strategy</span><b>${escapeHtml(applicationStrategyUsageLabel(account))}</b></div>` : ""}
             <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
           </div>
@@ -3097,17 +3156,17 @@
     if (Number(account.credits_remaining || 0) > 0) {
       return `
         <section class="dashboard-card wide">
-          <h2>Private beta access is active</h2>
-          <p>You have ${escapeHtml(account.credits_remaining)} beta ${Number(account.credits_remaining) === 1 ? "scan" : "scans"} remaining. Paid plans are not live during this beta.</p>
+          <h2>Invite access is active</h2>
+          <p>You have ${escapeHtml(account.credits_remaining)} invite-access ${Number(account.credits_remaining) === 1 ? "scan" : "scans"} remaining. Paid plans are not live during limited access.</p>
         </section>
       `;
     }
     return `
       <section class="dashboard-card wide">
-        <h2>You have used your beta scan allowance</h2>
+        <h2>You have used your invite access scan allowance</h2>
         <p>Please submit feedback or contact Seb for more access. Your account and dashboard remain available.</p>
         <div class="hero-actions">
-          <a class="button primary dark" href="${getNavRoutes().feedback}">Submit beta feedback</a>
+          <a class="button primary dark" href="${getNavRoutes().feedback}">Submit feedback</a>
           <a class="button secondary light" href="${getNavRoutes().contact}">Contact Seb</a>
         </div>
       </section>
@@ -3133,12 +3192,12 @@
       </section>
 
       <section class="metric-grid">
-        ${dashboardMetric(metrics.total_scans ?? 0, "Tester scans")}
-        ${dashboardMetric(metrics.unique_testers ?? 0, "Unique testers")}
+        ${dashboardMetric(metrics.total_scans ?? 0, "Participant scans")}
+        ${dashboardMetric(metrics.unique_participants ?? 0, "Unique participants")}
         ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
         ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
-        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Beta feedback forms")}
+        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Feedback forms")}
         ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Likelihood to reuse")}
         ${dashboardMetric(accountReady ? dashboardCreditsLabel({
           credits_remaining: account.credits_remaining,
@@ -3150,7 +3209,7 @@
       <section class="dashboard-grid">
         <article class="dashboard-card wide">
           <h2>Validation dashboard</h2>
-          <p>Review High Potential / Needs Review / Low Potential outcomes, before/after decision changes, scan usefulness, and general beta feedback.</p>
+          <p>Review High Potential / Needs Review / Low Potential outcomes, before/after decision changes, scan usefulness, and general early-access feedback.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="/admin/validation">Open validation dashboard</a>
             <a class="button secondary light" href="${routes.dashboard}">Refresh admin dashboard</a>
@@ -3200,7 +3259,7 @@
             <li>scan_results cache migration applied.</li>
             <li>scan_credit_events ledger migration applied.</li>
             <li>scan_validation_events feedback migration applied.</li>
-            <li>beta_feedback general survey migration applied.</li>
+            <li>General feedback survey migration applied.</li>
           </ul>
         </article>
 
@@ -3270,7 +3329,7 @@
         <span class="rolesift-loading-mark" aria-hidden="true"></span>
         <span class="eyebrow">Internal dashboard</span>
         <h1>Loading validation outcomes...</h1>
-        <p>RoleSift is checking your Supabase session and admin access before loading tester data.</p>
+        <p>RoleSift is checking your Supabase session and admin access before loading participant data.</p>
       </section>
     `;
 
@@ -3281,7 +3340,7 @@
         <section class="auth-wall">
           <span class="eyebrow">Auth required</span>
           <h1>Log in before opening the validation dashboard.</h1>
-          <p>This internal page is for reviewing private MVP tester outcomes. It only loads data after server-side authorization.</p>
+          <p>This internal page is for reviewing limited-release participant outcomes. It only loads data after server-side authorization.</p>
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.login}">Go to login</a>
             <a class="button secondary light" href="${routes.home}">Return home</a>
@@ -3319,25 +3378,25 @@
         <div>
           <span class="eyebrow">Internal validation dashboard</span>
           <h1>Do students change their application decision?</h1>
-          <p>Admin-only view of scan outcomes, before/after decision changes, lightweight result usefulness, and general beta feedback. This dashboard is for validation metrics only; raw CV/profile text and full job descriptions should not be shown here.</p>
+          <p>Admin-only view of scan outcomes, before/after decision changes, lightweight result usefulness, and general early-access feedback. This dashboard is for validation metrics only; raw CV/profile text and full job descriptions should not be shown here.</p>
         </div>
         <div class="admin-meta">
           <span>Admin gate: ${escapeHtml(summary.admin?.method || "server")}</span>
           <span>Generated ${escapeHtml(formatDateTime(summary.generated_at))}</span>
-          ${summary.internal_data_exclusion?.enabled ? `<span>${escapeHtml(summary.internal_data_exclusion.note || "Internal tester data is excluded.")}</span>` : ""}
+          ${summary.internal_data_exclusion?.enabled ? `<span>${escapeHtml(summary.internal_data_exclusion.note || "Internal participant data is excluded.")}</span>` : ""}
         </div>
       </section>
 
       <section class="metric-grid">
         ${dashboardMetric(metrics.total_scans ?? 0, "Total scans")}
         ${dashboardMetric(metrics.completed_scans ?? 0, "Completed scans")}
-        ${dashboardMetric(metrics.unique_testers ?? 0, "Unique testers")}
+        ${dashboardMetric(metrics.unique_participants ?? 0, "Unique participants")}
         ${dashboardMetric(`${metrics.decision_changed_count ?? 0} (${formatPercent(metrics.decision_changed_percentage)})`, "Decision changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
         ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
-        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Beta feedback forms")}
-        ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Beta usefulness")}
-        ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Beta reuse intent")}
+        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Feedback forms")}
+        ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Early access usefulness")}
+        ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Early access reuse intent")}
         ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
       </section>
 
@@ -3355,7 +3414,7 @@
           ${renderAdminFeedbackDistribution(summary.feedback_distribution)}
         </article>
         <article class="dashboard-card">
-          <h2>General beta feedback</h2>
+          <h2>General early-access feedback</h2>
           ${renderAdminBetaFeedbackDistribution(summary.beta_feedback_distribution)}
         </article>
         <article class="dashboard-card wide">
@@ -3371,7 +3430,7 @@
           <div id="adminFeedbackList">${renderAdminFeedbackList(feedback)}</div>
         </article>
         <article class="dashboard-card wide">
-          <h2>Recent beta feedback</h2>
+          <h2>Recent early-access feedback</h2>
           ${renderAdminBetaFeedbackList(betaFeedback)}
         </article>
         <article class="dashboard-card wide">
@@ -3483,7 +3542,7 @@
       return `
         <div class="empty-state">
           <strong>No validation rows yet.</strong>
-          <p>Run scans with tester feedback to populate scan outcomes, decision changes, and usefulness/trust scores.</p>
+          <p>Run scans with participant feedback to populate scan outcomes, decision changes, and usefulness/trust scores.</p>
         </div>
       `;
     }
@@ -3493,7 +3552,7 @@
           <thead>
             <tr>
               <th>Date</th>
-              <th>Tester</th>
+              <th>Participant</th>
               <th>Role</th>
               <th>Verdict</th>
               <th>Before -> after</th>
@@ -3507,7 +3566,7 @@
             ${rows.map((row) => `
               <tr>
                 <td>${escapeHtml(formatDateTime(row.created_at))}</td>
-                <td><strong>${escapeHtml(row.user_label || row.user_id || "tester")}</strong><small>${escapeHtml(row.user_email || row.user_id || "")}</small></td>
+                <td><strong>${escapeHtml(row.user_label || row.user_id || "participant")}</strong><small>${escapeHtml(row.user_email || row.user_id || "")}</small></td>
                 <td><strong>${escapeHtml(row.role_title || "Untitled role")}</strong><small>${escapeHtml(row.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(row.scan_type))}</small></td>
                 <td><b class="admin-badge ${escapeHtml(row.verdict || "maybe")}">${escapeHtml(verdictLabel(row.verdict))}</b></td>
                 <td>${renderDecisionChangeCell(row)}</td>
@@ -3549,14 +3608,14 @@
 
   function renderAdminFeedbackList(feedback = []) {
     if (!Array.isArray(feedback) || !feedback.length) {
-      return `<p class="dashboard-note">Scan-specific notes are no longer requested in the extension. Use general beta feedback for longer comments.</p>`;
+      return `<p class="dashboard-note">Scan-specific notes are no longer requested in the extension. Use general feedback for longer comments.</p>`;
     }
     return `
       <ul class="admin-feedback-list">
         ${feedback.map((item) => `
           <li>
             <div>
-              <strong>${escapeHtml(item.user_label || "tester")} · ${escapeHtml(verdictLabel(item.verdict))}</strong>
+              <strong>${escapeHtml(item.user_label || "participant")} · ${escapeHtml(verdictLabel(item.verdict))}</strong>
               <span>${escapeHtml(item.role_title || "Untitled role")} · ${escapeHtml(item.company || "Unknown company")} · ${escapeHtml(formatDateTime(item.created_at))}</span>
             </div>
             <p><b>Useful:</b> ${escapeHtml(formatScore(item.usefulness_score))} · <b>Trust:</b> ${escapeHtml(formatScore(item.trust_score))}</p>
@@ -3570,14 +3629,14 @@
 
   function renderAdminBetaFeedbackList(feedback = []) {
     if (!Array.isArray(feedback) || !feedback.length) {
-      return `<p class="dashboard-note">General beta feedback will appear here after testers submit the dedicated feedback form.</p>`;
+      return `<p class="dashboard-note">General early-access feedback will appear here after participants submit the dedicated feedback form.</p>`;
     }
     return `
       <ul class="admin-feedback-list">
         ${feedback.map((item) => `
           <li>
             <div>
-              <strong>${escapeHtml(item.user_label || "tester")} · overall ${escapeHtml(formatScore(item.overall_usefulness))}</strong>
+              <strong>${escapeHtml(item.user_label || "participant")} · overall ${escapeHtml(formatScore(item.overall_usefulness))}</strong>
               <span>${escapeHtml(item.user_email || "")} · ${escapeHtml(formatDateTime(item.created_at))}</span>
             </div>
             <p><b>Trust:</b> ${escapeHtml(formatScore(item.trust_score))} · <b>Reuse:</b> ${escapeHtml(formatScore(item.likelihood_to_use_again))} · <b>Pay:</b> ${escapeHtml(titleCase(item.willingness_to_pay || "--"))}</p>
@@ -3725,7 +3784,7 @@
 
   function dashboardCreditWindowLabel(account) {
     const windowName = String(account?.credit_window || "").toLowerCase();
-    if (windowName === "private_beta") return "Private beta";
+    if (windowName === "private_beta") return "Invite access";
     if (windowName === "lifetime") return "Lifetime";
     if (windowName === "weekly") return "Weekly";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
@@ -3915,7 +3974,7 @@
           <strong>No scan decision feedback yet.</strong>
           <p>Run a test scan and answer the before/after decision prompts in the extension.</p>
           <div class="hero-actions">
-            <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
+            <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
           </div>
         </div>
       `;
@@ -3926,15 +3985,15 @@
         <div><span>Usefulness</span><b>${escapeHtml(formatScore(metrics.average_usefulness_score))}</b></div>
         <div><span>Trust</span><b>${escapeHtml(formatScore(metrics.average_trust_score))}</b></div>
       </div>
-      <p class="dashboard-note">Full tester survey responses live in the dedicated beta feedback form, not on every scan result.</p>
+      <p class="dashboard-note">Full participant survey responses live in the dedicated feedback form, not on every scan result.</p>
       <div class="hero-actions">
-        <a class="button secondary light" href="${routes.feedback}">Give beta feedback</a>
+        <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
       </div>
     `;
   }
 
   function renderRecentFeedback(feedback = []) {
-    if (!Array.isArray(feedback) || !feedback.length) return `<p class="dashboard-note">Short feedback comments will appear here after testers submit them.</p>`;
+    if (!Array.isArray(feedback) || !feedback.length) return `<p class="dashboard-note">Short feedback comments will appear here after participants submit them.</p>`;
     return `
       <ul class="insight-list">
         ${feedback.slice(0, 4).map((item) => `
@@ -4130,20 +4189,22 @@
   function extensionAuthRequestFromUrl() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("source") !== "extension" && !params.get("extension_redirect_uri")) return null;
-    const redirectUri = params.get("extension_redirect_uri") || "";
+    const redirectUri = normalizeSafeExtensionRedirectUri(params.get("extension_redirect_uri") || "");
     const state = params.get("extension_state") || "";
-    if (!isSafeExtensionRedirectUri(redirectUri) || !isSafeExtensionState(state)) return null;
+    if (!redirectUri || !isSafeExtensionState(state)) return null;
     return { redirectUri, state };
   }
 
-  function isSafeExtensionRedirectUri(value) {
+  function normalizeSafeExtensionRedirectUri(value) {
     try {
       const url = new URL(value);
-      return url.protocol === "https:" &&
-        /^[a-p]{32}\.chromiumapp\.org$/i.test(url.hostname) &&
-        url.pathname === "/auth-callback";
+      if (url.protocol !== "https:") return "";
+      if (url.username || url.password || url.port || url.search || url.hash) return "";
+      if (url.hostname.toLowerCase() !== `${ROLESIFT_EXTENSION_ID}.chromiumapp.org`) return "";
+      if (url.pathname !== ROLESIFT_EXTENSION_AUTH_PATH) return "";
+      return ROLESIFT_EXTENSION_REDIRECT_URI;
     } catch {
-      return false;
+      return "";
     }
   }
 
@@ -4194,6 +4255,7 @@
       },
       body: JSON.stringify({
         state: request.state,
+        redirect_uri: request.redirectUri,
         refresh_token: session.refresh_token || "",
         expires_at: expiresAt,
         expires_in: Math.max(60, expiresAt - Math.floor(Date.now() / 1000))

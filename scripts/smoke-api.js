@@ -204,7 +204,156 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job rejects reused request ids when the billing fingerprint changes before AI", async () => {
+  await test("POST /api/analyze-job returns cached scan with exhausted credits without charging", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      creditsAllowed: 30,
+      creditsRemaining: 0,
+      cachedScanEntitlement: {
+        allowed: true,
+        creditsUsed: 30,
+        creditsAllowed: 30,
+        creditsRemaining: 0
+      }
+    });
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let openAiCalls = 0;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("api.openai.com")) {
+          openAiCalls += 1;
+          return fetchResponse(200, { output_text: "{}" });
+        }
+        if (requestUrl.includes("/rest/v1/scan_results?")) {
+          return fetchResponse(200, [{
+            id: "smoke-cached-scan",
+            result_json: {
+              overallScore: 81,
+              overallVerdict: "apply",
+              confidence: "high",
+              summary: "Cached fit result from a previous successful scan."
+            },
+            credits_charged: 2,
+            created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 60_000).toISOString()
+          }]);
+        }
+        throw new Error(`Unexpected cached scan request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-cached-exhausted-credits",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 200);
+      if (response.json?.cached !== true || response.json?.credits_charged !== 0) {
+        throw new Error(`Expected cached no-charge response, received ${JSON.stringify(response.json)}.`);
+      }
+      if (harness.cachedEntitlementCalls.length !== 1) {
+        throw new Error(`Expected one cached entitlement check, received ${harness.cachedEntitlementCalls.length}.`);
+      }
+      if (harness.reserveCalls.length !== 0 || harness.recordCalls.length !== 0 || openAiCalls !== 0) {
+        throw new Error(`Cached scan should not reserve, record, or call AI: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          recordCalls: harness.recordCalls.length,
+          openAiCalls
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job blocks cached scan when entitlement no longer allows scan type", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      cachedScanEntitlement: {
+        allowed: false,
+        reason: "SCAN_TYPE_NOT_ALLOWED",
+        error: "SCAN_TYPE_NOT_ALLOWED",
+        message: "This scan type is not included in your current plan.",
+        scanType: "deep",
+        scanCreditCost: 0,
+        allowedScanTypes: ["quick", "full_cv"]
+      }
+    });
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let openAiCalls = 0;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("api.openai.com")) {
+          openAiCalls += 1;
+          return fetchResponse(200, { output_text: "{}" });
+        }
+        if (requestUrl.includes("/rest/v1/scan_results?")) {
+          return fetchResponse(200, [{
+            id: "smoke-cached-denied-scan",
+            result_json: {
+              overallScore: 91,
+              overallVerdict: "apply",
+              confidence: "high",
+              summary: "This cached result must not be returned after entitlement denial."
+            },
+            credits_charged: 10,
+            created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 60_000).toISOString()
+          }]);
+        }
+        throw new Error(`Unexpected cached denial request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-cached-entitlement-denied",
+        scan_type: "deep",
+        job_text: validJobText()
+      });
+      expectStatus(response, 403);
+      expectError(response, "SCAN_TYPE_NOT_ALLOWED");
+      if (response.json?.result) {
+        throw new Error("Denied cached entitlement must not return the cached result payload.");
+      }
+      if (response.json?.scanCreditCost !== 0) {
+        throw new Error(`Denied cached entitlement should report scanCreditCost 0, received ${response.json?.scanCreditCost}.`);
+      }
+      if (harness.cachedEntitlementCalls.length !== 1) {
+        throw new Error(`Expected one cached entitlement check, received ${harness.cachedEntitlementCalls.length}.`);
+      }
+      if (harness.reserveCalls.length !== 0 || harness.recordCalls.length !== 0 || openAiCalls !== 0) {
+        throw new Error(`Denied cached scan should not reserve, record, or call AI: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          recordCalls: harness.recordCalls.length,
+          openAiCalls
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job rejects duplicate and mismatched request ids before AI", async () => {
     const harness = loadAnalyzeJobWithMockAuth({ enforceCreditIdempotency: true });
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
@@ -270,7 +419,8 @@ async function run() {
       });
 
       expectStatus(first, 200);
-      expectStatus(second, 200);
+      expectStatus(second, 409);
+      expectError(second, "SCAN_ALREADY_IN_PROGRESS");
       expectStatus(changedJob, 409);
       expectError(changedJob, "SCAN_REQUEST_ID_MISMATCH");
       expectStatus(changedScanType, 409);
@@ -285,8 +435,14 @@ async function run() {
       if (harness.reservationMismatches.length !== 2) {
         throw new Error(`Expected two request-id mismatch rejections, received ${harness.reservationMismatches.length}.`);
       }
-      if (openAiCalls.length !== 2) {
-        throw new Error(`Expected AI to be called only for the two successful same-payload requests, received ${openAiCalls.length}.`);
+      if (openAiCalls.length !== 1) {
+        throw new Error(`Expected AI to be called only for the original request, received ${openAiCalls.length}.`);
+      }
+      if (harness.recordCalls.length !== 1) {
+        throw new Error(`Expected one finalization for the original request, received ${harness.recordCalls.length}.`);
+      }
+      if (harness.refundCalls.length !== 0) {
+        throw new Error(`Duplicate or mismatched reservations must not refund the original reservation, received ${harness.refundCalls.length}.`);
       }
 
       const fingerprints = harness.reserveCalls.map((args) => args[6]);
@@ -311,12 +467,379 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job reserves private beta allowance before AI and records success once", async () => {
+  await test("POST /api/analyze-job treats different request ids for the same work as in-progress without a second charge", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({ enforceCreditIdempotency: true });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const openAiCalls = [];
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url, options) => {
+        if (String(url || "").includes("api.openai.com")) {
+          openAiCalls.push({ url: String(url || ""), body: String(options?.body || "") });
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify({
+                overallScore: 76,
+                overallVerdict: "maybe",
+                confidence: "medium",
+                summary: "The role has enough relevant signal to consider a tailored application."
+              })
+            })
+          };
+        }
+        return originalFetch(url, options);
+      };
+
+      const baseBody = {
+        scan_type: "quick",
+        job_text: validJobText(),
+        jobMetadata: {
+          title: "Graduate Analyst",
+          company: "Example Group",
+          sourceUrl: "https://example.com/jobs/same-work"
+        }
+      };
+      const first = await harness.postAnalyze({ ...baseBody, request_id: "smoke-same-work-a" });
+      const second = await harness.postAnalyze({ ...baseBody, request_id: "smoke-same-work-b" });
+
+      expectStatus(first, 200);
+      expectStatus(second, 409);
+      expectError(second, "SCAN_ALREADY_IN_PROGRESS");
+      if (second.json?.credits_charged !== 0 || second.json?.result !== null) {
+        throw new Error(`Duplicate in-progress response must not charge or return a result: ${JSON.stringify(second.json)}.`);
+      }
+      if (harness.creditDebits.length !== 1 || harness.reserveCalls.length !== 2) {
+        throw new Error(`Expected one debit across two reservation attempts: ${JSON.stringify({
+          debits: harness.creditDebits.length,
+          reserves: harness.reserveCalls.length
+        })}`);
+      }
+      if (openAiCalls.length !== 1 || harness.recordCalls.length !== 1 || harness.refundCalls.length !== 0) {
+        throw new Error(`Duplicate work should not call AI, finalize, or refund again: ${JSON.stringify({
+          openAiCalls: openAiCalls.length,
+          recordCalls: harness.recordCalls.length,
+          refundCalls: harness.refundCalls.length
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("reserved-credit finalization is idempotent and does not duplicate usage events", async () => {
+    const { recordSuccessfulScan } = require(path.join("..", "api", "scan-access"));
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let finalizeCalls = 0;
+    let usageEventPosts = 0;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("/rest/v1/rpc/finalize_scan_credit_reservation")) {
+          finalizeCalls += 1;
+          return fetchResponse(200, [{
+            event_id: "smoke-finalized-credit-event",
+            reservation_event_id: "smoke-credit-reservation",
+            idempotency_state: finalizeCalls === 1 ? "finalized" : "already_finalized"
+          }]);
+        }
+        if (requestUrl.endsWith("/rest/v1/usage_events")) {
+          usageEventPosts += 1;
+          return fetchResponse(201, [{ id: `smoke-usage-${usageEventPosts}` }]);
+        }
+        throw new Error(`Unexpected finalization request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const reservation = {
+        reserved: true,
+        eventId: "smoke-credit-reservation",
+        idempotencyState: "new",
+        ownsReservation: true
+      };
+      await recordSuccessfulScan("smoke-user", "smoke-access-token", null, "quick", 2, "analyze-job-reserved-credit", "smoke-finalize-request", "a".repeat(64), reservation);
+      await recordSuccessfulScan("smoke-user", "smoke-access-token", null, "quick", 2, "analyze-job-reserved-credit", "smoke-finalize-request", "a".repeat(64), reservation);
+
+      if (finalizeCalls !== 2 || usageEventPosts !== 1) {
+        throw new Error(`Expected two finalize RPC calls but one usage event insert: ${JSON.stringify({ finalizeCalls, usageEventPosts })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+    }
+  });
+
+  await test("POST /api/analyze-job blocked credit allowance does not reserve, charge, or call AI", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      canRunAllowance: {
+        allowed: false,
+        reason: "SCAN_LIMIT_REACHED",
+        error: "SCAN_LIMIT_REACHED",
+        message: "You do not have enough credits for this scan.",
+        creditsRemaining: 0
+      }
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK"
+    ]);
+    const originalFetch = global.fetch;
+    let aiCalled = false;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+
+      global.fetch = async (url, options) => {
+        if (String(url || "").includes("api.openai.com")) aiCalled = true;
+        return originalFetch(url, options);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-insufficient-no-charge",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 402);
+      expectError(response, "SCAN_LIMIT_REACHED");
+      if (harness.reserveCalls.length !== 0 || harness.recordCalls.length !== 0 || aiCalled) {
+        throw new Error(`Blocked allowance must not reserve, record, or call AI: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          recordCalls: harness.recordCalls.length,
+          aiCalled
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job reservation-time insufficient credits blocks before AI without refund", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      reserveScanCredits: async () => {
+        const error = new Error("You do not have enough credits for this scan.");
+        error.code = "SCAN_LIMIT_REACHED";
+        error.statusCode = 402;
+        throw error;
+      }
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK"
+    ]);
+    const originalFetch = global.fetch;
+    let aiCalled = false;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+
+      global.fetch = async (url, options) => {
+        if (String(url || "").includes("api.openai.com")) aiCalled = true;
+        return originalFetch(url, options);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-reservation-insufficient-no-charge",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 402);
+      expectError(response, "SCAN_LIMIT_REACHED");
+      if (harness.reserveCalls.length !== 1 || harness.recordCalls.length !== 0 || harness.refundCalls.length !== 0 || aiCalled) {
+        throw new Error(`Reservation-time insufficient credits must stop before AI without success or refund side effects: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          recordCalls: harness.recordCalls.length,
+          refundCalls: harness.refundCalls.length,
+          aiCalled
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job refunds normal credit reservation when AI fails", async () => {
+    const harness = loadAnalyzeJobWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let openAiCalls = 0;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url) => {
+        if (String(url || "").includes("api.openai.com")) {
+          openAiCalls += 1;
+          throw new Error("simulated provider outage");
+        }
+        return originalFetch(url);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-normal-refund-on-ai-failure",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      if (response.status < 500) {
+        throw new Error(`Expected provider failure status, received ${response.status}.`);
+      }
+      if (harness.reserveCalls.length !== 1 || harness.refundCalls.length !== 1 || harness.recordCalls.length !== 0 || openAiCalls !== 1) {
+        throw new Error(`Failed scan should refund exactly one owned reservation and not record success: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          refundCalls: harness.refundCalls.length,
+          recordCalls: harness.recordCalls.length,
+          openAiCalls
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job successful scan costs remain unchanged", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({ allowedScanTypes: ["quick", "full_cv", "deep"] });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const openAiCalls = [];
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+      global.fetch = async (url) => {
+        if (String(url || "").includes("api.openai.com")) {
+          openAiCalls.push(String(url || ""));
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify({
+                overallScore: 74,
+                overallVerdict: "maybe",
+                confidence: "medium",
+                summary: "The role is plausible enough to consider with light tailoring."
+              })
+            })
+          };
+        }
+        return originalFetch(url);
+      };
+
+      const cases = [
+        { scanType: "quick", expectedCost: 2 },
+        { scanType: "full", expectedCost: 5 },
+        { scanType: "deep", expectedCost: 10 }
+      ];
+      for (const item of cases) {
+        const response = await harness.postAnalyze({
+          request_id: `smoke-${item.scanType}-cost-unchanged`,
+          scan_type: item.scanType,
+          job_text: validJobText()
+        });
+        expectStatus(response, 200);
+        if (response.json?.credits_charged !== item.expectedCost) {
+          throw new Error(`${item.scanType} scan should still charge ${item.expectedCost} credits, received ${response.json?.credits_charged}.`);
+        }
+      }
+      for (let index = 0; index < cases.length; index += 1) {
+        const item = cases[index];
+        if (harness.reserveCalls[index]?.[3] !== item.expectedCost || harness.recordCalls[index]?.[4] !== item.expectedCost) {
+          throw new Error(`Reservation/finalization should use the unchanged ${item.scanType} scan cost: ${JSON.stringify({
+            reservedCost: harness.reserveCalls[index]?.[3],
+            recordedCost: harness.recordCalls[index]?.[4],
+            expectedCost: item.expectedCost
+          })}`);
+        }
+      }
+      if (openAiCalls.length !== cases.length) {
+        throw new Error(`Expected one AI call per successful fresh scan, received ${openAiCalls.length}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job reserves invite access allowance before AI and records success once", async () => {
     let betaReservedBeforeAi = false;
     const harness = loadAnalyzeJobWithMockAuth({
       currentPlan: "beta",
       reserveScanCredits: async (_userId, allowance, scanType) => {
-        if (allowance.currentPlan !== "beta") throw new Error("Expected private beta allowance.");
+        if (allowance.currentPlan !== "beta") throw new Error("Expected invite access allowance.");
         betaReservedBeforeAi = true;
         return {
           reserved: true,
@@ -351,7 +874,7 @@ async function run() {
 
       global.fetch = async (url) => {
         if (String(url || "").includes("api.openai.com")) {
-          if (!betaReservedBeforeAi) throw new Error("AI was called before private beta reservation.");
+          if (!betaReservedBeforeAi) throw new Error("AI was called before invite access reservation.");
           openAiCalls.push(String(url || ""));
           return {
             ok: true,
@@ -375,7 +898,7 @@ async function run() {
       });
       expectStatus(response, 200);
       if (harness.reserveCalls.length !== 1) {
-        throw new Error(`Expected one private beta reservation, received ${harness.reserveCalls.length}.`);
+        throw new Error(`Expected one invite access reservation, received ${harness.reserveCalls.length}.`);
       }
       if (openAiCalls.length !== 1) {
         throw new Error(`Expected one AI call after reservation, received ${openAiCalls.length}.`);
@@ -385,7 +908,7 @@ async function run() {
       }
       const source = String(harness.recordCalls[0]?.[5] || "");
       if (!source.includes("private-beta") || !source.includes("reserved-credit")) {
-        throw new Error(`Expected successful beta scan to use reserved-credit source, received ${source}.`);
+        throw new Error(`Expected successful invite access scan to use reserved-credit source, received ${source}.`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -394,11 +917,11 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job blocks exhausted private beta allowance before AI", async () => {
+  await test("POST /api/analyze-job blocks exhausted invite access allowance before AI", async () => {
     const harness = loadAnalyzeJobWithMockAuth({
       currentPlan: "beta",
       reserveScanCredits: async () => {
-        const error = new Error("You've used your beta scan allowance.");
+        const error = new Error("You've used your invite access scan allowance.");
         error.code = "SCAN_LIMIT_REACHED";
         error.statusCode = 402;
         throw error;
@@ -440,8 +963,8 @@ async function run() {
       });
       expectStatus(response, 402);
       expectError(response, "SCAN_LIMIT_REACHED");
-      if (aiCalled) throw new Error("AI provider should not be called when beta reservation fails.");
-      if (harness.recordCalls.length !== 0) throw new Error("Blocked beta scan must not record success.");
+      if (aiCalled) throw new Error("AI provider should not be called when invite access reservation fails.");
+      if (harness.recordCalls.length !== 0) throw new Error("Blocked invite access scan must not record success.");
     } finally {
       global.fetch = originalFetch;
       restoreEnv(env);
@@ -449,7 +972,7 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job refunds private beta reservation when AI fails", async () => {
+  await test("POST /api/analyze-job refunds invite access reservation when AI fails", async () => {
     const harness = loadAnalyzeJobWithMockAuth({
       currentPlan: "beta",
       reserveScanCredits: async () => ({
@@ -497,10 +1020,10 @@ async function run() {
         throw new Error(`Expected provider failure status, received ${response.status}.`);
       }
       if (harness.refundCalls.length !== 1) {
-        throw new Error(`Expected private beta reservation refund, received ${harness.refundCalls.length}.`);
+        throw new Error(`Expected invite access reservation refund, received ${harness.refundCalls.length}.`);
       }
       if (harness.recordCalls.length !== 0) {
-        throw new Error("Failed private beta scan must not record a successful scan.");
+        throw new Error("Failed invite access scan must not record a successful scan.");
       }
     } finally {
       global.fetch = originalFetch;
@@ -525,6 +1048,7 @@ async function run() {
     const replayRequests = [];
     const state = "smoke-extension-auth-state-token";
     const mismatchState = "smoke-extension-auth-other-state";
+    const extensionRedirectUri = "https://bcfdfkgonaljdogklcbopkpfflbicdol.chromiumapp.org/auth-callback";
 
     try {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
@@ -558,6 +1082,7 @@ async function run() {
 
       const created = await harness.postAuth("extension-code", {
         state,
+        redirect_uri: extensionRedirectUri,
         refresh_token: "smoke-refresh-token",
         expires_in: 3600
       });
@@ -582,6 +1107,7 @@ async function run() {
 
       const mismatchCreated = await harness.postAuth("extension-code", {
         state,
+        redirect_uri: extensionRedirectUri,
         refresh_token: "smoke-refresh-token-2",
         expires_in: 3600
       });
@@ -814,6 +1340,613 @@ async function run() {
     }
   });
 
+  await test("POST /api/create-checkout-session reuses stored Stripe customer and idempotency key", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-checkout-reuse",
+      reuseIdempotentSessions: true
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_existing",
+      stripe_subscription_id: "sub_smoke_existing",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const first = await harness.postCheckout({ plan: "plus" });
+      const second = await harness.postCheckout({ plan: "plus" });
+      expectStatus(first, 200);
+      expectStatus(second, 200);
+      if (first.json?.sessionId !== second.json?.sessionId) {
+        throw new Error(`Expected repeated checkout to reuse Stripe idempotency result: ${JSON.stringify({ first: first.json, second: second.json })}`);
+      }
+      if (harness.stripeCalls.checkoutSessions.length !== 2) {
+        throw new Error(`Expected two checkout create attempts, received ${harness.stripeCalls.checkoutSessions.length}.`);
+      }
+      const firstCall = harness.stripeCalls.checkoutSessions[0];
+      const secondCall = harness.stripeCalls.checkoutSessions[1];
+      if (firstCall.params.customer !== "cus_smoke_existing") {
+        throw new Error(`Expected checkout to reuse stored customer, received ${JSON.stringify(firstCall.params)}.`);
+      }
+      if (Object.prototype.hasOwnProperty.call(firstCall.params, "customer_email")) {
+        throw new Error("Checkout must not send customer_email when a stored customer is reused.");
+      }
+      const firstKey = firstCall.requestOptions.idempotencyKey || "";
+      const secondKey = secondCall.requestOptions.idempotencyKey || "";
+      if (!firstKey || firstKey !== secondKey || !firstKey.startsWith("rolesift_checkout_v1_plus_")) {
+        throw new Error(`Expected deterministic user+plan+customer idempotency key, received ${JSON.stringify({ firstKey, secondKey })}.`);
+      }
+      if (firstKey.includes("smoke-checkout-reuse") || firstKey.includes("cus_smoke_existing")) {
+        throw new Error("Checkout idempotency key must not expose raw user or customer IDs.");
+      }
+      if (fetchMock.calls.length !== 2) {
+        throw new Error(`Expected checkout to read stored customer each time, received ${fetchMock.calls.length} lookup(s).`);
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session reuses an open Stripe checkout session", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-checkout-open-session",
+      checkoutOpenSessions: [
+        {
+          id: "cs_smoke_open",
+          url: "https://checkout.stripe.test/session/open",
+          customer: "cus_smoke_open",
+          status: "open",
+          mode: "subscription",
+          client_reference_id: "smoke-checkout-open-session",
+          metadata: { rolesift_plan: "plus", stripe_price_id: "price_smoke_plus" },
+          line_items: {
+            data: [{ price: { id: "price_smoke_plus" } }]
+          }
+        }
+      ]
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_open",
+      stripe_subscription_id: "sub_smoke_old",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 200);
+      if (response.json?.sessionId !== "cs_smoke_open" || response.json?.reused !== true) {
+        throw new Error(`Expected existing open checkout session to be reused, received ${JSON.stringify(response.json)}.`);
+      }
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Open checkout session reuse must not create a second Stripe Checkout session.");
+      }
+      if (harness.stripeCalls.checkoutSessionLists.length !== 1) {
+        throw new Error(`Expected one open checkout session lookup, received ${harness.stripeCalls.checkoutSessionLists.length}.`);
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session does not reuse open sessions with stale prices", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-checkout-stale-open-session",
+      checkoutOpenSessions: [
+        {
+          id: "cs_smoke_stale",
+          url: "https://checkout.stripe.test/session/stale",
+          customer: "cus_smoke_stale",
+          status: "open",
+          mode: "subscription",
+          client_reference_id: "smoke-checkout-stale-open-session",
+          metadata: { rolesift_plan: "plus", stripe_price_id: "price_smoke_old_plus" },
+          line_items: {
+            data: [{ price: { id: "price_smoke_old_plus" } }]
+          }
+        }
+      ]
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_stale",
+      stripe_subscription_id: "sub_smoke_old",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 200);
+      if (response.json?.sessionId === "cs_smoke_stale" || response.json?.reused === true) {
+        throw new Error(`Expected stale open checkout session to be ignored, received ${JSON.stringify(response.json)}.`);
+      }
+      if (harness.stripeCalls.checkoutSessions.length !== 1) {
+        throw new Error("Checkout should create a fresh session when the open session has a stale price.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session rejects untrusted billing fields and invalid plans", async () => {
+    const harness = loadCheckoutWithMockAuth();
+    const env = preserveEnv(stripeBillingEnvKeys());
+    try {
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+
+      const priceResponse = await harness.postCheckout({ plan: "plus", price: "price_client_supplied" });
+      expectStatus(priceResponse, 400);
+      expectError(priceResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
+
+      const customerResponse = await harness.postCheckout({ plan: "plus", customer_id: "cus_client_supplied" });
+      expectStatus(customerResponse, 400);
+      expectError(customerResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
+
+      const returnUrlResponse = await harness.postCheckout({ plan: "plus", return_url: "https://evil.example/return" });
+      expectStatus(returnUrlResponse, 400);
+      expectError(returnUrlResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
+
+      const invalidPlanResponse = await harness.postCheckout({ plan: "enterprise" });
+      expectStatus(invalidPlanResponse, 400);
+      expectError(invalidPlanResponse, "INVALID_PLAN");
+
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Invalid checkout payloads must fail before Stripe checkout session creation.");
+      }
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session rejects malformed stored Stripe customers", async () => {
+    const harness = loadCheckoutWithMockAuth({ userId: "smoke-checkout-bad-customer" });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "not_a_customer_id",
+      stripe_subscription_id: "sub_smoke_bad_customer",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_CUSTOMER_LOOKUP_UNAVAILABLE");
+      if (harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
+        throw new Error("Malformed stored Stripe customer must fail before creating customers or checkout sessions.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session blocks duplicate active Stripe subscriptions", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-checkout-active-subscription",
+      stripeSubscriptions: [
+        {
+          id: "sub_smoke_active",
+          customer: "cus_smoke_existing_active",
+          status: "active"
+        }
+      ]
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_existing_active",
+      stripe_subscription_id: "sub_smoke_active",
+      status: "active",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 409);
+      expectError(response, "ACTIVE_STRIPE_SUBSCRIPTION_EXISTS");
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Checkout must not create a second session when Stripe already has an active subscription.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session checks all matching Stripe customers", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-checkout-multiple-customers",
+      stripeCustomers: [
+        { id: "cus_smoke_search_active", metadata: { supabase_user_id: "smoke-checkout-multiple-customers" } }
+      ],
+      stripeSubscriptions: [
+        {
+          id: "sub_smoke_search_active",
+          customer: "cus_smoke_search_active",
+          status: "trialing"
+        }
+      ]
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_stored_old",
+      stripe_subscription_id: "sub_smoke_stored_old",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 409);
+      expectError(response, "ACTIVE_STRIPE_SUBSCRIPTION_EXISTS");
+      if (harness.stripeCalls.customerSearches.length !== 1) {
+        throw new Error(`Expected checkout to search for all user Stripe customers, received ${harness.stripeCalls.customerSearches.length}.`);
+      }
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Checkout must not create a session when any matching Stripe customer has an active subscription.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-billing-portal-session requires auth and stored customer", async () => {
+    const unauthenticated = await requestJson("/api/create-billing-portal-session", {
+      method: "POST",
+      body: {}
+    });
+    expectStatus(unauthenticated, 401);
+    expectAuthError(unauthenticated);
+
+    const harness = loadCheckoutWithMockAuth({ userId: "smoke-portal-no-customer" });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup(null);
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+
+      const noCustomer = await harness.postPortal({});
+      expectStatus(noCustomer, 409);
+      expectError(noCustomer, "STRIPE_CUSTOMER_NOT_FOUND");
+      if (harness.stripeCalls.portalSessions.length !== 0) {
+        throw new Error("Billing portal must not be created without a stored Stripe customer.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-billing-portal-session uses stored Stripe customer only", async () => {
+    const harness = loadCheckoutWithMockAuth({ userId: "smoke-portal-customer" });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_portal",
+      stripe_subscription_id: "sub_smoke_portal",
+      status: "active",
+      plan: "plus"
+    });
+    try {
+      delete process.env.NODE_ENV;
+      delete process.env.VERCEL_ENV;
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+
+      const forbidden = await harness.postPortal({ customer: "cus_client_supplied" });
+      expectStatus(forbidden, 400);
+      expectError(forbidden, "CLIENT_BILLING_FIELD_FORBIDDEN");
+
+      const response = await harness.postPortal({});
+      expectStatus(response, 200);
+      if (!response.json?.url || !String(response.json.url).includes("billing.stripe.test")) {
+        throw new Error(`Expected billing portal URL, received ${JSON.stringify(response.json)}.`);
+      }
+      const portalCall = harness.stripeCalls.portalSessions[0];
+      if (portalCall.params.customer !== "cus_smoke_portal") {
+        throw new Error(`Expected portal to use stored customer, received ${JSON.stringify(portalCall.params)}.`);
+      }
+      if (!String(portalCall.params.return_url || "").includes("/site/settings.html?billing=returned")) {
+        throw new Error(`Expected safe settings return URL, received ${portalCall.params.return_url}.`);
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("Stripe production sessions require trusted return URLs and portal configuration", async () => {
+    const checkoutHarness = loadCheckoutWithMockAuth({ userId: "smoke-prod-return-url" });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_prod_return",
+      stripe_subscription_id: "sub_smoke_prod_return",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "production";
+      delete process.env.APP_BASE_URL;
+      delete process.env.ROLESIFT_APP_BASE_URL;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_live_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      delete process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID;
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const untrustedCheckout = await checkoutHarness.postCheckout({ plan: "plus" });
+      expectStatus(untrustedCheckout, 503);
+      expectError(untrustedCheckout, "STRIPE_RETURN_URL_UNTRUSTED");
+      if (checkoutHarness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Production checkout must fail before session creation when return origin is not configured.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      checkoutHarness.restore();
+    }
+
+    const portalHarness = loadCheckoutWithMockAuth({ userId: "smoke-prod-portal-config" });
+    const portalEnv = preserveEnv(stripeBillingEnvKeys());
+    const portalFetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_prod_portal",
+      stripe_subscription_id: "sub_smoke_prod_portal",
+      status: "active",
+      plan: "plus"
+    });
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "production";
+      process.env.APP_BASE_URL = "https://rolesift.test";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
+      delete process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID;
+
+      const missingConfig = await portalHarness.postPortal({});
+      expectStatus(missingConfig, 503);
+      expectError(missingConfig, "STRIPE_PORTAL_CONFIGURATION_REQUIRED");
+      if (portalHarness.stripeCalls.portalSessions.length !== 0) {
+        throw new Error("Production portal must fail before session creation when portal configuration is missing.");
+      }
+
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
+      const configured = await portalHarness.postPortal({});
+      expectStatus(configured, 200);
+      const portalCall = portalHarness.stripeCalls.portalSessions[0];
+      if (portalCall.params.configuration !== "bpc_smoke_config") {
+        throw new Error(`Expected pinned billing portal configuration, received ${JSON.stringify(portalCall.params)}.`);
+      }
+      if (!String(portalCall.params.return_url || "").startsWith("https://rolesift.test/site/settings.html")) {
+        throw new Error(`Expected configured production app return URL, received ${portalCall.params.return_url}.`);
+      }
+    } finally {
+      portalFetchMock.restore();
+      restoreEnv(portalEnv);
+      portalHarness.restore();
+    }
+  });
+
+  await test("Stripe checkout and portal reject test secret keys in production", async () => {
+    const harness = loadCheckoutWithMockAuth({ userId: "smoke-prod-test-key" });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_prod",
+      stripe_subscription_id: "sub_smoke_prod",
+      status: "active",
+      plan: "plus"
+    });
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "production";
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const checkout = await harness.postCheckout({ plan: "plus" });
+      expectStatus(checkout, 503);
+      expectError(checkout, "STRIPE_MODE_MISMATCH");
+
+      const portal = await harness.postPortal({});
+      expectStatus(portal, 503);
+      expectError(portal, "STRIPE_MODE_MISMATCH");
+
+      if (harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.portalSessions.length) {
+        throw new Error("Production test secret mismatch must fail before Stripe session creation.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session rejects non-live price objects in production", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-prod-test-price",
+      priceLivemode: false
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_prod_price",
+      stripe_subscription_id: "sub_smoke_prod_price",
+      status: "active",
+      plan: "starter"
+    });
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "production";
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_test_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_MODE_MISMATCH");
+      if (harness.stripeCalls.priceRetrieves.length !== 1 || harness.stripeCalls.priceRetrieves[0] !== "price_test_smoke_plus") {
+        throw new Error(`Expected production checkout to verify price livemode, received ${JSON.stringify(harness.stripeCalls.priceRetrieves)}.`);
+      }
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Production test price mismatch must fail before checkout session creation.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/create-checkout-session rejects live prices mapped to the wrong plan", async () => {
+    const harness = loadCheckoutWithMockAuth({
+      userId: "smoke-prod-wrong-price",
+      priceRetrieve: (priceId) => ({
+        id: priceId,
+        livemode: true,
+        active: true,
+        currency: "gbp",
+        unit_amount: 499,
+        lookup_key: "rolesift_starter_monthly",
+        recurring: { interval: "month" },
+        metadata: { rolesift_plan: "starter" }
+      })
+    });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    const fetchMock = mockStripeSubscriptionLookup({
+      stripe_customer_id: "cus_smoke_prod_wrong_price",
+      stripe_subscription_id: "sub_smoke_prod_wrong_price",
+      status: "canceled",
+      plan: "starter"
+    });
+    try {
+      process.env.NODE_ENV = "production";
+      process.env.VERCEL_ENV = "production";
+      process.env.APP_BASE_URL = "https://rolesift.test";
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
+      process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
+      process.env.STRIPE_PLUS_PRICE_ID = "price_live_smoke_plus";
+      process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      delete process.env.STRIPE_PRO_PRICE_ID;
+      delete process.env.STRIPE_SPRINT_PRICE_ID;
+
+      const response = await harness.postCheckout({ plan: "plus" });
+      expectStatus(response, 503);
+      expectError(response, "STRIPE_PRICE_PLAN_MISMATCH");
+      if (harness.stripeCalls.checkoutSessions.length !== 0) {
+        throw new Error("Wrong-plan live price must fail before checkout session creation.");
+      }
+    } finally {
+      fetchMock.restore();
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   printSummary();
 }
 
@@ -876,6 +2009,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const recordCalls = [];
   const reserveCalls = [];
   const refundCalls = [];
+  const cachedEntitlementCalls = [];
   const creditDebits = [];
   const reservationMismatches = [];
   const reservationLedger = new Map();
@@ -888,6 +2022,43 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     profileMissingFields: [],
     profileStatus: "complete"
   };
+  const mockAllowance = (scanType = "quick", overrides = {}) => {
+    const normalizedScanType = normalizeScanType(scanType);
+    const creditsAllowed = options.creditsAllowed ?? (currentPlan === "beta" ? 1 : 30);
+    const creditsRemaining = options.creditsRemaining ?? (currentPlan === "beta" ? 1 : 30);
+    const allowedScanTypes = options.allowedScanTypes || (currentPlan === "beta" ? ["quick", "full_cv"] : ["quick", "full_cv"]);
+    const creditsUsed = creditsAllowed === null || creditsRemaining === null
+      ? 0
+      : Math.max(0, Number(creditsAllowed || 0) - Number(creditsRemaining || 0));
+    return {
+      allowed: creditsAllowed === null || creditsRemaining > 0,
+      currentPlan,
+      creditsUsed,
+      creditsAllowed,
+      creditsRemaining,
+      creditWindow: currentPlan === "beta" ? "private_beta" : "week",
+      planSource: currentPlan === "beta" ? "beta_access" : "subscription",
+      planLabel: currentPlan === "beta" ? "Invite Access" : "Starter",
+      subscriptionStatus: "active",
+      scanCreditCost: currentPlan === "beta" ? 1 : scanCost(normalizedScanType),
+      scanType: normalizedScanType,
+      emailConfirmed: true,
+      allowedScanTypes,
+      privateBetaApproved: currentPlan === "beta",
+      privateBetaBlocked: false,
+      privateBetaStatus: currentPlan === "beta" ? "active" : "",
+      privateBetaQuickScanCredits: currentPlan === "beta" ? creditsRemaining : 0,
+      privateBetaProfileMatchScansRemaining: currentPlan === "beta" ? creditsRemaining : 0,
+      privateBetaDeepScanCredits: 0,
+      deepScansUsed: 0,
+      deepScansAllowed: 0,
+      deepScansRemaining: 0,
+      scansUsed: creditsUsed,
+      scansAllowed: creditsAllowed,
+      scansRemaining: creditsRemaining,
+      ...overrides
+    };
+  };
 
   delete require.cache[analyzeJobPath];
   require.cache[scanAccessPath] = {
@@ -895,54 +2066,24 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     filename: scanAccessPath,
     loaded: true,
     exports: {
-      canRunScan: async (_user, _token, scanType = "quick") => ({
+      canRunScan: async (_user, _token, scanType = "quick") => mockAllowance(scanType, {
         allowed: true,
-        currentPlan,
-        creditsUsed: 0,
-        creditsAllowed: currentPlan === "beta" ? 1 : 30,
-        creditsRemaining: currentPlan === "beta" ? 1 : 30,
-        creditWindow: currentPlan === "beta" ? "private_beta" : "week",
-        planSource: currentPlan === "beta" ? "beta_access" : "subscription",
-        subscriptionStatus: "active",
-        scanCreditCost: currentPlan === "beta" ? 1 : scanCost(scanType),
-        scanType: normalizeScanType(scanType),
-        emailConfirmed: true,
-        allowedScanTypes: currentPlan === "beta" ? ["quick", "full_cv"] : ["quick", "full_cv"],
-        privateBetaApproved: currentPlan === "beta",
-        privateBetaBlocked: false,
-        privateBetaStatus: currentPlan === "beta" ? "active" : "",
-        privateBetaQuickScanCredits: currentPlan === "beta" ? 1 : 0,
-        privateBetaProfileMatchScansRemaining: currentPlan === "beta" ? 1 : 0,
-        privateBetaDeepScanCredits: 0,
-        deepScansUsed: 0,
-        deepScansAllowed: 0,
-        deepScansRemaining: 0,
-        scansUsed: 0,
-        scansAllowed: currentPlan === "beta" ? 1 : 30,
-        scansRemaining: currentPlan === "beta" ? 1 : 30
+        ...(options.canRunAllowance || {})
       }),
-      getCreditAllowance: async () => ({
-        currentPlan,
-        creditsUsed: 0,
-        creditsAllowed: currentPlan === "beta" ? 1 : 30,
-        creditsRemaining: currentPlan === "beta" ? 1 : 30,
+      canAccessCachedScan: async (_user, _token, scanType = "quick") => {
+        cachedEntitlementCalls.push({ scanType: normalizeScanType(scanType) });
+        const overrides = typeof options.cachedScanEntitlement === "function"
+          ? await options.cachedScanEntitlement(scanType)
+          : options.cachedScanEntitlement || {};
+        return mockAllowance(scanType, {
+          allowed: true,
+          scanCreditCost: 0,
+          ...overrides
+        });
+      },
+      getCreditAllowance: async () => mockAllowance("quick", {
         scanCreditCost: 0,
-        scanType: "quick",
-        emailConfirmed: true,
-        allowedScanTypes: ["quick", "full_cv"],
-        privateBetaApproved: currentPlan === "beta",
-        privateBetaBlocked: false,
-        privateBetaStatus: currentPlan === "beta" ? "active" : "",
-        privateBetaQuickScanCredits: currentPlan === "beta" ? 1 : 0,
-        privateBetaProfileMatchScansRemaining: currentPlan === "beta" ? 1 : 0,
-        privateBetaDeepScanCredits: 0,
-        deepScansUsed: 0,
-        deepScansAllowed: 0,
-        deepScansRemaining: 0,
-        scansUsed: 0,
-        scansAllowed: currentPlan === "beta" ? 1 : 30,
-        scansRemaining: currentPlan === "beta" ? 1 : 30,
-        creditWindow: currentPlan === "beta" ? "private_beta" : "week"
+        ...(options.creditAllowance || {})
       }),
       getAuthenticatedUser: async () => ({
         id: "smoke-user",
@@ -999,6 +2140,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     recordCalls,
     reserveCalls,
     refundCalls,
+    cachedEntitlementCalls,
     creditDebits,
     reservationMismatches,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
@@ -1032,7 +2174,7 @@ function loadAuthRoutesWithMockSupabase() {
       extractBearerToken: () => "smoke-access-token",
       requireSupabaseUser: async () => ({
         id: "00000000-0000-4000-8000-000000000001",
-        email: "tester@example.com",
+        email: "participant@example.com",
         confirmed_at: new Date().toISOString(),
         email_confirmed_at: new Date().toISOString(),
         user_metadata: {
@@ -1047,7 +2189,10 @@ function loadAuthRoutesWithMockSupabase() {
     postAuth: (action, body) => invokePostHandler(
       (req, res) => handleAuthRoute(req, res, action),
       `/api/auth/${action}`,
-      body
+      body,
+      action === "extension-exchange"
+        ? { origin: "chrome-extension://bcfdfkgonaljdogklcbopkpfflbicdol" }
+        : {}
     ),
     restore() {
       restoreRequireCache(supabaseAuthPath, originalSupabaseAuth);
@@ -1090,13 +2235,38 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
       error.statusCode = 409;
       throw error;
     }
-    return existing.response;
+    return {
+      ...existing.response,
+      idempotencyState: "request_replay",
+      duplicateReservation: true,
+      ownsReservation: false
+    };
+  }
+
+  if (safeFingerprint) {
+    for (const entry of reservationLedger.values()) {
+      if (
+        entry.billingFingerprint === safeFingerprint &&
+        entry.scanType === normalizedScanType &&
+        entry.creditCost === creditCost
+      ) {
+        return {
+          ...entry.response,
+          idempotencyState: "work_duplicate",
+          duplicateReservation: true,
+          ownsReservation: false
+        };
+      }
+    }
   }
 
   const response = {
     reserved: true,
     eventId: `smoke-credit-reservation-${creditDebits.length + 1}`,
     creditsRemaining: Math.max(0, 30 - creditCost),
+    idempotencyState: "new",
+    duplicateReservation: false,
+    ownsReservation: true,
     source: "smoke_scan_credit_events_rpc"
   };
   const entry = {
@@ -1112,42 +2282,179 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
   return response;
 }
 
-function loadCheckoutWithMockAuth() {
+function loadCheckoutWithMockAuth(options = {}) {
   const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
   const checkoutPath = require.resolve(path.join("..", "api", "create-checkout-session"));
+  const portalPath = require.resolve(path.join("..", "api", "create-billing-portal-session"));
+  const stripePath = require.resolve("stripe");
   const originalScanAccess = require.cache[scanAccessPath];
   const originalCheckout = require.cache[checkoutPath];
+  const originalPortal = require.cache[portalPath];
+  const originalStripe = require.cache[stripePath];
+  const userId = options.userId || `smoke-user-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const userEmail = options.userEmail || "smoke@example.com";
+  const currentPlan = options.currentPlan || "free";
+  const stripeCalls = {
+    keys: [],
+    checkoutSessions: [],
+    checkoutSessionLists: [],
+    portalSessions: [],
+    priceRetrieves: [],
+    customerSearches: [],
+    customerCreates: []
+  };
+  const idempotentSessions = new Map();
+
+  function MockStripe(secretKey) {
+    stripeCalls.keys.push(secretKey);
+    return {
+      checkout: {
+        sessions: {
+          create: async (params, requestOptions = {}) => {
+            stripeCalls.checkoutSessions.push({ params, requestOptions });
+            if (options.checkoutCreate) return options.checkoutCreate(params, requestOptions, stripeCalls);
+            const idempotencyKey = requestOptions.idempotencyKey || "";
+            if (options.reuseIdempotentSessions && idempotencyKey && idempotentSessions.has(idempotencyKey)) {
+              return idempotentSessions.get(idempotencyKey);
+            }
+            const index = stripeCalls.checkoutSessions.length;
+            const session = {
+              id: `cs_smoke_${index}`,
+              url: `https://checkout.stripe.test/session/${index}`
+            };
+            if (options.reuseIdempotentSessions && idempotencyKey) {
+              idempotentSessions.set(idempotencyKey, session);
+            }
+            return session;
+          },
+          list: async (params) => {
+            stripeCalls.checkoutSessionLists.push(params);
+            const all = Array.isArray(options.checkoutOpenSessions) ? options.checkoutOpenSessions : [];
+            const matching = all.filter((session) => !params?.customer || session.customer === params.customer);
+            const startIndex = params?.starting_after
+              ? matching.findIndex((session) => session.id === params.starting_after) + 1
+              : 0;
+            const limit = Number(params?.limit || 100);
+            const data = matching.slice(startIndex, startIndex + limit);
+            return {
+              data,
+              has_more: startIndex + limit < matching.length
+            };
+          }
+        }
+      },
+      billingPortal: {
+        sessions: {
+          create: async (params) => {
+            stripeCalls.portalSessions.push({ params });
+            if (options.portalCreate) return options.portalCreate(params, stripeCalls);
+            const index = stripeCalls.portalSessions.length;
+            return {
+              id: `bps_smoke_${index}`,
+              url: `https://billing.stripe.test/session/${index}`
+            };
+          }
+        }
+      },
+      prices: {
+        retrieve: async (priceId) => {
+          stripeCalls.priceRetrieves.push(priceId);
+          if (options.priceRetrieve) return options.priceRetrieve(priceId, stripeCalls);
+          const plan = String(priceId || "").includes("starter")
+            ? "starter"
+            : String(priceId || "").includes("pro")
+              ? "pro"
+              : "plus";
+          const amountByPlan = { starter: 499, plus: 899, pro: 1499 };
+          return {
+            id: priceId,
+            livemode: options.priceLivemode !== undefined ? Boolean(options.priceLivemode) : true,
+            active: true,
+            currency: "gbp",
+            unit_amount: amountByPlan[plan],
+            lookup_key: `rolesift_${plan}_monthly`,
+            recurring: { interval: "month" },
+            metadata: { rolesift_plan: plan }
+          };
+        }
+      },
+      customers: {
+        search: async (params) => {
+          stripeCalls.customerSearches.push(params);
+          const all = Array.isArray(options.stripeCustomers) ? options.stripeCustomers : [];
+          return {
+            data: all,
+            has_more: false
+          };
+        },
+        create: async (params, requestOptions = {}) => {
+          stripeCalls.customerCreates.push({ params, requestOptions });
+          if (options.customerCreate) return options.customerCreate(params, requestOptions, stripeCalls);
+          return {
+            id: options.createdCustomerId || "cus_smoke_created"
+          };
+        }
+      },
+      subscriptions: {
+        list: async (params) => {
+          const all = Array.isArray(options.stripeSubscriptions) ? options.stripeSubscriptions : [];
+          const matching = all.filter((subscription) => !params?.customer || subscription.customer === params.customer);
+          const startIndex = params?.starting_after
+            ? matching.findIndex((subscription) => subscription.id === params.starting_after) + 1
+            : 0;
+          const limit = Number(params?.limit || 100);
+          const data = matching.slice(startIndex, startIndex + limit);
+          return {
+            data,
+            has_more: startIndex + limit < matching.length
+          };
+        }
+      }
+    };
+  }
 
   delete require.cache[checkoutPath];
+  delete require.cache[portalPath];
+  require.cache[stripePath] = {
+    id: stripePath,
+    filename: stripePath,
+    loaded: true,
+    exports: MockStripe
+  };
   require.cache[scanAccessPath] = {
     id: scanAccessPath,
     filename: scanAccessPath,
     loaded: true,
     exports: {
       getAuthenticatedUser: async () => ({
-        id: "smoke-user",
-        email: "smoke@example.com",
+        id: userId,
+        email: userEmail,
         accessToken: "smoke-access-token",
         email_confirmed_at: new Date().toISOString(),
         confirmed_at: new Date().toISOString(),
         user_metadata: {}
       }),
-      getUserPlan: async () => "free",
+      getUserPlan: async () => currentPlan,
       normalizePlan: normalizeCheckoutPlan
     }
   };
 
   const { handleCreateCheckoutSession } = require(checkoutPath);
+  const { handleCreateBillingPortalSession } = require(portalPath);
   return {
+    stripeCalls,
     postCheckout: (body) => invokePostHandler(handleCreateCheckoutSession, "/api/create-checkout-session", body),
+    postPortal: (body) => invokePostHandler(handleCreateBillingPortalSession, "/api/create-billing-portal-session", body),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);
       restoreRequireCache(checkoutPath, originalCheckout);
+      restoreRequireCache(portalPath, originalPortal);
+      restoreRequireCache(stripePath, originalStripe);
     }
   };
 }
 
-function invokePostHandler(handler, url, body) {
+function invokePostHandler(handler, url, body, requestHeaders = {}) {
   return new Promise((resolve, reject) => {
     const req = Readable.from([Buffer.from(JSON.stringify(body || {}))]);
     req.method = "POST";
@@ -1155,7 +2462,8 @@ function invokePostHandler(handler, url, body) {
     req.headers = {
       "content-type": "application/json",
       "authorization": "Bearer smoke-access-token",
-      "host": "127.0.0.1"
+      "host": "127.0.0.1",
+      ...requestHeaders
     };
 
     const chunks = [];
@@ -1351,10 +2659,37 @@ function assertReplayRowDoesNotStoreSecrets(row) {
   }
 }
 
+function mockStripeSubscriptionLookup(rowOrRows, options = {}) {
+  const originalFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url, fetchOptions = {}) => {
+    const requestUrl = String(url || "");
+    if (requestUrl.includes("/rest/v1/subscriptions?")) {
+      calls.push({ url: requestUrl, options: fetchOptions });
+      if (options.status && options.status >= 400) {
+        return fetchResponse(options.status, options.body || { message: "Supabase subscription lookup failed." });
+      }
+      const rows = typeof rowOrRows === "function"
+        ? rowOrRows(calls.length)
+        : rowOrRows;
+      return fetchResponse(200, Array.isArray(rows) ? rows : rows ? [rows] : []);
+    }
+    if (options.passthrough && originalFetch) return originalFetch(url, fetchOptions);
+    throw new Error(`Unexpected Stripe subscription lookup fetch: ${requestUrl}`);
+  };
+  return {
+    calls,
+    restore() {
+      global.fetch = originalFetch;
+    }
+  };
+}
+
 function fetchResponse(status, data) {
   return {
     ok: status >= 200 && status < 300,
     status,
+    headers: { get: () => null },
     text: async () => data === null || data === undefined ? "" : JSON.stringify(data)
   };
 }
@@ -1422,6 +2757,25 @@ function normalizeCheckoutPlan(plan) {
   if (clean === "sprint") return "pro";
   if (["free", "starter", "plus", "pro", "beta_pro"].includes(clean)) return clean;
   return "free";
+}
+
+function stripeBillingEnvKeys() {
+  return [
+    "NODE_ENV",
+    "VERCEL_ENV",
+    "APP_BASE_URL",
+    "ROLESIFT_APP_BASE_URL",
+    "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_BILLING_PORTAL_CONFIGURATION_ID",
+    "STRIPE_STARTER_PRICE_ID",
+    "STRIPE_PLUS_PRICE_ID",
+    "STRIPE_PRO_PRICE_ID",
+    "STRIPE_PRO_PLAN_PRICE_ID",
+    "STRIPE_SPRINT_PRICE_ID"
+  ];
 }
 
 function scanCost(scanType) {

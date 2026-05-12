@@ -206,7 +206,7 @@ async function buildAdminValidationSummary(admin) {
       visibleValidationEvents,
       visibleBetaFeedback
     }),
-    privacy_note: "Admin validation data excludes raw CV/profile text, raw job descriptions, and configured internal tester rows by default. Review scan outcomes, decision changes, usefulness/trust scores, and general beta feedback without exposing original CV content."
+    privacy_note: "Admin validation data excludes raw CV/profile text, raw job descriptions, and configured internal participant rows by default. Review scan outcomes, decision changes, usefulness/trust scores, and general early-access feedback without exposing original CV content."
   };
 }
 
@@ -260,8 +260,8 @@ function internalDataExclusionSummary(exclusion, counts) {
     excluded_user_count: exclusion?.userIds?.size || 0,
     excluded_rows: Math.max(0, removedRows),
     note: exclusion?.enabled
-      ? "Internal tester data is excluded from validation metrics by default."
-      : "No internal tester exclusion is configured."
+      ? "Internal participant data is excluded from validation metrics by default."
+      : "No internal participant exclusion is configured."
   };
 }
 
@@ -308,7 +308,7 @@ function sanitizeOutcomeRow({ scan, event, profile, createdAt }) {
     validation_id: cleanText(event?.id || "", 80),
     created_at: createdAt || null,
     user_id: cleanText(userId, 80),
-    user_label: testerLabel(profile, userId),
+    user_label: participantLabel(profile, userId),
     user_email: cleanEmail(profile?.email || ""),
     role_title: cleanText(event?.job_title || scan?.job_title || "Untitled role", 160),
     company: cleanText(event?.company || scan?.company || "Unknown company", 160),
@@ -356,7 +356,7 @@ function calculateValidationMetrics(scans, validationEvents, rows) {
   return {
     total_scans: rows.length,
     completed_scans: rows.length,
-    unique_testers: uniqueUsers.size,
+    unique_participants: uniqueUsers.size,
     feedback_submissions: validationEvents.length,
     decisions_recorded: withBothDecisions.length,
     decision_changed_count: changed,
@@ -451,7 +451,7 @@ function recentFeedback(events, profileMap, scanMap) {
       return {
         scan_id: cleanText(event.scan_result_id || "", 80),
         created_at: event.created_at || null,
-        user_label: testerLabel(profile, event.user_id),
+        user_label: participantLabel(profile, event.user_id),
         user_email: cleanEmail(profile.email || ""),
         verdict: normalizeDecision(event.verdict),
         usefulness_score: scoreOrNull(event.usefulness_score),
@@ -472,7 +472,7 @@ function recentBetaFeedback(feedback, profileMap) {
       return {
         id: cleanText(item.id || "", 80),
         created_at: item.created_at || null,
-        user_label: testerLabel(profile, item.user_id),
+        user_label: participantLabel(profile, item.user_id),
         user_email: cleanEmail(item.email || profile.email || ""),
         overall_usefulness: scoreOrNull(item.overall_usefulness),
         trust_score: scoreOrNull(item.trust_score),
@@ -740,7 +740,7 @@ function scoreOrNull(value) {
   return Math.max(1, Math.min(10, Math.round(number)));
 }
 
-function testerLabel(profile, userId) {
+function participantLabel(profile, userId) {
   const displayName = cleanText(profile?.display_name || "", 80);
   if (displayName) return displayName;
   const email = cleanEmail(profile?.email || "");

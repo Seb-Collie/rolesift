@@ -22,13 +22,13 @@ async function main() {
 
   const userId = cleanUuid(args.userId || profile?.user_id);
   if (!userId) {
-    throw new Error("User was not found. Ask the tester to sign in once so their profile row exists, or pass --user-id.");
+    throw new Error("User was not found. Ask the user to sign in once so their profile row exists, or pass --user-id.");
   }
 
   if (args.revoke) {
     await revokeBeta(config, userId);
     await recordUsageEvent(config, userId, "beta_trial_revoked");
-    console.log(`Revoked Beta Pro Trial for ${safeIdentifier(args.email || userId)}.`);
+    console.log(`Revoked Early Access Pro for ${safeIdentifier(args.email || userId)}.`);
     return;
   }
 
@@ -44,7 +44,7 @@ async function main() {
     notes: cleanText(args.notes || "")
   });
   await recordUsageEvent(config, userId, "beta_trial_activated");
-  console.log(`Activated Beta Pro Trial for ${safeIdentifier(args.email || userId)} until ${expiresAt.toISOString()}.`);
+  console.log(`Activated Early Access Pro for ${safeIdentifier(args.email || userId)} until ${expiresAt.toISOString()}.`);
 }
 
 function parseArgs(values) {
@@ -65,10 +65,10 @@ function parseArgs(values) {
 function printUsage() {
   console.log([
     "Usage:",
-    "  node scripts/activate-beta-pro-trial.js --email tester@example.com",
-    "  node scripts/activate-beta-pro-trial.js --user-id <uuid>",
-    "  node scripts/activate-beta-pro-trial.js --email tester@example.com --days 7",
-    "  node scripts/activate-beta-pro-trial.js --email tester@example.com --revoke"
+    "  node scripts/activate-early-access-pro.js --email user@example.com",
+    "  node scripts/activate-early-access-pro.js --user-id <uuid>",
+    "  node scripts/activate-early-access-pro.js --email user@example.com --days 7",
+    "  node scripts/activate-early-access-pro.js --email user@example.com --revoke"
   ].join("\n"));
 }
 
@@ -134,7 +134,7 @@ async function recordUsageEvent(config, userId, eventType) {
       }
     });
   } catch {
-    // Beta activation must not fail just because legacy analytics is unavailable.
+    // Access activation must not fail just because legacy analytics is unavailable.
   }
 }
 
@@ -196,6 +196,6 @@ function loadEnvLocal() {
 }
 
 main().catch((error) => {
-  console.error(error.message || "Could not update beta trial.");
+  console.error(error.message || "Could not update early access.");
   process.exitCode = 1;
 });

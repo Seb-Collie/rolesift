@@ -42,7 +42,7 @@ async function main() {
   rewritePackagedOptionsLinks();
 
   console.log(`RoleSift private-test extension copied to ${path.relative(rootDir, outputDir)}`);
-  console.log("Load that folder with chrome://extensions -> Load unpacked for private tester QA.");
+  console.log("Load that folder with chrome://extensions -> Load unpacked for private QA.");
 }
 
 function copySiteAssets() {

@@ -20,8 +20,14 @@ const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
 const scanButton = document.getElementById("scanButton");
 const jobSummary = document.getElementById("jobSummary");
+const noJobTitle = noJobPanel?.querySelector("h2");
+const noJobBody = noJobPanel?.querySelector("p");
+const noJobMicrocopy = noJobPanel?.querySelector(".microcopy");
 
 const DEFAULT_APP_URL = RoleSiftShared.PRODUCTION_APP_URL || "https://rolesift.com";
+const NON_JOB_PAGE_MESSAGE = "This page does not look like a single job posting. Open a specific job advert and try again.";
+const LISTING_PAGE_MESSAGE = "This looks like a list of jobs rather than one job posting. Open an individual job advert to scan it.";
+const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from this page. Try opening the full job advert.";
 
 let currentProfile = null;
 let currentAuth = null;
@@ -207,6 +213,7 @@ async function loadActiveTabScanContext() {
           "src/content/extractors/linkedinJobs.js",
           "src/content/extractors/googleJobs.js",
           "src/content/extractors/genericJobBoards.js",
+          "src/content/extractors/universalJobPosting.js",
           "src/content/extractors/genericSelection.js",
           "src/content/index.js"
         ]
@@ -220,7 +227,9 @@ async function loadActiveTabScanContext() {
       title: cleanDisplayName(response?.title || ""),
       company: cleanDisplayName(response?.company || ""),
       location: cleanDisplayName(response?.location || ""),
-      hasSelection: Boolean(response?.hasSelection)
+      hasSelection: Boolean(response?.hasSelection),
+      rejectionCode: cleanDisplayName(response?.rejectionCode || ""),
+      rejectionReason: String(response?.rejectionReason || "").replace(/\s+/g, " ").trim().slice(0, 240)
     };
   } catch {
     return { detected: false, reachable: false };
@@ -229,12 +238,9 @@ async function loadActiveTabScanContext() {
 
 function isSupportedJobUrl(url = "") {
   const value = String(url || "");
-  return /^https:\/\/(www\.)?linkedin\.com\/jobs\//i.test(value) ||
-    /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(value) ||
-    /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(value) ||
-    /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(value) ||
-    /^https:\/\/(www\.)?prospects\.ac\.uk\//i.test(value) ||
-    /^https:\/\/(www\.)?milkround\.com\//i.test(value);
+  if (!/^https?:\/\//i.test(value)) return false;
+  if (/^https?:\/\/(?:chrome\.google\.com|chromewebstore\.google\.com)\//i.test(value)) return false;
+  return true;
 }
 
 function bindPopupRefreshListeners() {
@@ -334,10 +340,31 @@ function renderPopupState() {
     document.body.dataset.popupState = "ready";
   } else {
     statusPill.textContent = "Ready";
+    renderNoJobCopy(currentTabContext);
     document.body.dataset.popupState = "no-job";
   }
 
   renderScanSelection();
+}
+
+function renderNoJobCopy(context = {}) {
+  const code = String(context.rejectionCode || "").toUpperCase();
+  const reason = context.rejectionReason || "";
+  if (code === "LISTING_PAGE") {
+    if (noJobTitle) noJobTitle.textContent = "Open one job advert";
+    if (noJobBody) noJobBody.textContent = reason || LISTING_PAGE_MESSAGE;
+    if (noJobMicrocopy) noJobMicrocopy.textContent = "Search results and lists are not scanned.";
+    return;
+  }
+  if (code === "WEAK_EXTRACTION") {
+    if (noJobTitle) noJobTitle.textContent = "Open the full advert";
+    if (noJobBody) noJobBody.textContent = reason || WEAK_EXTRACTION_MESSAGE;
+    if (noJobMicrocopy) noJobMicrocopy.textContent = "RoleSift needs the actual job details before scanning.";
+    return;
+  }
+  if (noJobTitle) noJobTitle.textContent = "Open a specific job advert";
+  if (noJobBody) noJobBody.textContent = reason || NON_JOB_PAGE_MESSAGE;
+  if (noJobMicrocopy) noJobMicrocopy.textContent = "Open an individual job posting to scan.";
 }
 
 function setVisibility(element, visible) {
@@ -455,7 +482,7 @@ function renderCredits(auth, accountStatus, backendReady) {
 
   creditsRemaining.textContent = `${remaining} / ${allowance}`;
   creditsPlan.textContent = accountStatus?.beta_active
-    ? `Beta ends in ${Number(accountStatus.beta_days_remaining || 0)}d`
+    ? `Early access ends in ${Number(accountStatus.beta_days_remaining || 0)}d`
     : `${creditWindowLabel(creditWindowFromAccountStatus(accountStatus))} credits`;
 }
 
@@ -643,9 +670,9 @@ function scanBlockInfo(scanType, accountStatus) {
 
   if (accountStatus?.private_beta_blocked) {
     return {
-      code: accountStatus.private_beta_status === "expired" ? "PRIVATE_BETA_EXPIRED" : "PRIVATE_BETA_NOT_APPROVED",
-      message: accountStatus.private_beta_message || "RoleSift is currently in private beta. This account has not been approved for tester access yet.",
-      helpText: "Use the approved tester email or join the waitlist.",
+      code: accountStatus.private_beta_status === "expired" ? "INVITE_ACCESS_EXPIRED" : "INVITE_ACCESS_REQUIRED",
+      message: accountStatus.private_beta_message || "Access is currently invite-only. Use the account that was invited or request a fresh access code.",
+      helpText: "Use the invited email or request access.",
       showPricing: false
     };
   }
@@ -661,11 +688,11 @@ function scanBlockInfo(scanType, accountStatus) {
 
   if (isProDeepLimitReached(normalizedScanType, accountStatus)) {
     const planForLimits = normalizePlan(accountStatus?.plan || accountStatus?.planKey);
-    const isBeta = planForLimits === "beta_pro";
+    const isEarlyAccess = planForLimits === "beta_pro";
     return {
-      code: isBeta ? "BETA_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
-      message: isBeta
-        ? "Your Beta Pro Trial includes 2 Application Strategy scans per week."
+      code: isEarlyAccess ? "EARLY_ACCESS_APPLICATION_STRATEGY_LIMIT_REACHED" : "PLUS_APPLICATION_STRATEGY_LIMIT_REACHED",
+      message: isEarlyAccess
+        ? "Your Early Access Pro plan includes 2 Application Strategy scans per week."
         : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans.",
       helpText: "Quick Check and Profile Match remain available if you have credits.",
       showPricing: true
@@ -806,9 +833,9 @@ function isProDeepLimitReached(scanType, accountStatus) {
 function disallowedScanMessage(plan, scanType) {
   const currentPlan = normalizePlan(plan);
   const normalizedScanType = normalizeScanType(scanType);
-  if (currentPlan === "beta" && normalizedScanType !== "quick") return "This private beta account is not approved for this scan level.";
+  if (currentPlan === "beta" && normalizedScanType !== "quick") return "This invite-access account is not approved for this scan level.";
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
-  if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Beta Pro Trial has ended. Profile Match and Application Strategy require a paid plan.";
+  if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Early Access Pro period has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
   if (normalizedScanType === "deep") return "This scan type requires Plus or Pro.";
   return "This scan type is not included in your current plan.";
@@ -836,9 +863,9 @@ function creditsAvailableForScan(scanType, accountStatus) {
 
 function privateBetaLimitMessage(scanType, accountStatus) {
   if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return "";
-  if (normalizeScanType(scanType) === "full") return "Your beta includes 2 Profile Match scans.";
-  if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this private beta account.";
-  return "You've used your beta scan allowance. Please submit feedback or contact Seb for more access.";
+  if (normalizeScanType(scanType) === "full") return "Your Invite Access includes 2 Profile Match scans.";
+  if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this invite-access account.";
+  return "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access.";
 }
 
 function creditAllowance(accountStatus) {
@@ -911,12 +938,12 @@ function normalizePlan(plan) {
 
 function formatPlanName(plan) {
   const cleanPlan = normalizePlan(plan);
-  if (cleanPlan === "beta") return "Beta Pro Trial";
+  if (cleanPlan === "beta") return "Invite Access";
   return RoleSiftShared.planDisplayName ? RoleSiftShared.planDisplayName(cleanPlan) : {
     free: "Free",
     starter: "Starter",
     plus: "Plus",
-    beta_pro: "Beta Pro Trial",
+    beta_pro: "Early Access Pro",
     pro: "Pro"
   }[cleanPlan] || "Free";
 }
@@ -944,6 +971,8 @@ async function sendToActiveTab(message) {
           "src/lib/shared.js",
           "src/content/extractors/linkedinJobs.js",
           "src/content/extractors/googleJobs.js",
+          "src/content/extractors/genericJobBoards.js",
+          "src/content/extractors/universalJobPosting.js",
           "src/content/extractors/genericSelection.js",
           "src/content/index.js"
         ]
@@ -952,7 +981,7 @@ async function sendToActiveTab(message) {
       statusEl.textContent = "Done.";
       window.close();
     } catch (injectionError) {
-      statusEl.textContent = "Open a normal job page first.";
+      statusEl.textContent = "Open a specific job advert and try again.";
     }
   }
 }

@@ -27,7 +27,7 @@
     },
     beta_pro: {
       key: "beta_pro",
-      displayName: "Beta Pro Trial",
+      displayName: "Early Access Pro",
       paid: false,
       trialDays: 7,
       weeklyCredits: 50
