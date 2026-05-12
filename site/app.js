@@ -17,8 +17,11 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
+  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "Paid checkout is not available yet. Use an invite code or contact support.";
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
+  const ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
+  const ROLESIFT_EXTENSION_IDS = [ROLESIFT_EXTENSION_ID, ROLESIFT_PRIVATE_TEST_EXTENSION_ID];
   const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
   const ROLESIFT_EXTENSION_REDIRECT_URI = `https://${ROLESIFT_EXTENSION_ID}.chromiumapp.org${ROLESIFT_EXTENSION_AUTH_PATH}`;
   const TARGET_ROLE_OPTIONS = {
@@ -192,6 +195,7 @@
     currentPlan: "free",
     account: null
   };
+  let publicPaidCheckoutEnabled = false;
 
   document.addEventListener("DOMContentLoaded", async () => {
     initLightweightAnalyticsHooks();
@@ -206,6 +210,7 @@
     await initLogin();
     await initCreateAccount();
     initConfirmEmailPage();
+    initInviteAccessPage();
     await initPricingAccess();
     await initProfileSetup();
     await initAccountSettings();
@@ -384,6 +389,8 @@
   async function initPricingAccess() {
     if (!document.querySelector("[data-plan-cards]:not([data-show-plan-stats])")) return;
 
+    await refreshPublicCheckoutConfig();
+
     if (!window.RoleSiftAuth) {
       pricingAccountState = {
         status: "unavailable",
@@ -405,7 +412,7 @@
         account: null
       };
       renderPlanCards();
-      showCheckoutStatus("Log in or create an account to choose a paid plan.");
+      showCheckoutStatus(isPaidCheckoutLive() ? "Log in or create an account to choose a paid plan." : PAID_CHECKOUT_UNAVAILABLE_MESSAGE);
       return;
     }
 
@@ -432,6 +439,18 @@
     showCheckoutStatus(pricingStatusMessage(account));
   }
 
+  async function refreshPublicCheckoutConfig() {
+    publicPaidCheckoutEnabled = false;
+    try {
+      if (window.RoleSiftAuth?.getConfig) {
+        const config = await window.RoleSiftAuth.getConfig();
+        publicPaidCheckoutEnabled = Boolean(config?.paidCheckoutEnabled);
+      }
+    } catch {
+      publicPaidCheckoutEnabled = false;
+    }
+  }
+
   function initCheckoutButtons() {
     document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-checkout-plan]");
@@ -443,7 +462,7 @@
 
   async function startCheckout(plan, button) {
     if (!isPaidCheckoutLive()) {
-      showCheckoutStatus("Paid plans are not live yet. RoleSift access is currently invite-only.", true);
+      showCheckoutStatus(PAID_CHECKOUT_UNAVAILABLE_MESSAGE, true);
       return;
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
@@ -487,6 +506,9 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.url) {
+        if (data.error === "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS") {
+          publicPaidCheckoutEnabled = false;
+        }
         throw new Error(data.message || "Could not create checkout session.");
       }
       window.location.href = data.url;
@@ -501,7 +523,7 @@
     if (!isPaidCheckoutLive()) {
       return {
         allowed: false,
-        message: "Paid plans are not live yet. RoleSift access is currently invite-only."
+        message: PAID_CHECKOUT_UNAVAILABLE_MESSAGE
       };
     }
     if (pricingAccountState.status === "logged_out") {
@@ -1052,8 +1074,7 @@
     dropdown.innerHTML = profileMenuMarkup(state);
     dropdown.querySelector("[data-profile-logout]")?.addEventListener("click", async () => {
       if (window.RoleSiftAuth) await window.RoleSiftAuth.signOut();
-      localStorage.removeItem(STORAGE_KEYS.session);
-      localStorage.removeItem(STORAGE_KEYS.devSession);
+      clearSiteAuthState();
       closeAllDropdowns();
       window.location.href = getNavRoutes().login;
     });
@@ -1093,7 +1114,7 @@
     }
     if (allowance.currentPlan === "beta") {
       const remaining = remainingCredits(allowance);
-      return `${remaining} invite-access ${remaining === 1 ? "scan" : "scans"} remaining`;
+      return `${remaining} invite-access ${remaining === 1 ? "credit" : "credits"} remaining`;
     }
     if (allowance.currentPlan === "free") {
       const remaining = remainingCredits(allowance);
@@ -1137,7 +1158,7 @@
   function pricingStatusMessage(account) {
     const currentPlan = normalizeSitePlan(account?.plan);
     if (!isPaidCheckoutLive()) {
-      return "Paid plans are not live yet. RoleSift access is currently invite-only.";
+      return PAID_CHECKOUT_UNAVAILABLE_MESSAGE;
     }
     if (currentPlan === "beta") {
       return "Invite Access is active. Paid plans are not needed during limited access.";
@@ -1161,7 +1182,7 @@
   }
 
   function isPaidCheckoutLive() {
-    return false;
+    return Boolean(publicPaidCheckoutEnabled);
   }
 
   function formatAllowedScanTypes(types = []) {
@@ -1397,13 +1418,105 @@
       });
     }
 
-    document.querySelectorAll("[data-logout]").forEach((button) => {
-      button.addEventListener("click", async () => {
-        if (window.RoleSiftAuth) await window.RoleSiftAuth.signOut();
-        localStorage.removeItem(STORAGE_KEYS.session);
-        localStorage.removeItem(STORAGE_KEYS.devSession);
-        window.location.href = "login.html";
+    initLogoutButtons();
+  }
+
+  function initLogoutButtons(root = document) {
+    root.querySelectorAll("[data-logout]").forEach((button) => {
+      if (button.dataset.logoutBound === "true") return;
+      button.dataset.logoutBound = "true";
+      button.addEventListener("click", () => handleDashboardLogout(button));
+    });
+  }
+
+  async function handleDashboardLogout(button) {
+    const status = dashboardLogoutStatusFor(button);
+    const defaultText = button?.dataset.defaultText || button?.textContent || "Log out";
+    if (button) button.dataset.defaultText = defaultText;
+
+    try {
+      setDashboardLogoutLoading(button, true);
+      setDashboardLogoutStatus(status, "Logging out...", false);
+      if (!window.RoleSiftAuth?.signOut) {
+        throw new Error("Auth helper did not load. Refresh the page and try again.");
+      }
+
+      await window.RoleSiftAuth.signOut({ requireServerLogout: true });
+      clearSiteAuthState();
+      setSignedOutNavState();
+      await renderUserDashboard({
+        notice: {
+          message: "Logged out. Your account data has been cleared from this page.",
+          isError: false
+        }
       });
+      renderProfileMenu().catch(() => setSignedOutNavState());
+    } catch (error) {
+      const message = error?.message || "Could not log out. Check your connection and try again.";
+      if (error?.localSessionCleared) {
+        clearSiteAuthState();
+        setSignedOutNavState();
+        await renderUserDashboard({
+          notice: {
+            message,
+            isError: true
+          }
+        });
+        renderProfileMenu().catch(() => setSignedOutNavState());
+        return;
+      }
+      setDashboardLogoutStatus(status, message, true);
+    } finally {
+      if (button && document.contains(button)) setDashboardLogoutLoading(button, false);
+    }
+  }
+
+  function setDashboardLogoutLoading(button, isLoading) {
+    if (!button) return;
+    const defaultText = button.dataset.defaultText || "Log out";
+    button.disabled = Boolean(isLoading);
+    if (isLoading) {
+      button.setAttribute("aria-busy", "true");
+      button.textContent = "Logging out...";
+    } else {
+      button.removeAttribute("aria-busy");
+      button.textContent = defaultText;
+    }
+  }
+
+  function dashboardLogoutStatusFor(button) {
+    const describedBy = button?.getAttribute("aria-describedby") || "";
+    const id = describedBy.split(/\s+/).find(Boolean);
+    return id ? document.getElementById(id) : document.querySelector("[data-logout-status]");
+  }
+
+  function setDashboardLogoutStatus(status, message, isError) {
+    if (!status) return;
+    status.hidden = !message;
+    status.textContent = message || "";
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", Boolean(message && !isError));
+  }
+
+  function clearSiteAuthState() {
+    if (window.RoleSiftAuth?.clearSession) window.RoleSiftAuth.clearSession();
+    localStorage.removeItem(STORAGE_KEYS.session);
+    localStorage.removeItem(STORAGE_KEYS.devSession);
+    pricingAccountState = {
+      status: "logged_out",
+      authenticated: false,
+      currentPlan: "free",
+      account: null
+    };
+  }
+
+  function setSignedOutNavState() {
+    setMarketingNavAuthState({
+      label: "Log in",
+      email: "Not signed in",
+      plan: "Free account available",
+      allowance: "Create an account to start scanning",
+      authenticated: false
     });
   }
 
@@ -1524,6 +1637,54 @@
         status.classList.add("error");
       } finally {
         resendButton.disabled = false;
+      }
+    });
+  }
+
+  function initInviteAccessPage() {
+    const form = document.getElementById("redeemInviteCodeForm");
+    if (!form) return;
+    const input = document.getElementById("redeemInviteCode");
+    const button = document.getElementById("redeemInviteCodeButton");
+    const status = document.getElementById("redeemInviteCodeStatus");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!window.RoleSiftAuth) {
+        if (status) status.textContent = "Auth helper did not load. Start the RoleSift dev server.";
+        return;
+      }
+
+      const accessCode = String(input?.value || "").replace(/\s+/g, "").trim();
+      if (!accessCode) {
+        if (status) status.textContent = "Enter your access code.";
+        input?.focus();
+        return;
+      }
+
+      try {
+        if (button) {
+          button.disabled = true;
+          button.textContent = "Checking...";
+        }
+        if (status) status.textContent = "Checking access code...";
+        await window.RoleSiftAuth.redeemInviteCode(accessCode);
+        const token = await window.RoleSiftAuth.getAccessToken();
+        const account = token ? await fetchAccountStatus(token) : null;
+        if (!account?.ok || account.private_beta_blocked) {
+          if (status) status.textContent = account?.private_beta_message || "Access code accepted. Refreshing account access...";
+          window.setTimeout(() => window.location.reload(), 800);
+          return;
+        }
+        if (status) status.textContent = "Access code accepted. Opening setup...";
+        window.location.href = "setup.html";
+      } catch (error) {
+        if (status) status.textContent = error.message || "Could not apply that access code.";
+      } finally {
+        if (button) {
+          button.disabled = false;
+          button.textContent = "Apply access code";
+        }
       }
     });
   }
@@ -2982,10 +3143,11 @@
     return user ? { email: user.email || "student", role: "student", id: user.id } : null;
   }
 
-  async function renderUserDashboard() {
+  async function renderUserDashboard(options = {}) {
     const dashboard = document.getElementById("userDashboard");
     if (!dashboard) return;
     const routes = getNavRoutes();
+    const notice = options.notice || null;
 
     const session = await getSiteUser();
     if (!session) {
@@ -2994,6 +3156,7 @@
           <span class="eyebrow">Protected account area</span>
           <h1>Log in to view your job-search dashboard.</h1>
           <p>Dashboard, account, and scan pages require a Supabase session before sensitive job or CV data can be used.</p>
+          ${dashboardNoticeMarkup(notice)}
           <div class="hero-actions">
             <a class="button primary dark" href="${routes.login}">Go to login</a>
           </div>
@@ -3060,10 +3223,13 @@
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
           <p>See where your effort is going. Track roles worth pursuing, repeated blockers, and estimated application time protected.</p>
         </div>
-        <button class="button secondary light" data-logout>Log out</button>
-        <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
-        <a class="button secondary light" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
-        <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
+        <div class="dashboard-head-actions" aria-label="Dashboard actions">
+          ${dashboardLogoutButtonMarkup()}
+          <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
+          <a class="button secondary light" href="${CHROME_WEB_STORE_URL}" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
+          <p id="dashboardLogoutStatus" class="dashboard-logout-status" role="status" aria-live="polite" data-logout-status hidden></p>
+        </div>
       </section>
 
       ${renderBetaAccessNotice(account)}
@@ -3148,7 +3314,16 @@
         </article>
       </section>
     `;
-    await initLogin();
+    initLogoutButtons(dashboard);
+  }
+
+  function dashboardLogoutButtonMarkup() {
+    return `<button class="button secondary light dashboard-logout-button" type="button" data-logout aria-describedby="dashboardLogoutStatus">Log out</button>`;
+  }
+
+  function dashboardNoticeMarkup(notice) {
+    if (!notice?.message) return "";
+    return `<p class="dashboard-logout-status ${notice.isError ? "error" : "success"}" role="status" aria-live="polite">${escapeHtml(notice.message)}</p>`;
   }
 
   function renderBetaAccessNotice(account = {}) {
@@ -3157,13 +3332,13 @@
       return `
         <section class="dashboard-card wide">
           <h2>Invite access is active</h2>
-          <p>You have ${escapeHtml(account.credits_remaining)} invite-access ${Number(account.credits_remaining) === 1 ? "scan" : "scans"} remaining. Paid plans are not live during limited access.</p>
+          <p>You have ${escapeHtml(account.credits_remaining)} invite-access ${Number(account.credits_remaining) === 1 ? "credit" : "credits"} remaining. Paid plans are not live during limited access.</p>
         </section>
       `;
     }
     return `
       <section class="dashboard-card wide">
-        <h2>You have used your invite access scan allowance</h2>
+        <h2>You have used your invite-access credits</h2>
         <p>Please submit feedback or contact Seb for more access. Your account and dashboard remain available.</p>
         <div class="hero-actions">
           <a class="button primary dark" href="${getNavRoutes().feedback}">Submit feedback</a>
@@ -3188,6 +3363,8 @@
         <div class="admin-meta">
           <span>Signed in as ${escapeHtml(session.email || "admin")}</span>
           <span>Admin gate: ${escapeHtml(adminSummary.admin?.method || "server")}</span>
+          ${dashboardLogoutButtonMarkup()}
+          <p id="dashboardLogoutStatus" class="dashboard-logout-status" role="status" aria-live="polite" data-logout-status hidden></p>
         </div>
       </section>
 
@@ -3279,6 +3456,7 @@
         </article>
       </section>
     `;
+    initLogoutButtons(dashboard);
     bindAdminHomeControls(token);
   }
 
@@ -4200,12 +4378,20 @@
       const url = new URL(value);
       if (url.protocol !== "https:") return "";
       if (url.username || url.password || url.port || url.search || url.hash) return "";
-      if (url.hostname.toLowerCase() !== `${ROLESIFT_EXTENSION_ID}.chromiumapp.org`) return "";
+      const extensionId = extensionIdFromChromiumAppHost(url.hostname);
+      if (!ROLESIFT_EXTENSION_IDS.includes(extensionId)) return "";
       if (url.pathname !== ROLESIFT_EXTENSION_AUTH_PATH) return "";
-      return ROLESIFT_EXTENSION_REDIRECT_URI;
+      return `https://${extensionId}.chromiumapp.org${ROLESIFT_EXTENSION_AUTH_PATH}`;
     } catch {
       return "";
     }
+  }
+
+  function extensionIdFromChromiumAppHost(hostname) {
+    const cleanHostname = String(hostname || "").trim().toLowerCase();
+    const suffix = ".chromiumapp.org";
+    if (!cleanHostname.endsWith(suffix)) return "";
+    return cleanHostname.slice(0, -suffix.length);
   }
 
   function isSafeExtensionState(value) {

@@ -1318,6 +1318,10 @@
   }
 
   function scanUsageLabel(usage) {
+    if (normalizePlanKey(usage?.currentPlan || usage?.planKey) === "beta") {
+      const remaining = creditsRemaining(usage);
+      return `${remaining} invite-access credits remaining`;
+    }
     if (usage.currentPlan === "free") {
       const remaining = creditsRemaining(usage);
       if (remaining === 0) return "No free scans remaining";
@@ -1340,27 +1344,37 @@
   }
 
   function creditsRemainingForScan(scanType, usage) {
-    const plan = normalizePlanKey(usage?.currentPlan || usage?.planKey);
+    return creditsRemaining(usage);
+  }
+
+  function scanCostsFromUsage(usage) {
+    const costs = usage?.scanCreditCosts || usage?.scan_costs || {};
+    const fullCost = Number(costs.full_cv ?? costs.full ?? Shared.SCAN_COSTS.full);
+    return {
+      quick: numericScanCost(costs.quick, Shared.SCAN_COSTS.quick),
+      full: numericScanCost(fullCost, Shared.SCAN_COSTS.full),
+      full_cv: numericScanCost(fullCost, Shared.SCAN_COSTS.full_cv || Shared.SCAN_COSTS.full),
+      deep: numericScanCost(costs.deep, Shared.SCAN_COSTS.deep)
+    };
+  }
+
+  function numericScanCost(value, fallback) {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) ? Math.max(0, numeric) : Math.max(0, Number(fallback || 0));
+  }
+
+  function scanCreditCost(scanType, usage = state.serverUsage) {
     const normalizedScanType = normalizeScanType(scanType);
-    if (plan !== "beta") return creditsRemaining(usage);
-    if (normalizedScanType === "full") {
-      const value = Number(usage.privateBetaProfileMatchScansRemaining ?? usage.private_beta_profile_match_scans_remaining ?? 0);
-      return Number.isFinite(value) ? Math.max(0, value) : 0;
-    }
-    if (normalizedScanType === "deep") {
-      const value = Number(usage.privateBetaDeepScanCredits ?? usage.private_beta_deep_scan_credits ?? 0);
-      return Number.isFinite(value) ? Math.max(0, value) : 0;
-    }
-    const value = Number(usage.privateBetaQuickScanCredits ?? usage.private_beta_quick_scan_credits ?? usage.creditsRemaining ?? usage.scansRemaining ?? 0);
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
+    const costs = scanCostsFromUsage(usage);
+    return costs[normalizedScanType] ?? costs.full;
   }
 
   function privateBetaLimitMessage(scanType, usage) {
     const plan = normalizePlanKey(usage?.currentPlan || usage?.planKey);
     if (plan !== "beta") return "";
-    if (normalizeScanType(scanType) === "full") return "Your Invite Access includes 2 Profile Match scans.";
-    if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this invite-access account.";
-    return "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access.";
+    if (normalizeScanType(scanType) === "full") return "You do not have enough invite-access credits for another Profile Match.";
+    if (normalizeScanType(scanType) === "deep") return "You do not have enough invite-access credits for Application Strategy.";
+    return "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access.";
   }
 
   function scanAccessBlock(scanType, usage, explicitCost) {
@@ -1430,7 +1444,7 @@
 
     const remaining = creditsRemainingForScan(normalizedScanType, usage);
     const cost = explicitCost === undefined || explicitCost === null
-      ? Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full
+      ? scanCreditCost(normalizedScanType, usage)
       : Number(explicitCost || 0);
     if (remaining !== null && remaining < cost) {
       return {
@@ -1693,7 +1707,7 @@
       const charged = Number.isFinite(state.lastCost) ? `${state.lastCost} credits used · ` : "";
       return `${scanDisplayLabel(state.scanType)} scan · ${charged}${formatPlanName(state.serverUsage.currentPlan)} plan · ${scanUsageLabel(state.serverUsage)}${elapsed}`;
     }
-    return `${scanDisplayLabel(state.scanType)} scan · ${state.lastCost || Shared.SCAN_COSTS[state.scanType]} credits used${elapsed}`;
+    return `${scanDisplayLabel(state.scanType)} scan · ${state.lastCost || scanCreditCost(state.scanType)} credits used${elapsed}`;
   }
 
   function renderResultNotice() {
@@ -2653,10 +2667,11 @@
 
   function scanCostForType(scanType) {
     const normalizedScanType = normalizeScanType(scanType);
-    const fullCost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
+    const costs = scanCostsFromUsage(state.profile.backendUrl ? state.serverUsage : null);
+    const fullCost = costs[normalizedScanType] || costs.full;
     const activeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
     const currentResultType = normalizeScanType(state.resultScanType || "");
-    const currentResultCost = Shared.SCAN_COSTS[currentResultType] || 0;
+    const currentResultCost = costs[currentResultType] || 0;
     const sameJobResult = Boolean(state.result && activeHash && activeHash === state.resultJobHash);
 
     if (sameJobResult && normalizedScanType === currentResultType) {
@@ -2690,14 +2705,15 @@
 
   function renderScanControls() {
     const options = [
-      ["quick", "Starter", Shared.SCAN_COSTS.quick, "Quick Fit Check", "Verdict, blocker, next action"],
-      ["full", "Plus", Shared.SCAN_COSTS.full, "Fit + Risk Analysis", "Red flags, ROI, emphasis"],
-      ["deep", "Pro", Shared.SCAN_COSTS.deep, "Full Application Strategy", "Strategy, heatmap, final decision"]
+      ["quick", "Starter", "Quick Fit Check", "Verdict, blocker, next action"],
+      ["full", "Plus", "Fit + Risk Analysis", "Red flags, ROI, emphasis"],
+      ["deep", "Pro", "Full Application Strategy", "Strategy, heatmap, final decision"]
     ];
     const usesBackend = Boolean(state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
     const selectedCost = scanCostForType(state.scanType);
-    const notEnoughForAnyScan = usesBackend && selectedCost.cost > 0 && remainingServerCredits !== null && remainingServerCredits < Shared.SCAN_COSTS.quick;
+    const quickScanCost = scanCreditCost("quick", state.serverUsage);
+    const notEnoughForAnyScan = usesBackend && selectedCost.cost > 0 && remainingServerCredits !== null && remainingServerCredits < quickScanCost;
     const selectedBlock = usesBackend ? scanAccessBlock(state.scanType, state.serverUsage, selectedCost.cost) : null;
     const selectedHardBlock = Boolean(selectedBlock);
     const scanBusy = state.scanInFlight || state.overlayState === "scanning";
@@ -2718,7 +2734,7 @@
           </div>
         ` : ""}
         <div class="rc-scan-types">
-          ${options.map(([type, label, cost, hint, promise]) => {
+          ${options.map(([type, label, hint, promise]) => {
             const typeCost = scanCostForType(type);
             const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost.cost) : null;
             const disabled = Boolean(typeBlock && typeBlock.code !== "SCAN_LIMIT_REACHED");

@@ -5,6 +5,8 @@
 
   async function signOut(backendUrl) {
     const session = await getSession();
+    await clearSession();
+    let serverSessionCleared = !session?.access_token;
     if (session?.access_token && backendUrl) {
       try {
         await backendAuthFetch(backendUrl, "/api/auth/logout", {
@@ -12,12 +14,16 @@
           headers: { "Authorization": `Bearer ${session.access_token}` },
           body: "{}"
         });
+        serverSessionCleared = true;
       } catch {
-        // Clear the local extension session even if the remote token already expired.
+        serverSessionCleared = false;
       }
     }
-    await clearSession();
-    return getAuthState();
+    return {
+      ...await getAuthState(),
+      localSessionCleared: true,
+      serverSessionCleared
+    };
   }
 
   async function getAccessToken(backendUrl) {
@@ -48,6 +54,7 @@
     const expired = Boolean(expiresAt && Date.now() >= expiresAt * 1000);
     return {
       authenticated: Boolean(session?.access_token && !expired),
+      userId: session?.user?.id || "",
       displayName: displayNameFromUser(session?.user),
       expiresAt: expiresAt || 0,
       expired

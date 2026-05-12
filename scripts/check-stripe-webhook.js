@@ -48,6 +48,63 @@ async function main() {
     }
   });
 
+  await test("active subscription with unmapped Stripe price does not grant paid access", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        {
+          ...subscription("sub_unknown_price", {
+            customer: "cus_unknown_price",
+            status: "active",
+            plan: "plus",
+            userId: USER_ID
+          }),
+          items: {
+            data: [
+              {
+                current_period_end: 2000,
+                price: { id: "price_not_configured" }
+              }
+            ]
+          }
+        }
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_unknown_price", "customer.subscription.updated", {
+        id: "sub_unknown_price",
+        customer: "cus_unknown_price",
+        metadata: { supabase_user_id: USER_ID }
+      }));
+
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.body.status, "skipped");
+      assert.equal(harness.db.profiles.size, 0);
+      assert.equal(harness.db.subscriptions.size, 0);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("non-completed checkout events are skipped without granting access", async () => {
+    const harness = createHarness();
+    try {
+      const response = await harness.post(event("evt_checkout_expired", "checkout.session.expired", {
+        id: "cs_expired",
+        object: "checkout.session",
+        customer: "cus_expired",
+        subscription: "sub_expired",
+        metadata: { supabase_user_id: USER_ID }
+      }));
+
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.body.status, "skipped");
+      assert.equal(harness.db.profiles.size, 0);
+      assert.equal(harness.db.subscriptions.size, 0);
+    } finally {
+      harness.restore();
+    }
+  });
+
   await test("invalid and missing signatures fail closed before side effects", async () => {
     const harness = createHarness({
       subscriptions: [

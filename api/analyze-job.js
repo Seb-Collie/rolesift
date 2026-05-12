@@ -443,6 +443,10 @@ function createProfileSetupRequiredError(profileCompletion = {}) {
 }
 
 function usageAfterSuccessfulScan(allowance) {
+  const nextCreditsRemaining = allowance.creditsAllowed === null
+    ? null
+    : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost);
+  const nextPrivateBetaCredits = allowance.currentPlan === "beta" ? Number(nextCreditsRemaining || 0) : null;
   return {
     currentPlan: allowance.currentPlan,
     planLabel: allowance.planLabel,
@@ -451,7 +455,7 @@ function usageAfterSuccessfulScan(allowance) {
     planSource: allowance.planSource,
     creditsUsed: allowance.creditsUsed + allowance.scanCreditCost,
     creditsAllowed: allowance.creditsAllowed,
-    creditsRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    creditsRemaining: nextCreditsRemaining,
     scanCreditCost: allowance.scanCreditCost,
     scanType: allowance.scanType,
     emailConfirmed: allowance.emailConfirmed,
@@ -459,9 +463,9 @@ function usageAfterSuccessfulScan(allowance) {
     privateBetaApproved: allowance.privateBetaApproved,
     privateBetaBlocked: allowance.privateBetaBlocked,
     privateBetaStatus: allowance.privateBetaStatus,
-    privateBetaQuickScanCredits: allowance.privateBetaQuickScanCredits,
-    privateBetaProfileMatchScansRemaining: Math.max(0, Number(allowance.privateBetaProfileMatchScansRemaining || 0) - (allowance.scanType === "full" ? 1 : 0)),
-    privateBetaDeepScanCredits: allowance.privateBetaDeepScanCredits,
+    privateBetaQuickScanCredits: nextPrivateBetaCredits ?? allowance.privateBetaQuickScanCredits,
+    privateBetaProfileMatchScansRemaining: nextPrivateBetaCredits ?? allowance.privateBetaProfileMatchScansRemaining,
+    privateBetaDeepScanCredits: nextPrivateBetaCredits ?? allowance.privateBetaDeepScanCredits,
     deepScansUsed: allowance.scanType === "deep" ? allowance.deepScansUsed + 1 : allowance.deepScansUsed,
     deepScansAllowed: allowance.deepScansAllowed,
     deepScansRemaining: allowance.deepScansAllowed === null
@@ -474,7 +478,7 @@ function usageAfterSuccessfulScan(allowance) {
     betaDaysRemaining: allowance.betaDaysRemaining,
     scansUsed: allowance.scansUsed + allowance.scanCreditCost,
     scansAllowed: allowance.scansAllowed,
-    scansRemaining: allowance.creditsAllowed === null ? null : Math.max(0, allowance.creditsAllowed - allowance.creditsUsed - allowance.scanCreditCost),
+    scansRemaining: nextCreditsRemaining,
     period: allowance.creditWindow
   };
 }

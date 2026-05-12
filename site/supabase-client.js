@@ -22,10 +22,11 @@
           return {
             supabaseUrl: data.supabaseUrl || "",
             supabaseAnonKey: data.supabaseAnonKey || "",
+            paidCheckoutEnabled: Boolean(data.paidCheckoutEnabled),
             configured: Boolean(data.supabaseUrl && data.supabaseAnonKey)
           };
         })
-        .catch(() => ({ configured: false }));
+        .catch(() => ({ configured: false, paidCheckoutEnabled: false }));
     }
     return configPromise;
   }
@@ -84,6 +85,20 @@
     });
   }
 
+  async function redeemInviteCode(inviteCode) {
+    const cleanInviteCode = normalizeInviteCode(inviteCode);
+    if (!cleanInviteCode) throw new Error("Enter your access code.");
+    const token = await getAccessToken();
+    if (!token) throw new Error("Log in before applying an access code.");
+    return localAuthFetch("/api/auth/invite-code", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}` },
+      body: JSON.stringify({
+        inviteCode: cleanInviteCode
+      })
+    });
+  }
+
   async function signIn(email, password) {
     validateCredentials(email, password);
     const data = await localAuthFetch("/api/auth/login", {
@@ -95,8 +110,10 @@
     return data;
   }
 
-  async function signOut() {
+  async function signOut(options = {}) {
+    const settings = options && typeof options === "object" ? options : {};
     const session = getSession();
+    let serverLogoutError = null;
     if (session?.access_token) {
       try {
         await localAuthFetch("/api/auth/logout", {
@@ -104,11 +121,25 @@
           headers: { "Authorization": `Bearer ${session.access_token}` },
           body: "{}"
         });
-      } catch {
+      } catch (error) {
         // Local logout should still clear the browser session if the token is already expired.
+        if (![401, 403].includes(Number(error?.statusCode || 0))) {
+          serverLogoutError = error;
+        }
       }
     }
     clearSession();
+    if (serverLogoutError && settings.requireServerLogout) {
+      const error = new Error(`${serverLogoutError.message || "Could not complete server logout."} Your browser session has been cleared from this device.`);
+      error.localSessionCleared = true;
+      error.serverLogoutFailed = true;
+      throw error;
+    }
+    return {
+      ok: !serverLogoutError,
+      localSessionCleared: true,
+      serverSessionCleared: !serverLogoutError
+    };
   }
 
   async function getAccessToken() {
@@ -351,6 +382,7 @@
     signIn,
     signOut,
     resendConfirmation,
+    redeemInviteCode,
     getUser,
     getSession,
     getAccessToken,

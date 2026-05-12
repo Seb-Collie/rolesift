@@ -116,7 +116,7 @@ To test an already-running server instead:
 ROLESIFT_SMOKE_BASE_URL=http://127.0.0.1:4173 npm run smoke
 ```
 
-The smoke suite can run its protected-endpoint, method, invalid-payload, missing OpenAI config, and missing Stripe config checks without committed secrets. Full AI, Stripe, and Supabase end-to-end scans require local or Vercel test environment variables.
+The smoke suite can run its protected-endpoint, method, invalid-payload, disabled paid-checkout, missing OpenAI config, and missing Stripe config checks without committed secrets. Full AI, Stripe, and Supabase end-to-end scans require local or Vercel test environment variables. Use `PAID_CHECKOUT_ENABLED=true` for backend Stripe Checkout QA and `PUBLIC_PAID_CHECKOUT_ENABLED=true` only when validating live pricing-page CTAs.
 
 For manual QA, use the checklist:
 

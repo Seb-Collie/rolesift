@@ -4,6 +4,10 @@ const { buildSiteUrl, getConfiguredAppBaseUrl, isLocalUrl } = require("./base-ur
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
 const {
+  PAID_CHECKOUT_DISABLED_MESSAGE,
+  isPaidCheckoutEnabled
+} = require("./paid-checkout-config");
+const {
   STRIPE_PLAN_NAMES,
   STRIPE_PLAN_ORDER,
   assertStripePriceLiveMode,
@@ -80,7 +84,7 @@ async function handleCreateCheckoutSession(req, res) {
     rejectClientSuppliedBillingFields(payload);
     const plan = validatePlan(payload.plan);
     if (!isCheckoutEnabled()) {
-      const error = new Error("Paid plans are not live yet. RoleSift access is currently invite-only.");
+      const error = new Error(PAID_CHECKOUT_DISABLED_MESSAGE);
       error.statusCode = 403;
       error.code = "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS";
       throw error;
@@ -167,7 +171,7 @@ async function handleCreateCheckoutSession(req, res) {
 }
 
 function isCheckoutEnabled() {
-  return ["1", "true", "yes", "on"].includes(String(process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT || "").trim().toLowerCase());
+  return isPaidCheckoutEnabled();
 }
 
 function getStripeClient() {
@@ -713,6 +717,7 @@ module.exports = {
   findStripeCustomersForUser,
   buildTrustedStripeReturnUrl,
   getStripeClient,
+  isCheckoutEnabled,
   parseJsonBody,
   readRequestBody,
   readStoredStripeSubscriptionRow,

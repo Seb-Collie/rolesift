@@ -121,7 +121,10 @@
   }
 
   function sanitizeMessageType(type) {
-    return String(type || "").replace(/[^A-Z0-9_:-]/gi, "").slice(0, 80);
+    if (typeof type !== "string") return "";
+    const rawType = String(type || "");
+    if (!/^[A-Z0-9_:-]{1,80}$/.test(rawType)) return "";
+    return rawType;
   }
 
   function parseUrl(value) {

@@ -90,7 +90,12 @@ function formatInviteRedemption(row) {
     });
   }
   if (status === "already_redeemed") {
-    return inviteStatus("already_redeemed", "This code has already been used for this account.", { creditsGranted: 0 });
+    return inviteStatus("already_redeemed", row?.ok === true ? "Access code already applied." : "This code has already been used for this account.", {
+      ok: row?.ok === true,
+      creditsGranted: 0,
+      redemptionId: row.redemption_id || "",
+      creditEventId: row.credit_event_id || ""
+    });
   }
   if (status === "expired") {
     return inviteStatus("expired", "Invalid or expired access code.", { creditsGranted: 0 });

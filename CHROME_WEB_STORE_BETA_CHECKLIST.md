@@ -1,15 +1,15 @@
-# Chrome Web Store Beta Checklist
+# Chrome Web Store Private Release Checklist
 
-RoleSift should ship as an unlisted or private beta first. Do not publish publicly until the student beta flow has been observed end to end.
+RoleSift should ship to a private tester group or unlisted selective-access release first. Do not publish publicly until the student access, auth, scan, and credit flows have been observed end to end.
 
 ## Listing Basics
 
 - Extension name: `RoleSift - AI Job-Fit Review`
 - Short description: `Scan graduate and early-career job listings with Quick Check, Profile Match, and Application Strategy.`
-- Distribution: unlisted beta or private tester group.
+- Distribution: unlisted selective-access release or private tester group.
 - Privacy policy URL: `https://rolesift.com/site/privacy-policy.html`
 - Support/contact: use the support email or contact page listed on the RoleSift site.
-- Beta install URL: Chrome Web Store beta link coming soon.
+- Private install URL: Chrome Web Store private/unlisted link coming soon.
 
 ## Full Description Draft
 
@@ -41,13 +41,13 @@ RoleSift is a decision-support tool. It does not guarantee interviews or job out
   - Quick Check result
   - Profile Match or Application Strategy result
   - profile-required/error state
-- Optional promo tile after beta copy is final.
+- Optional promo tile after private-release copy is final.
 
 ## Tester Instructions
 
 Provide testers with:
 
-1. beta install link or approved private build;
+1. private install link or approved private build;
 2. RoleSift account URL;
 3. test account instructions if using shared testers;
 4. profile setup instructions;
@@ -66,3 +66,84 @@ Provide testers with:
 - Confirm answering the before-scan decision question does not auto-start a scan.
 - Confirm result sections do not show `[object Object]`.
 - Confirm failed scans show safe errors and do not claim credits were charged.
+
+## Private Package QA Run - 2026-05-12
+
+Status: **release blocked**. Packaging and static/security checks passed, and one auth/CORS release blocker was fixed, but real Chrome manual install/auth/live job-site scan QA is still incomplete.
+
+### Package Build Evidence
+
+- Built private package with `npm run build:extension:private`.
+- Built Chrome Web Store ZIP with `npm run package:extension:private`.
+- Artifact folder: `dist/rolesift-private-test`.
+- Artifact ZIP: `dist/rolesift-private-test.zip`.
+- ZIP SHA-256: `5cbfcec54e75db9c0610225d12046e6b141c1ad0bcf08c2fb09dffbb0b93cdcd`.
+- `npm run validate:extension` passed against `dist/rolesift-private-test`.
+- Generated `dist/rolesift-private-test/manifest.json` is copied from `manifest.private-test.json`, uses MV3, version `0.1.14`, production RoleSift origins, production job-site host permissions, and no localhost host/content permissions.
+
+### Package Content Review
+
+- `unzip -l dist/rolesift-private-test.zip` showed 76 packaged entries.
+- No `.env*`, `.DS_Store`, `node_modules`, `package.json`, `package-lock.json`, `__tests__`, `fixtures`, or `*.map` files were present in the package folder.
+- Secret-pattern scan of the packaged folder returned no matching paths for service-role, Stripe secret, OpenAI, Anthropic, Databricks, DB URL, private-key, or `process.env` patterns.
+- Source map references were not found in the package.
+- Local secrets and `.DS_Store` files exist outside the package and were not printed; they were excluded from the generated ZIP.
+
+### Manifest And Permissions Review
+
+- Requested extension permissions: `storage`, `identity`, `activeTab`, `contextMenus`, `scripting`.
+- Host permissions are limited to supported production job surfaces and RoleSift origins; no `<all_urls>` permission is present.
+- Automatic content scripts run on LinkedIn Jobs, Google Search/Jobs, Bright Network, targetjobs, Prospects, Milkround, and RoleSift site auth/profile-context pages.
+- The context-menu selected-text path can inject on arbitrary `http`/`https` pages only after user action.
+- Backend remains source of truth for auth, account status, scan authorization, scan costs, and credit deduction.
+
+### Fix Applied During QA
+
+- Fixed private-extension CORS handling so production can allow explicitly configured private Chrome extension origins and `ROLESIFT_EXTENSION_IDS` while still rejecting arbitrary Chrome extension origins.
+- Files changed: `api/cors.js`, `scripts/smoke-api.js`, `scripts/audit-env.js`.
+- Targeted check now allows `chrome-extension://acbejamelfjgaknicnlfpdnlbffggfgi` when explicitly configured.
+- `npm run test:message-boundaries` passed after the fix.
+
+### Automated Validation Evidence
+
+- `npm run check` passed.
+- `npm run test:message-boundaries` passed.
+- `npm run test:scan-validation` passed.
+- `npm run test:invite-codes` passed.
+- `npm run test:universal-extraction` passed.
+- `npm run test:long-page-extraction` passed.
+- `npm run test:profile-summary` passed.
+- `npm run test:cv-update-flow` passed.
+- `npm run test:scan-calibration` passed.
+- `npm run smoke` passed 45/45.
+- `npm run env:audit` passed with 21 pass, 2 warnings, 0 failures. Warnings were local/server-only `SUPABASE_DB_URL` presence and legacy Stripe price env names.
+- `npm run verify:supabase` initially failed under sandboxed network, then passed with network access: 189 pass, 0 warnings, 0 failures.
+- `npm run rls:test` was not runnable because `ROLESIFT_USER_A_TOKEN` and `ROLESIFT_USER_B_TOKEN` are not configured for two disposable users.
+
+### Manual Chrome QA Attempt
+
+- Attempted to launch a temporary Chrome profile with the packaged extension loaded from `dist/rolesift-private-test`.
+- Browser under test: Chrome `148.0.7778.97`.
+- Command-line extension loading did **not** install the extension in this Chrome build. Opening `chrome-extension://acbejamelfjgaknicnlfpdnlbffggfgi/src/popup/popup.html` returned `ERR_BLOCKED_BY_CLIENT`.
+- Retried with `--enable-unsafe-extension-debugging`; the extension page was still blocked.
+- This does **not** count as a completed manual install. Use the real `chrome://extensions` > Developer mode > Load unpacked flow, or a Chrome-for-Testing/Chromium build that still supports automated extension loading.
+
+### Manual QA Still Required Before Wider Release
+
+- Fresh manual install from the unpacked private package or uploaded private Chrome Web Store item.
+- Open extension popup while signed out.
+- Start secure login from the extension and complete login.
+- Confirm redirect returns to the extension context and account status refreshes.
+- Test one valid invited/private-access account.
+- Test one signed-in account without access and confirm the access-code flow.
+- Confirm stale cached access-blocked state clears after successful access/login.
+- Test live LinkedIn job page.
+- Test at least one additional supported production job site from the manifest.
+- Test unsupported/non-job page safe failure with no intrusive UI.
+- Confirm Quick Check, Profile Match, and Application Strategy display `2/5/10` costs before scanning.
+- Run allowed scan levels if credits permit.
+- Confirm scan request reaches backend and successful result renders without `[object Object]`.
+- Confirm failed scan shows a safe useful error and does not claim credits were charged.
+- Confirm credit deduction/admin ledger matches actual scan level.
+- Confirm navigation between job posts does not break the overlay.
+- Capture/update Chrome Web Store screenshots and private listing evidence.

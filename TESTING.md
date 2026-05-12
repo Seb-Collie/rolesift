@@ -24,6 +24,7 @@ Smoke checks that can run without real service secrets:
 - unsupported API methods return JSON `METHOD_NOT_ALLOWED`;
 - invalid scan input returns JSON `NO_JOB_TEXT`;
 - missing OpenAI config returns JSON `AI_BACKEND_NOT_CONFIGURED` without recording credits;
+- disabled paid checkout returns `CHECKOUT_DISABLED_FOR_LIMITED_ACCESS`;
 - missing Stripe checkout config returns JSON `STRIPE_NOT_CONFIGURED`.
 
 For full end-to-end billing and AI scans, configure test-mode/local environment variables before running manual QA:
@@ -34,7 +35,8 @@ For full end-to-end billing and AI scans, configure test-mode/local environment 
 - `ROLESIFT_USE_OPENAI=true`
 - `OPENAI_API_KEY`
 - `OPENAI_MODEL` or scan-specific OpenAI model vars
-- `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true`
+- `PAID_CHECKOUT_ENABLED=true`
+- `PUBLIC_PAID_CHECKOUT_ENABLED=true` when validating live pricing-page CTAs
 - `STRIPE_SECRET_KEY`
 - `STRIPE_STARTER_PRICE_ID`
 - `STRIPE_PLUS_PRICE_ID`

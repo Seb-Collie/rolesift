@@ -2949,6 +2949,36 @@ footer a:hover {
   color: #dbeafe;
 }
 
+.dashboard-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  align-items: flex-start;
+  max-width: 520px;
+}
+
+.dashboard-logout-button:disabled {
+  cursor: wait;
+  opacity: .72;
+}
+
+.dashboard-logout-status {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  color: #dbeafe;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.dashboard-logout-status.success {
+  color: #bbf7d0;
+}
+
+.dashboard-logout-status.error {
+  color: #fecaca;
+}
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -5920,6 +5950,11 @@ body.features-page .section.feature-final-cta {
 
   .dashboard-head {
     display: grid;
+  }
+
+  .dashboard-head-actions {
+    justify-content: flex-start;
+    max-width: none;
   }
 
   .admin-meta {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -18,6 +19,22 @@ const supabaseAuthSource = fs.readFileSync(
   path.join(__dirname, "..", "src", "lib", "supabaseAuth.js"),
   "utf8"
 );
+const popupSource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "popup", "popup.js"),
+  "utf8"
+);
+const contentSource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "content", "index.js"),
+  "utf8"
+);
+const siteAppSource = fs.readFileSync(
+  path.join(__dirname, "..", "site", "app.js"),
+  "utf8"
+);
+const privateTestManifest = JSON.parse(fs.readFileSync(
+  path.join(__dirname, "..", "manifest.private-test.json"),
+  "utf8"
+));
 
 const sandbox = {
   self: {
@@ -40,16 +57,43 @@ async function main() {
   assert.ok(security, "message security helper should be exported");
 
   assertMessageBoundaries();
+  assertInvalidAuthMessagesFailClosed();
   assertLegacyPasswordAuthRemoved();
   assertSecureChromeIdentityFlowPresent();
+  assertAccountStatusRefreshAfterLogin();
+  assertLogoutAndInvalidSessionClearing();
+  await assertBackgroundAuthLogoutClearsSessionAndCache();
+  await assertBackgroundBackend401ClearsStalePopupAuthAndCache();
+  assertBackendScanCostsUsedInExtensionUi();
+  assertRedirectAudienceAllowlist();
   assertNoSensitiveConsoleLogging(new Map([
     ["src/background/messageSecurity.js", messageSecuritySource],
     ["src/background/index.js", backgroundSource],
-    ["src/lib/supabaseAuth.js", supabaseAuthSource]
+    ["src/lib/supabaseAuth.js", supabaseAuthSource],
+    ["src/content/index.js", contentSource],
+    ["src/popup/popup.js", popupSource]
   ]));
   await assertSecureAuthHelpers();
 
   console.log("Extension message boundary checks passed.");
+}
+
+function assertRedirectAudienceAllowlist() {
+  const privateTestExtensionId = "acbejamelfjgaknicnlfpdnlbffggfgi";
+  assert.equal(extensionIdFromManifestKey(privateTestManifest.key), privateTestExtensionId, "private-test manifest key should produce the allowlisted extension ID");
+  assert.match(siteAppSource, new RegExp(`ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "${privateTestExtensionId}"`), "site login redirect should allowlist the private-test extension ID");
+  assert.match(siteAppSource, /ROLESIFT_EXTENSION_IDS\.includes\(extensionId\)/, "site login redirect should use an exact extension ID allowlist");
+  assert.match(backgroundSource, /redirect_uri: redirectUri/, "extension auth exchange should send the chrome.identity redirect URI to the backend");
+}
+
+function extensionIdFromManifestKey(key) {
+  const digest = crypto.createHash("sha256").update(Buffer.from(String(key || ""), "base64")).digest();
+  const alphabet = "abcdefghijklmnop";
+  let id = "";
+  for (const byte of digest.subarray(0, 16)) {
+    id += alphabet[byte >> 4] + alphabet[byte & 15];
+  }
+  return id;
 }
 
 function assertMessageBoundaries() {
@@ -110,6 +154,19 @@ function assertMessageBoundaries() {
   assertDenied("unknown messages are controlled", "DO_SOMETHING_ADMINISH", popupSender);
 }
 
+function assertInvalidAuthMessagesFailClosed() {
+  const popupSender = senderForExtensionPage("/src/popup/popup.html");
+  const siteBridgeSender = senderForContentScript("https://rolesift.com/site/login.html");
+
+  assertDenied("malformed logout with trailing whitespace fails closed", "AUTH_LOGOUT\n", popupSender, "MISSING_MESSAGE_TYPE");
+  assertDenied("malformed logout with embedded markup fails closed", "AUTH_LOGOUT<script>", popupSender, "MISSING_MESSAGE_TYPE");
+  assertDenied("malformed extension auth flow with query payload fails closed", "START_EXTENSION_AUTH_FLOW?backendUrl=https://evil.test", popupSender, "MISSING_MESSAGE_TYPE");
+  assertDenied("non-string auth message type fails closed", { toString: () => "AUTH_LOGOUT" }, popupSender, "MISSING_MESSAGE_TYPE");
+  assertDenied("overlong auth message type fails closed", `AUTH_LOGOUT${"A".repeat(90)}`, popupSender, "MISSING_MESSAGE_TYPE");
+  assertDenied("site auth session sync remains unavailable to popup", "SYNC_SITE_AUTH_SESSION", popupSender);
+  assertDenied("site bridge cannot inject auth session state", "SYNC_SITE_AUTH_SESSION", siteBridgeSender);
+}
+
 function assertLegacyPasswordAuthRemoved() {
   for (const type of ["AUTH_LOGIN", "AUTH_SIGNUP"]) {
     assert.equal(messageSecuritySource.includes(`"${type}"`), false, `${type} should not be allowlisted`);
@@ -127,16 +184,55 @@ function assertSecureChromeIdentityFlowPresent() {
   assert.equal(backgroundSource.includes('"START_EXTENSION_AUTH_FLOW"'), true, "secure auth flow message should remain handled");
   assert.equal(backgroundSource.includes('message.type === "AUTH_LOGOUT"'), true, "logout message should remain handled");
   assert.equal(backgroundSource.includes("parseExtensionAuthRedirect(finalUrl"), true, "secure auth callback parsing should remain present");
-  assert.equal(backgroundSource.includes("exchangeExtensionAuthCode(backendUrl, callback.code, callback.state)"), true, "secure auth code exchange should remain present");
+  assert.equal(backgroundSource.includes("exchangeExtensionAuthCode(backendUrl, callback.code, callback.state, authFlowContext.redirectUri)"), true, "secure auth code exchange should bind the redirect URI audience");
   assert.equal(backgroundSource.includes('Auth.setSession(session, { authSource: "chrome_identity" })'), true, "secure auth flow should persist Chrome identity sessions");
   assert.equal(supabaseAuthSource.includes('"/api/auth/refresh"'), true, "refresh helper should remain available");
   assert.equal(supabaseAuthSource.includes('"/api/auth/logout"'), true, "logout helper should remain available");
+}
+
+function assertAccountStatusRefreshAfterLogin() {
+  const clearCacheIndex = backgroundSource.indexOf("await clearAccountStatusCache();");
+  const setSessionIndex = backgroundSource.indexOf('await Auth.setSession(session, { authSource: "chrome_identity" });');
+  const refreshIndex = backgroundSource.indexOf('refreshBackendAccountState(backendUrl, "extension_auth_success")');
+  assert.ok(clearCacheIndex >= 0, "extension login should clear stale account-status cache");
+  assert.ok(setSessionIndex > clearCacheIndex, "stale account-status cache should be cleared before persisting the new session");
+  assert.ok(refreshIndex > setSessionIndex, "extension login should refresh backend account status after saving the session");
+  assert.match(backgroundSource, /getCachedAccountStatusState\(backendUrl,\s*auth\?\.userId \|\| ""\)/, "cached account status should be keyed by authenticated user id");
+  assert.match(backgroundSource, /String\(cached\.userId \|\| cached\.accountStatus\?\.user\?\.id \|\| ""\) !== cleanUserId/, "cached no-access state should not cross users");
+  assert.match(backgroundSource, /state\.accountStatus\?\.user\?\.id/, "account-status cache should persist the authenticated backend user id");
+  assert.match(supabaseAuthSource, /userId:\s*session\?\.user\?\.id \|\| ""/, "auth state should expose the session user id for cache partitioning");
+  assert.match(popupSource, /currentAccountStatus = null;[\s\S]*currentAllowance = null;[\s\S]*accountStatusRefreshing = false;[\s\S]*accountStatusCached = false;/, "popup should clear stale account state when account-status refresh fails");
+  assert.match(popupSource, /accountStatus\?\.private_beta_blocked/, "popup should distinguish signed-in invite-access blocking from signed-out state");
+  assert.match(popupSource, /const showPricing = !inviteAccessBlocked/, "invite-access blocked accounts should not be routed to pricing as if they only lacked credits");
+  assert.match(popupSource, /document\.body\.dataset\.popupState = "invite-access"/, "popup should render a dedicated invite-access state");
+  assert.match(popupSource, /function openInviteAccessPage\(\)/, "popup should provide an access-code action for signed-in users without invite access");
+}
+
+function assertLogoutAndInvalidSessionClearing() {
+  assert.match(backgroundSource, /message\.type === "AUTH_LOGOUT"[\s\S]*clearExtensionSessionState\(\{ clearAuthSession: false \}\)[\s\S]*Auth\.signOut\(/, "extension logout should clear auth-related caches before backend sign-out");
+  assert.match(backgroundSource, /message\.type === "RESET_LOCAL_DATA"[\s\S]*clearExtensionSessionState\(\)/, "reset local data should use the shared auth/session clear helper");
+  assert.match(backgroundSource, /setAccessLevel\(\{ accessLevel: "TRUSTED_CONTEXTS" \}\)/, "extension storage should be restricted away from content scripts where supported");
+  assert.match(backgroundSource, /function clearExtensionSessionState/, "background should centralize extension auth/session clearing");
+  assert.match(backgroundSource, /clearAccountStatusCache\(\)/, "extension auth/session clearing should remove cached account status");
+  assert.match(backgroundSource, /clearExtensionAuthFlow\(\)/, "extension auth/session clearing should remove pending auth-flow state");
+  assert.match(backgroundSource, /chrome\.storage\.local\.remove\(EXTENSION_AUTH_FLOW_KEY\)/, "pending extension auth flow should be cleared from chrome.storage.local");
+  assert.match(backgroundSource, /backendError === "AUTHENTICATION_REQUIRED"[\s\S]*broadcastRuntimeMessage/, "backend 401 account refresh should broadcast invalidated auth state to open popups");
+  assert.match(backgroundSource, /backendState\.backendError === "AUTHENTICATION_REQUIRED"\) auth = await Auth\.getAuthState\(\)/, "bootstrap/refresh responses should return the cleared auth state after backend 401");
+  assert.match(popupSource, /ROLESIFT_ACCOUNT_STATUS_UPDATED" && message\.state[\s\S]*applyBackendState\(message\.state\)/, "popup should apply invalidated auth/account-status broadcasts immediately");
+}
+
+function assertBackendScanCostsUsedInExtensionUi() {
+  assert.match(popupSource, /accountStatus\?\.scan_costs \|\| currentAllowance\?\.scanCreditCosts/, "popup scan costs should prefer backend account-status costs");
+  assert.match(contentSource, /usage\?\.scanCreditCosts \|\| usage\?\.scan_costs/, "overlay scan costs should prefer backend-provided costs");
+  assert.match(contentSource, /function scanCreditCost\(scanType, usage = state\.serverUsage\)/, "overlay should centralize backend-aware scan cost lookup");
+  assert.match(contentSource, /scanAccessBlock\(state\.scanType, state\.serverUsage, selectedCost\.cost\)/, "overlay insufficient-credit checks should use the displayed backend cost");
 }
 
 async function assertSecureAuthHelpers() {
   const storage = createStorageArea();
   const fetchCalls = [];
   const guardedConsole = createGuardedConsole();
+  let logoutShouldFail = false;
   const authSandbox = {
     self: {},
     chrome: {
@@ -161,6 +257,10 @@ async function assertSecureAuthHelpers() {
       }
 
       if (String(url).endsWith("/api/auth/logout")) {
+        const storedDuringLogout = await storage.get(["rolesift_auth_session", "rolecheck_auth_session"]);
+        assert.equal(storedDuringLogout.rolesift_auth_session, undefined, "signOut should clear current local session before backend logout");
+        assert.equal(storedDuringLogout.rolecheck_auth_session, undefined, "signOut should clear legacy local session before backend logout");
+        if (logoutShouldFail) return jsonResponse({ error: "logout unavailable" }, 503);
         return jsonResponse({ ok: true });
       }
 
@@ -204,6 +304,7 @@ async function assertSecureAuthHelpers() {
 
   const state = await auth.getAuthState();
   assert.equal(state.authenticated, true, "stored session should authenticate");
+  assert.equal(state.userId, "user-1", "stored session should expose user id for account-status cache partitioning");
   assert.equal(state.displayName, "Secure User", "stored session should expose sanitized display name");
   assert.equal(state.expiresAt, futureExpiresAt, "stored session should preserve expiry");
 
@@ -231,10 +332,31 @@ async function assertSecureAuthHelpers() {
     "refresh should send only the refresh token"
   );
 
-  await auth.signOut("https://rolesift.test");
+  const signOutResult = await auth.signOut("https://rolesift.test");
   assert.equal(fetchCalls[1].url, "https://rolesift.test/api/auth/logout", "signOut should use backend logout route");
   assert.equal(fetchCalls[1].options.headers.Authorization, "Bearer fresh-access-token", "signOut should authorize with current access token");
+  assert.equal(signOutResult.localSessionCleared, true, "signOut should report local session clearing");
+  assert.equal(signOutResult.serverSessionCleared, true, "signOut should report confirmed backend logout");
   assert.equal((await auth.getAuthState()).authenticated, false, "signOut should clear the local session");
+
+  await auth.signOut("https://rolesift.test");
+  assert.equal(fetchCalls.length, 2, "idempotent signOut without a session should not call logout again");
+  assert.equal((await auth.getAuthState()).authenticated, false, "idempotent signOut should keep the extension signed out");
+
+  await auth.setSession({
+    access_token: "failing-logout-access-token",
+    refresh_token: "failing-logout-refresh-token",
+    expires_at: futureExpiresAt,
+    user: { id: "user-1", user_metadata: { display_name: "Secure User" } }
+  });
+  logoutShouldFail = true;
+  const failedSignOutResult = await auth.signOut("https://rolesift.test");
+  assert.equal(fetchCalls[2].url, "https://rolesift.test/api/auth/logout", "failed remote signOut should still call backend logout once");
+  assert.equal(fetchCalls[2].options.headers.Authorization, "Bearer failing-logout-access-token", "failed remote signOut should authorize with the current access token");
+  assert.equal(failedSignOutResult.authenticated, false, "failed remote signOut should still return signed-out auth");
+  assert.equal(failedSignOutResult.localSessionCleared, true, "failed remote signOut should still clear local session");
+  assert.equal(failedSignOutResult.serverSessionCleared, false, "failed remote signOut should report unconfirmed backend logout");
+  assert.equal((await auth.getAuthState()).authenticated, false, "failed remote signOut should keep the extension signed out");
 
   await storage.set({
     rolecheck_auth_session: {
@@ -257,6 +379,151 @@ async function assertSecureAuthHelpers() {
   assert.deepEqual(guardedConsole.messages, [], "auth helpers should not log during session operations");
 }
 
+async function assertBackgroundAuthLogoutClearsSessionAndCache() {
+  const storage = createStorageArea();
+  const fetchCalls = [];
+  const guardedConsole = createGuardedConsole();
+  const sandbox = createBackgroundSandbox({
+    storage,
+    console: guardedConsole,
+    fetch: async (url, options = {}) => {
+      fetchCalls.push({ url: String(url), options });
+      return jsonResponse({ ok: true });
+    }
+  });
+  const auth = sandbox.self.RoleSiftSupabaseAuth;
+  const futureExpiresAt = Math.floor(Date.now() / 1000) + 3600;
+
+  await storage.set({
+    rolesift_profile: {
+      backendUrl: "https://rolesift.test",
+      backendUrlMode: "custom"
+    },
+    rolesift_account_status: {
+      backendUrl: "https://rolesift.test",
+      userId: "logout-user",
+      fetchedAt: Date.now(),
+      accountStatus: {
+        ok: true,
+        user: { id: "logout-user" },
+        plan: "free"
+      }
+    },
+    rolesift_extension_auth_flow: {
+      state: "pending-auth-flow"
+    }
+  });
+  await auth.setSession({
+    access_token: "logout-access-token",
+    refresh_token: "logout-refresh-token",
+    expires_at: futureExpiresAt,
+    user: {
+      id: "logout-user",
+      user_metadata: { display_name: "Logout User" }
+    }
+  }, { authSource: "chrome_identity" });
+
+  const response = await sandbox.handleMessage({
+    type: "AUTH_LOGOUT",
+    backendUrl: "https://rolesift.test"
+  }, senderForExtensionPage("/src/popup/popup.html"));
+
+  assert.equal(response.ok, true, "AUTH_LOGOUT should return a controlled success response");
+  assert.equal(response.auth.authenticated, false, "AUTH_LOGOUT response should return signed-out auth");
+  assert.equal(fetchCalls.length, 1, "AUTH_LOGOUT should revoke the backend session once");
+  assert.equal(fetchCalls[0].url, "https://rolesift.test/api/auth/logout", "AUTH_LOGOUT should call the backend logout route");
+  assert.equal(fetchCalls[0].options.headers.Authorization, "Bearer logout-access-token", "AUTH_LOGOUT should authorize backend revocation with the current token");
+
+  const cleared = await storage.get([
+    "rolesift_auth_session",
+    "rolecheck_auth_session",
+    "rolesift_account_status",
+    "rolesift_extension_auth_flow"
+  ]);
+  assert.equal(cleared.rolesift_auth_session, undefined, "AUTH_LOGOUT should clear the current extension auth session");
+  assert.equal(cleared.rolecheck_auth_session, undefined, "AUTH_LOGOUT should clear the legacy extension auth session");
+  assert.equal(cleared.rolesift_account_status, undefined, "AUTH_LOGOUT should clear cached account status");
+  assert.equal(cleared.rolesift_extension_auth_flow, undefined, "AUTH_LOGOUT should clear pending auth-flow state");
+
+  const secondResponse = await sandbox.handleMessage({
+    type: "AUTH_LOGOUT",
+    backendUrl: "https://rolesift.test"
+  }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(secondResponse.ok, true, "repeated AUTH_LOGOUT should remain a controlled success");
+  assert.equal(secondResponse.auth.authenticated, false, "repeated AUTH_LOGOUT should remain signed out");
+  assert.equal(fetchCalls.length, 1, "repeated AUTH_LOGOUT without a session should not call backend logout again");
+  assert.deepEqual(guardedConsole.messages, [], "background AUTH_LOGOUT should not log tokens");
+}
+
+async function assertBackgroundBackend401ClearsStalePopupAuthAndCache() {
+  const storage = createStorageArea();
+  const accountStatusCalls = [];
+  const guardedConsole = createGuardedConsole();
+  const sandbox = createBackgroundSandbox({
+    storage,
+    console: guardedConsole,
+    accountStatus: async (backendUrl, accessToken) => {
+      accountStatusCalls.push({ backendUrl, accessToken });
+      const error = new Error("Please log in again.");
+      error.statusCode = 401;
+      error.code = "AUTHENTICATION_REQUIRED";
+      throw error;
+    }
+  });
+  const auth = sandbox.self.RoleSiftSupabaseAuth;
+  const futureExpiresAt = Math.floor(Date.now() / 1000) + 3600;
+
+  await storage.set({
+    rolesift_profile: {
+      backendUrl: "https://rolesift.test",
+      backendUrlMode: "custom"
+    },
+    rolesift_account_status: {
+      backendUrl: "https://rolesift.test",
+      userId: "stale-user",
+      fetchedAt: Date.now(),
+      accountStatus: {
+        ok: true,
+        user: { id: "stale-user" },
+        plan: "free"
+      }
+    }
+  });
+  await auth.setSession({
+    access_token: "stale-access-token",
+    refresh_token: "stale-refresh-token",
+    expires_at: futureExpiresAt,
+    user: {
+      id: "stale-user",
+      user_metadata: { display_name: "Stale User" }
+    }
+  }, { authSource: "chrome_identity" });
+
+  const response = await sandbox.handleMessage({
+    type: "REFRESH_ACCOUNT_STATUS"
+  }, senderForExtensionPage("/src/popup/popup.html"));
+
+  assert.equal(response.ok, true, "backend 401 should return a controlled refresh response");
+  assert.equal(response.backendError, "AUTHENTICATION_REQUIRED", "backend 401 should map to authentication required");
+  assert.equal(response.backendStatusCode, 401, "backend 401 status should be preserved");
+  assert.equal(response.auth.authenticated, false, "backend 401 response should return cleared auth to the popup");
+  assert.equal(response.accountStatus, null, "backend 401 response should not keep stale account status");
+  assert.equal(accountStatusCalls.length, 1, "backend 401 check should call account status once");
+  assert.equal(accountStatusCalls[0].accessToken, "stale-access-token", "backend 401 check should use the stored access token");
+
+  const cleared = await storage.get([
+    "rolesift_auth_session",
+    "rolecheck_auth_session",
+    "rolesift_account_status",
+    "rolesift_extension_auth_flow"
+  ]);
+  assert.equal(cleared.rolesift_auth_session, undefined, "backend 401 should clear the current extension auth session");
+  assert.equal(cleared.rolecheck_auth_session, undefined, "backend 401 should clear the legacy extension auth session");
+  assert.equal(cleared.rolesift_account_status, undefined, "backend 401 should clear cached account status");
+  assert.equal(cleared.rolesift_extension_auth_flow, undefined, "backend 401 should clear pending auth-flow state");
+  assert.deepEqual(guardedConsole.messages, [], "backend 401 clearing should not log tokens");
+}
+
 function senderForExtensionPage(pagePath) {
   return {
     id: runtimeId,
@@ -277,11 +544,11 @@ function assertAllowed(label, type, sender) {
   assert.equal(response.ok, true, label);
 }
 
-function assertDenied(label, type, sender) {
+function assertDenied(label, type, sender, expectedCode = "MESSAGE_NOT_ALLOWED") {
   const response = security.authorizeMessage({ type }, sender, { runtimeId });
   assert.equal(response.ok, false, label);
   assert.equal(response.response?.ok, false, `${label}: controlled failure response`);
-  assert.equal(response.response?.code, "MESSAGE_NOT_ALLOWED", `${label}: denial code`);
+  assert.equal(response.response?.code, expectedCode, `${label}: denial code`);
 }
 
 function assertNoSensitiveConsoleLogging(files) {
@@ -297,6 +564,133 @@ function assertNoSensitiveConsoleLogging(files) {
       );
     });
   }
+}
+
+function createBackgroundSandbox(options = {}) {
+  const storage = options.storage || createStorageArea();
+  const guardedConsole = options.console || createGuardedConsole();
+  const runtimeMessages = [];
+  const sandbox = {
+    self: {},
+    chrome: null,
+    console: guardedConsole,
+    fetch: options.fetch || (async () => jsonResponse({ ok: true })),
+    Date,
+    Error,
+    JSON,
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    AbortController,
+    crypto: crypto.webcrypto || crypto,
+    Uint8Array
+  };
+  sandbox.chrome = {
+    runtime: {
+      id: runtimeId,
+      onInstalled: { addListener() {} },
+      onMessage: { addListener(listener) { sandbox.runtimeMessageListener = listener; } },
+      sendMessage(message) {
+        runtimeMessages.push(message);
+        return Promise.resolve({ ok: true });
+      },
+      getManifest() {
+        return {
+          host_permissions: ["http://localhost/*"],
+          content_scripts: []
+        };
+      }
+    },
+    contextMenus: {
+      create() {},
+      onClicked: { addListener() {} }
+    },
+    storage: { local: storage },
+    tabs: {
+      query: async () => [],
+      sendMessage: async () => ({}),
+      update: async () => ({})
+    },
+    scripting: {
+      executeScript: async () => {}
+    },
+    identity: {
+      getRedirectURL(pathName = "") {
+        return `https://${runtimeId}.chromiumapp.org/${pathName}`;
+      },
+      launchWebAuthFlow(_details, callback) {
+        callback("");
+      }
+    }
+  };
+  sandbox.self.chrome = sandbox.chrome;
+
+  let context = null;
+  sandbox.importScripts = (...scriptPaths) => {
+    for (const scriptPath of scriptPaths) {
+      if (scriptPath.endsWith("messageSecurity.js")) {
+        vm.runInContext(messageSecuritySource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("supabaseAuth.js")) {
+        vm.runInContext(supabaseAuthSource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("shared.js")) {
+        sandbox.self.RoleSiftShared = createSharedStub();
+      } else if (scriptPath.endsWith("apiClient.js")) {
+        sandbox.self.RoleSiftApiClient = createApiClientStub(options);
+      } else if (scriptPath.endsWith("jobAnalysisPrompt.js")) {
+        sandbox.self.RoleSiftJobAnalysisPrompt = {};
+      } else {
+        throw new Error(`Unexpected background importScripts path: ${scriptPath}`);
+      }
+    }
+  };
+
+  context = vm.createContext(sandbox);
+  vm.runInContext(backgroundSource, context, { filename: "src/background/index.js" });
+  sandbox.runtimeMessages = runtimeMessages;
+  return sandbox;
+}
+
+function createSharedStub() {
+  return {
+    PRODUCTION_APP_URL: "https://rolesift.com",
+    LEGACY_PRODUCTION_APP_URLS: [],
+    DEFAULT_CREDITS: {
+      remaining: 8,
+      totalUsed: 0,
+      lastReset: Date.now(),
+      plan: "free",
+      planSchemaVersion: 2
+    },
+    PLAN_LIMITS: {
+      free: 8,
+      starter: 30,
+      plus: 60,
+      pro: 100,
+      beta_pro: 50
+    },
+    extensionAllowsDeveloperBackendControls: () => true,
+    normalizePlanKey(plan) {
+      return String(plan || "free").trim().toLowerCase() || "free";
+    },
+    planDisplayName(plan) {
+      return String(plan || "free");
+    }
+  };
+}
+
+function createApiClientStub(options = {}) {
+  return {
+    getAccountStatus: options.accountStatus || (async () => ({
+      ok: true,
+      user: { id: "test-user" },
+      plan: "free"
+    })),
+    getScanAllowance: async () => null,
+    analyzeJob: async () => ({ verdict: "ok" }),
+    getJobFitProfile: async () => null,
+    submitScanFeedback: async () => ({ ok: true })
+  };
 }
 
 function createStorageArea() {

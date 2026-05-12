@@ -8,6 +8,10 @@ const {
   configuredStripePlanPrices,
   duplicateStripePlanPriceIds
 } = require("../api/stripe-plan-prices");
+const {
+  isPaidCheckoutEnabled,
+  isPublicPaidCheckoutEnabled
+} = require("../api/paid-checkout-config");
 
 try {
   require("dotenv").config({ path: ".env.local", override: false });
@@ -85,7 +89,8 @@ const DIRECT_DB_ENV = [
 
 const PUBLIC_ENV_ALLOWLIST = new Set([
   "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY"
+  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+  "PUBLIC_PAID_CHECKOUT_ENABLED"
 ]);
 
 const SERVER_ONLY_ENV = new Set([
@@ -132,6 +137,7 @@ function main() {
   auditExtensionCorsConfig();
   auditDirectDbEnv();
   auditStripePlanPrices();
+  auditPaidCheckoutLaunchSwitch();
   const source = scanSource();
   auditFrontendSecretUsage(source);
   auditNextPublicSecretNames(source);
@@ -196,6 +202,46 @@ function auditStripePlanPrices() {
   }
 }
 
+function auditPaidCheckoutLaunchSwitch() {
+  const backendEnabled = isPaidCheckoutEnabled(process.env);
+  const publicEnabled = isPublicPaidCheckoutEnabled(process.env);
+  const hasPrimary = Boolean(envValue("PAID_CHECKOUT_ENABLED"));
+  const hasLegacy = Boolean(envValue("ROLESIFT_ENABLE_STRIPE_CHECKOUT"));
+
+  if (publicEnabled && !backendEnabled) {
+    record(
+      "FAIL",
+      "Paid checkout launch switch alignment",
+      "PUBLIC_PAID_CHECKOUT_ENABLED is true but backend PAID_CHECKOUT_ENABLED is not enabled.",
+      "Set PAID_CHECKOUT_ENABLED=true only after Stripe QA passes, or set PUBLIC_PAID_CHECKOUT_ENABLED=false so the UI does not advertise live checkout."
+    );
+  } else if (backendEnabled && !publicEnabled) {
+    record(
+      "WARN",
+      "Paid checkout launch switch alignment",
+      "Backend paid checkout is enabled while the public pricing UI flag is disabled.",
+      "This can be useful for controlled QA. Set PUBLIC_PAID_CHECKOUT_ENABLED=true only for public launch."
+    );
+  } else {
+    record(
+      "PASS",
+      "Paid checkout launch switch alignment",
+      backendEnabled
+        ? "Backend and public pricing UI both advertise paid checkout as enabled."
+        : "Backend and public pricing UI both keep paid checkout disabled."
+    );
+  }
+
+  if (!hasPrimary && hasLegacy) {
+    record(
+      "WARN",
+      "Legacy paid checkout env alias",
+      "ROLESIFT_ENABLE_STRIPE_CHECKOUT is still supported as a fallback, but PAID_CHECKOUT_ENABLED is the canonical launch switch.",
+      "Move the value to PAID_CHECKOUT_ENABLED before production launch."
+    );
+  }
+}
+
 function auditRequiredEnv() {
   for (const spec of REQUIRED_ENV) {
     const value = envValue(spec.name);
@@ -219,6 +265,10 @@ function auditRequiredEnv() {
 
 function auditExtensionCorsConfig() {
   const extensionId = envValue("EXTENSION_ID").trim().toLowerCase();
+  const extensionIds = [extensionId]
+    .concat(envValue("ROLESIFT_EXTENSION_IDS").split(","))
+    .map((value) => value.trim().toLowerCase())
+    .filter((value, index, list) => /^[a-p]{32}$/.test(value) && list.indexOf(value) === index);
   const allowedOrigins = envValue("ROLESIFT_ALLOWED_ORIGINS");
   const chromeOrigins = allowedOrigins
     .split(",")
@@ -226,26 +276,26 @@ function auditExtensionCorsConfig() {
     .filter((origin) => origin.startsWith("chrome-extension://"));
   const mismatched = chromeOrigins.filter((origin) => {
     const match = origin.match(/^chrome-extension:\/\/([a-p]{32})$/i);
-    return !match || !extensionId || match[1].toLowerCase() !== extensionId;
+    return !match || !extensionIds.includes(match[1].toLowerCase());
   });
 
   if (mismatched.length) {
     record(
       "FAIL",
       "Extension CORS origin allowlist",
-      "ROLESIFT_ALLOWED_ORIGINS contains Chrome extension origin(s) that do not match EXTENSION_ID.",
-      "Remove unrelated chrome-extension origins or set EXTENSION_ID to the intended RoleSift extension ID."
+      "ROLESIFT_ALLOWED_ORIGINS contains Chrome extension origin(s) that do not match EXTENSION_ID or ROLESIFT_EXTENSION_IDS.",
+      "Remove unrelated chrome-extension origins or add the intended RoleSift extension ID to EXTENSION_ID or ROLESIFT_EXTENSION_IDS."
     );
     return;
   }
 
   record(
-    extensionId ? "PASS" : "WARN",
+    extensionIds.length ? "PASS" : "WARN",
     "Extension CORS origin allowlist",
-    extensionId
-      ? "Protected API CORS can restrict Chrome extension origins to EXTENSION_ID."
-      : "EXTENSION_ID is missing, so production must not rely on broad Chrome extension CORS.",
-    extensionId ? "" : "Set EXTENSION_ID for production extension API access."
+    extensionIds.length
+      ? "Protected API CORS can restrict Chrome extension origins to configured RoleSift extension ID(s)."
+      : "EXTENSION_ID and ROLESIFT_EXTENSION_IDS are missing, so production must not rely on broad Chrome extension CORS.",
+    extensionIds.length ? "" : "Set EXTENSION_ID or ROLESIFT_EXTENSION_IDS for production extension API access."
   );
 }
 
@@ -517,7 +567,7 @@ function envValue(name) {
 }
 
 function isStripeCheckoutEnabled() {
-  return ["1", "true", "yes", "on"].includes(envValue("ROLESIFT_ENABLE_STRIPE_CHECKOUT").toLowerCase());
+  return isPaidCheckoutEnabled(process.env);
 }
 
 function envFix(spec) {

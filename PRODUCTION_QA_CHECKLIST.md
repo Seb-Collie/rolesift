@@ -43,12 +43,17 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 ## Billing And Plans
 
 - [ ] Confirm paid checkout stays disabled in private beta unless intentionally enabled.
+- [ ] Confirm `PAID_CHECKOUT_ENABLED=false` blocks authenticated direct API checkout with the disabled checkout message.
+- [ ] Confirm `PUBLIC_PAID_CHECKOUT_ENABLED=false` keeps pricing CTAs in the invite-only/disabled state.
+- [ ] Confirm public paid launch sets both `PAID_CHECKOUT_ENABLED=true` and `PUBLIC_PAID_CHECKOUT_ENABLED=true`.
 - [ ] In test mode, create checkout sessions for Starter, Plus, and Pro.
 - [ ] Confirm Stripe Checkout uses the correct price for each plan.
+- [ ] Confirm invalid plan keys and client-supplied price/customer/return URL fields are rejected before Stripe session creation.
 - [ ] Confirm Stripe webhook signature verification succeeds.
 - [ ] Confirm checkout completion updates `subscriptions` and `profiles.plan`.
 - [ ] Confirm old paid subscriptions still map to the intended new public plan names.
 - [ ] Confirm cancelled or unpaid subscriptions downgrade access as expected.
+- [ ] Confirm expired/cancelled checkout sessions and unmapped Stripe prices do not grant paid access.
 - [ ] Confirm success page does not grant plan access without webhook/server verification.
 - [ ] Confirm customer portal settings are correct if portal is enabled.
 

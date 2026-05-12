@@ -13,7 +13,10 @@ const editProfileButton = document.getElementById("editProfileButton");
 const statusPill = document.getElementById("statusPill");
 const signedOutPanel = document.getElementById("signedOutPanel");
 const connectionPanel = document.getElementById("connectionPanel");
+const connectionTitle = connectionPanel?.querySelector("h2");
 const connectionMessage = document.getElementById("connectionMessage");
+const connectionSettingsButton = document.getElementById("connectionSettingsButton");
+const connectionPricingButton = document.getElementById("connectionPricingButton");
 const profileSetupPanel = document.getElementById("profileSetupPanel");
 const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
@@ -37,6 +40,8 @@ let backendAvailable = false;
 let currentBackendError = "";
 let currentBackendMessage = "";
 let currentBackendStatusCode = 0;
+let accountStatusRefreshing = false;
+let accountStatusCached = false;
 let requiresLogin = false;
 let requiresBackend = false;
 let selectedScanType = "full";
@@ -63,7 +68,11 @@ function bindPopupControls() {
   document.getElementById("optionsButton").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
   });
-  document.getElementById("connectionSettingsButton").addEventListener("click", () => {
+  connectionSettingsButton?.addEventListener("click", () => {
+    if (isInviteAccessBlocked()) {
+      openInviteAccessPage();
+      return;
+    }
     chrome.runtime.openOptionsPage();
   });
 
@@ -131,6 +140,8 @@ function renderLoadingShell() {
   currentBackendError = "ACCOUNT_STATUS_REFRESHING";
   currentBackendMessage = "Checking account status.";
   currentBackendStatusCode = 0;
+  accountStatusRefreshing = true;
+  accountStatusCached = false;
   accountNameEl.textContent = "Checking account";
   accountStateEl.textContent = "Checking account...";
   setPlanBadge("Checking", "blocked");
@@ -155,6 +166,8 @@ function applyBackendState(state = {}) {
   currentBackendError = state.backendError || "";
   currentBackendMessage = state.backendMessage || "";
   currentBackendStatusCode = Number(state.backendStatusCode || 0);
+  accountStatusRefreshing = Boolean(state.backendRefreshing);
+  accountStatusCached = Boolean(state.accountStatusCached);
   if (state.profile) currentProfile = state.profile;
   if (state.auth) currentAuth = state.auth;
 }
@@ -179,6 +192,10 @@ async function refreshAccountStatus() {
     currentBackendError = response?.code || "REQUEST_TIMEOUT";
     currentBackendMessage = response?.error || "Account status refresh failed.";
     backendAvailable = currentBackendError !== "BACKEND_UNAVAILABLE";
+    currentAccountStatus = null;
+    currentAllowance = null;
+    accountStatusRefreshing = false;
+    accountStatusCached = false;
     renderAllAccountState();
     return;
   }
@@ -304,7 +321,8 @@ function renderPopupState() {
   const signedIn = Boolean(currentAuth?.authenticated);
   const accountReady = Boolean(currentAccountStatus?.ok);
   const checkingAccount = isAccountChecking();
-  const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady);
+  const inviteAccessBlocked = isInviteAccessBlocked();
+  const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady || inviteAccessBlocked);
   const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(currentAccountStatus);
   const jobDetected = Boolean(currentTabContext?.detected);
 
@@ -324,13 +342,25 @@ function renderPopupState() {
     statusPill.textContent = authFlowInProgress ? "Signing in" : "Signed out";
     document.body.dataset.popupState = "signed-out";
   } else if (blocked) {
-    statusPill.textContent = "Needs attention";
-    connectionMessage.textContent = currentBackendError === "ACCOUNT_STATUS_ERROR"
-      ? accountStatusErrorMessage()
-      : currentProfile?.backendUrl
-        ? backendUnavailableMessage()
-        : "Open Settings to confirm the backend connection.";
-    document.body.dataset.popupState = "blocked";
+    if (inviteAccessBlocked) {
+      statusPill.textContent = "Access code";
+      if (connectionTitle) connectionTitle.textContent = "Access code required";
+      connectionMessage.textContent = currentAccountStatus?.private_beta_message || "This signed-in account does not have invite access yet.";
+      if (connectionSettingsButton) connectionSettingsButton.textContent = "Apply access code";
+      if (connectionPricingButton) connectionPricingButton.hidden = true;
+      document.body.dataset.popupState = "invite-access";
+    } else {
+      statusPill.textContent = "Needs attention";
+      if (connectionTitle) connectionTitle.textContent = "RoleSift needs reconnecting";
+      connectionMessage.textContent = currentBackendError === "ACCOUNT_STATUS_ERROR"
+        ? accountStatusErrorMessage()
+        : currentProfile?.backendUrl
+          ? backendUnavailableMessage()
+          : "Open Settings to confirm the backend connection.";
+      if (connectionSettingsButton) connectionSettingsButton.textContent = "Open settings";
+      if (connectionPricingButton) connectionPricingButton.hidden = false;
+      document.body.dataset.popupState = "blocked";
+    }
   } else if (profileSetupRequired) {
     statusPill.textContent = "Finish setup";
     document.body.dataset.popupState = "profile-setup";
@@ -498,6 +528,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   const hasSomeInsufficientScans = signedIn && accountReady && hasInsufficientScan(accountStatus);
   const needsEmailConfirmation = signedIn && accountReady && requiresConfirmedEmail(accountStatus);
   const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(accountStatus);
+  const inviteAccessBlocked = signedIn && accountReady && accountStatus?.private_beta_blocked;
 
   if (checkingAccount) {
     authStatusEl.textContent = "Checking account...";
@@ -509,6 +540,8 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
     authStatusEl.textContent = accountStatusErrorMessage();
   } else if (requiresBackend) {
     authStatusEl.textContent = backendUnavailableMessage();
+  } else if (inviteAccessBlocked) {
+    authStatusEl.textContent = accountStatus.private_beta_message || "This signed-in account does not have invite access yet.";
   } else if (needsEmailConfirmation) {
     authStatusEl.textContent = "Please confirm your email before using free scans.";
   } else if (profileSetupRequired) {
@@ -524,7 +557,11 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   loginButton.hidden = !requiresLogin;
   loginButton.disabled = authFlowInProgress;
   loginButton.textContent = authFlowInProgress ? "Opening secure login..." : "Log in / Create account";
-  pricingButton.hidden = !(hasNoCredits || hasSomeInsufficientScans && !needsEmailConfirmation && !profileSetupRequired);
+  const showPricing = !inviteAccessBlocked && (
+    hasNoCredits ||
+    hasSomeInsufficientScans && !needsEmailConfirmation && !profileSetupRequired
+  );
+  pricingButton.hidden = !showPricing;
   renderScanButtons(accountStatus, signedIn, backendReady);
   renderPopupState();
 }
@@ -673,7 +710,8 @@ function scanBlockInfo(scanType, accountStatus) {
       code: accountStatus.private_beta_status === "expired" ? "INVITE_ACCESS_EXPIRED" : "INVITE_ACCESS_REQUIRED",
       message: accountStatus.private_beta_message || "Access is currently invite-only. Use the account that was invited or request a fresh access code.",
       helpText: "Use the invited email or request access.",
-      showPricing: false
+      showPricing: false,
+      setupUrl: "/site/invite-access.html"
     };
   }
 
@@ -847,25 +885,14 @@ function creditsLeft(accountStatus) {
 }
 
 function creditsAvailableForScan(scanType, accountStatus) {
-  if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return creditsLeft(accountStatus);
-  const normalizedScanType = normalizeScanType(scanType);
-  if (normalizedScanType === "full") {
-    const value = Number(accountStatus?.private_beta_profile_match_scans_remaining ?? currentAllowance?.privateBetaProfileMatchScansRemaining ?? 0);
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
-  }
-  if (normalizedScanType === "deep") {
-    const value = Number(accountStatus?.private_beta_deep_scan_credits ?? currentAllowance?.privateBetaDeepScanCredits ?? 0);
-    return Number.isFinite(value) ? Math.max(0, value) : 0;
-  }
-  const value = Number(accountStatus?.private_beta_quick_scan_credits ?? currentAllowance?.privateBetaQuickScanCredits ?? accountStatus?.credits_remaining ?? 0);
-  return Number.isFinite(value) ? Math.max(0, value) : 0;
+  return creditsLeft(accountStatus);
 }
 
 function privateBetaLimitMessage(scanType, accountStatus) {
   if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return "";
-  if (normalizeScanType(scanType) === "full") return "Your Invite Access includes 2 Profile Match scans.";
-  if (normalizeScanType(scanType) === "deep") return "Application Strategy is not included in this invite-access account.";
-  return "You've used your invite access scan allowance. Please submit feedback or contact Seb for more access.";
+  if (normalizeScanType(scanType) === "full") return "You do not have enough invite-access credits for another Profile Match.";
+  if (normalizeScanType(scanType) === "deep") return "You do not have enough invite-access credits for Application Strategy.";
+  return "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access.";
 }
 
 function creditAllowance(accountStatus) {
@@ -923,6 +950,7 @@ function betaApplicationStrategySuffix(accountStatus) {
 
 function creditWindowLabel(windowName) {
   const cleanWindow = String(windowName || "week").toLowerCase();
+  if (cleanWindow === "private_beta") return "invite-access";
   if (cleanWindow === "lifetime") return "lifetime";
   if (cleanWindow === "month") return "monthly";
   return "weekly";
@@ -1054,6 +1082,10 @@ function openPricingPage() {
   chrome.tabs.create({ url: hasConfiguredBackend ? `${baseUrl}/site/pricing.html` : `${baseUrl}/site/index.html#pricing` });
 }
 
+function openInviteAccessPage() {
+  chrome.tabs.create({ url: `${appBaseUrl()}/site/invite-access.html` });
+}
+
 function openDashboardPage() {
   chrome.tabs.create({ url: `${appBaseUrl()}/site/dashboard.html` });
 }
@@ -1071,7 +1103,11 @@ function isLocalBackendUrl(url) {
 }
 
 function isAccountChecking() {
-  return currentBackendError === "ACCOUNT_STATUS_REFRESHING";
+  return currentBackendError === "ACCOUNT_STATUS_REFRESHING" || accountStatusRefreshing && accountStatusCached;
+}
+
+function isInviteAccessBlocked() {
+  return Boolean(currentAuth?.authenticated && currentAccountStatus?.ok && currentAccountStatus.private_beta_blocked);
 }
 
 function promiseWithTimeout(promise, timeoutMs, fallbackValue) {

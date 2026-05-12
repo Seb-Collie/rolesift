@@ -26,6 +26,8 @@ const LEGACY_STORAGE_KEYS = {
   [STORAGE_KEYS.cache]: "role" + "check_scan_cache"
 };
 
+setTrustedStorageAccessLevel().catch(() => {});
+
 chrome.runtime.onInstalled.addListener(() => {
   migrateStoredBackendUrl().catch(() => {});
   chrome.contextMenus.create({
@@ -92,6 +94,7 @@ async function handleMessage(message, sender = {}) {
     const [profile, credits, initialAuth] = await Promise.all([getProfile(), getCredits(), Auth.getAuthState()]);
     let auth = initialAuth;
     const backendState = await loadBackendAccountStateForBootstrap(profile, auth);
+    if (backendState.backendError === "AUTHENTICATION_REQUIRED") auth = await Auth.getAuthState();
     if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
     return bootstrapResponseForContext({
       ok: true,
@@ -118,6 +121,7 @@ async function handleMessage(message, sender = {}) {
     const backendState = auth?.authenticated
       ? await refreshBackendAccountState(profile.backendUrl, "popup_refresh")
       : await loadBackendAccountState(profile.backendUrl);
+    if (backendState.backendError === "AUTHENTICATION_REQUIRED") auth = await Auth.getAuthState();
     if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
     return {
       ok: true,
@@ -183,14 +187,22 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "RESET_LOCAL_DATA") {
     await chrome.storage.local.remove(Object.values(STORAGE_KEYS));
-    await Auth.clearSession();
+    await clearExtensionSessionState();
     return { ok: true };
   }
 
   if (message.type === "AUTH_LOGOUT") {
     const profile = await getProfile();
+    await clearExtensionSessionState({ clearAuthSession: false });
     const auth = await Auth.signOut(normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL));
-    await clearAccountStatusCache();
+    if (auth.serverSessionCleared === false) {
+      return {
+        ok: false,
+        code: "REMOTE_LOGOUT_UNCONFIRMED",
+        error: "Logged out locally. Server logout could not be confirmed, so please try again if this device still appears signed in.",
+        auth
+      };
+    }
     return { ok: true, auth };
   }
 
@@ -445,7 +457,7 @@ async function loadBackendAccountStateForBootstrap(profile, auth) {
   const backendUrl = String(profile?.backendUrl || "").replace(/\/$/, "");
   if (!backendUrl || !auth?.authenticated) return loadBackendAccountState(backendUrl);
 
-  const cachedState = await getCachedAccountStatusState(backendUrl);
+  const cachedState = await getCachedAccountStatusState(backendUrl, auth?.userId || "");
   const refreshPromise = refreshBackendAccountState(backendUrl, "bootstrap").catch((error) => ({
     scanAllowance: null,
     accountStatus: null,
@@ -496,7 +508,15 @@ async function refreshBackendAccountState(backendUrl, reason = "refresh") {
       reason,
       state: nextState
     });
-  } else if (["AUTHENTICATION_REQUIRED", "BACKEND_URL_MISSING"].includes(nextState.backendError)) {
+  } else if (nextState.backendError === "AUTHENTICATION_REQUIRED") {
+    await clearExtensionSessionState({ clearAuthSession: false });
+    nextState.auth = await Auth.getAuthState();
+    broadcastRuntimeMessage({
+      type: "ROLESIFT_ACCOUNT_STATUS_UPDATED",
+      reason,
+      state: nextState
+    });
+  } else if (nextState.backendError === "BACKEND_URL_MISSING") {
     await clearAccountStatusCache();
   }
 
@@ -524,7 +544,7 @@ async function loadBackendAccountState(backendUrl) {
 
   const accessToken = await Auth.getAccessToken(cleanBackendUrl);
   if (!accessToken) {
-    await clearAccountStatusCache();
+    await clearExtensionSessionState({ clearAuthSession: false });
     return {
       ...state,
       backendError: "AUTHENTICATION_REQUIRED",
@@ -542,10 +562,10 @@ async function loadBackendAccountState(backendUrl) {
     };
   } catch (error) {
     if (error.statusCode === 401 || error.code === "AUTHENTICATION_REQUIRED") {
-      await Auth.clearSession();
-      await clearAccountStatusCache();
+      const auth = await clearExtensionSessionState();
       return {
         ...state,
+        auth,
         backendAvailable: true,
         backendError: "AUTHENTICATION_REQUIRED",
         backendMessage: "Please log in again.",
@@ -589,15 +609,17 @@ async function loadBackendAccountState(backendUrl) {
   }
 }
 
-async function getCachedAccountStatusState(backendUrl) {
+async function getCachedAccountStatusState(backendUrl, userId = "") {
   const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
-  if (!cleanBackendUrl) return null;
+  const cleanUserId = String(userId || "").trim();
+  if (!cleanBackendUrl || !cleanUserId) return null;
 
   try {
     const data = await chrome.storage.local.get(STORAGE_KEYS.accountStatus);
     const cached = data[STORAGE_KEYS.accountStatus] || null;
     const fetchedAt = Number(cached?.fetchedAt || 0);
     if (!cached?.accountStatus?.ok || cached.backendUrl !== cleanBackendUrl) return null;
+    if (String(cached.userId || cached.accountStatus?.user?.id || "") !== cleanUserId) return null;
     if (!fetchedAt || Date.now() - fetchedAt > ACCOUNT_STATUS_CACHE_MAX_AGE_MS) return null;
     return {
       scanAllowance: cached.scanAllowance || scanAllowanceFromAccountStatus(cached.accountStatus),
@@ -617,9 +639,12 @@ async function getCachedAccountStatusState(backendUrl) {
 async function saveAccountStatusCache(backendUrl, state) {
   const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
   if (!cleanBackendUrl || !state?.accountStatus?.ok) return;
+  const userId = String(state.accountStatus?.user?.id || "").trim();
+  if (!userId) return;
   await chrome.storage.local.set({
     [STORAGE_KEYS.accountStatus]: {
       backendUrl: cleanBackendUrl,
+      userId,
       fetchedAt: Date.now(),
       accountStatus: state.accountStatus,
       scanAllowance: state.scanAllowance || scanAllowanceFromAccountStatus(state.accountStatus)
@@ -629,6 +654,27 @@ async function saveAccountStatusCache(backendUrl, state) {
 
 async function clearAccountStatusCache() {
   await chrome.storage.local.remove(STORAGE_KEYS.accountStatus);
+}
+
+async function clearExtensionSessionState(options = {}) {
+  const settings = options && typeof options === "object" ? options : {};
+  if (settings.clearAuthSession !== false) {
+    await Auth.clearSession();
+  }
+  await Promise.all([
+    clearAccountStatusCache(),
+    clearExtensionAuthFlow()
+  ]);
+  return Auth.getAuthState();
+}
+
+async function clearExtensionAuthFlow() {
+  await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
+}
+
+async function setTrustedStorageAccessLevel() {
+  if (!chrome.storage?.local?.setAccessLevel) return;
+  await chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 }
 
 function promiseWithTimeout(promise, timeoutMs, fallbackValue) {
@@ -770,7 +816,9 @@ async function startExtensionAuthFlow(message = {}) {
   try {
     const latestContext = await getStoredExtensionAuthFlow();
     const callback = parseExtensionAuthRedirect(finalUrl, latestContext || authContext);
-    const session = await exchangeExtensionAuthCode(backendUrl, callback.code, callback.state);
+    const authFlowContext = latestContext || authContext;
+    const session = await exchangeExtensionAuthCode(backendUrl, callback.code, callback.state, authFlowContext.redirectUri);
+    await clearAccountStatusCache();
     await Auth.setSession(session, { authSource: "chrome_identity" });
     const auth = await Auth.getAuthState();
     const nextProfile = await adoptBackendUrlFromSite(backendUrl);
@@ -864,7 +912,7 @@ function parseExtensionAuthRedirect(finalUrl, authContext) {
   return { state: authContext.state, code };
 }
 
-async function exchangeExtensionAuthCode(backendUrl, code, state) {
+async function exchangeExtensionAuthCode(backendUrl, code, state, redirectUri) {
   const cleanBackendUrl = String(backendUrl || "").replace(/\/$/, "");
   const response = await fetch(`${cleanBackendUrl}/api/auth/extension-exchange`, {
     method: "POST",
@@ -872,7 +920,7 @@ async function exchangeExtensionAuthCode(backendUrl, code, state) {
       "Content-Type": "application/json",
       "Accept": "application/json"
     },
-    body: JSON.stringify({ code, state })
+    body: JSON.stringify({ code, state, redirect_uri: redirectUri })
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data?.ok || !data?.access_token || !data?.refresh_token || !data?.user?.id) {

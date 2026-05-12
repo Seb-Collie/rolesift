@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { Readable } = require("node:stream");
@@ -39,6 +40,7 @@ async function run() {
       "ROLESIFT_ENV",
       "ROLESIFT_APP_ENV",
       "EXTENSION_ID",
+      "ROLESIFT_EXTENSION_IDS",
       "ROLESIFT_ALLOWED_ORIGINS",
       "ROLESIFT_STRICT_EXTENSION_CORS",
       "ROLESIFT_ALLOW_LOCALHOST_CORS"
@@ -46,7 +48,8 @@ async function run() {
     try {
       process.env.NODE_ENV = "production";
       process.env.EXTENSION_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-      process.env.ROLESIFT_ALLOWED_ORIGINS = "https://rolesift.com,https://www.rolesift.com";
+      process.env.ROLESIFT_EXTENSION_IDS = "dddddddddddddddddddddddddddddddd";
+      process.env.ROLESIFT_ALLOWED_ORIGINS = "https://rolesift.com,https://www.rolesift.com,chrome-extension://cccccccccccccccccccccccccccccccc";
       delete process.env.ROLESIFT_STRICT_EXTENSION_CORS;
       delete process.env.ROLESIFT_ALLOW_LOCALHOST_CORS;
 
@@ -55,6 +58,12 @@ async function run() {
       }
       if (allowedCorsOrigin("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") !== "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
         throw new Error("Configured RoleSift extension origin should be allowed.");
+      }
+      if (allowedCorsOrigin("chrome-extension://cccccccccccccccccccccccccccccccc") !== "chrome-extension://cccccccccccccccccccccccccccccccc") {
+        throw new Error("Explicitly allowlisted private extension origin should be allowed.");
+      }
+      if (allowedCorsOrigin("chrome-extension://dddddddddddddddddddddddddddddddd") !== "chrome-extension://dddddddddddddddddddddddddddddddd") {
+        throw new Error("Plural configured RoleSift extension origins should be allowed.");
       }
       if (allowedCorsOrigin("https://rolesift.com") !== "https://rolesift.com") {
         throw new Error("Configured website origin should be allowed.");
@@ -75,6 +84,7 @@ async function run() {
       "ROLESIFT_ENV",
       "ROLESIFT_APP_ENV",
       "EXTENSION_ID",
+      "ROLESIFT_EXTENSION_IDS",
       "ROLESIFT_ALLOWED_ORIGINS",
       "ROLESIFT_STRICT_EXTENSION_CORS",
       "ROLESIFT_ALLOW_LOCALHOST_CORS"
@@ -85,6 +95,7 @@ async function run() {
       delete process.env.ROLESIFT_ENV;
       delete process.env.ROLESIFT_APP_ENV;
       delete process.env.EXTENSION_ID;
+      delete process.env.ROLESIFT_EXTENSION_IDS;
       process.env.ROLESIFT_ALLOWED_ORIGINS = "https://rolesift.com";
       delete process.env.ROLESIFT_STRICT_EXTENSION_CORS;
       delete process.env.ROLESIFT_ALLOW_LOCALHOST_CORS;
@@ -103,6 +114,29 @@ async function run() {
 
   await test("GET /api/account-status unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/account-status");
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("POST /api/auth/invite-code unauthenticated routes to auth handler", async () => {
+    const response = await requestJson("/api/auth/invite-code", {
+      method: "POST",
+      body: { inviteCode: "ACCESS20" }
+    });
+    expectStatus(response, 401);
+    if (!/authentication required/i.test(response.json?.error || response.json?.message || "")) {
+      throw new Error(`Expected invite-code auth handler to require authentication, received ${JSON.stringify(response.json)}`);
+    }
+  });
+
+  await test("GET /api/dashboard-summary unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/dashboard-summary");
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("GET /api/scan-history unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/scan-history");
     expectStatus(response, 401);
     expectAuthError(response);
   });
@@ -807,7 +841,11 @@ async function run() {
         const response = await harness.postAnalyze({
           request_id: `smoke-${item.scanType}-cost-unchanged`,
           scan_type: item.scanType,
-          job_text: validJobText()
+          job_text: validJobText(),
+          plan: "pro",
+          credits_remaining: 999,
+          creditsAllowed: 999,
+          creditCost: 0
         });
         expectStatus(response, 200);
         if (response.json?.credits_charged !== item.expectedCost) {
@@ -838,15 +876,20 @@ async function run() {
     let betaReservedBeforeAi = false;
     const harness = loadAnalyzeJobWithMockAuth({
       currentPlan: "beta",
-      reserveScanCredits: async (_userId, allowance, scanType) => {
+      creditsAllowed: 30,
+      creditsRemaining: 30,
+      allowedScanTypes: ["quick", "full_cv", "deep"],
+      reserveScanCredits: async (_userId, allowance, scanType, creditCost) => {
         if (allowance.currentPlan !== "beta") throw new Error("Expected invite access allowance.");
+        const expectedCost = scanCost(scanType);
+        if (creditCost !== expectedCost) throw new Error(`Invite access ${scanType} should reserve ${expectedCost} credits, received ${creditCost}.`);
         betaReservedBeforeAi = true;
         return {
           reserved: true,
-          privateBetaReservation: true,
           eventId: "smoke-private-beta-reservation",
-          creditsRemaining: scanType === "quick" ? 0 : null,
-          source: "private_beta_access_rpc"
+          creditsDelta: -creditCost,
+          creditsRemaining: Math.max(0, Number(allowance.creditsRemaining || 0) - creditCost),
+          source: "scan_credit_events_rpc"
         };
       }
     });
@@ -891,25 +934,44 @@ async function run() {
         return originalFetch(url);
       };
 
-      const response = await harness.postAnalyze({
-        request_id: "smoke-private-beta-reserve-before-ai",
-        scan_type: "quick",
-        job_text: validJobText()
-      });
-      expectStatus(response, 200);
-      if (harness.reserveCalls.length !== 1) {
+      const cases = [
+        { scanType: "quick", expectedCost: 2 },
+        { scanType: "full", expectedCost: 5 },
+        { scanType: "deep", expectedCost: 10 }
+      ];
+      for (const item of cases) {
+        betaReservedBeforeAi = false;
+        const response = await harness.postAnalyze({
+          request_id: `smoke-private-beta-${item.scanType}-reserve-before-ai`,
+          scan_type: item.scanType,
+          job_text: validJobText()
+        });
+        expectStatus(response, 200);
+        if (response.json?.credits_charged !== item.expectedCost) {
+          throw new Error(`Invite access ${item.scanType} should charge ${item.expectedCost} credits, received ${response.json?.credits_charged}.`);
+        }
+      }
+      if (harness.reserveCalls.length !== cases.length) {
         throw new Error(`Expected one invite access reservation, received ${harness.reserveCalls.length}.`);
       }
-      if (openAiCalls.length !== 1) {
+      if (openAiCalls.length !== cases.length) {
         throw new Error(`Expected one AI call after reservation, received ${openAiCalls.length}.`);
       }
-      if (harness.recordCalls.length !== 1) {
+      if (harness.recordCalls.length !== cases.length) {
         throw new Error(`Expected one successful scan record, received ${harness.recordCalls.length}.`);
       }
-      const source = String(harness.recordCalls[0]?.[5] || "");
-      if (!source.includes("private-beta") || !source.includes("reserved-credit")) {
-        throw new Error(`Expected successful invite access scan to use reserved-credit source, received ${source}.`);
-      }
+      cases.forEach((item, index) => {
+        const source = String(harness.recordCalls[index]?.[5] || "");
+        if (!source.includes("private-beta") || !source.includes("reserved-credit")) {
+          throw new Error(`Expected successful invite access scan to use reserved-credit source, received ${source}.`);
+        }
+        if (harness.reserveCalls[index]?.[3] !== item.expectedCost || harness.recordCalls[index]?.[4] !== item.expectedCost) {
+          throw new Error(`Invite access ${item.scanType} should reserve/finalize ${item.expectedCost} credits, received ${JSON.stringify({
+            reservedCost: harness.reserveCalls[index]?.[3],
+            recordedCost: harness.recordCalls[index]?.[4]
+          })}.`);
+        }
+      });
     } finally {
       global.fetch = originalFetch;
       restoreEnv(env);
@@ -921,7 +983,7 @@ async function run() {
     const harness = loadAnalyzeJobWithMockAuth({
       currentPlan: "beta",
       reserveScanCredits: async () => {
-        const error = new Error("You've used your invite access scan allowance.");
+        const error = new Error("You do not have enough invite-access credits for this scan.");
         error.code = "SCAN_LIMIT_REACHED";
         error.statusCode = 402;
         throw error;
@@ -1049,6 +1111,8 @@ async function run() {
     const state = "smoke-extension-auth-state-token";
     const mismatchState = "smoke-extension-auth-other-state";
     const extensionRedirectUri = "https://bcfdfkgonaljdogklcbopkpfflbicdol.chromiumapp.org/auth-callback";
+    const privateTestExtensionId = "acbejamelfjgaknicnlfpdnlbffggfgi";
+    const privateTestRedirectUri = `https://${privateTestExtensionId}.chromiumapp.org/auth-callback`;
 
     try {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
@@ -1089,9 +1153,58 @@ async function run() {
       expectStatus(created, 200);
       if (!created.json?.code) throw new Error("Expected extension-code to return an encrypted auth code.");
 
+      const invalidRedirect = await harness.postAuth("extension-code", {
+        state,
+        redirect_uri: "https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.chromiumapp.org/auth-callback",
+        refresh_token: "smoke-refresh-token-invalid",
+        expires_in: 3600
+      });
+      expectStatus(invalidRedirect, 400);
+      if (invalidRedirect.json?.error !== "Invalid extension redirect audience.") {
+        throw new Error(`Expected invalid extension redirect_uri to be rejected, received ${JSON.stringify(invalidRedirect.json)}.`);
+      }
+
+      const privateTestCreated = await harness.postAuth("extension-code", {
+        state,
+        redirect_uri: privateTestRedirectUri,
+        refresh_token: "smoke-private-test-refresh-token",
+        expires_in: 3600
+      });
+      expectStatus(privateTestCreated, 200);
+      const privateTestExchange = await harness.postAuth("extension-exchange", {
+        state,
+        code: privateTestCreated.json.code,
+        redirect_uri: privateTestRedirectUri
+      }, {
+        origin: `chrome-extension://${privateTestExtensionId}`
+      });
+      expectStatus(privateTestExchange, 200);
+
+      const redirectMismatchCreated = await harness.postAuth("extension-code", {
+        state,
+        redirect_uri: extensionRedirectUri,
+        refresh_token: "smoke-refresh-token-redirect-mismatch",
+        expires_in: 3600
+      });
+      expectStatus(redirectMismatchCreated, 200);
+      const beforeRedirectMismatchRequests = replayRequests.length;
+      const redirectMismatchExchange = await harness.postAuth("extension-exchange", {
+        state,
+        code: redirectMismatchCreated.json.code,
+        redirect_uri: privateTestRedirectUri
+      });
+      expectStatus(redirectMismatchExchange, 400);
+      if (redirectMismatchExchange.json?.error !== "Invalid extension redirect audience.") {
+        throw new Error(`Expected mismatched extension redirect_uri to be rejected, received ${JSON.stringify(redirectMismatchExchange.json)}.`);
+      }
+      if (replayRequests.length !== beforeRedirectMismatchRequests) {
+        throw new Error("Redirect URI mismatch should fail before consuming the auth code in the replay store.");
+      }
+
       const firstExchange = await harness.postAuth("extension-exchange", {
         state,
-        code: created.json.code
+        code: created.json.code,
+        redirect_uri: extensionRedirectUri
       });
       expectStatus(firstExchange, 200);
       if (firstExchange.json?.access_token !== "smoke-access-token" || firstExchange.json?.refresh_token !== "smoke-refresh-token") {
@@ -1100,7 +1213,8 @@ async function run() {
 
       const replayExchange = await harness.postAuth("extension-exchange", {
         state,
-        code: created.json.code
+        code: created.json.code,
+        redirect_uri: extensionRedirectUri
       });
       expectStatus(replayExchange, 400);
       expectError(replayExchange, "AUTH_CODE_REPLAYED");
@@ -1115,14 +1229,68 @@ async function run() {
       const beforeMismatchRequests = replayRequests.length;
       const mismatchedState = await harness.postAuth("extension-exchange", {
         state: mismatchState,
-        code: mismatchCreated.json.code
+        code: mismatchCreated.json.code,
+        redirect_uri: extensionRedirectUri
       });
       expectStatus(mismatchedState, 400);
       if (replayRequests.length !== beforeMismatchRequests) {
         throw new Error("State mismatch should fail before consuming the auth code in the replay store.");
       }
-      if (replayRows.size !== 1) {
-        throw new Error(`Expected one shared replay record after one successful code exchange, received ${replayRows.size}.`);
+      if (replayRows.size !== 2) {
+        throw new Error(`Expected two shared replay records after production and private-test exchanges, received ${replayRows.size}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/auth/invite-code redeems access for authenticated users", async () => {
+    const harness = loadAuthRoutesWithMockSupabase();
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const rpcBodies = [];
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.endsWith("/rest/v1/rpc/redeem_invite_code")) {
+          const body = JSON.parse(String(options.body || "{}"));
+          rpcBodies.push(body);
+          return fetchResponse(200, [{
+            ok: true,
+            status: "already_redeemed",
+            credits_granted: 0,
+            redemption_id: "22222222-2222-4222-8222-222222222222",
+            credit_event_id: "33333333-3333-4333-8333-333333333333"
+          }]);
+        }
+        throw new Error(`Unexpected invite-code request: ${requestUrl}`);
+      };
+
+      const response = await harness.postAuth("invite-code", {
+        inviteCode: " access20 "
+      });
+      expectStatus(response, 200);
+      if (!response.json?.ok || response.json?.inviteCodeStatus?.status !== "already_redeemed") {
+        throw new Error(`Expected authenticated invite-code route to accept already-redeemed repair, received ${JSON.stringify(response.json)}.`);
+      }
+      if (rpcBodies.length !== 1) {
+        throw new Error(`Expected one invite-code redemption RPC call, received ${rpcBodies.length}.`);
+      }
+      if (rpcBodies[0].target_code !== "ACCESS20") {
+        throw new Error(`Expected normalized invite code ACCESS20, received ${rpcBodies[0].target_code}.`);
+      }
+      if (rpcBodies[0].target_user_id !== "00000000-0000-4000-8000-000000000001") {
+        throw new Error("Authenticated invite-code route should redeem for the backend-authenticated user.");
       }
     } finally {
       global.fetch = originalFetch;
@@ -1215,9 +1383,78 @@ async function run() {
     expectAuthError(response);
   });
 
+  await test("paid checkout launch flags use backend source of truth and public display hint", async () => {
+    const {
+      isPaidCheckoutEnabled,
+      isPublicPaidCheckoutEnabled
+    } = require(path.join("..", "api", "paid-checkout-config"));
+    const env = preserveEnv([
+      "PAID_CHECKOUT_ENABLED",
+      "PUBLIC_PAID_CHECKOUT_ENABLED",
+      "ROLESIFT_ENABLE_STRIPE_CHECKOUT"
+    ]);
+    try {
+      delete process.env.PAID_CHECKOUT_ENABLED;
+      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PUBLIC_PAID_CHECKOUT_ENABLED = "false";
+      if (!isPaidCheckoutEnabled(process.env)) {
+        throw new Error("Legacy checkout flag should remain a fallback when PAID_CHECKOUT_ENABLED is unset.");
+      }
+      if (isPublicPaidCheckoutEnabled(process.env)) {
+        throw new Error("Public display flag should stay false unless PUBLIC_PAID_CHECKOUT_ENABLED is true.");
+      }
+
+      process.env.PAID_CHECKOUT_ENABLED = "false";
+      process.env.PUBLIC_PAID_CHECKOUT_ENABLED = "true";
+      if (isPaidCheckoutEnabled(process.env)) {
+        throw new Error("PAID_CHECKOUT_ENABLED=false must override the legacy backend checkout flag.");
+      }
+      if (!isPublicPaidCheckoutEnabled(process.env)) {
+        throw new Error("PUBLIC_PAID_CHECKOUT_ENABLED=true should enable only the public display hint.");
+      }
+    } finally {
+      restoreEnv(env);
+    }
+  });
+
+  await test("pricing UI uses public paid checkout config instead of a hardcoded off switch", async () => {
+    const appSource = fs.readFileSync(path.join(PROJECT_ROOT, "site", "app.js"), "utf8");
+    if (/function\s+isPaidCheckoutLive\s*\(\)\s*\{\s*return\s+false\s*;?\s*\}/.test(appSource)) {
+      throw new Error("Pricing UI still hardcodes paid checkout off.");
+    }
+    if (!appSource.includes("paidCheckoutEnabled") || !appSource.includes("PAID_CHECKOUT_UNAVAILABLE_MESSAGE")) {
+      throw new Error("Pricing UI should read the public paid checkout display flag and show safe disabled messaging.");
+    }
+  });
+
+  await test("POST /api/create-checkout-session blocks paid checkout when launch switch is disabled", async () => {
+    const harness = loadCheckoutWithMockAuth();
+    const env = preserveEnv(stripeBillingEnvKeys());
+    try {
+      process.env.PAID_CHECKOUT_ENABLED = "false";
+      process.env.PUBLIC_PAID_CHECKOUT_ENABLED = "true";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+
+      const response = await harness.postCheckout({ plan: "starter" });
+      expectStatus(response, 403);
+      expectError(response, "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS");
+      if (response.json?.message !== "Paid checkout is not available yet. Use an invite code or contact support.") {
+        throw new Error(`Expected safe disabled checkout message, received ${JSON.stringify(response.json)}.`);
+      }
+      if (harness.stripeCalls.keys.length || harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
+        throw new Error("Disabled checkout must fail before loading Stripe or creating Stripe resources.");
+      }
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("POST /api/create-checkout-session missing Stripe config returns STRIPE_NOT_CONFIGURED", async () => {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv([
+      "PAID_CHECKOUT_ENABLED",
       "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
       "STRIPE_SECRET_KEY",
       "STRIPE_STARTER_PRICE_ID",
@@ -1227,7 +1464,7 @@ async function run() {
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       delete process.env.STRIPE_SECRET_KEY;
       delete process.env.STRIPE_STARTER_PRICE_ID;
       delete process.env.STRIPE_PLUS_PRICE_ID;
@@ -1247,6 +1484,7 @@ async function run() {
   await test("POST /api/create-checkout-session ignores legacy STRIPE_PRO_PRICE_ID for Plus", async () => {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv([
+      "PAID_CHECKOUT_ENABLED",
       "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
       "STRIPE_SECRET_KEY",
       "STRIPE_STARTER_PRICE_ID",
@@ -1256,7 +1494,7 @@ async function run() {
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
       delete process.env.STRIPE_STARTER_PRICE_ID;
       delete process.env.STRIPE_PLUS_PRICE_ID;
@@ -1276,6 +1514,7 @@ async function run() {
   await test("POST /api/create-checkout-session rejects duplicate Stripe price IDs across plans", async () => {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv([
+      "PAID_CHECKOUT_ENABLED",
       "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
       "STRIPE_SECRET_KEY",
       "STRIPE_STARTER_PRICE_ID",
@@ -1285,7 +1524,7 @@ async function run() {
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_duplicate";
@@ -1355,7 +1594,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1429,7 +1668,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1485,7 +1724,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1514,7 +1753,7 @@ async function run() {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv(stripeBillingEnvKeys());
     try {
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
 
       const priceResponse = await harness.postCheckout({ plan: "plus", price: "price_client_supplied" });
       expectStatus(priceResponse, 400);
@@ -1553,7 +1792,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1597,7 +1836,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1644,7 +1883,7 @@ async function run() {
     try {
       delete process.env.NODE_ENV;
       delete process.env.VERCEL_ENV;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1754,7 +1993,7 @@ async function run() {
       process.env.VERCEL_ENV = "production";
       delete process.env.APP_BASE_URL;
       delete process.env.ROLESIFT_APP_BASE_URL;
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
@@ -1830,7 +2069,7 @@ async function run() {
     try {
       process.env.NODE_ENV = "production";
       process.env.VERCEL_ENV = "production";
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
@@ -1873,7 +2112,7 @@ async function run() {
     try {
       process.env.NODE_ENV = "production";
       process.env.VERCEL_ENV = "production";
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
@@ -1924,7 +2163,7 @@ async function run() {
       process.env.NODE_ENV = "production";
       process.env.VERCEL_ENV = "production";
       process.env.APP_BASE_URL = "https://rolesift.test";
-      process.env.ROLESIFT_ENABLE_STRIPE_CHECKOUT = "true";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_live_smoke";
@@ -2014,6 +2253,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const reservationMismatches = [];
   const reservationLedger = new Map();
   const currentPlan = options.currentPlan || "starter";
+  const userId = options.userId || `smoke-user-${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const profileCompletion = options.profileCompletion || {
     ok: true,
     profileComplete: true,
@@ -2024,8 +2264,8 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   };
   const mockAllowance = (scanType = "quick", overrides = {}) => {
     const normalizedScanType = normalizeScanType(scanType);
-    const creditsAllowed = options.creditsAllowed ?? (currentPlan === "beta" ? 1 : 30);
-    const creditsRemaining = options.creditsRemaining ?? (currentPlan === "beta" ? 1 : 30);
+    const creditsAllowed = options.creditsAllowed ?? 30;
+    const creditsRemaining = options.creditsRemaining ?? 30;
     const allowedScanTypes = options.allowedScanTypes || (currentPlan === "beta" ? ["quick", "full_cv"] : ["quick", "full_cv"]);
     const creditsUsed = creditsAllowed === null || creditsRemaining === null
       ? 0
@@ -2040,7 +2280,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
       planSource: currentPlan === "beta" ? "beta_access" : "subscription",
       planLabel: currentPlan === "beta" ? "Invite Access" : "Starter",
       subscriptionStatus: "active",
-      scanCreditCost: currentPlan === "beta" ? 1 : scanCost(normalizedScanType),
+      scanCreditCost: scanCost(normalizedScanType),
       scanType: normalizedScanType,
       emailConfirmed: true,
       allowedScanTypes,
@@ -2086,7 +2326,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
         ...(options.creditAllowance || {})
       }),
       getAuthenticatedUser: async () => ({
-        id: "smoke-user",
+        id: userId,
         email: "",
         email_confirmed_at: new Date().toISOString(),
         confirmed_at: new Date().toISOString(),
@@ -2128,7 +2368,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
       getProfileCompletionStatus: async () => profileCompletion,
       getJobFitProfile: async () => ({
         id: "smoke-job-fit-profile",
-        user_id: "smoke-user",
+        user_id: userId,
         profile_json: validJobFitProfile(),
         updated_at: new Date().toISOString()
       })
@@ -2186,13 +2426,16 @@ function loadAuthRoutesWithMockSupabase() {
 
   const { handleAuthRoute } = require(authRoutesPath);
   return {
-    postAuth: (action, body) => invokePostHandler(
+    postAuth: (action, body, requestHeaders = {}) => invokePostHandler(
       (req, res) => handleAuthRoute(req, res, action),
       `/api/auth/${action}`,
       body,
-      action === "extension-exchange"
+      {
+        ...(action === "extension-exchange"
         ? { origin: "chrome-extension://bcfdfkgonaljdogklcbopkpfflbicdol" }
-        : {}
+        : {}),
+        ...requestHeaders
+      }
     ),
     restore() {
       restoreRequireCache(supabaseAuthPath, originalSupabaseAuth);
@@ -2765,6 +3008,8 @@ function stripeBillingEnvKeys() {
     "VERCEL_ENV",
     "APP_BASE_URL",
     "ROLESIFT_APP_BASE_URL",
+    "PAID_CHECKOUT_ENABLED",
+    "PUBLIC_PAID_CHECKOUT_ENABLED",
     "ROLESIFT_ENABLE_STRIPE_CHECKOUT",
     "NEXT_PUBLIC_SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",

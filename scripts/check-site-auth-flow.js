@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.resolve(__dirname, "..");
+const files = {
+  app: path.join(root, "site", "app.js"),
+  dashboard: path.join(root, "site", "dashboard.html"),
+  css: path.join(root, "site", "site.css"),
+  supabaseClient: path.join(root, "site", "supabase-client.js")
+};
+const source = Object.fromEntries(
+  Object.entries(files).map(([key, file]) => [key, fs.readFileSync(file, "utf8")])
+);
+
+main().catch((error) => {
+  console.error(`FAIL site auth flow checks: ${error.message || error}`);
+  process.exitCode = 1;
+});
+
+async function main() {
+  await assertSiteSignOutPostsLogoutAndClearsSession();
+  await assertSiteSignOutClearsLocalSessionOnServerFailure();
+  await assertExpiredLogoutTokenStillClearsLocalSession();
+  await assertRequireAuthRedirectsWhenSignedOut();
+  assertDashboardLogoutMarkupAndAccessibility();
+  console.log("PASS site auth flow checks");
+}
+
+async function assertSiteSignOutPostsLogoutAndClearsSession() {
+  const calls = [];
+  const { auth, storage } = runSupabaseClient({
+    fetch: async (url, options = {}) => {
+      calls.push({ url, options });
+      return jsonResponse(200, { ok: true });
+    },
+    storage: authStorage()
+  });
+
+  const result = await auth.signOut({ requireServerLogout: true });
+  assert.equal(result.ok, true, "server logout should report success");
+  assert.equal(calls.length, 1, "logout should call auth route once");
+  assert.equal(calls[0].url, "https://rolesift.test/api/auth/logout", "logout should use local auth proxy");
+  assert.equal(calls[0].options.method, "POST", "logout request should be POST");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer site-access-token", "logout should authorize with the current access token");
+  assert.equal(calls[0].options.body, "{}", "logout should not send user or token data in the body");
+  assertStorageCleared(storage);
+}
+
+async function assertSiteSignOutClearsLocalSessionOnServerFailure() {
+  const { auth, storage } = runSupabaseClient({
+    fetch: async () => {
+      throw new Error("network down");
+    },
+    storage: authStorage()
+  });
+
+  await assert.rejects(
+    () => auth.signOut({ requireServerLogout: true }),
+    (error) => {
+      assert.equal(error.localSessionCleared, true, "failure should report that local session was cleared");
+      assert.equal(error.serverLogoutFailed, true, "failure should report server logout failure");
+      assert.match(error.message, /browser session has been cleared/i);
+      return true;
+    }
+  );
+  assertStorageCleared(storage);
+}
+
+async function assertExpiredLogoutTokenStillClearsLocalSession() {
+  const calls = [];
+  const { auth, storage } = runSupabaseClient({
+    fetch: async (url, options = {}) => {
+      calls.push({ url, options });
+      return jsonResponse(401, { error: "invalid token" });
+    },
+    storage: authStorage()
+  });
+
+  const result = await auth.signOut({ requireServerLogout: true });
+  assert.equal(result.ok, true, "expired tokens should not block local logout");
+  assert.equal(calls.length, 1, "expired-token logout should still call the server once");
+  assertStorageCleared(storage);
+}
+
+async function assertRequireAuthRedirectsWhenSignedOut() {
+  const storage = createLocalStorage();
+  const { auth, sandbox } = runSupabaseClient({
+    fetch: async () => jsonResponse(200, {}),
+    storage,
+    location: {
+      origin: "https://rolesift.test",
+      pathname: "/site/dashboard.html",
+      search: "?tab=account",
+      hash: "#billing",
+      href: "https://rolesift.test/site/dashboard.html?tab=account#billing"
+    }
+  });
+
+  const user = await auth.requireAuth("login.html");
+  assert.equal(user, null, "requireAuth should return null when signed out");
+  assert.equal(
+    sandbox.window.location.href,
+    "login.html?from=%2Fsite%2Fdashboard.html%3Ftab%3Daccount%23billing",
+    "requireAuth should redirect back to the original protected dashboard URL"
+  );
+}
+
+function assertDashboardLogoutMarkupAndAccessibility() {
+  assert.match(source.dashboard, /<body class="dashboard-page"[^>]*data-auth-required/, "dashboard should remain auth-gated");
+  assertScriptOrder(source.dashboard, ["supabase-client.js", "page-guard.js", "app.js"]);
+  assert.match(source.app, /function handleDashboardLogout/, "dashboard should use a dedicated logout handler");
+  assert.match(source.app, /button\.addEventListener\("click", \(\) => handleDashboardLogout\(button\)\)/, "logout buttons should bind to the handler");
+  assert.match(source.app, /type="button" data-logout aria-describedby="dashboardLogoutStatus">Log out<\/button>/, "dashboard logout should be a semantic button with visible text");
+  assert.match(source.app, /role="status" aria-live="polite" data-logout-status/, "dashboard logout should expose live status feedback");
+  assert.match(source.app, /button\.disabled = Boolean\(isLoading\)/, "logout button should disable while processing");
+  assert.match(source.app, /button\.textContent = "Logging out\.\.\."/,
+    "logout button should expose a loading label");
+  assert.match(source.app, /renderUserDashboard\(\{\s*notice:/, "logout should re-render dashboard state after clearing session");
+  assert.match(source.css, /button:focus-visible/, "site should retain visible button focus styles");
+  assert.match(source.css, /\.dashboard-logout-button:disabled/, "dashboard logout disabled state should be styled");
+}
+
+function runSupabaseClient({ fetch, storage, location = defaultLocation() }) {
+  const sandbox = {
+    console: silentConsole(),
+    fetch,
+    localStorage: storage,
+    window: {
+      location
+    },
+    Date,
+    Error,
+    JSON,
+    URL
+  };
+  sandbox.window.window = sandbox.window;
+  sandbox.window.localStorage = storage;
+  sandbox.window.fetch = fetch;
+  vm.runInNewContext(source.supabaseClient, sandbox, { filename: "site/supabase-client.js" });
+  return {
+    auth: sandbox.window.RoleSiftAuth,
+    sandbox,
+    storage
+  };
+}
+
+function authStorage() {
+  return createLocalStorage({
+    rolesift_supabase_session: JSON.stringify({
+      access_token: "site-access-token",
+      refresh_token: "site-refresh-token",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      user: { id: "site-user-1", email: "student@example.test" }
+    }),
+    rolesift_profile_status: JSON.stringify({ ok: true }),
+    rolecheck_supabase_session: JSON.stringify({ access_token: "legacy-token" }),
+    rolecheck_profile_status: JSON.stringify({ ok: true })
+  });
+}
+
+function assertStorageCleared(storage) {
+  const snapshot = storage.snapshot();
+  assert.equal(snapshot.rolesift_supabase_session, undefined, "current site session should be cleared");
+  assert.equal(snapshot.rolesift_profile_status, undefined, "current profile status cache should be cleared");
+  assert.equal(snapshot.rolecheck_supabase_session, undefined, "legacy site session should be cleared");
+  assert.equal(snapshot.rolecheck_profile_status, undefined, "legacy profile status cache should be cleared");
+}
+
+function createLocalStorage(initial = {}) {
+  const values = new Map(Object.entries(initial));
+  return {
+    getItem(key) {
+      return values.has(key) ? values.get(key) : null;
+    },
+    setItem(key, value) {
+      values.set(key, String(value));
+    },
+    removeItem(key) {
+      values.delete(key);
+    },
+    snapshot() {
+      return Object.fromEntries(values.entries());
+    }
+  };
+}
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async json() {
+      return body;
+    }
+  };
+}
+
+function assertScriptOrder(html, expected) {
+  const positions = expected.map((script) => html.indexOf(`src="${script}"`));
+  positions.forEach((position, index) => {
+    assert.notEqual(position, -1, `${expected[index]} should be loaded by dashboard.html`);
+    if (index > 0) {
+      assert.ok(position > positions[index - 1], `${expected[index]} should load after ${expected[index - 1]}`);
+    }
+  });
+}
+
+function defaultLocation() {
+  return {
+    origin: "https://rolesift.test",
+    pathname: "/site/dashboard.html",
+    search: "",
+    hash: "",
+    href: "https://rolesift.test/site/dashboard.html"
+  };
+}
+
+function silentConsole() {
+  return {
+    log() {},
+    warn() {},
+    error() {},
+    info() {}
+  };
+}

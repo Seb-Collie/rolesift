@@ -1,3 +1,5 @@
+const { isPublicPaidCheckoutEnabled } = require("./paid-checkout-config");
+
 function getSupabasePublicConfig() {
   const rawUrl = String(process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
   const normalizedUrl = normalizeSupabaseUrl(rawUrl);
@@ -17,7 +19,8 @@ function sendSupabaseConfig(req, res) {
   });
   res.end(JSON.stringify({
     supabaseUrl: config.configured ? config.url : "",
-    supabaseAnonKey: config.configured ? config.anonKey : ""
+    supabaseAnonKey: config.configured ? config.anonKey : "",
+    paidCheckoutEnabled: isPublicPaidCheckoutEnabled()
   }));
 }
 

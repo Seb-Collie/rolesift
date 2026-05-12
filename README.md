@@ -478,6 +478,8 @@ This repo does not print or require secret values. Local auth still expects thes
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
+PAID_CHECKOUT_ENABLED
+PUBLIC_PAID_CHECKOUT_ENABLED
 STRIPE_SECRET_KEY
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 STRIPE_WEBHOOK_SECRET
@@ -507,6 +509,8 @@ APP_BASE_URL=https://your-rolesift-domain.example
 NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
+PAID_CHECKOUT_ENABLED=false
+PUBLIC_PAID_CHECKOUT_ENABLED=false
 STRIPE_SECRET_KEY=...
 STRIPE_WEBHOOK_SECRET=...
 STRIPE_STARTER_PRICE_ID=price_...
@@ -564,6 +568,8 @@ STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
 ```
 
+Paid checkout has two launch switches. `PAID_CHECKOUT_ENABLED=true` is the server-side source of truth and is required before `/api/create-checkout-session` can create a Stripe Checkout session. `PUBLIC_PAID_CHECKOUT_ENABLED=true` only controls pricing-page CTA display; if it is true while the backend flag is false, the backend still blocks checkout. For public launch, set both to `true` only after Stripe test-mode QA passes and production uses live Stripe keys/prices.
+
 Do not set legacy Stripe price variables such as `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. Checkout and webhooks use only `STRIPE_STARTER_PRICE_ID`, `STRIPE_PLUS_PRICE_ID`, and `STRIPE_PRO_PLAN_PRICE_ID`, and each configured Stripe price ID must belong to exactly one RoleSift plan.
 
 The RoleSift dev/preview server and Stripe webhook listener are separate:
@@ -589,6 +595,7 @@ That route verifies `STRIPE_WEBHOOK_SECRET`, handles `checkout.session.completed
 ```text
 supabaseUrl
 supabaseAnonKey
+paidCheckoutEnabled
 ```
 
 ### Supabase Auth Dashboard Settings
@@ -1107,7 +1114,7 @@ Create an Early Access Pro code with the same default use limit unless overridde
 npm run code:create -- --access early-access-pro --credits 50 --reason early_access_pro_grant --campaign may_2026
 ```
 
-Paid checkout is disabled unless `ROLESIFT_ENABLE_STRIPE_CHECKOUT=true` is deliberately set server-side. Do not use Stripe to grant invite access.
+Paid checkout is disabled unless `PAID_CHECKOUT_ENABLED=true` is deliberately set server-side. The legacy `ROLESIFT_ENABLE_STRIPE_CHECKOUT` alias is still accepted as a fallback, but new deployments should use `PAID_CHECKOUT_ENABLED`. Do not use Stripe to grant invite access.
 
 ## Chrome Web Store Draft Checklist
 

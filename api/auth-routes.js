@@ -12,10 +12,12 @@ const EXTENSION_AUTH_CODE_TYPE = "rolesift_extension_auth";
 const EXTENSION_AUTH_REPLAY_TABLE = "extension_auth_code_exchanges";
 const EXTENSION_AUTH_REPLAY_HASH_PREFIX = "rolesift_extension_auth_code_v1";
 const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
+const ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
+const ROLESIFT_ALLOWED_EXTENSION_IDS = [
+  ROLESIFT_EXTENSION_ID,
+  ROLESIFT_PRIVATE_TEST_EXTENSION_ID
+];
 const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
-const ROLESIFT_EXTENSION_REDIRECT_ORIGIN = `https://${ROLESIFT_EXTENSION_ID}.chromiumapp.org`;
-const ROLESIFT_EXTENSION_REDIRECT_URI = `${ROLESIFT_EXTENSION_REDIRECT_ORIGIN}${ROLESIFT_EXTENSION_AUTH_PATH}`;
-const ROLESIFT_EXTENSION_CHROME_ORIGIN = `chrome-extension://${ROLESIFT_EXTENSION_ID}`;
 const consumedExtensionAuthCodes = new Map();
 
 async function handleAuthRoute(req, res, action) {
@@ -35,7 +37,7 @@ async function handleAuthRoute(req, res, action) {
   if (!(await enforceRateLimit(req, res, {
     namespace: `auth:${action}`,
     windowMs: 10 * 60_000,
-    max: ["login", "signup", "resend", "extension-code", "extension-exchange"].includes(action) ? 10 : 30,
+    max: ["login", "signup", "resend", "extension-code", "extension-exchange", "invite-code"].includes(action) ? 10 : 30,
     message: "Too many auth requests. Please wait before trying again."
   }))) return;
 
@@ -56,6 +58,7 @@ async function handleAuthRoute(req, res, action) {
 async function proxyAuthRequest(req, action, body) {
   if (action === "extension-code") return createExtensionAuthCode(req, body);
   if (action === "extension-exchange") return exchangeExtensionAuthCode(req, body);
+  if (action === "invite-code") return redeemInviteCodeForAuthenticatedUser(req, body);
 
   let path = "";
   let requestBody = {};
@@ -193,10 +196,8 @@ async function exchangeExtensionAuthCode(req, body) {
 
   if (payload.type !== EXTENSION_AUTH_CODE_TYPE) throw badRequest("Invalid extension auth code.");
   validateExtensionPayloadAudience(payload);
-  if (requestedRedirectUri) {
-    const requestedAudience = validateExtensionRedirectAudience(requestedRedirectUri);
-    if (requestedAudience.redirectUri !== payload.redirect_uri) throw badRequest("Invalid extension redirect audience.");
-  }
+  const requestedAudience = validateExtensionRedirectAudience(requestedRedirectUri);
+  if (requestedAudience.redirectUri !== payload.redirect_uri) throw badRequest("Invalid extension redirect audience.");
   if (payload.state !== state) throw badRequest("Invalid extension auth state.");
   if (!payload.exp || payload.exp < nowSeconds) throw badRequest("Extension auth code expired.");
   await markExtensionAuthCodeConsumed(payload);
@@ -211,6 +212,18 @@ async function exchangeExtensionAuthCode(req, body) {
     expires_at: payload.expires_at || nowSeconds + 3600,
     expires_in: payload.expires_in || 3600,
     user: payload.user
+  };
+}
+
+async function redeemInviteCodeForAuthenticatedUser(req, body) {
+  const user = await requireSupabaseUser(req);
+  const inviteCode = normalizeInviteCode(body?.inviteCode || body?.invite_code || body?.betaCode || body?.promoCode);
+  if (!inviteCode) throw accessCodeError({ status: "required", message: "Enter your access code." });
+  const inviteCodeStatus = await redeemInviteCodeForUser(user, inviteCode);
+  if (!inviteCodeStatus?.ok) throw accessCodeError(inviteCodeStatus);
+  return {
+    ok: true,
+    inviteCodeStatus
   };
 }
 
@@ -285,22 +298,26 @@ function validateExtensionRedirectAudience(value) {
     const url = new URL(redirectUri);
     if (url.protocol !== "https:") throw new Error("Invalid protocol.");
     if (url.username || url.password || url.port || url.search || url.hash) throw new Error("Invalid redirect URI.");
-    if (url.hostname.toLowerCase() !== `${ROLESIFT_EXTENSION_ID}.chromiumapp.org`) throw new Error("Invalid extension host.");
+    const extensionId = extensionIdFromChromiumAppHost(url.hostname);
+    if (!isAllowedExtensionId(extensionId)) throw new Error("Invalid extension host.");
     if (url.pathname !== ROLESIFT_EXTENSION_AUTH_PATH) throw new Error("Invalid extension callback path.");
+    return {
+      redirectUri: extensionRedirectUri(extensionId),
+      extensionId
+    };
   } catch {
     throw badRequest("Invalid extension redirect audience.");
   }
-  return {
-    redirectUri: ROLESIFT_EXTENSION_REDIRECT_URI,
-    extensionId: ROLESIFT_EXTENSION_ID
-  };
 }
 
 function validateExtensionPayloadAudience(payload) {
+  const extensionId = String(payload?.extension_id || "").trim().toLowerCase();
+  const expectedRedirectUri = extensionRedirectUri(extensionId);
   if (
-    payload?.audience !== ROLESIFT_EXTENSION_REDIRECT_URI ||
-    payload?.redirect_uri !== ROLESIFT_EXTENSION_REDIRECT_URI ||
-    payload?.extension_id !== ROLESIFT_EXTENSION_ID
+    !expectedRedirectUri ||
+    payload?.audience !== expectedRedirectUri ||
+    payload?.redirect_uri !== expectedRedirectUri ||
+    payload?.extension_id !== extensionId
   ) {
     throw badRequest("Invalid extension redirect audience.");
   }
@@ -309,8 +326,39 @@ function validateExtensionPayloadAudience(payload) {
 function validateExtensionExchangeOrigin(req) {
   const origin = String(req?.headers?.origin || "").trim().replace(/\/$/, "").toLowerCase();
   if (!origin) throw badRequest("Extension origin is required.");
-  if (origin === ROLESIFT_EXTENSION_CHROME_ORIGIN || origin === ROLESIFT_EXTENSION_REDIRECT_ORIGIN) return;
+  if (allowedExtensionIds().some((extensionId) =>
+    origin === `chrome-extension://${extensionId}` ||
+    origin === extensionRedirectOrigin(extensionId)
+  )) return;
   throw badRequest("Invalid extension origin.");
+}
+
+function extensionIdFromChromiumAppHost(hostname) {
+  const cleanHostname = String(hostname || "").trim().toLowerCase();
+  const suffix = ".chromiumapp.org";
+  if (!cleanHostname.endsWith(suffix)) return "";
+  return cleanHostname.slice(0, -suffix.length);
+}
+
+function extensionRedirectOrigin(extensionId) {
+  return isAllowedExtensionId(extensionId) ? `https://${extensionId}.chromiumapp.org` : "";
+}
+
+function extensionRedirectUri(extensionId) {
+  const origin = extensionRedirectOrigin(extensionId);
+  return origin ? `${origin}${ROLESIFT_EXTENSION_AUTH_PATH}` : "";
+}
+
+function isAllowedExtensionId(extensionId) {
+  return allowedExtensionIds().includes(String(extensionId || "").trim().toLowerCase());
+}
+
+function allowedExtensionIds() {
+  return ROLESIFT_ALLOWED_EXTENSION_IDS
+    .concat(String(process.env.ROLESIFT_EXTENSION_IDS || process.env.EXTENSION_ID || "")
+      .split(","))
+    .map((value) => String(value || "").trim().toLowerCase())
+    .filter((value, index, list) => /^[a-p]{32}$/.test(value) && list.indexOf(value) === index);
 }
 
 function validateExtensionRefreshToken(value) {

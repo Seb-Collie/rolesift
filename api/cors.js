@@ -27,18 +27,25 @@ function configuredAllowedOrigins() {
 }
 
 function allowedChromeExtensionOrigin(origin) {
-  const extensionId = configuredExtensionId();
-  if (extensionId) {
-    return origin === `chrome-extension://${extensionId}` ? origin : "";
-  }
   if (configuredAllowedOrigins().has(origin)) return origin;
+  if (configuredExtensionIds().some((extensionId) => origin === `chrome-extension://${extensionId}`)) return origin;
   if (allowAnyChromeExtensionInDev()) return origin;
   return "";
 }
 
 function configuredExtensionId() {
-  const value = String(process.env.EXTENSION_ID || "").trim().toLowerCase();
-  return /^[a-p]{32}$/.test(value) ? value : "";
+  return configuredExtensionIds()[0] || "";
+}
+
+function configuredExtensionIds() {
+  return [
+    process.env.EXTENSION_ID,
+    process.env.ROLESIFT_EXTENSION_IDS
+  ]
+    .join(",")
+    .split(",")
+    .map((value) => String(value || "").trim().toLowerCase())
+    .filter((value, index, list) => /^[a-p]{32}$/.test(value) && list.indexOf(value) === index);
 }
 
 function allowAnyChromeExtensionInDev() {
@@ -84,5 +91,6 @@ module.exports = {
   allowedCorsOrigin,
   configuredAllowedOrigins,
   configuredExtensionId,
+  configuredExtensionIds,
   isProductionRuntime
 };

@@ -127,6 +127,21 @@ test("maxed code maps to safe user-facing status", async () => {
   assert.equal(result.creditsGranted, 0);
 });
 
+test("already-redeemed access code can repair signed-in invite access", async () => {
+  global.fetch = async () => jsonResponse(200, [{
+    ok: true,
+    status: "already_redeemed",
+    credits_granted: 0,
+    redemption_id: "22222222-2222-4222-8222-222222222222",
+    credit_event_id: "33333333-3333-4333-8333-333333333333"
+  }]);
+  const result = await redeemInviteCodeForUser("11111111-1111-4111-8111-111111111111", "ACCESS75");
+  assert.equal(result.ok, true);
+  assert.equal(result.status, "already_redeemed");
+  assert.equal(result.message, "Access code already applied.");
+  assert.equal(result.redemptionId, "22222222-2222-4222-8222-222222222222");
+});
+
 test("access-code migration defaults max uses to 20", () => {
   const migrationPath = path.join(
     process.cwd(),
@@ -152,6 +167,24 @@ test("signup route requires access code before account creation", () => {
   assert.ok(authSignupIndex < redemptionIndex, "Access code uses should be consumed after account creation.");
 });
 
+test("signed-in access-code endpoint trusts the redemption RPC for already-redeemed repair", () => {
+  const source = fs.readFileSync(path.join(process.cwd(), "api", "auth-routes.js"), "utf8");
+  const fnStart = source.indexOf("async function redeemInviteCodeForAuthenticatedUser");
+  const fnEnd = source.indexOf("function encryptExtensionAuthPayload", fnStart);
+  const fnSource = source.slice(fnStart, fnEnd);
+
+  assert.ok(fnStart > -1 && fnEnd > fnStart, "Expected signed-in invite-code endpoint to exist.");
+  assert.match(fnSource, /requireSupabaseUser\(req\)/, "Signed-in invite-code endpoint should require backend-authenticated user.");
+  assert.doesNotMatch(fnSource, /verifyInviteCodeAvailable/, "Signed-in invite-code endpoint should not precheck availability before already-redeemed repair.");
+  assert.match(fnSource, /redeemInviteCodeForUser\(user,\s*inviteCode\)/, "Signed-in invite-code endpoint should redeem through the service RPC.");
+});
+
+test("dev server routes the signed-in access-code endpoint", () => {
+  const source = fs.readFileSync(path.join(process.cwd(), "server.js"), "utf8");
+  const authRouteLine = source.split(/\r?\n/).find((line) => line.includes("const authMatch =")) || "";
+  assert.match(authRouteLine, /invite-code/, "Dev server auth route regex should include /api/auth/invite-code.");
+});
+
 test("invite code redemption grants invite access atomically", () => {
   const migrationPath = path.join(
     process.cwd(),
@@ -171,6 +204,25 @@ test("invite code redemption grants invite access atomically", () => {
   assert.match(sql, /set current_redemptions = current_redemptions \+ 1/i);
   assert.ok(sql.indexOf("insert into public.invite_code_redemptions") < sql.indexOf("set current_redemptions = current_redemptions + 1"));
   assert.ok(sql.indexOf("insert into public.beta_access") < sql.indexOf("set current_redemptions = current_redemptions + 1"));
+});
+
+test("existing invite redemptions are backfilled into beta access", () => {
+  const migrationPath = path.join(
+    process.cwd(),
+    "supabase",
+    "migrations",
+    "20260512110000_backfill_invite_access_redemptions.sql"
+  );
+  const sql = fs.readFileSync(migrationPath, "utf8");
+
+  assert.match(sql, /from public\.invite_code_redemptions/i);
+  assert.match(sql, /join auth\.users as auth_users/i);
+  assert.match(sql, /insert into public\.beta_access/i);
+  assert.match(sql, /on conflict \(lower\(email\)\) do update/i);
+  assert.match(sql, /status := 'already_redeemed'/i);
+  assert.match(sql, /ok := true/i);
+  assert.match(sql, /Repaired from access code/i);
+  assert.match(sql, /Backfilled from existing invite-code redemption/i);
 });
 
 async function run() {
