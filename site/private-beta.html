@@ -51,9 +51,9 @@
       <section class="auth-wall" id="privateBetaMessage">
         <span class="eyebrow">Invite-only access</span>
         <h1>RoleSift access is currently invite-only.</h1>
-        <p>This account does not have access yet. Enter a valid access code when creating an account, request an invite, or use the email you were invited with.</p>
+        <p>This account does not have access yet. Enter a valid access code when creating an account, request an invite through Contact/Support, or use the email you were invited with. Private extension QA is currently for desktop Google Chrome only.</p>
         <div class="hero-actions">
-          <a class="button primary dark" href="contact-support.html">Request access</a>
+          <a class="button primary dark" href="contact-support.html#request-access">Request access</a>
           <a class="button secondary light" href="login.html">Use a different email</a>
         </div>
       </section>
@@ -69,7 +69,7 @@
         const target = document.getElementById("privateBetaMessage");
         if (!target || reason !== "expired") return;
         target.querySelector("h1").textContent = "Your invite access has expired.";
-        target.querySelector("p").textContent = "Request a fresh access code or contact Seb if you were expecting continued access.";
+        target.querySelector("p").textContent = "Request a fresh access code through Contact/Support if you were expecting continued access.";
       })();
     </script>
   </body>

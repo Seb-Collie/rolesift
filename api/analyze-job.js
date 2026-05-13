@@ -1831,7 +1831,7 @@ function normalizeAnalysisResult(result, source, context = {}) {
       ? safeResult.applicationStrategy
       : null
   );
-  return {
+  const normalizedResult = {
     scanType: normalizedScanType,
     fitScore: overallScore,
     riskScore: clampNumber(safeResult.riskScore ?? (100 - scamSafety), 0, 100, 50),
@@ -1895,7 +1895,7 @@ function normalizeAnalysisResult(result, source, context = {}) {
     transferableStrengths: arrayOfText(safeResult.transferableStrengths, 10),
     weaknessesToAddress: arrayOfText(safeResult.weaknessesToAddress, 10),
     cvPositioningBullets: arrayOfText(safeResult.cvPositioningBullets, 8),
-    lockedPreviews: normalizedScanType === "quick" ? normalizeLockedPreviews(safeResult.lockedPreviews) : [],
+    lockedPreviews: normalizedScanType === "quick" ? defaultLockedPreviews() : [],
     plusAnalysis: normalizedScanType === "quick" ? null : normalizePlusAnalysis(safeResult),
     proStrategy: normalizedScanType === "deep" ? normalizeProStrategy(safeResult) : null,
     applicationAngle: cleanText(safeResult.applicationAngle || ""),
@@ -1911,9 +1911,10 @@ function normalizeAnalysisResult(result, source, context = {}) {
     tailoredOutreachMessage: cleanText(safeResult.tailoredOutreachMessage || ""),
     interviewPrep: arrayOfText(safeResult.interviewPrep, 12),
     finalRecommendation: cleanText(safeResult.finalRecommendation || ""),
-    deepDive: normalizeDeepDive(safeResult.deepDive),
+    deepDive: normalizedScanType === "deep" ? normalizeDeepDive(safeResult.deepDive) : null,
     analysisSource: source
   };
+  return enforceScanTierFields(normalizedResult);
 }
 
 function normalizeFitBand(value, score, verdict = "") {
@@ -2050,25 +2051,76 @@ function upgradePromptFromResult(result, scanType) {
   return "";
 }
 
-function normalizeLockedPreviews(value) {
-  const defaults = [
-    ["Recruiter Red Flags", "Plus can show what a recruiter may question."],
-    ["Biggest Rejection Risk", "Plus can identify the main reason this may be deprioritised."],
-    ["Application ROI", "Plus can estimate whether the effort is likely worth it."],
-    ["Tailoring Heatmap", "Pro can rank what to strengthen before applying."],
-    ["Hidden Role Reality", "Pro can translate what the role likely involves day to day."]
+function defaultLockedPreviews() {
+  return [
+    { title: "Recruiter Red Flags", teaser: "Plus can show what a recruiter may question." },
+    { title: "Biggest Rejection Risk", teaser: "Plus can identify the main reason this may be deprioritised." },
+    { title: "Application ROI", teaser: "Plus can estimate whether the effort is likely worth it." },
+    { title: "Tailoring Heatmap", teaser: "Pro can rank what to strengthen before applying." },
+    { title: "Hidden Role Reality", teaser: "Pro can translate what the role likely involves day to day." }
   ];
-  const source = Array.isArray(value) && value.length ? value : defaults.map(([title, teaser]) => ({ title, teaser }));
-  return source
-    .map((item) => {
-      const object = item && typeof item === "object" && !Array.isArray(item) ? item : {};
-      const title = cleanText(object.title || object.name || (Array.isArray(item) ? item[0] : item));
-      const teaser = cleanText(object.teaser || object.summary || object.description || "");
-      if (!title) return null;
-      return { title, teaser: teaser || "Unlock a deeper scan to see this analysis." };
-    })
-    .filter(Boolean)
-    .slice(0, 5);
+}
+
+function enforceScanTierFields(result) {
+  const scanType = normalizeScanType(result?.scanType);
+  if (scanType === "quick") {
+    return {
+      ...result,
+      graduateFitBreakdown: [],
+      screeningRisks: [],
+      cvEmphasis: [],
+      questionsToAsk: [],
+      cvFitNotes: emptyCvFitNotes(),
+      cvEvidence: [],
+      missingRequirements: [],
+      transferableStrengths: [],
+      weaknessesToAddress: [],
+      cvPositioningBullets: [],
+      lockedPreviews: defaultLockedPreviews(),
+      plusAnalysis: null,
+      proStrategy: null,
+      applicationAngle: "",
+      matchedStrengths: [],
+      cvGaps: [],
+      jobRedFlags: [],
+      companyConcerns: [],
+      hiddenDangers: [],
+      likelyApplicationProcess: [],
+      applicationStrategy: [],
+      applicationStrategyPlan: null,
+      tailoredOutreachMessage: "",
+      interviewPrep: [],
+      finalRecommendation: "",
+      deepDive: null
+    };
+  }
+  if (scanType === "full") {
+    return {
+      ...result,
+      lockedPreviews: [],
+      proStrategy: null,
+      hiddenDangers: [],
+      applicationStrategy: [],
+      applicationStrategyPlan: null,
+      tailoredOutreachMessage: "",
+      interviewPrep: [],
+      finalRecommendation: "",
+      deepDive: null
+    };
+  }
+  return {
+    ...result,
+    lockedPreviews: []
+  };
+}
+
+function emptyCvFitNotes() {
+  return {
+    matchedSkills: [],
+    missingSkills: [],
+    seniorityAssessment: "",
+    applicationAdvice: ""
+  };
 }
 
 function normalizePlusAnalysis(result) {

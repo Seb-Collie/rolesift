@@ -50,7 +50,7 @@
       <section class="auth-wall" id="inviteAccessMessage">
         <span class="eyebrow">Invite-only access</span>
         <h1>RoleSift access is currently invite-only.</h1>
-        <p>This account is signed in, but it does not have invite access yet. Apply an access code, request an invite, or use the email you were invited with.</p>
+        <p>This account is signed in, but it does not have invite access yet. Apply an access code, request an invite through Contact/Support, or use the email you were invited with. Private extension QA is currently for desktop Google Chrome only.</p>
         <form id="redeemInviteCodeForm" class="auth-form">
           <label>Access code
             <input id="redeemInviteCode" name="invite-code" type="text" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACCESS20" required>
@@ -59,7 +59,7 @@
         </form>
         <p id="redeemInviteCodeStatus" class="status-line"></p>
         <div class="hero-actions">
-          <a class="button primary dark" href="contact-support.html">Request access</a>
+          <a class="button primary dark" href="contact-support.html#request-access">Request access</a>
           <a class="button secondary light" href="login.html">Use a different email</a>
         </div>
       </section>
@@ -76,7 +76,7 @@
         if (!target) return;
         if (reason === "expired") {
           target.querySelector("h1").textContent = "Your invite access has expired.";
-          target.querySelector("p").textContent = "Apply a fresh access code or contact Seb if you were expecting continued access.";
+          target.querySelector("p").textContent = "Apply a fresh access code or request access through Contact/Support if you were expecting continued access.";
         } else if (reason === "service_unavailable" || reason === "table_missing" || reason === "unavailable") {
           target.querySelector("h1").textContent = "Invite access could not be verified.";
           target.querySelector("p").textContent = "Try again shortly, or contact support if this keeps happening.";

@@ -239,10 +239,11 @@ async function handleExtractProfileDiagnostics(req, res) {
       diagnostic
     });
   } catch (error) {
-    sendJson(res, allowedErrorStatus(error.statusCode), {
+    const statusCode = allowedErrorStatus(error.statusCode);
+    sendJson(res, statusCode, {
       ok: false,
       error: error.code || "CV_EXTRACTION_DIAGNOSTIC_ERROR",
-      message: error.message || "Could not run CV extraction diagnostics.",
+      message: diagnosticErrorMessage(error, statusCode),
       ...routeDebugPayload("diagnostics_error", error?.diagnostics)
     });
   }
@@ -257,7 +258,7 @@ async function extractProfileInput(body) {
       diagnostics: extracted.diagnostics || null,
       source: "profile_file_extraction",
       upload: {
-        filename: cleanUploadFileName(body.file.name || body.file.file_name || body.file.filename || ""),
+        ...safeUploadFileNameDiagnostics(body.file.name || body.file.file_name || body.file.filename || ""),
         fileType: String(body.file.type || body.file.mime_type || body.file.mimeType || ""),
         fileSizeBytes: Number(body.file.size || body.file.size_bytes || body.file.fileSizeBytes || 0) || null,
         raw_cv_stored: false
@@ -560,7 +561,7 @@ function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount
   const quality = extracted.quality || {};
   const readability = input.diagnostics?.readability || {};
   const safePayload = {
-    fileName: input.upload?.filename || null,
+    fileExtension: input.upload?.fileExtension || null,
     fileType: input.upload?.fileType || null,
     fileSizeBytes: input.upload?.fileSizeBytes || null,
     parser: input.diagnostics?.parser || null,
@@ -592,7 +593,7 @@ function maybeLogCvExtractionDiagnostics({ input, body, cvText, cvCharacterCount
     safePayload.uploadedFileSizeBytes = Number(body.file.size || body.file.size_bytes || 0) || null;
     safePayload.mimeType = String(body.file.type || body.file.mime_type || body.file.mimeType || "");
   }
-  if (String(process.env.DEBUG_CV_EXTRACTION || "").toLowerCase() === "true") {
+  if (diagnosticsPreviewEnabled()) {
     safePayload.redactedPreview = redactedCvPreview(cvText);
   }
   console.info("RoleSift CV extraction diagnostics", safePayload);
@@ -602,8 +603,9 @@ function maybeLogCvExtractionFailure({ body, error }) {
   if (!body?.file || typeof body.file !== "object") return;
   const diagnostics = error?.diagnostics || {};
   const readability = diagnostics.readability || diagnostics;
+  const fileNameDiagnostics = safeUploadFileNameDiagnostics(body.file.name || body.file.file_name || body.file.filename || "");
   console.warn("RoleSift CV extraction failed", {
-    fileName: cleanUploadFileName(body.file.name || body.file.file_name || body.file.filename || ""),
+    fileExtension: fileNameDiagnostics.fileExtension,
     fileType: String(body.file.type || body.file.mime_type || body.file.mimeType || ""),
     fileSizeBytes: Number(body.file.size || body.file.size_bytes || body.file.fileSizeBytes || 0) || null,
     parser: diagnostics.parser || null,
@@ -634,8 +636,29 @@ function diagnosticsEndpointEnabled() {
 }
 
 function diagnosticsPreviewEnabled() {
-  return String(process.env.NODE_ENV || "").toLowerCase() !== "production" &&
-    isTruthyEnv(process.env.DEBUG_CV_EXTRACTION);
+  return isTruthyEnv(process.env.DEBUG_CV_EXTRACTION) && localDevelopmentOrTestRuntime();
+}
+
+function localDevelopmentOrTestRuntime() {
+  const nodeEnv = String(process.env.NODE_ENV || "").trim().toLowerCase();
+  if (nodeEnv !== "development" && nodeEnv !== "test") return false;
+  return !hostedOrCiRuntime();
+}
+
+function hostedOrCiRuntime() {
+  return [
+    "CI",
+    "VERCEL",
+    "VERCEL_ENV",
+    "NOW_REGION",
+    "AWS_REGION",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "NETLIFY",
+    "RENDER",
+    "FLY_APP_NAME",
+    "K_SERVICE",
+    "FUNCTION_TARGET"
+  ].some((key) => String(process.env[key] || "").trim());
 }
 
 function isTruthyEnv(value) {
@@ -658,6 +681,32 @@ function cleanUploadFileName(value) {
     .replace(/[^\w .()\-]/g, "")
     .trim()
     .slice(0, 160);
+}
+
+function safeUploadFileNameDiagnostics(value) {
+  const cleanFileName = cleanUploadFileName(value).toLowerCase();
+  return {
+    fileExtension: safeUploadFileExtension(cleanFileName)
+  };
+}
+
+function safeUploadFileExtension(fileName) {
+  const extension = String(fileName || "").match(/\.([a-z0-9]{1,12})$/)?.[1] || "";
+  return extension ? `.${extension}` : "";
+}
+
+function diagnosticErrorMessage(error = {}, statusCode = 500) {
+  const messages = {
+    CV_FILE_NAME_REQUIRED: "Choose a CV file before extracting.",
+    CV_FILE_EMPTY: "The uploaded CV file was empty or unreadable.",
+    CV_FILE_TOO_LARGE: "CV upload must be 5MB or smaller.",
+    CV_FILE_INVALID: "The uploaded CV file could not be read.",
+    UNSUPPORTED_CV_FILE_TYPE: "Upload a PDF, DOCX, or TXT CV file.",
+    CV_FILE_UNREADABLE: "Could not read enough useful text from that CV."
+  };
+  if (messages[error?.code]) return messages[error.code];
+  if (statusCode >= 500) return "Could not run CV extraction diagnostics.";
+  return "Could not run CV extraction diagnostics.";
 }
 
 function setCorsHeaders(req, res) {

@@ -1046,15 +1046,15 @@ Packaged builds default to the deployed RoleSift backend configured in `src/lib/
 
 Use the development `manifest.json` for local work because it includes localhost host permissions. Do not upload that manifest to Chrome Web Store review.
 
-For private QA packaging, build the production-safe extension folder:
+For private QA packaging, build the production-safe unpacked extension folder:
 
 ```bash
 npm run build:extension:private
 ```
 
-Before packaging, run the safe validation checks that apply to the release: `npm run check`, `npm run build:extension:private`, `npm run validate:extension`, and `npm run smoke` where a suitable backend is available. Do not package a private QA build if these checks fail.
+Before packaging a release candidate, run the safe validation checks that apply to the release: `npm run check`, `npm run build:extension:private`, `npm run validate:extension`, and `npm run smoke` where a suitable backend is available. Do not package a private QA build if these checks fail.
 
-For private extension distribution, `npm run package:extension:private` is the package-only release path for creating the Chrome Web Store upload ZIP:
+For private extension distribution, `npm run package:extension:private` reruns the private build, validates the package, and creates the Chrome Web Store upload ZIP:
 
 ```bash
 npm run package:extension:private
@@ -1067,19 +1067,38 @@ dist/rolesift-private-test/
 dist/rolesift-private-test.zip
 ```
 
-The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps only:
+The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps exactly these private-test host permissions:
 
+- `https://linkedin.com/jobs/*`
+- `https://www.linkedin.com/jobs/*`
+- `https://www.google.com/*`
+- `https://www.google.co.uk/*`
+- `https://www.brightnetwork.co.uk/*`
+- `https://brightnetwork.co.uk/*`
+- `https://www.targetjobs.co.uk/*`
+- `https://targetjobs.co.uk/*`
+- `https://www.prospects.ac.uk/*`
+- `https://prospects.ac.uk/*`
+- `https://www.milkround.com/*`
+- `https://milkround.com/*`
 - `https://rolesift.com/*`
 - `https://www.rolesift.com/*`
-- `https://www.linkedin.com/jobs/*`
-- `https://www.google.com/search*`
-- `https://www.google.co.uk/search*`
+
+Private-test host permission justifications:
+
+- `https://linkedin.com/jobs/*` and `https://www.linkedin.com/jobs/*`: support invited testers scanning visible LinkedIn Jobs listings.
+- `https://www.google.com/*` and `https://www.google.co.uk/*`: support invited testers scanning visible Google Search/Google Jobs listings in the US/global and UK Google surfaces. Automatic content-script loading remains narrowed to `https://www.google.com/search*` and `https://www.google.co.uk/search*`.
+- `https://www.brightnetwork.co.uk/*` and `https://brightnetwork.co.uk/*`: support invited testers scanning graduate roles on Bright Network.
+- `https://www.targetjobs.co.uk/*` and `https://targetjobs.co.uk/*`: support invited testers scanning graduate roles on targetjobs.
+- `https://www.prospects.ac.uk/*` and `https://prospects.ac.uk/*`: support invited testers scanning graduate roles on Prospects.
+- `https://www.milkround.com/*` and `https://milkround.com/*`: support invited testers scanning graduate roles on Milkround.
+- `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account, profile, and scan APIs.
 
 The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. QA-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
 
-Private QA install guide:
+Private QA install guide for desktop Google Chrome:
 
-1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store ZIP.
+1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store upload ZIP.
 2. Open Chrome and go to `chrome://extensions`.
 3. Turn on `Developer mode`.
 4. Click `Load unpacked`.
@@ -1087,8 +1106,15 @@ Private QA install guide:
 6. Open [RoleSift](https://rolesift.com/site/login.html), log in, then open the extension popup.
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
-9. Test on a supported LinkedIn Jobs or Google Jobs page.
+9. Test on a supported job page from the private-test manifest, for example LinkedIn Jobs or Google Jobs.
 10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolesift.com`, and click `Test backend connection`.
+
+Access and support during private QA:
+
+- If an invited tester is blocked on `/site/private-beta.html`, send them to `/site/contact-support.html#request-access`.
+- Current beta support contact: `sebcolliedog@gmail.com`, matching the public privacy notice placeholder.
+- Access requests should include the tester's RoleSift email, whether they already have an invite code, and confirmation they are testing in desktop Google Chrome.
+- Issue reports should include Chrome version, extension version, affected job site URL, expected result, actual result, and redacted screenshots only when helpful.
 
 Private QA states:
 
@@ -1123,7 +1149,7 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
 - Single purpose: "RoleSift reviews job listings and helps signed-in users decide whether a role is worth applying to."
 - Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
 - Terms URL: `/site/terms.html`.
-- Contact/support URL: `/site/contact-support.html`.
+- Contact/support URL: `/site/contact-support.html`; current beta support email: `sebcolliedog@gmail.com`.
 - Refund/cancellation URL: `/site/cancellation-refund.html`.
 - Security/trust URL: `/site/trust-security.html`.
 - Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.
@@ -1131,12 +1157,17 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
 - Reviewer notes: include a test account only if needed, never include real secrets, and explain that Stripe is sandbox/test mode unless live billing is intentionally enabled.
 - Permission justifications:
   - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleSift APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
+  - `identity`: supports Chrome extension auth handoff and redirect handling for signed-in private testers.
   - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
   - `scripting`: injects the RoleSift overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
   - `contextMenus`: adds a selected-text scan shortcut so users can scan visible job text they choose.
-  - `https://www.linkedin.com/jobs/*`: reads visible job listing text on LinkedIn Jobs pages after user action.
-  - `https://www.google.com/search*` and `https://www.google.co.uk/search*`: reads visible Google/Google Jobs listing text after user action.
-  - `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account/scan APIs.
+  - `https://linkedin.com/jobs/*` and `https://www.linkedin.com/jobs/*`: read visible LinkedIn Jobs listing text after user action.
+  - `https://www.google.com/*` and `https://www.google.co.uk/*`: support Google Search/Google Jobs beta scans; automatic content-script loading is narrowed to `/search*`.
+  - `https://www.brightnetwork.co.uk/*` and `https://brightnetwork.co.uk/*`: read visible Bright Network job listing text after user action.
+  - `https://www.targetjobs.co.uk/*` and `https://targetjobs.co.uk/*`: read visible targetjobs listing text after user action.
+  - `https://www.prospects.ac.uk/*` and `https://prospects.ac.uk/*`: read visible Prospects listing text after user action.
+  - `https://www.milkround.com/*` and `https://milkround.com/*`: read visible Milkround listing text after user action.
+  - `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account, profile, and scan APIs.
 
 Before submission, confirm `https://rolesift.com` is connected to the Vercel project, `ROLESIFT_ALLOWED_ORIGINS` includes the production web origins, and Supabase redirect URLs point at the same production domain.
 

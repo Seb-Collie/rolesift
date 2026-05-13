@@ -1,5 +1,13 @@
 const { recordOperationalError, sanitizeMetadata } = require("./monitoring");
-const { STRIPE_PLAN_ORDER, stripePlanFromPriceId } = require("./stripe-plan-prices");
+const {
+  STRIPE_PLAN_ORDER,
+  assertStripePriceLiveMode,
+  assertStripeSecretKeyLiveMode,
+  assertUniqueStripePlanPriceIds,
+  configuredStripePlanPrices,
+  stripeModeMismatchError,
+  stripePlanFromPriceId
+} = require("./stripe-plan-prices");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const WEBHOOK_PROCESSING_STALE_MS = 10 * 60_000;
@@ -15,6 +23,8 @@ const INVOICE_SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
 ]);
 
 let StripeConstructor = null;
+let productionStripePriceValidationKey = "";
+let productionStripePriceValidationPromise = null;
 
 async function handleStripeWebhook(req, res) {
   let event = null;
@@ -40,6 +50,8 @@ async function handleStripeWebhook(req, res) {
       getRequiredEnv("STRIPE_WEBHOOK_SECRET")
     );
 
+    await assertProductionStripeWebhookLiveMode(event);
+
     claim = await claimStripeWebhookEvent(event);
     if (claim.duplicate) {
       sendJson(res, 200, {
@@ -58,7 +70,7 @@ async function handleStripeWebhook(req, res) {
       tracked: claim.tracked
     });
   } catch (error) {
-    if (event?.id) {
+    if (event?.id && claim?.tracked) {
       await markStripeWebhookEventFailed(event, error).catch(() => {});
     }
     await recordStripeWebhookFailure(req, event, error, claim).catch(() => {});
@@ -488,6 +500,72 @@ function idempotencyUnavailableError(message) {
 function isProductionEnvironment() {
   return String(process.env.NODE_ENV || "").trim().toLowerCase() === "production" ||
     String(process.env.VERCEL_ENV || "").trim().toLowerCase() === "production";
+}
+
+async function assertProductionStripeWebhookLiveMode(event) {
+  if (!isProductionEnvironment()) return;
+
+  if (event?.livemode !== true) {
+    throw stripeWebhookModeMismatchError("Stripe test-mode webhook events are not accepted in production.", 400);
+  }
+
+  assertStripeObjectLiveMode(event?.data?.object);
+  await assertProductionStripeConfigLiveMode();
+}
+
+async function assertProductionStripeConfigLiveMode() {
+  if (!isProductionEnvironment()) return;
+
+  assertStripeSecretKeyLiveMode(process.env);
+  assertUniqueStripePlanPriceIds(process.env);
+
+  const configuredPrices = configuredStripePlanPrices(process.env);
+  const validationKey = configuredPrices
+    .map((entry) => `${entry.plan}:${entry.priceId}`)
+    .sort()
+    .join("|");
+  if (!validationKey) return;
+
+  if (!productionStripePriceValidationPromise || productionStripePriceValidationKey !== validationKey) {
+    productionStripePriceValidationKey = validationKey;
+    productionStripePriceValidationPromise = validateConfiguredStripePricesLiveMode(configuredPrices)
+      .catch((error) => {
+        if (productionStripePriceValidationKey === validationKey) {
+          productionStripePriceValidationKey = "";
+          productionStripePriceValidationPromise = null;
+        }
+        throw error;
+      });
+  }
+
+  await productionStripePriceValidationPromise;
+}
+
+async function validateConfiguredStripePricesLiveMode(configuredPrices) {
+  const stripe = getStripeClient();
+  await Promise.all(configuredPrices.map(async (entry) => {
+    try {
+      const price = await stripe.prices.retrieve(entry.priceId);
+      assertStripePriceLiveMode(price, process.env);
+    } catch (error) {
+      if (error?.code === "STRIPE_MODE_MISMATCH") throw error;
+      throw stripeModeMismatchError("Stripe live price IDs are required in production.");
+    }
+  }));
+}
+
+function assertStripeObjectLiveMode(object) {
+  const livemode = object && typeof object === "object" ? object.livemode : undefined;
+  if (livemode === undefined || livemode === null) return;
+  if (livemode === true) return;
+  throw stripeWebhookModeMismatchError("Stripe test-mode webhook objects are not accepted in production.", 400);
+}
+
+function stripeWebhookModeMismatchError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  error.code = "STRIPE_WEBHOOK_MODE_MISMATCH";
+  return error;
 }
 
 async function recordStripeWebhookFailure(req, event, error, claim) {

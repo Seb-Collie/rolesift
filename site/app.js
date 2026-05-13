@@ -2126,9 +2126,9 @@
       lowQuality: Boolean(extracted.profile_quality?.lowQuality || extracted.quality?.status === "low" || extracted.extraction_text_quality?.status === "partial")
     });
     if (extracted.upload) {
-      renderCvUploadStatus(`Extraction successful: ${extracted.upload.filename || file?.name || "CV file"} processed.`, false);
+      renderCvUploadStatus("Extraction successful: CV file processed.", false);
     } else if (options.forcePaste && selectedFile) {
-      renderCvUploadStatus(`Using pasted CV text instead of ${selectedFile.name}. The failed PDF was not saved.`, false);
+      renderCvUploadStatus("Using pasted CV text instead of the failed upload. The failed file was not saved.", false);
     }
     const engineLabel = extracted.extraction_engine === "openai" ? "AI extraction" : "local extraction";
     const partialText = extracted.extraction_text_quality?.status === "partial";
@@ -3403,10 +3403,10 @@
     return `
       <section class="dashboard-card wide">
         <h2>You have used your invite-access credits</h2>
-        <p>Please submit feedback or contact Seb for more access. Your account and dashboard remain available.</p>
+        <p>Please submit feedback or contact support for more access. Your account and dashboard remain available.</p>
         <div class="hero-actions">
           <a class="button primary dark" href="${getNavRoutes().feedback}">Submit feedback</a>
-          <a class="button secondary light" href="${getNavRoutes().contact}">Contact Seb</a>
+          <a class="button secondary light" href="${getNavRoutes().contact}">Contact support</a>
         </div>
       </section>
     `;

@@ -135,6 +135,84 @@ async function main() {
     }
   });
 
+  await test("production rejects signed test-mode webhook events before side effects", async () => {
+    const harness = createHarness({
+      nodeEnv: "production",
+      stripeSecretKey: "sk_live_webhook",
+      subscriptions: [
+        subscription("sub_prod_test_mode", { customer: "cus_prod_test_mode", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_prod_test_mode", "customer.subscription.updated", {
+        id: "sub_prod_test_mode",
+        customer: "cus_prod_test_mode",
+        metadata: { supabase_user_id: USER_ID }
+      }));
+
+      assert.equal(response.statusCode, 400);
+      assert.equal(response.body.error, "STRIPE_WEBHOOK_MODE_MISMATCH");
+      assert.equal(harness.db.webhookEvents.size, 0);
+      assert.equal(harness.db.profiles.size, 0);
+      assert.equal(harness.db.subscriptions.size, 0);
+      assert.equal(harness.db.priceRetrieves, 0);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("production fails closed with test-mode Stripe secret config", async () => {
+    const harness = createHarness({
+      nodeEnv: "production",
+      subscriptions: [
+        subscription("sub_prod_test_secret", { customer: "cus_prod_test_secret", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_prod_test_secret", "customer.subscription.updated", {
+        id: "sub_prod_test_secret",
+        customer: "cus_prod_test_secret",
+        metadata: { supabase_user_id: USER_ID }
+      }, { livemode: true }));
+
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.body.error, "STRIPE_MODE_MISMATCH");
+      assert.equal(harness.db.webhookEvents.size, 0);
+      assert.equal(harness.db.profiles.size, 0);
+      assert.equal(harness.db.subscriptions.size, 0);
+      assert.equal(harness.db.priceRetrieves, 0);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("production fails closed with test-mode configured Stripe prices", async () => {
+    const harness = createHarness({
+      nodeEnv: "production",
+      stripeSecretKey: "sk_live_webhook",
+      priceLivemode: false,
+      subscriptions: [
+        subscription("sub_prod_test_price", { customer: "cus_prod_test_price", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_prod_test_price", "customer.subscription.updated", {
+        id: "sub_prod_test_price",
+        customer: "cus_prod_test_price",
+        metadata: { supabase_user_id: USER_ID }
+      }, { livemode: true }));
+
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.body.error, "STRIPE_MODE_MISMATCH");
+      assert.equal(harness.db.webhookEvents.size, 0);
+      assert.equal(harness.db.profiles.size, 0);
+      assert.equal(harness.db.subscriptions.size, 0);
+      assert.equal(harness.db.priceRetrieves, 3);
+    } finally {
+      harness.restore();
+    }
+  });
+
   await test("duplicate replay is claimed and skipped", async () => {
     const harness = createHarness({
       subscriptions: [
@@ -282,6 +360,8 @@ async function main() {
   await test("production fails closed when idempotency storage is unavailable", async () => {
     const harness = createHarness({
       nodeEnv: "production",
+      stripeSecretKey: "sk_live_webhook",
+      priceLivemode: true,
       missingIdempotencyStorage: true,
       subscriptions: [
         subscription("sub_prod", { customer: "cus_prod", status: "active", plan: "plus", userId: USER_ID })
@@ -292,7 +372,7 @@ async function main() {
         id: "sub_prod",
         customer: "cus_prod",
         metadata: { supabase_user_id: USER_ID }
-      }));
+      }, { livemode: true }));
 
       assert.equal(response.statusCode, 503);
       assert.equal(response.body.error, "STRIPE_WEBHOOK_IDEMPOTENCY_UNAVAILABLE");
@@ -325,11 +405,11 @@ function createHarness(options = {}) {
 
   process.env.NODE_ENV = options.nodeEnv || "test";
   delete process.env.VERCEL_ENV;
-  process.env.STRIPE_SECRET_KEY = "sk_test_webhook";
+  process.env.STRIPE_SECRET_KEY = options.stripeSecretKey || "sk_test_webhook";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
-  process.env.STRIPE_STARTER_PRICE_ID = "price_starter";
-  process.env.STRIPE_PLUS_PRICE_ID = "price_plus";
-  process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_pro";
+  process.env.STRIPE_STARTER_PRICE_ID = options.starterPriceId || "price_starter";
+  process.env.STRIPE_PLUS_PRICE_ID = options.plusPriceId || "price_plus";
+  process.env.STRIPE_PRO_PLAN_PRICE_ID = options.proPriceId || "price_pro";
   process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING = "1";
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_test";
@@ -339,9 +419,11 @@ function createHarness(options = {}) {
     profiles: new Map(),
     subscriptions: new Map(),
     profileWrites: 0,
-    subscriptionWrites: 0
+    subscriptionWrites: 0,
+    priceRetrieves: 0
   };
   const subscriptions = new Map((options.subscriptions || []).map((item) => [item.id, item]));
+  const priceLivemodeById = options.priceLivemodeById || {};
 
   const stripeClient = {
     webhooks: {
@@ -374,6 +456,27 @@ function createHarness(options = {}) {
         return {
           data,
           has_more: startIndex + params.limit < all.length
+        };
+      }
+    },
+    prices: {
+      async retrieve(id) {
+        const cleanId = String(id || "");
+        db.priceRetrieves += 1;
+        if ((options.missingPrices || []).includes(cleanId)) {
+          const error = new Error("No such price.");
+          error.statusCode = 404;
+          throw error;
+        }
+        const hasSpecificMode = Object.prototype.hasOwnProperty.call(priceLivemodeById, cleanId);
+        return {
+          id: cleanId,
+          object: "price",
+          livemode: hasSpecificMode
+            ? priceLivemodeById[cleanId]
+            : options.priceLivemode !== undefined
+              ? options.priceLivemode
+              : true
         };
       }
     }
@@ -495,12 +598,12 @@ async function invokeWebhook(handler, stripeEvent, options = {}) {
   return res;
 }
 
-function event(id, type, object) {
+function event(id, type, object, options = {}) {
   return {
     id,
     type,
     api_version: "2025-10-29",
-    livemode: false,
+    livemode: options.livemode === undefined ? false : options.livemode,
     pending_webhooks: 1,
     data: { object }
   };

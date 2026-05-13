@@ -22,6 +22,7 @@ async function extractTextFromCvFile(file = {}) {
   const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
   const mimeType = String(file.type || file.mime_type || file.mimeType || "").toLowerCase();
   const buffer = decodeBase64File(file.data_base64 || file.base64 || file.content_base64 || file.data || "");
+  const safeFileNameDiagnostics = safeFileNameDiagnosticsFromName(fileName);
   validateFile(fileName, mimeType, buffer);
 
   if (isTxt(fileName, mimeType)) {
@@ -40,11 +41,11 @@ async function extractTextFromCvFile(file = {}) {
         inputType: "txt",
         parser: "plain-text",
         attemptedParsers: ["plain-text"],
-        fileName,
+        ...safeFileNameDiagnostics,
         fileSizeBytes: buffer.length
       }),
       warnings: [
-        `TXT upload processed from ${fileName}. The original file was not stored.`,
+        "TXT upload processed. The original file was not stored.",
         ...qualityWarningsFromReadability(readability, "TXT")
       ]
     };
@@ -55,7 +56,7 @@ async function extractTextFromCvFile(file = {}) {
       text: extracted.text,
       diagnostics: extracted.diagnostics,
       warnings: [
-        `PDF upload processed from ${fileName}. The original file was not stored.`,
+        "PDF upload processed. The original file was not stored.",
         ...(extracted.warnings || [])
       ]
     };
@@ -66,7 +67,7 @@ async function extractTextFromCvFile(file = {}) {
       text: extracted.text,
       diagnostics: extracted.diagnostics,
       warnings: [
-        `DOCX upload processed from ${fileName}. The original file was not stored.`,
+        "DOCX upload processed. The original file was not stored.",
         ...(extracted.warnings || [])
       ]
     };
@@ -80,10 +81,11 @@ async function diagnoseCvFileExtraction(file = {}, options = {}) {
   const mimeType = String(file.type || file.mime_type || file.mimeType || "").toLowerCase();
   const buffer = decodeBase64File(file.data_base64 || file.base64 || file.content_base64 || file.data || "");
   const safeFile = {
-    fileName,
+    ...safeFileNameDiagnosticsFromName(fileName),
     mimeType,
     fileSizeBytes: buffer.length || Number(file.size || file.size_bytes || file.fileSizeBytes || 0) || null
   };
+  const includePreview = diagnosticPreviewAllowed(options);
 
   try {
     const result = await extractTextFromCvFile(file);
@@ -95,7 +97,7 @@ async function diagnoseCvFileExtraction(file = {}, options = {}) {
       finalFailureReason: result.diagnostics?.readability?.reason || "",
       parserAttempts: parserAttemptsFromDiagnostics(result.diagnostics),
       warnings: result.warnings || [],
-      redactedPreview: options.includePreview ? redactedCvPreview(result.text) : undefined
+      ...(includePreview ? { redactedPreview: redactedCvPreview(result.text) } : {})
     };
   } catch (error) {
     return {
@@ -104,7 +106,7 @@ async function diagnoseCvFileExtraction(file = {}, options = {}) {
       error: error.code || "CV_EXTRACTION_DIAGNOSTIC_ERROR",
       selectedParser: error.diagnostics?.parser || null,
       finalQualityStatus: error.diagnostics?.readability?.status || error.diagnostics?.qualityStatus || "failed",
-      finalFailureReason: error.diagnostics?.readability?.reason || error.diagnostics?.parserError || error.message || "",
+      finalFailureReason: safeDiagnosticFailureReason(error),
       parserAttempts: parserAttemptsFromDiagnostics(error.diagnostics),
       warnings: []
     };
@@ -1178,6 +1180,62 @@ function cleanFileName(value) {
     .replace(/[^\w .()\-]/g, "")
     .trim()
     .slice(0, 160);
+}
+
+function safeFileNameDiagnosticsFromName(fileName) {
+  return {
+    fileExtension: safeFileExtension(fileName)
+  };
+}
+
+function safeFileExtension(fileName) {
+  const cleanName = cleanFileName(fileName).toLowerCase();
+  const extension = cleanName.match(/\.([a-z0-9]{1,12})$/)?.[1] || "";
+  return extension ? `.${extension}` : "";
+}
+
+function diagnosticPreviewAllowed(options = {}) {
+  return Boolean(options.includePreview) && localDevelopmentOrTestRuntime();
+}
+
+function localDevelopmentOrTestRuntime() {
+  const nodeEnv = String(process.env.NODE_ENV || "").trim().toLowerCase();
+  if (nodeEnv !== "development" && nodeEnv !== "test") return false;
+  return !hostedOrCiRuntime();
+}
+
+function hostedOrCiRuntime() {
+  return [
+    "CI",
+    "VERCEL",
+    "VERCEL_ENV",
+    "NOW_REGION",
+    "AWS_REGION",
+    "AWS_LAMBDA_FUNCTION_NAME",
+    "NETLIFY",
+    "RENDER",
+    "FLY_APP_NAME",
+    "K_SERVICE",
+    "FUNCTION_TARGET"
+  ].some((key) => String(process.env[key] || "").trim());
+}
+
+function safeDiagnosticFailureReason(error = {}) {
+  const reason = error?.diagnostics?.readability?.reason ||
+    error?.diagnostics?.parserError ||
+    error?.code ||
+    "cv_extraction_failed";
+  return safeDiagnosticToken(reason);
+}
+
+function safeDiagnosticToken(value) {
+  const token = String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 80);
+  return token || "cv_extraction_failed";
 }
 
 function isTxt(fileName, mimeType) {

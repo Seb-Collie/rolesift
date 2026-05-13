@@ -143,4 +143,79 @@ for (const fixture of fixtures) {
   fixture.expect(result);
 }
 
-console.log(`PASS scan calibration prompt/schema fixtures (${fixtures.length} cases).`);
+const premiumLeakFixture = {
+  overallVerdict: "possible_fit",
+  overallScore: 61,
+  lockedPreviews: [
+    {
+      title: "Model supplied locked detail",
+      teaser: "This contains a specific recruiter risk that should not appear in Starter."
+    }
+  ],
+  recruiter_red_flags: ["Specific recruiter red flag"],
+  biggest_rejection_risk: {
+    risk: "Specific rejection risk",
+    reasoning: "Premium reasoning"
+  },
+  application_roi: {
+    score: 8,
+    reasoning: "Premium ROI reasoning"
+  },
+  screening_risks: [
+    {
+      risk: "Profile-aware screening risk",
+      why_it_matters: "Premium risk detail"
+    }
+  ],
+  cv_emphasis: [
+    {
+      point: "Profile-aware emphasis",
+      reason: "Premium tailoring detail"
+    }
+  ],
+  application_strategy: {
+    summary: "Deep strategy summary",
+    steps: ["Deep strategy step"],
+    recruiter_questions: ["Deep recruiter question"]
+  },
+  pro_strategy: {
+    hidden_role_reality: "Hidden role detail",
+    tailoring_priority_heatmap: [
+      {
+        area: "CV area",
+        reason: "Deep heatmap reason"
+      }
+    ]
+  },
+  deepDive: {
+    expectationAudit: ["Deep expectation detail"],
+    positioningStrategy: ["Deep positioning detail"]
+  },
+  tailoredOutreachMessage: "Deep outreach message",
+  interviewPrep: ["Deep interview prep"],
+  finalRecommendation: "Deep final recommendation"
+};
+
+const quickTierResult = normalizeAnalysisResult(premiumLeakFixture, "fixture", { scanType: "quick" });
+assert(quickTierResult.plusAnalysis === null, "Quick result must not expose Plus analysis.");
+assert(quickTierResult.proStrategy === null, "Quick result must not expose Pro strategy.");
+assert(quickTierResult.deepDive === null, "Quick result must not expose deep dive content.");
+assert(!quickTierResult.screeningRisks.length, "Quick result must not expose screening risks.");
+assert(!quickTierResult.cvEmphasis.length, "Quick result must not expose CV emphasis.");
+assert(!quickTierResult.applicationStrategy.length, "Quick result must not expose strategy steps.");
+assert(!quickTierResult.interviewPrep.length, "Quick result must not expose interview prep.");
+assert(!quickTierResult.finalRecommendation, "Quick result must not expose final recommendation.");
+assert(
+  !quickTierResult.lockedPreviews.some((item) => /specific recruiter risk|model supplied/i.test(`${item.title} ${item.teaser}`)),
+  "Quick locked previews must use safe built-in teaser copy, not model-supplied premium content."
+);
+
+const fullTierResult = normalizeAnalysisResult(premiumLeakFixture, "fixture", { scanType: "full" });
+assert(fullTierResult.plusAnalysis && fullTierResult.plusAnalysis.recruiterRedFlags.length === 1, "Full result should retain Plus analysis.");
+assert(fullTierResult.proStrategy === null, "Full result must not expose Pro strategy.");
+assert(fullTierResult.deepDive === null, "Full result must not expose deep dive content.");
+assert(!fullTierResult.applicationStrategy.length, "Full result must not expose deep strategy steps.");
+assert(!fullTierResult.interviewPrep.length, "Full result must not expose interview prep.");
+assert(!fullTierResult.finalRecommendation, "Full result must not expose final recommendation.");
+
+console.log(`PASS scan calibration prompt/schema fixtures (${fixtures.length} cases + tier gating).`);

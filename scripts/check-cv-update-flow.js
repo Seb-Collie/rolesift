@@ -9,7 +9,9 @@ const files = {
   setup: path.join(root, "site", "setup.html"),
   settings: path.join(root, "site", "settings.html"),
   app: path.join(root, "site", "app.js"),
-  css: path.join(root, "site", "site.css")
+  css: path.join(root, "site", "site.css"),
+  extractProfile: path.join(root, "api", "extract-profile.js"),
+  cvFileText: path.join(root, "api", "cv-file-text.js")
 };
 
 const source = Object.fromEntries(
@@ -63,6 +65,24 @@ const requiredChecks = [
   {
     name: "CSS styles CV management cards",
     ok: source.css.includes(".cv-current-card") && source.css.includes(".cv-management-card")
+  },
+  {
+    name: "CV extraction diagnostics omit stable filename identifiers",
+    ok: !source.extractProfile.includes("fileNameHash") &&
+      !source.cvFileText.includes("fileNameHash") &&
+      !source.extractProfile.includes("upload.filename") &&
+      !source.app.includes("selectedFile.name")
+  },
+  {
+    name: "CV preview diagnostics are gated to local development/test",
+    ok: source.extractProfile.includes("diagnosticsPreviewEnabled()") &&
+      source.extractProfile.includes("localDevelopmentOrTestRuntime()") &&
+      source.cvFileText.includes("diagnosticPreviewAllowed(options)")
+  },
+  {
+    name: "CV upload status copy does not echo local filenames",
+    ok: source.app.includes("Extraction successful: CV file processed.") &&
+      source.app.includes("Using pasted CV text instead of the failed upload.")
   },
   {
     name: "encrypted CV validator rejects plaintext",
