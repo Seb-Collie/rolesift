@@ -9,8 +9,11 @@ const root = path.resolve(__dirname, "..");
 const files = {
   app: path.join(root, "site", "app.js"),
   dashboard: path.join(root, "site", "dashboard.html"),
+  settings: path.join(root, "site", "settings.html"),
   css: path.join(root, "site", "site.css"),
-  supabaseClient: path.join(root, "site", "supabase-client.js")
+  supabaseClient: path.join(root, "site", "supabase-client.js"),
+  server: path.join(root, "server.js"),
+  vercel: path.join(root, "vercel.json")
 };
 const source = Object.fromEntries(
   Object.entries(files).map(([key, file]) => [key, fs.readFileSync(file, "utf8")])
@@ -27,6 +30,7 @@ async function main() {
   await assertExpiredLogoutTokenStillClearsLocalSession();
   await assertRequireAuthRedirectsWhenSignedOut();
   assertDashboardLogoutMarkupAndAccessibility();
+  assertSettingsRouteAndAccountCta();
   console.log("PASS site auth flow checks");
 }
 
@@ -122,6 +126,22 @@ function assertDashboardLogoutMarkupAndAccessibility() {
   assert.match(source.app, /renderUserDashboard\(\{\s*notice:/, "logout should re-render dashboard state after clearing session");
   assert.match(source.css, /button:focus-visible/, "site should retain visible button focus styles");
   assert.match(source.css, /\.dashboard-logout-button:disabled/, "dashboard logout disabled state should be styled");
+}
+
+function assertSettingsRouteAndAccountCta() {
+  assert.match(source.settings, /<body class="dashboard-page"[^>]*data-auth-required[^>]*data-login-path="\/site\/login\.html"/, "settings should remain auth-gated and use a root-safe login path");
+  assertScriptOrder(source.settings, ["/site/supabase-client.js", "/site/page-guard.js", "/site/app.js"]);
+  assert.match(source.settings, /<h1>Settings<\/h1>/, "settings page should have a distinct Settings heading");
+  assert.match(source.settings, /href="\/site\/setup\.html\?updateCv=1"/, "settings should link to CV management with a root-safe URL");
+  assert.match(source.app, /settings: "\/settings"/, "site navigation should expose the distinct settings route");
+  assert.match(source.app, /nav_settings_clicked">Settings<\/a>/, "authenticated top nav should label the settings route distinctly");
+  assert.match(source.app, /Account Settings/, "dashboard account area should expose a clear Account Settings CTA");
+  assert.match(source.app, /pathname === "\/settings" \|\| pathname === "\/account\/settings"/, "settings aliases should resolve as the settings page for active navigation");
+  assert.match(source.app, /\[A-Za-z0-9\]\[A-Za-z0-9\._-\]\*\\\.html/, "safe redirects should allow local html return targets such as settings.html");
+  assert.match(source.server, /url\.pathname === "\/settings"[\s\S]*serveStatic\("\/site\/settings\.html"/, "local server should serve /settings as settings.html");
+  assert.match(source.server, /url\.pathname === "\/account\/settings"/, "local server should serve /account/settings as settings.html");
+  assert.match(source.vercel, /"src": "\/settings\/\?"/, "Vercel routes should include /settings");
+  assert.match(source.vercel, /"src": "\/account\/settings\/\?"/, "Vercel routes should include /account/settings");
 }
 
 function runSupabaseClient({ fetch, storage, location = defaultLocation() }) {

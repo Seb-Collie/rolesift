@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>RoleSift Settings</title>
-    <link rel="stylesheet" href="site.css">
+    <link rel="stylesheet" href="/site/site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
     <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
   </head>
-  <body class="dashboard-page" data-auth-required data-login-path="login.html">
+  <body class="dashboard-page" data-auth-required data-login-path="/site/login.html">
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
@@ -49,11 +49,11 @@
     <main class="dashboard-shell">
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Account settings</span>
-          <h1>Manage your RoleSift preferences.</h1>
-          <p>These settings save to your authenticated RoleSift profile. CV text is not stored here.</p>
+          <span class="eyebrow">Settings</span>
+          <h1>Settings</h1>
+          <p>Manage the profile, CV, job preferences, billing, and privacy controls attached to your signed-in RoleSift account.</p>
         </div>
-        <a class="button secondary light" href="setup.html">CV/profile setup</a>
+        <a class="button secondary light" href="/site/setup.html">Profile and CV</a>
       </section>
 
       <section class="metric-grid compact" id="settingsAccountState">
@@ -66,7 +66,7 @@
           <h2>Loading CV status...</h2>
           <p>Checking the structured profile RoleSift uses for future scans.</p>
         </div>
-        <a class="button secondary light" href="setup.html?updateCv=1">Update CV</a>
+        <a class="button secondary light" href="/site/setup.html?updateCv=1">Update CV</a>
       </section>
 
       <section class="dashboard-card wide">
@@ -154,9 +154,9 @@
         <p id="settingsSaveStatus" class="status-line">Loading saved settings...</p>
         <div class="hero-actions">
           <button class="button secondary light" type="button" id="manageBillingButton">Manage plan</button>
-          <a class="button secondary light" href="pricing.html">View pricing</a>
-          <a class="button secondary light" href="extension-options.html">Extension Options</a>
-          <a class="button secondary light" href="feedback.html">Give feedback</a>
+          <a class="button secondary light" href="/site/pricing.html">View pricing</a>
+          <a class="button secondary light" href="/site/extension-options.html">Extension options</a>
+          <a class="button secondary light" href="/site/feedback.html">Give feedback</a>
         </div>
         <p id="billingPortalStatus" class="status-line"></p>
       </section>
@@ -190,8 +190,8 @@
       </section>
     </main>
 
-    <script src="supabase-client.js"></script>
-    <script src="page-guard.js"></script>
-    <script src="app.js"></script>
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
   </body>
 </html>

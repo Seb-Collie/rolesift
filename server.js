@@ -71,6 +71,11 @@ async function routeRequest(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/settings" || url.pathname === "/settings/" || url.pathname === "/account/settings" || url.pathname === "/account/settings/") {
+    serveStatic("/site/settings.html", req, res);
+    return;
+  }
+
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
     return;

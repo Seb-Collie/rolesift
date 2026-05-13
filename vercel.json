@@ -32,6 +32,8 @@
     { "src": "/api/(.*)", "dest": "/api/index.js" },
     { "src": "/", "dest": "/site/index.html" },
     { "src": "/admin/validation", "dest": "/site/admin-validation.html" },
+    { "src": "/settings/?", "dest": "/site/settings.html" },
+    { "src": "/account/settings/?", "dest": "/site/settings.html" },
     { "src": "/site/(.*)", "dest": "/site/$1" },
     { "src": "/preview/(.*)", "dest": "/preview/$1" },
     { "src": "/src/(.*)", "dest": "/src/$1" },

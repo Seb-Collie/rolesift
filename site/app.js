@@ -203,6 +203,7 @@
     hydrateChromeStoreLinks();
     initDropdowns();
     syncTopNavigationActiveState();
+    renderInitialLoadingStates();
     window.addEventListener("hashchange", syncTopNavigationActiveState);
     renderPlanCards();
     renderCostMath();
@@ -239,6 +240,89 @@
         target: target.getAttribute("href") || target.dataset.checkoutPlan || target.textContent?.trim() || ""
       });
     });
+  }
+
+  function renderInitialLoadingStates() {
+    const dashboard = document.getElementById("userDashboard");
+    if (dashboard && !dashboard.children.length) {
+      renderDashboardLoadingSkeleton(dashboard, "Loading your dashboard.", {
+        metricCount: 16,
+        panelCount: 8,
+        widePanels: [0, 7]
+      });
+    }
+
+    const adminDashboard = document.getElementById("adminValidationDashboard");
+    if (adminDashboard && !adminDashboard.children.length) {
+      renderDashboardLoadingSkeleton(adminDashboard, "Loading validation dashboard.", {
+        metricCount: 10,
+        panelCount: 6,
+        widePanels: [0, 5]
+      });
+    }
+
+    renderSettingsLoadingSkeletons();
+  }
+
+  function renderDashboardLoadingSkeleton(target, label, options = {}) {
+    const metricCount = Math.max(4, Number(options.metricCount || 16));
+    const panelCount = Math.max(1, Number(options.panelCount || 8));
+    const widePanels = Array.isArray(options.widePanels) ? options.widePanels : [0, 7];
+    const metrics = Array.from({ length: metricCount }, () => `<span class="skeleton-card"></span>`).join("");
+    const panels = Array.from({ length: panelCount }, (_, index) => {
+      const wide = widePanels.includes(index) ? " wide" : "";
+      return `<span class="skeleton-panel${wide}"></span>`;
+    }).join("");
+    target.innerHTML = `
+      <section class="dashboard-loading-shell" role="status" aria-live="polite" aria-busy="true">
+        <span class="visually-hidden">${escapeHtml(label)}</span>
+        <div class="dashboard-loading-head" aria-hidden="true">
+          <div class="skeleton-stack">
+            <span class="skeleton-line skeleton-kicker"></span>
+            <span class="skeleton-line skeleton-title"></span>
+            <span class="skeleton-line skeleton-copy"></span>
+          </div>
+          <div class="skeleton-actions">
+            <span class="skeleton-button"></span>
+            <span class="skeleton-button"></span>
+          </div>
+        </div>
+        <div class="skeleton-metric-grid" aria-hidden="true">${metrics}</div>
+        <div class="skeleton-dashboard-grid" aria-hidden="true">${panels}</div>
+      </section>
+    `;
+  }
+
+  function renderSettingsLoadingSkeletons() {
+    const accountState = document.getElementById("settingsAccountState");
+    if (accountState && /loading/i.test(accountState.textContent || "")) {
+      accountState.setAttribute("role", "status");
+      accountState.setAttribute("aria-live", "polite");
+      accountState.setAttribute("aria-busy", "true");
+      accountState.innerHTML = `
+        <article class="settings-loading-card" aria-hidden="true"><span class="skeleton-line skeleton-stat"></span><small class="skeleton-line skeleton-caption"></small></article>
+        <article class="settings-loading-card" aria-hidden="true"><span class="skeleton-line skeleton-stat"></span><small class="skeleton-line skeleton-caption"></small></article>
+        <span class="visually-hidden">Loading account status.</span>
+      `;
+    }
+
+    const cvState = document.getElementById("settingsCvProfileState");
+    if (cvState && /loading cv status/i.test(cvState.textContent || "")) {
+      cvState.innerHTML = `
+        <div aria-hidden="true">
+          <span class="skeleton-line skeleton-kicker"></span>
+          <span class="skeleton-line skeleton-heading"></span>
+          <span class="skeleton-line skeleton-copy"></span>
+        </div>
+        <span class="skeleton-button" aria-hidden="true"></span>
+        <span class="visually-hidden">Loading CV status.</span>
+      `;
+    }
+
+    const status = document.getElementById("settingsSaveStatus");
+    if (status && /loading saved settings/i.test(status.textContent || "")) {
+      status.innerHTML = `<span class="visually-hidden">Loading saved settings.</span>`;
+    }
   }
 
   function hydrateChromeStoreLinks() {
@@ -763,7 +847,7 @@
     if (state.authenticated) {
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
-        <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_account_clicked">Account</a>
+        <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_settings_clicked">Settings</a>
         ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
       `;
     }
@@ -1357,7 +1441,7 @@
       download: "/site/download-extension.html",
       dashboard: "/site/dashboard.html",
       developer: "/site/developer-dashboard.html",
-      settings: "/site/settings.html",
+      settings: "/settings",
       setup: "/site/setup.html",
       feedback: "/site/feedback.html",
       options: "/src/options/options.html",
@@ -1377,6 +1461,7 @@
   function currentFileName() {
     const pathname = window.location.pathname.replace(/\/+$/, "");
     if (!pathname || pathname === "/") return "index.html";
+    if (pathname === "/settings" || pathname === "/account/settings") return "settings.html";
     return pathname.split("/").pop() || "index.html";
   }
 
@@ -2914,6 +2999,7 @@
   async function initAccountSettings() {
     const form = document.getElementById("accountSettingsForm");
     if (!form) return;
+    renderSettingsLoadingSkeletons();
     initStartDatePreferenceControls(form);
 
     const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
@@ -3047,7 +3133,9 @@
       }
       const token = await window.RoleSiftAuth.getAccessToken();
       if (!token) {
-        window.location.href = `login.html?from=${encodeURIComponent("settings.html")}`;
+        const routes = getNavRoutes();
+        const from = `${window.location.pathname}${window.location.search}${window.location.hash}` || routes.settings;
+        window.location.href = `${routes.login}?from=${encodeURIComponent(from)}`;
         return;
       }
 
@@ -3121,6 +3209,9 @@
   function renderSettingsAccountState(user, account) {
     const target = document.getElementById("settingsAccountState");
     if (!target) return;
+    target.removeAttribute("role");
+    target.removeAttribute("aria-live");
+    target.removeAttribute("aria-busy");
     if (!user) {
       target.innerHTML = `
         <article><span>Not signed in</span><small>Log in to view account and credit state.</small></article>
@@ -3141,6 +3232,7 @@
   function renderSettingsCvProfileState(user, result) {
     const target = document.getElementById("settingsCvProfileState");
     if (!target) return;
+    const routes = getNavRoutes();
     if (!user) {
       target.innerHTML = `
         <div>
@@ -3148,7 +3240,7 @@
           <h2>Log in to manage your CV</h2>
           <p>Your CV profile status appears here after you sign in.</p>
         </div>
-        <a class="button secondary light" href="login.html">Log in</a>
+        <a class="button secondary light" href="${routes.login}">Log in</a>
       `;
       return;
     }
@@ -3166,7 +3258,7 @@
         <h2>${escapeHtml(title)}</h2>
         <p>${escapeHtml(copy)}</p>
       </div>
-      <a class="button ${hasProfile ? "secondary light" : "primary dark"}" href="setup.html?updateCv=1">${escapeHtml(action)}</a>
+      <a class="button ${hasProfile ? "secondary light" : "primary dark"}" href="${routes.setup}?updateCv=1">${escapeHtml(action)}</a>
     `;
   }
 
@@ -3212,6 +3304,11 @@
     if (!dashboard) return;
     const routes = getNavRoutes();
     const notice = options.notice || null;
+    renderDashboardLoadingSkeleton(dashboard, "Loading your dashboard.", {
+      metricCount: 16,
+      panelCount: 8,
+      widePanels: [0, 7]
+    });
 
     const session = await getSiteUser();
     if (!session) {
@@ -3289,6 +3386,7 @@
         </div>
         <div class="dashboard-head-actions" aria-label="Dashboard actions">
           ${dashboardLogoutButtonMarkup()}
+          <a class="button secondary light" href="${routes.settings}">Account Settings</a>
           <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
           ${chromeInstallCtaMarkup("button secondary light", "chrome_extension_install_clicked")}
           <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
@@ -3333,8 +3431,8 @@
             <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
           </div>
           <div class="hero-actions">
-            <a class="button secondary light" href="${routes.settings}">Settings</a>
-            <a class="button primary dark" href="${routes.pricing}">Upgrade plan</a>
+            <a class="button primary dark" href="${routes.settings}">Account Settings</a>
+            <a class="button secondary light" href="${routes.pricing}">Upgrade plan</a>
           </div>
         </article>
         <article class="dashboard-card">
@@ -3566,14 +3664,11 @@
     const dashboard = document.getElementById("adminValidationDashboard");
     if (!dashboard) return;
     const routes = getNavRoutes();
-    dashboard.innerHTML = `
-      <section class="auth-wall">
-        <span class="rolesift-loading-mark" aria-hidden="true"></span>
-        <span class="eyebrow">Internal dashboard</span>
-        <h1>Loading validation outcomes...</h1>
-        <p>RoleSift is checking your Supabase session and admin access before loading participant data.</p>
-      </section>
-    `;
+    renderDashboardLoadingSkeleton(dashboard, "Loading validation dashboard.", {
+      metricCount: 10,
+      panelCount: 6,
+      widePanels: [0, 5]
+    });
 
     const session = await getSiteUser();
     const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
@@ -4424,6 +4519,7 @@
   function safeLocalRedirect(path) {
     if (!path || typeof path !== "string") return "";
     if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) return "";
+    if (/^[A-Za-z0-9][A-Za-z0-9._-]*\.html(?:[?#][^\s]*)?$/.test(path)) return path;
     if (!path.startsWith("/") && !path.startsWith("./") && !path.startsWith("../")) return "";
     return path;
   }
