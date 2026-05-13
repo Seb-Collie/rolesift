@@ -1295,13 +1295,13 @@
     const positionStyle = panelPositionStyle();
     const planLabel = scanPlanLabel();
     const creditLabel = scanCreditLabel();
+    const wordmarkUrl = escapeHtml(extensionAssetUrl("src/assets/brand/rolesift-logo.png"));
     return `
       <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleSift review panel">
         <header class="rc-panel-head">
           <div class="rc-brand">
-            <span class="rc-shield" aria-hidden="true">R</span>
             <div>
-              <div class="rc-title">RoleSift</div>
+              <img class="rc-wordmark" src="${wordmarkUrl}" alt="RoleSift">
               <div class="rc-subtitle">${state.currentJob ? escapeHtml(shortJobLine(state.currentJob)) : "Graduate job-fit scanner"}</div>
             </div>
           </div>
@@ -3890,6 +3890,7 @@
       .rc-brand > div { min-width: 0; }
       .rc-shield { --rc-logo-x: -4px; --rc-logo-y: -1px; position: relative; width: 42px; height: 42px; flex: 0 0 42px; display: inline-grid; place-items: center; border-radius: 16px; background: #091126; color: #fff; font-size: 13px; font-weight: 950; overflow: hidden; box-shadow: 0 12px 26px rgba(0,0,0,.18); isolation: isolate; }
       .rc-shield::before, .rc-outline-shield::before, .rc-spinner::before { content: ""; position: absolute; inset: 0; background: transparent url("${logoUrl}") center / 100% 100% no-repeat; transform: translate(var(--rc-logo-x, 0), var(--rc-logo-y, 0)); transform-origin: center; pointer-events: none; }
+      .rc-wordmark { display: block; width: 138px; height: 32px; object-fit: contain; object-position: left center; }
       .rc-title { font-size: 15px; font-weight: 950; color: #fff; }
       .rc-subtitle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #cbd5e1; margin-top: 3px; }
       .rc-head-status { min-width: 0; max-width: 154px; justify-self: end; align-self: center; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; border: 0; border-radius: 0; background: transparent; color: #e2e8f0; padding: 0 2px; line-height: 1.12; cursor: default; box-shadow: none; }

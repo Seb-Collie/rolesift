@@ -38,7 +38,9 @@
     {
       "resources": [
         "src/assets/brand/rolesift-icon-128.png",
-        "src/assets/brand/rolesift-logo.png"
+        "src/assets/brand/rolesift-logo.png",
+        "src/assets/brand/rolesift-logo-light.png",
+        "src/assets/brand/rolesift-logo-dark.png"
       ],
       "matches": [
         "https://linkedin.com/*",

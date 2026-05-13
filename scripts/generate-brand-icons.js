@@ -3,22 +3,36 @@ const path = require("node:path");
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
 
 const rootDir = path.resolve(__dirname, "..");
+const sourceLogoDir = resolveLogoSourceDir();
 const brandDir = path.join(rootDir, "src", "assets", "brand");
+const assetDir = path.join(rootDir, "src", "assets");
 const siteBrandDir = path.join(rootDir, "site", "assets", "brand");
-const canonicalLogoPath = path.join(brandDir, "rolesift-logo.png");
+const siteDir = path.join(rootDir, "site");
+const lightLogoSourcePath = path.join(sourceLogoDir, "Untitled design (7).png");
+const darkLogoSourcePath = path.join(sourceLogoDir, "Untitled design (8).png");
+const artworkLogoSourcePath = path.join(sourceLogoDir, "Untitled design (9).png");
 
 const iconSizes = [16, 32, 48, 96, 128, 180, 192, 512];
 const genericIconSize = 720;
 const canonicalIconSize = 1024;
 
-async function generateBrandIcons() {
-  if (!fs.existsSync(canonicalLogoPath)) {
-    throw new Error(`Missing canonical RoleSift logo asset: ${path.relative(rootDir, canonicalLogoPath)}`);
+function resolveLogoSourceDir() {
+  for (const dirname of ["logo", "Logo"]) {
+    const candidate = path.join(rootDir, dirname);
+    if (fs.existsSync(candidate)) return candidate;
   }
+  return path.join(rootDir, "logo");
+}
+
+async function generateBrandIcons() {
+  assertSourceLogo(lightLogoSourcePath);
+  assertSourceLogo(darkLogoSourcePath);
+  assertSourceLogo(artworkLogoSourcePath);
 
   fs.mkdirSync(brandDir, { recursive: true });
+  syncWordmarkAssets();
 
-  const logo = await loadImage(canonicalLogoPath);
+  const logo = await loadImage(lightLogoSourcePath);
   const sourceCanvas = createCanvas(logo.width, logo.height);
   const sourceContext = sourceCanvas.getContext("2d");
   sourceContext.drawImage(logo, 0, 0);
@@ -35,6 +49,36 @@ async function generateBrandIcons() {
   }
 
   syncSiteBrandIcons();
+}
+
+function assertSourceLogo(filePath) {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Missing RoleSift logo source asset: ${path.relative(rootDir, filePath)}`);
+  }
+}
+
+function syncWordmarkAssets() {
+  fs.mkdirSync(assetDir, { recursive: true });
+  fs.mkdirSync(brandDir, { recursive: true });
+  fs.mkdirSync(siteDir, { recursive: true });
+  fs.mkdirSync(siteBrandDir, { recursive: true });
+
+  const targets = [
+    [lightLogoSourcePath, path.join(brandDir, "rolesift-logo.png")],
+    [lightLogoSourcePath, path.join(brandDir, "rolesift-logo-light.png")],
+    [lightLogoSourcePath, path.join(siteBrandDir, "rolesift-logo.png")],
+    [lightLogoSourcePath, path.join(siteBrandDir, "rolesift-logo-light.png")],
+    [darkLogoSourcePath, path.join(brandDir, "rolesift-logo-dark.png")],
+    [darkLogoSourcePath, path.join(assetDir, "rolesift-logo-wordmark.png")],
+    [darkLogoSourcePath, path.join(siteBrandDir, "rolesift-logo-dark.png")],
+    [darkLogoSourcePath, path.join(siteDir, "rolesift-logo-wordmark.png")],
+    [artworkLogoSourcePath, path.join(brandDir, "rolesift-logo-artwork.png")],
+    [artworkLogoSourcePath, path.join(siteBrandDir, "rolesift-logo-artwork.png")]
+  ];
+
+  for (const [source, destination] of targets) {
+    fs.copyFileSync(source, destination);
+  }
 }
 
 function findIconComponentBounds(imageData, width, height) {
@@ -145,7 +189,11 @@ function syncSiteBrandIcons() {
   const files = [
     "rolesift-icon-canonical.png",
     "rolesift-icon.png",
-    ...iconSizes.map((size) => `rolesift-icon-${size}.png`)
+    ...iconSizes.map((size) => `rolesift-icon-${size}.png`),
+    "rolesift-logo.png",
+    "rolesift-logo-light.png",
+    "rolesift-logo-dark.png",
+    "rolesift-logo-artwork.png"
   ];
 
   for (const file of files) {

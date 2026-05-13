@@ -178,12 +178,23 @@ body {
   width: auto;
   height: 48px;
   border-radius: 16px;
-  min-width: 0;
-  padding: 4px 12px 4px 8px;
+  min-width: 158px;
+  padding: 5px 13px;
   color: #081226;
   background: rgba(255, 255, 255, .42);
   box-shadow: inset 0 0 0 1px rgba(52, 101, 232, .08);
   transition: background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.brand-logo {
+  display: block;
+  width: 148px;
+  height: 38px;
+  object-fit: contain;
+  object-position: left center;
+  flex: 0 0 auto;
+  background: transparent;
+  transition: transform .18s ease, filter .18s ease;
 }
 
 .brand-icon {
@@ -229,6 +240,7 @@ body {
   transform: translateY(-1px);
 }
 
+.brand:hover .brand-logo,
 .brand:hover .brand-icon {
   transform: scale(1.02);
   filter: saturate(1.06);
@@ -5522,8 +5534,14 @@ body.features-page .section.feature-final-cta {
   .brand {
     height: 48px;
     gap: 8px;
-    padding: 4px 10px 4px 8px;
+    min-width: 150px;
+    padding: 5px 11px;
     border-radius: 15px;
+  }
+
+  .brand-logo {
+    width: 140px;
+    height: 37px;
   }
 
   .brand-icon {
@@ -5570,8 +5588,14 @@ body.features-page .section.feature-final-cta {
     flex: 0 0 auto;
     height: 46px;
     gap: 7px;
-    padding: 4px 9px 4px 7px;
+    min-width: 136px;
+    padding: 5px 9px;
     border-radius: 14px;
+  }
+
+  .brand-logo {
+    width: 126px;
+    height: 35px;
   }
 
   .brand-icon {
