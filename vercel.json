@@ -54,7 +54,8 @@
       "src": "/site/(.*\\.html)",
       "headers": {
         "Cache-Control": "no-store, max-age=0, must-revalidate",
-        "CDN-Cache-Control": "no-store"
+        "CDN-Cache-Control": "no-store",
+        "x-vercel-enable-rewrite-caching": "0"
       },
       "continue": true
     },
@@ -79,7 +80,8 @@
       "src": "/index.html",
       "headers": {
         "Cache-Control": "no-store, max-age=0, must-revalidate",
-        "CDN-Cache-Control": "no-store"
+        "CDN-Cache-Control": "no-store",
+        "x-vercel-enable-rewrite-caching": "0"
       },
       "continue": true
     },
