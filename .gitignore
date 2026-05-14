@@ -13,3 +13,4 @@ public/
 *.mobileprovision
 .vercel
 supabase/.temp/
+.claude/
