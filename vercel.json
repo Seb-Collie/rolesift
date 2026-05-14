@@ -35,12 +35,29 @@
   ],
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/index.js" },
+    {
+      "src": "/",
+      "headers": {
+        "Cache-Control": "no-store, max-age=0, must-revalidate",
+        "CDN-Cache-Control": "no-store",
+        "x-vercel-enable-rewrite-caching": "0"
+      },
+      "continue": true
+    },
     { "src": "/", "dest": "/site/index.html" },
     { "src": "/admin/validation", "dest": "/site/admin-validation.html" },
     { "src": "/settings/?", "dest": "/site/settings.html" },
     { "src": "/account/settings/?", "dest": "/site/settings.html" },
     { "src": "/dashboard/scans/?", "dest": "/site/scan-history.html" },
     { "src": "/dashboard/applications/?", "dest": "/site/applications.html" },
+    {
+      "src": "/site/(.*\\.html)",
+      "headers": {
+        "Cache-Control": "no-store, max-age=0, must-revalidate",
+        "CDN-Cache-Control": "no-store"
+      },
+      "continue": true
+    },
     { "src": "/site/(.*)", "dest": "/site/$1" },
     { "src": "/preview/(.*)", "dest": "/preview/$1" },
     { "src": "/src/(assets|content|icons|lib|options|popup)/(.*)", "dest": "/src/$1/$2" },
@@ -58,6 +75,14 @@
     { "src": "/sitemap.xml", "dest": "/sitemap.xml" },
     { "src": "/googlefa94edf2a95c40a0.html", "dest": "/googlefa94edf2a95c40a0.html" },
     { "src": "/site.webmanifest", "dest": "/site.webmanifest" },
+    {
+      "src": "/index.html",
+      "headers": {
+        "Cache-Control": "no-store, max-age=0, must-revalidate",
+        "CDN-Cache-Control": "no-store"
+      },
+      "continue": true
+    },
     { "src": "/index.html", "dest": "/index.html" }
   ],
   "headers": [
