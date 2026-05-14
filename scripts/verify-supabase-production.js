@@ -43,7 +43,7 @@ const REQUIRED_TABLES = [
   },
   {
     name: "scan_results",
-    migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql",
+    migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql, 20260514110000_private_scan_history_metadata.sql",
     columns: [
       "id", "user_id", "scan_type", "job_fingerprint", "cv_fingerprint",
       "job_description_hash", "role_category", "sector", "seniority_level",
@@ -53,7 +53,11 @@ const REQUIRED_TABLES = [
       "application_roi", "recommended_action", "matched_skills",
       "missing_skills", "transferable_skills", "hard_blockers", "soft_risks",
       "cv_improvement_suggestions", "uncertainty_flags", "result_json",
-      "credits_charged", "created_at", "updated_at", "expires_at"
+      "source_mode", "source_domain", "source_url", "restricted_source",
+      "eligible_for_shared_job_inventory", "description_state", "scan_quality",
+      "extraction_method", "recommendation", "red_flags",
+      "tailoring_suggestions", "result_summary", "private_to_user",
+      "deleted_at", "credits_charged", "created_at", "updated_at", "expires_at"
     ]
   },
   {
@@ -282,6 +286,8 @@ const EXPECTED_INDEXES = [
   ["scan_credit_events", "scan_credit_events_user_request_billing_idx"],
   ["scan_credit_events", "scan_credit_events_beta_user_request_uidx"],
   ["scan_results", "scan_results_user_lookup_idx"],
+  ["scan_results", "scan_results_private_history_idx"],
+  ["scan_results", "scan_results_source_policy_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_expires_idx"],
@@ -370,6 +376,45 @@ const EXPECTED_CONSTRAINTS = [
       "12000"
     ],
     notValid: true
+  },
+  {
+    table: "scan_results",
+    name: "scan_results_source_mode_check",
+    migration: "20260514110000_private_scan_history_metadata.sql",
+    snippets: [
+      "source_mode",
+      "approved_direct_scan",
+      "user_initiated_expanded_current_job_scan"
+    ]
+  },
+  {
+    table: "scan_results",
+    name: "scan_results_source_policy_text_length_check",
+    migration: "20260514110000_private_scan_history_metadata.sql",
+    snippets: [
+      "eligible_for_shared_job_inventory = false",
+      "restricted_source = false"
+    ]
+  },
+  {
+    table: "scan_results",
+    name: "scan_results_private_history_state_check",
+    migration: "20260514110000_private_scan_history_metadata.sql",
+    snippets: [
+      "user_initiated_expanded_current_job_scan",
+      "expanded_likely",
+      "user_initiated_expanded_dom"
+    ]
+  },
+  {
+    table: "scan_results",
+    name: "scan_results_private_history_json_check",
+    migration: "20260514110000_private_scan_history_metadata.sql",
+    snippets: [
+      "jsonb_typeof(red_flags)",
+      "jsonb_typeof(tailoring_suggestions)",
+      "jsonb_typeof(score_explanation_inputs)"
+    ]
   },
   {
     table: "job_fit_profiles",

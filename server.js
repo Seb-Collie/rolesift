@@ -28,6 +28,33 @@ logStartupEnvStatus();
 
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || "127.0.0.1";
+const STATIC_ROOT_FILES = new Set([
+  "index.html",
+  "favicon.ico",
+  "favicon-16x16.png",
+  "favicon-32x32.png",
+  "favicon-48x48.png",
+  "favicon-96x96.png",
+  "favicon-192x192.png",
+  "apple-touch-icon.png",
+  "android-chrome-192x192.png",
+  "android-chrome-512x512.png",
+  "robots.txt",
+  "sitemap.xml",
+  "googlefa94edf2a95c40a0.html",
+  "site.webmanifest"
+]);
+const STATIC_ALLOWED_PREFIXES = [
+  "site/",
+  "preview/",
+  "src/assets/",
+  "src/content/",
+  "src/icons/",
+  "src/lib/",
+  "src/options/",
+  "src/popup/",
+  "favicons/"
+];
 
 const server = http.createServer(handleRequest);
 
@@ -73,6 +100,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/settings" || url.pathname === "/settings/" || url.pathname === "/account/settings" || url.pathname === "/account/settings/") {
     serveStatic("/site/settings.html", req, res);
+    return;
+  }
+
+  if (url.pathname === "/dashboard/scans" || url.pathname === "/dashboard/scans/") {
+    serveStatic("/site/scan-history.html", req, res);
     return;
   }
 
@@ -240,6 +272,12 @@ function serveStatic(pathname, req, res) {
     return;
   }
 
+  if (!isAllowedStaticPath(normalizedPath)) {
+    res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+    return;
+  }
+
   let filePath = path.join(ROOT_DIR, normalizedPath);
 
   if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
@@ -260,6 +298,17 @@ function serveStatic(pathname, req, res) {
     return;
   }
   fs.createReadStream(filePath).pipe(res);
+}
+
+function isAllowedStaticPath(relativePath) {
+  const cleanPath = String(relativePath || "").replace(/\\/g, "/");
+  if (!cleanPath || cleanPath.includes("\0")) return false;
+  const segments = cleanPath.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith("."))) {
+    return false;
+  }
+  if (STATIC_ROOT_FILES.has(cleanPath)) return true;
+  return STATIC_ALLOWED_PREFIXES.some((prefix) => cleanPath.startsWith(prefix));
 }
 
 function safePath(pathname) {

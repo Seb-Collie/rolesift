@@ -7,8 +7,6 @@
       });
     }
 
-    expandLinkedInJobDetails();
-
     const text = window.RoleSiftShared.getVisibleText(document.body);
     if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job|Apply/i.test(text)) {
       return null;
@@ -103,26 +101,6 @@
 
   function mergeText(...values) {
     return window.RoleSiftShared.cleanText(values.filter(Boolean).join("\n\n"));
-  }
-
-  function expandLinkedInJobDetails() {
-    const buttons = Array.from(document.querySelectorAll("button, [role='button']"));
-    buttons.forEach((button) => {
-      const label = window.RoleSiftShared.cleanText([
-        button.getAttribute("aria-label"),
-        button.innerText,
-        button.textContent
-      ].filter(Boolean).join(" "));
-      const looksLikeJobDetailsToggle = /show more|see more|more details|read more/i.test(label) &&
-        Boolean(button.closest(".jobs-description, #job-details, .jobs-details__main-content, .jobs-search__job-details"));
-      if (!looksLikeJobDetailsToggle) return;
-      if (button.getAttribute("aria-expanded") === "true") return;
-      try {
-        button.click();
-      } catch (error) {
-        // Best-effort only; textContent fallback still catches content LinkedIn leaves in the DOM.
-      }
-    });
   }
 
   function parseLine(text, index) {

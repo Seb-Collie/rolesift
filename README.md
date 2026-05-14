@@ -1,6 +1,6 @@
 # RoleSift - AI Job-Fit Review
 
-RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit. Direct page overlays run only on explicitly approved sources; restricted and unknown third-party job boards use manual paste mode in the extension UI.
+RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit. Direct page overlays run only on explicitly approved sources; restricted and unknown third-party job boards use private scan mode in the extension UI, with manual paste fallback when the full current job description cannot be confidently detected.
 
 This version is intentionally no-bundler: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately. `npm run build` copies static assets into `public/` for Vercel; it does not compile a frontend framework.
 
@@ -10,7 +10,7 @@ For the current local testing, extension packaging, and Vercel deployment comman
 
 - Chrome Extension Manifest V3 configuration.
 - Central scan-mode domain policy for restricted, approved-direct, and unknown sites.
-- Manual paste scan mode in the side panel/popup for restricted and unknown job boards.
+- Private current-job scan mode in the side panel/popup for restricted and unknown job boards, plus manual paste fallback.
 - Approved-source direct scan overlay for explicitly allowlisted RoleSift/employer sources.
 - Selected-text fallback parser for approved direct-scan contexts.
 - Slim side-panel overlay for approved direct-scan contexts.
@@ -400,6 +400,10 @@ supabase/migrations/20260511100000_validate_encrypted_cv_envelope.sql
 supabase/migrations/20260511110000_invite_code_grants_private_beta_allowance.sql
 supabase/migrations/20260511120000_revoke_invite_code_redemptions_authenticated_write.sql
 supabase/migrations/20260511130000_enforce_job_scan_and_profile_privacy.sql
+supabase/migrations/20260513120000_extend_scan_results_structured_fields.sql
+supabase/migrations/20260513130000_add_scan_result_score_outputs.sql
+supabase/migrations/20260514100000_add_scan_source_policy_fields.sql
+supabase/migrations/20260514110000_private_scan_history_metadata.sql
 ```
 
 Together they create and harden these app-owned tables:
@@ -651,9 +655,9 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 3. Click `Load unpacked`.
 4. Select this `rolesift-extension` folder.
 5. Visit a page and open RoleSift:
-   - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use manual paste mode with no page overlay or DOM extraction.
+   - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use private scan mode with no page overlay, no auto-scan, no auto-expand, and no bulk/search-results scanning.
    - Approved RoleSift-owned, employer-submitted, API/partner, or explicitly allowlisted domains can use direct scan.
-   - Unknown domains default to manual paste mode unless they are added to the approved-direct allowlist.
+   - Unknown domains default to the safer private current-job/manual fallback flow unless they are added to the approved-direct allowlist.
 
 ## Test Checklist
 
@@ -1077,7 +1081,7 @@ The private-test package uses `manifest.private-test.json` as its `manifest.json
 Private-test host permission justifications:
 
 - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
-- Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. They use manual paste mode in the side panel/popup.
+- Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. They use private scan mode in the side panel/popup after explicit user action, with manual paste fallback when the full current job cannot be confidently detected.
 
 The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. QA-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
 
@@ -1091,7 +1095,7 @@ Private QA install guide for desktop Google Chrome:
 6. Open [RoleSift](https://rolesift.com/site/login.html), log in, then open the extension popup.
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
-9. Test manual paste mode on a restricted job board such as LinkedIn or Indeed, and test direct scan only on an approved RoleSift-owned or explicitly allowlisted source.
+9. Test private scan mode and manual paste fallback on a restricted job board such as LinkedIn or Indeed, and test direct scan only on an approved RoleSift-owned or explicitly allowlisted source.
 10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolesift.com`, and click `Test backend connection`.
 
 Access and support during private QA:
@@ -1144,9 +1148,9 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
   - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleSift APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
   - `identity`: supports Chrome extension auth handoff and redirect handling for signed-in private testers.
   - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
-  - `sidePanel`: opens the manual scan surface on restricted or unknown third-party job boards when Chrome supports MV3 side panels.
-  - `scripting`: injects the RoleSift overlay/content script only into approved direct-scan domains after user action.
-  - `contextMenus`: opens the manual scan surface on restricted/unknown pages and keeps selected-text scan handling limited to approved direct-scan domains.
+  - `sidePanel`: opens the private scan/manual fallback surface on restricted or unknown third-party job boards when Chrome supports MV3 side panels.
+  - `scripting`: injects the RoleSift overlay/content script only into approved direct-scan domains after user action, and injects a limited current-job readiness/extraction helper on restricted or unknown pages only after the user opens RoleSift and explicitly chooses to scan.
+  - `contextMenus`: opens the private scan/manual fallback surface on restricted/unknown pages and keeps selected-text scan handling limited to approved direct-scan domains.
   - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
 
 Before submission, confirm `https://rolesift.com` is connected to the Vercel project, `ROLESIFT_ALLOWED_ORIGINS` includes the production web origins, and Supabase redirect URLs point at the same production domain.

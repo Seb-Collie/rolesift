@@ -87,6 +87,13 @@
       </section>
 
       <section id="scanPanel" hidden>
+        <section id="privateScanNotice" class="private-scan-notice" hidden>
+          <span class="eyebrow">Private scan mode</span>
+          <h2>Scan current job</h2>
+          <p>Open the full job description on the job site first, then scan the current job. RoleSift will only analyse the current job description and will not add this listing to a shared job database.</p>
+          <p id="privateScanStatus" class="private-scan-status">Checking whether the full description is open...</p>
+        </section>
+
         <section class="job-card" aria-label="Detected job listing">
           <span class="eyebrow">Current tab</span>
           <h2>Job listing detected</h2>
@@ -95,8 +102,8 @@
 
         <section id="manualScanFields" class="manual-scan" hidden>
           <div class="manual-note">
-            <strong>Manual scan mode</strong>
-            <p>Manual mode is used on this site. Paste the job description below to scan it privately.</p>
+            <strong>Paste job description instead</strong>
+            <p>Paste the job description below if RoleSift cannot confirm the full description is open on this page.</p>
           </div>
           <label for="manualJobText">Job description</label>
           <textarea id="manualJobText" rows="8" placeholder="Paste the role description, responsibilities, requirements, salary, location, and application notes."></textarea>
@@ -131,6 +138,8 @@
         </div>
 
         <button id="scanButton" class="primary-cta" type="button">Scan this job</button>
+        <button id="manualFallbackToggle" class="secondary-cta" type="button" hidden>Paste job description instead</button>
+        <button id="manualPasteButton" class="primary-cta manual-paste-cta" type="button" hidden>Scan pasted job</button>
         <section id="manualResultPanel" class="manual-result" aria-live="polite" hidden></section>
         <div class="link-row">
           <button id="openPanel" type="button">Open overlay</button>

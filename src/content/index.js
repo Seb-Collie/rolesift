@@ -479,8 +479,17 @@
     const prepared = Shared.prepareJobTextForScan
       ? Shared.prepareJobTextForScan(job)
       : { text: Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || ""), wasTruncated: false };
-    const sourceMode = job.sourceMode || sourceModeForPreparedJob(job);
-    const restrictedSource = sourceMode !== "approved_direct" || Boolean(job.restrictedSource || currentDomainPolicy?.restricted);
+    const sourceMode = normalizeSourceMode(job.sourceMode || sourceModeForPreparedJob(job));
+    const restrictedSource = sourceMode !== "approved_direct_scan" || Boolean(job.restrictedSource || currentDomainPolicy?.restricted);
+    const descriptionState = sanitizeDescriptionState(job.descriptionState || job.description_state || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "expanded_likely" : "unknown"
+    ));
+    const scanQuality = sanitizeScanQuality(job.scanQuality || job.scan_quality || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "user_initiated_expanded_current_job_scan" ? "expanded_current_job" : "partial_or_uncertain"
+    ));
+    const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
+    ));
     return {
       ...job,
       scanText: prepared.text,
@@ -490,8 +499,11 @@
       sourceDomain: job.sourceDomain || currentDomainPolicy?.domain || currentDomainPolicy?.hostname || "",
       restrictedSource,
       eligibleForSharedJobInventory: job.eligibleForSharedJobInventory === undefined
-        ? sourceMode === "approved_direct" && !restrictedSource
-        : Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct" && !restrictedSource),
+        ? sourceMode === "approved_direct_scan" && !restrictedSource
+        : Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
+      descriptionState,
+      scanQuality,
+      extractionMethod,
       extractionWarnings: [
         ...(Array.isArray(job.extractionWarnings) ? job.extractionWarnings : []),
         prepared.wasTruncated ? TRUNCATED_JOB_NOTICE_TEXT : ""
@@ -503,7 +515,30 @@
     if (job.sourceMode) return job.sourceMode;
     const extractorId = String(job.extractorId || "").toLowerCase();
     if (extractorId.includes("selection") || extractorId.includes("manual")) return "manual_paste";
-    return "approved_direct";
+    return "approved_direct_scan";
+  }
+
+  function normalizeSourceMode(value = "") {
+    if (domainPolicy?.normalizeSourceMode) return domainPolicy.normalizeSourceMode(value);
+    const cleanValue = String(value || "").trim().toLowerCase();
+    if (cleanValue === "approved_direct" || cleanValue === "approved_direct_scan") return "approved_direct_scan";
+    if (cleanValue === "user_initiated_expanded_current_job_scan") return "user_initiated_expanded_current_job_scan";
+    return "manual_paste";
+  }
+
+  function sanitizeDescriptionState(value = "") {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["collapsed_detected", "expanded_likely", "unknown", "manual_paste"].includes(cleanValue) ? cleanValue : "unknown";
+  }
+
+  function sanitizeScanQuality(value = "") {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["expanded_current_job", "partial_or_uncertain", "manual_paste"].includes(cleanValue) ? cleanValue : "partial_or_uncertain";
+  }
+
+  function sanitizeExtractionMethod(value = "") {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["user_initiated_expanded_dom", "manual_paste", "approved_direct_source"].includes(cleanValue) ? cleanValue : "manual_paste";
   }
 
   function enrichJobWithPageFallback(job) {

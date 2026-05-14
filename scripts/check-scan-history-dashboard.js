@@ -1,0 +1,147 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { __test } = require("../api/dashboard-data");
+
+const PROJECT_ROOT = path.resolve(__dirname, "..");
+
+run();
+
+function run() {
+  testApiSanitization();
+  testInsights();
+  testOwnerScopedPaths();
+  testDashboardAssets();
+  console.log("Scan history dashboard checks passed.");
+}
+
+function testApiSanitization() {
+  const row = fixtureScanRow();
+  const list = __test.sanitizeScanResult(row, { detail: false });
+  assert.equal(list.id, row.id);
+  assert.equal(list.job_title, "Graduate Analyst");
+  assert.equal(list.company, "Acme");
+  assert.equal(list.source_domain, "linkedin.com");
+  assert.equal(list.restricted_source, true);
+  assert.equal(list.private_to_user, true);
+  assert.equal(list.scan_quality, "partial_or_uncertain");
+  assert.equal(list.overall_score, 72);
+  assert.deepEqual(list.matched_skills, ["Excel", "SQL"]);
+  assert.deepEqual(list.missing_skills, ["Python"]);
+  assert.equal(Object.hasOwn(list, "result_json"), false);
+  assert.equal(Object.hasOwn(list, "job_text"), false);
+  assert.equal(Object.hasOwn(list, "tailoring_suggestions"), false);
+
+  const detail = __test.sanitizeScanResult(row, { detail: true });
+  assert.deepEqual(detail.tailoring_suggestions, ["Lead with your SQL projects"]);
+  assert.equal(Object.hasOwn(detail, "result_json"), false);
+  assert.equal(Object.hasOwn(detail.safe_result_content, "summary"), true);
+}
+
+function testInsights() {
+  const scans = [
+    __test.sanitizeScanResult({ ...fixtureScanRow(), id: "scan-one", overall_score: 72 }),
+    __test.sanitizeScanResult({
+      ...fixtureScanRow(),
+      id: "scan-two",
+      job_title: "Data Intern",
+      company: "Beta",
+      source_domain: "greenhouse.io",
+      overall_score: 91,
+      matched_skills: ["SQL", "Tableau"],
+      missing_skills: ["Python"],
+      recommended_action: "strong_apply"
+    }),
+    __test.sanitizeScanResult({
+      ...fixtureScanRow(),
+      id: "scan-three",
+      job_title: "Ops Analyst",
+      company: "Gamma",
+      overall_score: 54,
+      matched_skills: ["Excel"],
+      missing_skills: ["Python", "Stakeholder management"],
+      recommended_action: "skip"
+    })
+  ];
+
+  const insights = __test.buildScanHistoryInsights(scans);
+  assert.equal(insights.pattern_ready, true);
+  assert.equal(insights.average_score, 72.3);
+  assert.equal(insights.highest_scoring_scan.id, "scan-two");
+  const matchedCounts = Object.fromEntries(insights.common_matched_skills.map((item) => [item.label, item.count]));
+  assert.equal(matchedCounts.SQL, 2);
+  assert.equal(matchedCounts.Excel, 2);
+  assert.equal(insights.common_missing_skills[0].label, "Python");
+  assert.equal(insights.common_missing_skills[0].count, 3);
+}
+
+function testOwnerScopedPaths() {
+  const listPath = __test.scanHistoryListPath("user-123", 500);
+  assert.match(listPath, /user_id=eq\.user-123/);
+  assert.match(listPath, /deleted_at=is\.null/);
+  assert.match(listPath, /limit=50/);
+
+  const detailPath = __test.scanHistoryDetailPath("user-123", "scan_12345678");
+  assert.match(detailPath, /user_id=eq\.user-123/);
+  assert.match(detailPath, /id=eq\.scan_12345678/);
+  assert.match(detailPath, /deleted_at=is\.null/);
+
+  const deletePath = __test.scanHistorySoftDeletePath("user-123", "scan_12345678");
+  assert.match(deletePath, /user_id=eq\.user-123/);
+  assert.match(deletePath, /id=eq\.scan_12345678/);
+  assert.match(deletePath, /deleted_at=is\.null/);
+}
+
+function testDashboardAssets() {
+  const app = read("site/app.js");
+  const html = read("site/scan-history.html");
+  const server = read("server.js");
+  const vercel = read("vercel.json");
+
+  assert.match(html, /id="scanHistoryDashboard"/);
+  assert.match(app, /function renderScanHistoryDashboard/);
+  assert.match(app, /This scan is private to your account/);
+  assert.match(app, /This scan may be based on an incomplete job description/);
+  assert.match(app, /Scan history storage is being prepared/);
+  assert.match(app, /method: "DELETE"/);
+  assert.match(server, /\/dashboard\/scans/);
+  assert.match(vercel, /\/dashboard\/scans\/\?/);
+}
+
+function fixtureScanRow() {
+  return {
+    id: "scan_12345678",
+    scan_type: "full_cv",
+    job_title: "Graduate Analyst",
+    company: "Acme",
+    job_url: "https://www.linkedin.com/jobs/view/123",
+    source_domain: "www.linkedin.com",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    restricted_source: true,
+    description_state: "expanded_likely",
+    scan_quality: "partial_or_uncertain",
+    extraction_method: "user_initiated_expanded_dom",
+    overall_score: 72,
+    recommendation: "Apply after tailoring",
+    recommended_action: "apply_after_tailoring",
+    matched_skills: ["Excel", "SQL"],
+    missing_skills: ["Python"],
+    red_flags: [{ title: "Salary unclear", severity: "medium", detail: "No range listed." }],
+    tailoring_suggestions: ["Lead with your SQL projects"],
+    result_summary: "Good fit, but tailor around data projects.",
+    private_to_user: true,
+    result_json: {
+      job_text: "Sensitive full job text must not be returned.",
+      topReasons: ["Relevant analyst exposure"],
+      scores: { cvFit: 70 },
+      summary: "Fallback summary"
+    },
+    credits_charged: 1,
+    created_at: "2026-05-14T10:00:00.000Z"
+  };
+}
+
+function read(relativePath) {
+  return fs.readFileSync(path.join(PROJECT_ROOT, relativePath), "utf8");
+}

@@ -22,6 +22,10 @@ const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
 const scanButton = document.getElementById("scanButton");
+const manualPasteButton = document.getElementById("manualPasteButton");
+const manualFallbackToggle = document.getElementById("manualFallbackToggle");
+const privateScanNotice = document.getElementById("privateScanNotice");
+const privateScanStatus = document.getElementById("privateScanStatus");
 const jobContextCard = scanPanel?.querySelector(".job-card");
 const jobSummary = document.getElementById("jobSummary");
 const manualScanFields = document.getElementById("manualScanFields");
@@ -53,6 +57,11 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/content/extractors/genericSelection.js",
   "src/content/index.js"
 ];
+const SAFE_CURRENT_JOB_SCRIPT_FILES = [
+  "src/lib/domainPolicy.js",
+  "src/lib/shared.js",
+  "src/content/currentJobScan.js"
+];
 
 let currentProfile = null;
 let currentAuth = null;
@@ -72,10 +81,13 @@ let activeTabId = 0;
 let activeTabUrl = "";
 let activeContextSignature = "";
 let manualScanInProgress = false;
+let currentJobScanInProgress = false;
+let manualFallbackActive = false;
 let manualResultState = null;
 let manualResultActiveTab = "decision";
 let activeManualScanRequestId = "";
 let refreshTimer = null;
+let safeReadinessTimer = null;
 let accountRefreshTimer = null;
 let authFlowInProgress = false;
 
@@ -107,6 +119,16 @@ function bindPopupControls() {
   });
 
   scanButton.addEventListener("click", () => startSelectedScan());
+  manualPasteButton?.addEventListener("click", () => {
+    startManualScan(selectedScanType).catch((error) => {
+      statusEl.textContent = error?.message || "Could not scan the pasted job text.";
+    });
+  });
+  manualFallbackToggle?.addEventListener("click", () => {
+    manualFallbackActive = !manualFallbackActive;
+    statusEl.textContent = "";
+    renderPopupState();
+  });
   loginButton.addEventListener("click", openLoginPage);
   logoutButton?.addEventListener("click", logoutFromPopup);
   document.querySelectorAll("#pricingButton, #signedOutPricingButton, #connectionPricingButton").forEach((button) => {
@@ -135,10 +157,20 @@ function bindPopupControls() {
   manualJobText?.addEventListener("input", () => {
     clearManualResultState({ clearInputs: false });
     statusEl.textContent = "";
+    renderScanSelection();
   });
-  manualJobTitle?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
-  manualCompany?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
-  manualJobUrl?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
+  manualJobTitle?.addEventListener("input", () => {
+    clearManualResultState({ clearInputs: false });
+    renderScanSelection();
+  });
+  manualCompany?.addEventListener("input", () => {
+    clearManualResultState({ clearInputs: false });
+    renderScanSelection();
+  });
+  manualJobUrl?.addEventListener("input", () => {
+    clearManualResultState({ clearInputs: false });
+    renderScanSelection();
+  });
   manualResultPanel?.addEventListener("click", (event) => {
     const tabButton = event.target.closest("[data-manual-result-tab]");
     if (tabButton) {
@@ -267,15 +299,7 @@ async function loadActiveTabScanContext() {
     }
     const policy = scanPolicyForUrl(tab.url || "");
     if (policy.scanMode !== RoleSiftDomainPolicy.SCAN_MODES.approvedDirect) {
-      return {
-        detected: false,
-        reachable: false,
-        url: tab.url || "",
-        domain: policy.domain || policy.hostname || "",
-        scanMode: policy.scanMode,
-        manualRequired: true,
-        restricted: Boolean(policy.restricted)
-      };
+      return loadSafeCurrentJobScanContext(tab, policy);
     }
     let response;
     try {
@@ -309,6 +333,80 @@ async function loadActiveTabScanContext() {
   }
 }
 
+async function loadSafeCurrentJobScanContext(tab = {}, policy = {}) {
+  const baseContext = {
+    detected: false,
+    reachable: false,
+    url: tab.url || "",
+    domain: policy.domain || policy.hostname || "",
+    scanMode: policy.scanMode,
+    safeCurrentJobMode: true,
+    manualRequired: false,
+    manualOnly: false,
+    restricted: Boolean(policy.restricted || !policy.approvedDirect),
+    scanCurrentJobAvailable: false,
+    canScanCurrentJob: false,
+    descriptionState: "unknown",
+    scanQuality: "partial_or_uncertain",
+    extractionMethod: "",
+    warning: "Open the full job description on this page first, or paste the job description instead."
+  };
+  if (!tab?.id) return { ...baseContext, manualOnly: true };
+  try {
+    await ensureSafeCurrentJobScript(tab.id);
+    const response = await promiseWithTimeout(
+      chrome.tabs.sendMessage(tab.id, { type: "ROLESIFT_GET_CURRENT_JOB_READINESS" }),
+      1400,
+      null
+    );
+    if (!response?.ok) {
+      return {
+        ...baseContext,
+        reachable: Boolean(response),
+        warning: response?.warning || baseContext.warning
+      };
+    }
+    return {
+      ...baseContext,
+      reachable: true,
+      detected: Boolean(response.canScanCurrentJob),
+      title: cleanDisplayName(response.title || ""),
+      company: cleanDisplayName(response.company || ""),
+      location: "",
+      descriptionLength: Number(response.descriptionLength || 0),
+      scanCurrentJobAvailable: Boolean(response.canScanCurrentJob),
+      canScanCurrentJob: Boolean(response.canScanCurrentJob),
+      descriptionState: cleanDisplayName(response.descriptionState || response.description_state || "unknown"),
+      scanQuality: cleanDisplayName(response.scanQuality || response.scan_quality || "partial_or_uncertain"),
+      extractionMethod: cleanDisplayName(response.extractionMethod || response.extraction_method || ""),
+      warning: String(response.warning || "").replace(/\s+/g, " ").trim().slice(0, 260)
+    };
+  } catch (error) {
+    return {
+      ...baseContext,
+      manualOnly: true,
+      warning: "RoleSift cannot inspect this tab. Paste the job description instead."
+    };
+  }
+}
+
+async function ensureSafeCurrentJobScript(tabId) {
+  try {
+    const response = await promiseWithTimeout(
+      chrome.tabs.sendMessage(tabId, { type: "ROLESIFT_GET_CURRENT_JOB_READINESS" }),
+      350,
+      null
+    );
+    if (response?.ok) return;
+  } catch {
+    // The safe helper may not be present on this active tab yet.
+  }
+  await promiseWithTimeout(chrome.scripting.executeScript({
+    target: { tabId },
+    files: SAFE_CURRENT_JOB_SCRIPT_FILES
+  }), 1800, null);
+}
+
 function isDirectScanAllowedUrl(url = "") {
   const value = String(url || "");
   if (!/^https?:\/\//i.test(value)) return false;
@@ -317,9 +415,9 @@ function isDirectScanAllowedUrl(url = "") {
 }
 
 function scanPolicyForUrl(url = "") {
-  if (!RoleSiftDomainPolicy?.getScanModeForUrl || !RoleSiftDomainPolicy?.SCAN_MODES?.unknownManualByDefault) {
+  if (!RoleSiftDomainPolicy?.getScanModeForUrl || !RoleSiftDomainPolicy?.SCAN_MODES?.unknownManualOrExpandedScanDefault) {
     return {
-      scanMode: "unknown_manual_by_default",
+      scanMode: "unknown_manual_or_expanded_scan_default",
       hostname: "",
       domain: "",
       restricted: false,
@@ -377,6 +475,9 @@ async function refreshActiveTabContext(reason = "refresh") {
   if (manualJobChanged || staleManualResult) {
     clearManualResultState({ clearInputs: true, sourceUrl: nextContext.url || activeTabUrl || "" });
   }
+  if (manualJobChanged || contextSourceKey(currentTabContext) !== contextSourceKey(nextContext)) {
+    manualFallbackActive = false;
+  }
   currentTabContext = nextContext;
   activeContextSignature = nextSignature;
   renderPopupState();
@@ -392,11 +493,23 @@ function scanContextSignature(context = {}) {
     context.url || activeTabUrl || "",
     context.scanMode || "",
     context.detected ? "detected" : "missing",
+    context.safeCurrentJobMode ? "safe-current" : "",
     context.manualRequired ? "manual" : "direct",
+    context.descriptionState || "",
+    context.scanCurrentJobAvailable ? "expanded" : "",
     context.title || "",
     context.company || "",
     context.location || "",
     context.hasSelection ? "selection" : ""
+  ].join("|");
+}
+
+function contextSourceKey(context = {}) {
+  return [
+    context.url || activeTabUrl || "",
+    context.domain || "",
+    context.scanMode || "",
+    context.safeCurrentJobMode ? "safe-current" : "direct"
   ].join("|");
 }
 
@@ -407,10 +520,12 @@ function renderPopupState() {
   const inviteAccessBlocked = isInviteAccessBlocked();
   const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady || inviteAccessBlocked);
   const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(currentAccountStatus);
+  const safeCurrentJobMode = Boolean(currentTabContext?.safeCurrentJobMode);
   const jobDetected = Boolean(currentTabContext?.detected);
   const manualMode = shouldUseManualScanMode(currentTabContext);
-  const canScanInPopup = jobDetected || manualMode;
-  const manualResultViewActive = manualMode && (manualScanInProgress || Boolean(manualResultState));
+  const showManualFallback = manualMode || (safeCurrentJobMode && (manualFallbackActive || !currentTabContext?.scanCurrentJobAvailable));
+  const canScanInPopup = jobDetected || manualMode || safeCurrentJobMode;
+  const manualResultViewActive = manualScanInProgress || currentJobScanInProgress || Boolean(manualResultState);
 
   setVisibility(signedOutPanel, !signedIn && !checkingAccount);
   setVisibility(connectionPanel, signedIn && blocked && !checkingAccount);
@@ -418,14 +533,17 @@ function renderPopupState() {
   setVisibility(signedInSummary, (checkingAccount || signedIn && !blocked) && !manualResultViewActive);
   setVisibility(noJobPanel, signedIn && !blocked && !profileSetupRequired && !canScanInPopup && !checkingAccount);
   setVisibility(scanPanel, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount);
-  setVisibility(jobContextCard, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
-  setVisibility(manualScanFields, signedIn && !blocked && !profileSetupRequired && manualMode && !checkingAccount && !manualResultViewActive);
+  setVisibility(privateScanNotice, signedIn && !blocked && !profileSetupRequired && safeCurrentJobMode && !checkingAccount && !manualResultViewActive);
+  setVisibility(jobContextCard, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive && !safeCurrentJobMode);
+  setVisibility(manualScanFields, signedIn && !blocked && !profileSetupRequired && showManualFallback && !checkingAccount && !manualResultViewActive);
   setVisibility(scanHeading, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
   setVisibility(scanDepthActions, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
   setVisibility(scanButton, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(manualFallbackToggle, signedIn && !blocked && !profileSetupRequired && safeCurrentJobMode && currentTabContext?.scanCurrentJobAvailable && !checkingAccount && !manualResultViewActive);
+  setVisibility(manualPasteButton, signedIn && !blocked && !profileSetupRequired && showManualFallback && !checkingAccount && !manualResultViewActive);
   setVisibility(scanLinkRow, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
-  setVisibility(openPanelButton, signedIn && !blocked && !profileSetupRequired && jobDetected && !manualMode && !checkingAccount && !manualResultViewActive);
-  if (!manualMode && manualResultPanel) clearManualResultState({ clearInputs: false });
+  setVisibility(openPanelButton, signedIn && !blocked && !profileSetupRequired && jobDetected && !manualMode && !safeCurrentJobMode && !checkingAccount && !manualResultViewActive);
+  if (!manualMode && !safeCurrentJobMode && manualResultPanel) clearManualResultState({ clearInputs: false });
   authStatusEl.hidden = true;
   if (logoutButton) logoutButton.hidden = !signedIn || checkingAccount;
 
@@ -459,9 +577,10 @@ function renderPopupState() {
     statusPill.textContent = "Finish setup";
     document.body.dataset.popupState = "profile-setup";
   } else if (canScanInPopup) {
-    statusPill.textContent = manualMode ? "Manual mode" : "Ready";
-    jobSummary.textContent = manualMode ? manualModeLabel(currentTabContext) : detectedJobLabel(currentTabContext);
-    if (manualMode && manualJobUrl && !manualJobUrl.value && currentTabContext?.url) {
+    statusPill.textContent = safeCurrentJobMode ? "Private scan" : manualMode ? "Manual mode" : "Ready";
+    if (safeCurrentJobMode) renderPrivateScanCopy(currentTabContext);
+    if (jobSummary) jobSummary.textContent = manualMode ? manualModeLabel(currentTabContext) : detectedJobLabel(currentTabContext);
+    if ((manualMode || safeCurrentJobMode) && manualJobUrl && !manualJobUrl.value && currentTabContext?.url) {
       manualJobUrl.value = currentTabContext.url;
     }
     document.body.dataset.popupState = manualResultViewActive ? "manual-result" : "ready";
@@ -472,19 +591,61 @@ function renderPopupState() {
   }
 
   if (manualResultViewActive) {
-    if (manualScanInProgress) renderManualLoadingResult();
+    if (manualScanInProgress || currentJobScanInProgress) renderManualLoadingResult();
     else if (manualResultState) renderManualScanResult(manualResultState.result, manualResultState.response);
-  } else if (manualMode && manualResultPanel?.dataset.resultMode !== "inline") {
+  } else if ((manualMode || safeCurrentJobMode) && manualResultPanel?.dataset.resultMode !== "inline") {
     setVisibility(manualResultPanel, false);
   }
 
   renderScanSelection();
+  scheduleSafeReadinessPolling();
 }
 
 function shouldUseManualScanMode(context = {}) {
-  if (context?.manualRequired) return true;
+  if (manualFallbackActive) return true;
+  if (context?.safeCurrentJobMode) return false;
+  if (context?.manualRequired || context?.manualOnly) return true;
   if (!context?.detected) return true;
   return false;
+}
+
+function renderPrivateScanCopy(context = {}) {
+  const domain = cleanDisplayName(context.domain || RoleSiftDomainPolicy.hostnameFromUrl(context.url || activeTabUrl) || "this site");
+  const title = cleanDisplayName(context.title || "");
+  const company = cleanDisplayName(context.company || "");
+  const label = title && company ? `${title} · ${company}` : title || domain;
+  if (privateScanNotice?.querySelector("h2")) privateScanNotice.querySelector("h2").textContent = "Private scan mode";
+  if (privateScanStatus) {
+    if (context.scanCurrentJobAvailable) {
+      privateScanStatus.textContent = label
+        ? `Full description appears available for ${label}.`
+        : "Full description appears available.";
+    } else if (context.descriptionState === "collapsed_detected") {
+      privateScanStatus.textContent = "Open the full job description on this page first, then scan again. RoleSift does not open or expand job descriptions automatically.";
+    } else {
+      privateScanStatus.textContent = context.warning || "RoleSift cannot confirm the full description is open. Paste the job description instead.";
+    }
+  }
+  if (manualFallbackToggle) {
+    manualFallbackToggle.textContent = manualFallbackActive ? "Hide pasted description" : "Paste job description instead";
+  }
+}
+
+function scheduleSafeReadinessPolling() {
+  clearTimeout(safeReadinessTimer);
+  if (
+    !currentAuth?.authenticated ||
+    requiresLogin ||
+    requiresBackend ||
+    isAccountChecking() ||
+    !currentTabContext?.safeCurrentJobMode ||
+    manualScanInProgress ||
+    currentJobScanInProgress ||
+    manualResultState
+  ) return;
+  safeReadinessTimer = setTimeout(() => {
+    refreshActiveTabContext("safe_readiness_poll").catch(() => {});
+  }, 1500);
 }
 
 function renderNoJobCopy(context = {}) {
@@ -537,10 +698,32 @@ function renderScanSelection() {
     button.classList.toggle("primary", isSelected);
     button.setAttribute("aria-checked", isSelected ? "true" : "false");
   });
+  const safeCurrentJobMode = Boolean(currentTabContext?.safeCurrentJobMode);
+  const currentJobAvailable = Boolean(currentTabContext?.scanCurrentJobAvailable);
+  const manualMode = shouldUseManualScanMode(currentTabContext);
+  const accountBlocked = isAccountChecking() || requiresLogin || requiresBackend || !currentAccountStatus || accountRequiresSetup(currentAccountStatus);
+  const scanBlocked = scanBlockInfo(selectedScanType, currentAccountStatus);
   if (scanButton) {
     const cost = scanCost(selectedScanType, currentAccountStatus);
     const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
-    scanButton.textContent = `${shouldUseManualScanMode(currentTabContext) ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
+    if (safeCurrentJobMode) {
+      scanButton.textContent = currentJobScanInProgress
+        ? "Scanning..."
+        : currentJobAvailable
+          ? `Scan current job — ${cost} credits${betaSuffix}`
+          : "Open full description to scan";
+      scanButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || !currentJobAvailable || currentJobScanInProgress;
+    } else {
+      scanButton.textContent = `${manualMode ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
+      scanButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || manualScanInProgress;
+    }
+  }
+  if (manualPasteButton) {
+    const cost = scanCost(selectedScanType, currentAccountStatus);
+    const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
+    const pastedChars = RoleSiftShared.cleanText(manualJobText?.value || "").length;
+    manualPasteButton.textContent = manualScanInProgress ? "Scanning..." : `Scan pasted job — ${cost} credits${betaSuffix}`;
+    manualPasteButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
   }
 }
 
@@ -708,7 +891,7 @@ function handleScanClick(scanType) {
   }
   if (requiresLogin) {
     statusEl.textContent = "Log in to scan this job.";
-    if (!shouldUseManualScanMode(currentTabContext)) {
+    if (!shouldUseManualScanMode(currentTabContext) && !currentTabContext?.safeCurrentJobMode) {
       sendToActiveTab({
         type: "OPEN_OVERLAY_STATUS",
         status: {
@@ -730,7 +913,7 @@ function handleScanClick(scanType) {
         ? backendUnavailableMessage()
         : "Set your backend URL in Settings.";
     statusEl.textContent = message;
-    if (!shouldUseManualScanMode(currentTabContext)) {
+    if (!shouldUseManualScanMode(currentTabContext) && !currentTabContext?.safeCurrentJobMode) {
       sendToActiveTab({
         type: "OPEN_OVERLAY_STATUS",
         status: {
@@ -748,7 +931,7 @@ function handleScanClick(scanType) {
   if (block && block.code !== "SCAN_LIMIT_REACHED") {
     statusEl.textContent = block.message;
     pricingButton.hidden = !block.showPricing;
-    if (!shouldUseManualScanMode(currentTabContext)) {
+    if (!shouldUseManualScanMode(currentTabContext) && !currentTabContext?.safeCurrentJobMode) {
       sendToActiveTab({
         type: "OPEN_OVERLAY_STATUS",
         status: {
@@ -764,6 +947,19 @@ function handleScanClick(scanType) {
     return;
   }
 
+  if (currentTabContext?.safeCurrentJobMode) {
+    if (!currentTabContext.scanCurrentJobAvailable) {
+      statusEl.textContent = currentTabContext.warning || "Open the full job description on this page first, then scan again. RoleSift does not open or expand job descriptions automatically.";
+      manualFallbackActive = true;
+      renderPopupState();
+      return;
+    }
+    startCurrentJobScan(scanType).catch((error) => {
+      statusEl.textContent = error?.message || "Could not scan the current job.";
+    });
+    return;
+  }
+
   if (shouldUseManualScanMode(currentTabContext)) {
     startManualScan(scanType).catch((error) => {
       statusEl.textContent = error?.message || "Could not scan the pasted job text.";
@@ -773,6 +969,139 @@ function handleScanClick(scanType) {
 
   scanButton?.classList.add("is-loading");
   sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType });
+}
+
+async function startCurrentJobScan(scanType) {
+  const normalizedScanType = normalizeScanType(scanType);
+  clearManualResultState({ clearInputs: false });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) {
+    statusEl.textContent = "No active tab found.";
+    return;
+  }
+  if (!currentTabContext?.safeCurrentJobMode || isDirectScanAllowedUrl(tab.url || "")) {
+    statusEl.textContent = "Current-job private scan is only used on third-party job sites.";
+    return;
+  }
+
+  let extracted;
+  try {
+    await ensureSafeCurrentJobScript(tab.id);
+    extracted = await promiseWithTimeout(
+      chrome.tabs.sendMessage(tab.id, { type: "ROLESIFT_EXTRACT_CURRENT_JOB_FOR_SCAN" }),
+      2200,
+      null
+    );
+  } catch {
+    extracted = null;
+  }
+
+  if (!extracted?.ok || !extracted.job) {
+    const message = extracted?.error || "Open the full job description on this page first, then scan again. RoleSift does not open or expand job descriptions automatically.";
+    statusEl.textContent = message;
+    currentTabContext = {
+      ...currentTabContext,
+      ...(extracted?.readiness || {}),
+      scanCurrentJobAvailable: false,
+      canScanCurrentJob: false,
+      descriptionState: extracted?.readiness?.descriptionState || currentTabContext.descriptionState || "unknown",
+      warning: message
+    };
+    manualFallbackActive = true;
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Full description needed",
+      message,
+      helpText: "Paste the job description below if the page cannot be detected reliably."
+    });
+    return;
+  }
+
+  const requestContextKey = manualScanContextKey(currentTabContext);
+  const sourceUrl = RoleSiftShared.cleanText(extracted.job.sourceUrl || tab.url || activeTabUrl || "");
+  const sourceDomain = RoleSiftDomainPolicy.hostnameFromUrl(sourceUrl || activeTabUrl || "");
+  const job = {
+    ...extracted.job,
+    sourceUrl,
+    applicationUrl: sourceUrl,
+    sourceDomain,
+    sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan,
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom"
+  };
+
+  currentJobScanInProgress = true;
+  manualResultActiveTab = "decision";
+  const requestId = createPopupRequestId();
+  activeManualScanRequestId = requestId;
+  setCurrentJobScanBusy(true, normalizedScanType);
+  renderPopupState();
+
+  let response;
+  try {
+    response = await sendRuntimeMessageWithTimeout({
+      type: "SCAN_JOB",
+      job,
+      scanType: normalizedScanType,
+      requestId
+    }, 90_000);
+  } catch (error) {
+    if (activeManualScanRequestId !== requestId) return;
+    activeManualScanRequestId = "";
+    currentJobScanInProgress = false;
+    setCurrentJobScanBusy(false, normalizedScanType);
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan could not finish",
+      message: error?.message || "Could not scan the current job."
+    });
+    return;
+  }
+
+  if (activeManualScanRequestId !== requestId) return;
+  activeManualScanRequestId = "";
+  currentJobScanInProgress = false;
+  setCurrentJobScanBusy(false, normalizedScanType);
+
+  if (!response?.ok) {
+    const message = response?.error || "Could not scan the current job.";
+    statusEl.textContent = message;
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan could not finish",
+      message,
+      helpText: response?.helpText || ""
+    });
+    return;
+  }
+
+  if (response.accountStatus?.ok || response.serverUsage) {
+    applyBackendState({
+      accountStatus: response.accountStatus || currentAccountStatus,
+      scanAllowance: response.serverUsage || currentAllowance,
+      backendAvailable: true
+    });
+    renderAllAccountState();
+  } else {
+    refreshAccountStatusSoon(500);
+  }
+
+  manualResultState = {
+    result: response.result || {},
+    response,
+    scanType: normalizedScanType,
+    job,
+    contextKey: requestContextKey,
+    mode: "current_job"
+  };
+  statusEl.textContent = "";
+  renderPopupState();
 }
 
 async function startManualScan(scanType) {
@@ -796,7 +1125,8 @@ async function startManualScan(scanType) {
   const requestContextKey = manualScanContextKey(currentTabContext) || manualScanContextKey({ url: sourceUrl || activeTabUrl || "", domain: sourceDomain });
   const title = RoleSiftShared.cleanText(manualJobTitle?.value || "Pasted job description");
   const company = RoleSiftShared.cleanText(manualCompany?.value || "");
-  const job = RoleSiftShared.makeExtractedJob({
+  const job = {
+    ...RoleSiftShared.makeExtractedJob({
     title,
     company,
     location: "",
@@ -809,7 +1139,15 @@ async function startManualScan(scanType) {
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
     extractorId: "manual-paste"
-  });
+    }),
+    sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
+    sourceDomain,
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste"
+  };
 
   manualScanInProgress = true;
   manualResultActiveTab = "decision";
@@ -882,28 +1220,40 @@ async function startManualScan(scanType) {
     response,
     scanType: normalizedScanType,
     job,
-    contextKey: requestContextKey
+    contextKey: requestContextKey,
+    mode: "manual_paste"
   };
   statusEl.textContent = "";
   renderPopupState();
 }
 
 function setManualScanBusy(isBusy, scanType) {
+  if (manualPasteButton) {
+    manualPasteButton.disabled = Boolean(isBusy);
+    manualPasteButton.classList.toggle("is-loading", Boolean(isBusy));
+    manualPasteButton.textContent = isBusy ? "Scanning..." : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  }
+}
+
+function setCurrentJobScanBusy(isBusy, scanType) {
   if (!scanButton) return;
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
-  scanButton.textContent = isBusy ? "Scanning pasted job..." : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Scanning..." : `Scan current job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
 function handleManualResultAction(action) {
   if (action === "scan-another") {
     clearManualResultState({ clearInputs: true, sourceUrl: currentTabContext?.url || activeTabUrl || "" });
     renderPopupState();
-    statusEl.textContent = "Paste the next job description to scan.";
-    manualJobText?.focus();
+    statusEl.textContent = currentTabContext?.safeCurrentJobMode
+      ? "Open another full job description or paste the job description to scan."
+      : "Paste the next job description to scan.";
+    if (manualFallbackActive || !currentTabContext?.safeCurrentJobMode) manualJobText?.focus();
     return;
   }
   if (action === "edit-paste") {
+    manualFallbackActive = true;
     clearManualResultState({ clearInputs: false });
     renderPopupState();
     statusEl.textContent = "";
@@ -911,10 +1261,14 @@ function handleManualResultAction(action) {
     return;
   }
   if (action === "rescan") {
-    startManualScan(manualResultState?.scanType || selectedScanType).catch((error) => {
+    const rescan = manualResultState?.mode === "current_job"
+      ? startCurrentJobScan(manualResultState?.scanType || selectedScanType)
+      : startManualScan(manualResultState?.scanType || selectedScanType);
+    rescan.catch((error) => {
       manualScanInProgress = false;
+      currentJobScanInProgress = false;
       renderPopupState();
-      statusEl.textContent = error?.message || "Could not re-scan the pasted job text.";
+      statusEl.textContent = error?.message || "Could not re-scan this job.";
     });
     return;
   }
@@ -929,6 +1283,7 @@ function handleManualResultAction(action) {
 
 function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
   manualScanInProgress = false;
+  currentJobScanInProgress = false;
   manualResultState = null;
   manualResultActiveTab = "decision";
   activeManualScanRequestId = "";
@@ -965,7 +1320,7 @@ function renderManualLoadingResult() {
   manualResultPanel.innerHTML = `
     <section class="manual-result-loading" aria-live="polite">
       <span class="manual-spinner" aria-hidden="true"></span>
-      <strong>Scanning pasted job text</strong>
+      <strong>${currentJobScanInProgress ? "Scanning current job" : "Scanning pasted job text"}</strong>
       <p>RoleSift is checking the role against your saved profile.</p>
     </section>
   `;
@@ -1003,9 +1358,9 @@ function renderManualScanResult(result = {}, response = {}) {
       ` : ""}
     </section>
 
-    <div class="manual-result-actions" aria-label="Manual scan actions">
+    <div class="manual-result-actions" aria-label="Scan actions">
       <button type="button" class="manual-primary-action" data-manual-result-action="scan-another">Scan another job</button>
-      <button type="button" data-manual-result-action="edit-paste">Edit pasted text</button>
+      <button type="button" data-manual-result-action="edit-paste">${manualResultState?.mode === "current_job" ? "Paste instead" : "Edit pasted text"}</button>
       <button type="button" data-manual-result-action="rescan">Re-scan</button>
     </div>
 
@@ -1089,6 +1444,9 @@ function renderManualDecisionTab(result = {}, response = {}) {
     result.shouldApply?.reasoning
   );
   const timeSaved = result.estimatedTimeSaved || RoleSiftShared.getEstimatedTimeSaved?.(verdict) || {};
+  const meta = result.roleSiftMeta || result["role" + "CheckMeta"] || {};
+  const scanQuality = meta.scanQuality || manualResultState?.job?.scanQuality || "";
+  const historySaved = Boolean(meta.scanResultId || response.scan_result_id);
   const improvements = normaliseResultList(
     result.howToImproveFit ||
       RoleSiftShared.buildHowToImproveFit?.(result, verdict, blocker) ||
@@ -1116,6 +1474,8 @@ function renderManualDecisionTab(result = {}, response = {}) {
       ${topReasons.length ? renderManualListCard("Top signals", topReasons) : ""}
       ${cautions.length ? renderManualListCard("Key cautions", cautions, "manual-warning-card") : ""}
       ${improvements.length ? renderManualListCard("What to improve or emphasise", improvements) : ""}
+      ${scanQuality && scanQuality !== "expanded_current_job" && scanQuality !== "manual_paste" ? `<p class="manual-result-note">Scan quality warning: this job description may be incomplete. Paste the job description instead if the result looks thin.</p>` : ""}
+      ${historySaved ? `<p class="manual-result-note">Saved to your private scan history.</p>` : ""}
       ${response.cached ? `<p class="manual-result-note">This result came from a matching cached scan.</p>` : ""}
     </section>
   `;

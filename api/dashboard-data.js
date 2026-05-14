@@ -11,6 +11,35 @@ const { allowedCorsOrigin } = require("./cors");
 const MAX_HISTORY_ROWS = 50;
 const MAX_USAGE_ROWS = 1000;
 const MAX_VALIDATION_ROWS = 500;
+const SCAN_HISTORY_SELECT = [
+  "id",
+  "scan_type",
+  "job_title",
+  "company",
+  "job_url",
+  "source_domain",
+  "source_url",
+  "source_mode",
+  "restricted_source",
+  "description_state",
+  "scan_quality",
+  "extraction_method",
+  "overall_score",
+  "recommendation",
+  "recommended_action",
+  "matched_skills",
+  "missing_skills",
+  "red_flags",
+  "tailoring_suggestions",
+  "result_summary",
+  "private_to_user",
+  "role_category",
+  "sector",
+  "result_json",
+  "credits_charged",
+  "created_at",
+  "expires_at"
+].join(",");
 const SCAN_COMPLETED_EVENTS = new Set([
   "scan_completed_quick",
   "scan_completed_full",
@@ -59,7 +88,7 @@ async function handleDashboardSummary(req, res) {
 }
 
 async function handleScanHistory(req, res) {
-  setCorsHeaders(req, res);
+  setCorsHeaders(req, res, "GET, DELETE, OPTIONS");
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -67,7 +96,7 @@ async function handleScanHistory(req, res) {
     return;
   }
 
-  if (req.method !== "GET") {
+  if (req.method !== "GET" && req.method !== "DELETE") {
     sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
     return;
   }
@@ -86,18 +115,62 @@ async function handleScanHistory(req, res) {
       windowMs: 5 * 60_000,
       max: 60
     }))) return;
-    const limit = parseLimit(req.url);
-    const history = await readScanHistory(context.accessToken, context.user.id, limit);
+    const request = parseScanHistoryRequest(req.url);
+    if (request.hasId && !request.id) {
+      const error = new Error("Invalid scan history item id.");
+      error.statusCode = 400;
+      error.code = "INVALID_SCAN_ID";
+      throw error;
+    }
+    if (req.method === "DELETE") {
+      const deleted = await softDeleteScanHistoryItem(context.user.id, request.id);
+      if (!deleted) {
+        sendJson(res, 404, {
+          ok: false,
+          error: "SCAN_NOT_FOUND",
+          message: "Scan history item was not found for this account."
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        deleted_scan_id: deleted.id,
+        deleted_at: deleted.deleted_at
+      });
+      return;
+    }
+
+    if (request.hasId) {
+      const scan = await readScanHistoryDetail(context.accessToken, context.user.id, request.id);
+      if (!scan) {
+        sendJson(res, 404, {
+          ok: false,
+          error: "SCAN_NOT_FOUND",
+          message: "Scan history item was not found for this account."
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        ok: true,
+        history_available: true,
+        scan
+      });
+      return;
+    }
+
+    const history = await readScanHistory(context.accessToken, context.user.id, request.limit);
     sendJson(res, 200, {
       ok: true,
       history_available: history.available,
-      scans: history.scans
+      scans: history.scans,
+      insights: buildScanHistoryInsights(history.scans)
     });
   } catch (error) {
-    sendJson(res, error.statusCode === 401 ? 401 : 500, {
+    const statusCode = [400, 401, 404, 503].includes(error.statusCode) ? error.statusCode : 500;
+    sendJson(res, statusCode, {
       ok: false,
-      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_HISTORY_ERROR",
-      message: error.statusCode === 401 ? "Log in to view scan history." : "Could not load scan history."
+      error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_HISTORY_ERROR"),
+      message: statusCode === 401 ? "Log in to view scan history." : error.message || "Could not load scan history."
     });
   }
 }
@@ -275,11 +348,11 @@ async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS) {
   try {
     const rows = await supabaseRest(
       accessToken,
-      `scan_results?user_id=eq.${encodeValue(userId)}&select=id,scan_type,job_title,company,job_url,result_json,credits_charged,created_at,expires_at&order=created_at.desc&limit=${clampLimit(limit)}`
+      scanHistoryListPath(userId, limit)
     );
     return {
       available: true,
-      scans: rows.map(sanitizeScanResult).filter(Boolean)
+      scans: rows.map((row) => sanitizeScanResult(row, { detail: false })).filter(Boolean)
     };
   } catch (error) {
     if (isMissingTableError(error)) return { available: false, scans: [] };
@@ -287,29 +360,112 @@ async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS) {
   }
 }
 
-function sanitizeScanResult(row) {
+async function readScanHistoryDetail(accessToken, userId, scanId) {
+  try {
+    const rows = await supabaseRest(accessToken, scanHistoryDetailPath(userId, scanId));
+    return sanitizeScanResult(rows[0], { detail: true });
+  } catch (error) {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  }
+}
+
+async function softDeleteScanHistoryItem(userId, scanId) {
+  const id = cleanUuidLike(scanId);
+  if (!id) {
+    const error = new Error("Invalid scan history item id.");
+    error.statusCode = 400;
+    error.code = "INVALID_SCAN_ID";
+    throw error;
+  }
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!serviceRoleKey) {
+    const error = new Error("Server-side scan history delete is not configured.");
+    error.statusCode = 503;
+    error.code = "SCAN_HISTORY_DELETE_UNAVAILABLE";
+    throw error;
+  }
+  const rows = await supabaseRest(serviceRoleKey, scanHistorySoftDeletePath(userId, id), {
+    method: "PATCH",
+    serviceRole: true,
+    prefer: "return=representation",
+    body: {
+      deleted_at: new Date().toISOString()
+    }
+  });
+  return rows[0] ? {
+    id: cleanText(rows[0].id),
+    deleted_at: rows[0].deleted_at || null
+  } : null;
+}
+
+function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS) {
+  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${SCAN_HISTORY_SELECT}&order=created_at.desc&limit=${clampLimit(limit)}`;
+}
+
+function scanHistoryDetailPath(userId, scanId) {
+  const id = cleanUuidLike(scanId);
+  if (!id) return "scan_results?limit=0";
+  return `scan_results?user_id=eq.${encodeValue(userId)}&id=eq.${encodeValue(id)}&deleted_at=is.null&select=${SCAN_HISTORY_SELECT}&limit=1`;
+}
+
+function scanHistorySoftDeletePath(userId, scanId) {
+  const id = cleanUuidLike(scanId);
+  if (!id) return "scan_results?limit=0";
+  return `scan_results?user_id=eq.${encodeValue(userId)}&id=eq.${encodeValue(id)}&deleted_at=is.null&select=id,deleted_at`;
+}
+
+function sanitizeScanResult(row, options = {}) {
   if (!row || typeof row !== "object") return null;
   const result = row.result_json && typeof row.result_json === "object" ? row.result_json : {};
   const scores = result.scores && typeof result.scores === "object" ? result.scores : {};
   const flags = sanitizeFlags(result.flags);
+  const matchedSkills = arrayOfText(row.matched_skills, 12)
+    .concat(arrayOfText(result.cvFitNotes?.matchedSkills, 12))
+    .slice(0, 12);
+  const missingSkills = arrayOfText(row.missing_skills, 12)
+    .concat(arrayOfText(result.cvFitNotes?.missingSkills || result.missingRequirements, 12))
+    .slice(0, 12);
+  const redFlags = sanitizeHistoryFlags(row.red_flags).concat(
+    sanitizeHistoryFlags(result.hardBlockers || result.softRisks || result.screeningRisks)
+  ).slice(0, 10);
+  const tailoringSuggestions = arrayOfText(
+    row.tailoring_suggestions || result.tailoring_suggestions || result.cvImprovementSuggestions || result.briefTailoringPlan || result.howToImproveFit,
+    12
+  );
+  const sourceUrl = cleanText(row.source_url || row.job_url || "");
+  const sourceDomain = cleanDomain(row.source_domain || domainFromUrl(sourceUrl));
+  const recommendation = cleanText(row.recommendation || result.recommendation || result.decision || "");
+  const recommendedAction = normalizeRecommendation(row.recommended_action || result.recommendedAction || result.decisionVerdict || result.overallVerdict);
   const creditsCharged = Number(row.credits_charged || 0);
   const expiresAt = row.expires_at || null;
-  return {
+  const sanitized = {
     id: cleanText(row.id),
     scan_type: normalizePublicScanType(row.scan_type),
     job_title: cleanText(row.job_title || "Untitled role"),
     company: cleanText(row.company || "Unknown company"),
     job_url: cleanText(row.job_url || ""),
+    source_domain: sourceDomain,
+    source_url: sourceUrl,
+    source_mode: cleanSourceMode(row.source_mode),
+    restricted_source: row.restricted_source === true,
+    private_to_user: row.private_to_user !== false || row.restricted_source === true,
+    description_state: cleanDescriptionState(row.description_state),
+    scan_quality: cleanScanQuality(row.scan_quality),
+    extraction_method: cleanExtractionMethod(row.extraction_method),
     created_at: row.created_at || null,
     expires_at: expiresAt,
     cache_status: creditsCharged === 0 ? "cached" : "fresh",
     cached_reusable: expiresAt ? new Date(expiresAt).getTime() > Date.now() : false,
     credits_charged: Math.max(0, creditsCharged),
     verdict: cleanVerdict(result.decisionVerdict || result.overallVerdict),
-    decision_verdict: cleanDecisionVerdict(result.decisionVerdict || result.overallVerdict),
+    decision_verdict: cleanDecisionVerdict(recommendedAction || result.decisionVerdict || result.overallVerdict),
     decision: cleanText(result.decision || ""),
-    overall_score: clampScore(result.overallScore ?? result.fitScore),
-    summary: cleanText(result.summary || ""),
+    overall_score: clampScore(row.overall_score ?? result.overallScore ?? result.fitScore),
+    recommendation,
+    recommended_action: recommendedAction,
+    result_summary: cleanLongText(row.result_summary || result.summary || result.verdictExplanation || ""),
+    summary: cleanLongText(row.result_summary || result.summary || ""),
     time_worthiness: cleanText(result.timeWorthiness || ""),
     estimated_time_saved: sanitizeTimeSaved(result.estimatedTimeSaved, result.decisionVerdict || result.overallVerdict),
     scores: {
@@ -322,8 +478,146 @@ function sanitizeScanResult(row) {
       roleExpectationClarity: clampScore(scores.roleExpectationClarity)
     },
     top_reasons: arrayOfText(result.topReasons, 3),
-    risk_flags: flags
+    risk_flags: flags,
+    matched_skills: matchedSkills,
+    missing_skills: missingSkills,
+    red_flags: redFlags,
+    role_category: cleanText(row.role_category || ""),
+    sector: cleanText(row.sector || "")
   };
+  if (options.detail) {
+    sanitized.tailoring_suggestions = tailoringSuggestions;
+    sanitized.safe_result_content = {
+      top_reasons: sanitized.top_reasons,
+      scores: sanitized.scores,
+      time_worthiness: sanitized.time_worthiness,
+      summary: sanitized.summary
+    };
+  }
+  return sanitized;
+}
+
+function buildScanHistoryInsights(scans = []) {
+  const safeScans = Array.isArray(scans) ? scans.filter(Boolean) : [];
+  const scoreValues = safeScans.map((scan) => Number(scan.overall_score)).filter(Number.isFinite);
+  const highestScoringScan = safeScans
+    .filter((scan) => Number.isFinite(Number(scan.overall_score)))
+    .sort((a, b) => Number(b.overall_score) - Number(a.overall_score))[0] || null;
+  return {
+    scan_count: safeScans.length,
+    pattern_ready: safeScans.length >= 3,
+    pattern_message: safeScans.length < 3 ? "Scan a few more jobs to unlock useful patterns." : "",
+    average_score: averageNumber(scoreValues),
+    highest_scoring_scan: highestScoringScan ? {
+      id: highestScoringScan.id,
+      job_title: highestScoringScan.job_title,
+      company: highestScoringScan.company,
+      source_domain: highestScoringScan.source_domain,
+      overall_score: highestScoringScan.overall_score
+    } : null,
+    common_matched_skills: countTextValues(safeScans.flatMap((scan) => scan.matched_skills || []), 6),
+    common_missing_skills: countTextValues(safeScans.flatMap((scan) => scan.missing_skills || []), 6),
+    recommendation_counts: countTextValues(
+      safeScans.map((scan) => scan.recommended_action || scan.decision_verdict || scan.verdict).filter(Boolean),
+      6
+    ),
+    source_patterns: countTextValues(safeScans.map((scan) => scan.source_domain).filter(Boolean), 5),
+    role_patterns: countTextValues(safeScans.map((scan) => scan.role_category).filter(Boolean), 5)
+  };
+}
+
+function countTextValues(values, limit) {
+  const counts = new Map();
+  values.forEach((value) => {
+    const label = cleanText(value);
+    if (!label) return;
+    const key = label.toLowerCase();
+    const current = counts.get(key) || { label, count: 0 };
+    current.count += 1;
+    counts.set(key, current);
+  });
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, limit);
+}
+
+function sanitizeHistoryFlags(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 12).map((flag) => {
+    if (typeof flag === "string") {
+      return {
+        title: cleanText(flag),
+        category: "",
+        severity: "medium",
+        detail: ""
+      };
+    }
+    return {
+      title: cleanText(flag?.title || flag?.label || flag?.name || ""),
+      category: cleanText(flag?.category || flag?.type || ""),
+      severity: cleanSeverity(flag?.severity || flag?.risk || flag?.level),
+      detail: cleanLongText(flag?.detail || flag?.evidence || flag?.reason || flag?.why_it_matters || "", 700)
+    };
+  }).filter((flag) => flag.title || flag.category || flag.detail);
+}
+
+function cleanUuidLike(value) {
+  const id = String(value || "").trim();
+  return /^[a-z0-9][a-z0-9_-]{7,80}$/i.test(id) ? id : "";
+}
+
+function cleanDomain(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^www\./, "")
+    .replace(/[^a-z0-9.-]/g, "")
+    .slice(0, 120);
+}
+
+function domainFromUrl(value) {
+  try {
+    return new URL(value).hostname || "";
+  } catch {
+    return "";
+  }
+}
+
+function normalizeRecommendation(value) {
+  const normalized = String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (["strong_apply", "apply", "high_potential", "strong_fit"].includes(normalized)) return "strong_apply";
+  if (["apply_after_tailoring", "tailor", "maybe", "needs_review", "partial_fit"].includes(normalized)) return "apply_after_tailoring";
+  if (["skip", "deprioritise", "deprioritize", "poor_fit", "low_potential", "high_risk"].includes(normalized)) return "skip";
+  return normalized || "";
+}
+
+function cleanSourceMode(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return [
+    "user_initiated_expanded_current_job_scan",
+    "manual_paste",
+    "approved_direct_scan",
+    "restricted_expanded_current_job_scan"
+  ].includes(normalized) ? normalized : "";
+}
+
+function cleanDescriptionState(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return ["collapsed_detected", "expanded_likely", "unknown", "manual_paste"].includes(normalized) ? normalized : "unknown";
+}
+
+function cleanScanQuality(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return ["expanded_current_job", "partial_or_uncertain", "manual_paste"].includes(normalized) ? normalized : "partial_or_uncertain";
+}
+
+function cleanExtractionMethod(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return [
+    "user_initiated_expanded_dom",
+    "manual_paste",
+    "approved_direct_source"
+  ].includes(normalized) ? normalized : "";
 }
 
 function buildMetrics(usageEvents, scans, validationEvents = []) {
@@ -522,7 +816,7 @@ function suggestedActions(allowance, metrics, flags, history) {
   return actions.slice(0, 5);
 }
 
-async function supabaseRest(accessToken, path) {
+async function supabaseRest(accessToken, path, options = {}) {
   const config = getSupabasePublicConfig();
   if (!config.configured) {
     const error = new Error(config.configError || "Supabase is not configured.");
@@ -535,14 +829,28 @@ async function supabaseRest(accessToken, path) {
     throw error;
   }
 
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const bearerToken = options.serviceRole ? serviceRoleKey : accessToken;
+  const apiKey = options.serviceRole ? serviceRoleKey : config.anonKey;
+  if (options.serviceRole && !serviceRoleKey) {
+    const error = new Error("Server-side Supabase service role is not configured.");
+    error.statusCode = 503;
+    error.code = "SERVICE_ROLE_UNAVAILABLE";
+    throw error;
+  }
+
+  const headers = {
+    "apikey": apiKey,
+    "Authorization": `Bearer ${bearerToken}`,
+    "Accept": "application/json",
+    "Content-Type": "application/json"
+  };
+  if (options.prefer) headers.Prefer = options.prefer;
+
   const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
-    method: "GET",
-    headers: {
-      "apikey": config.anonKey,
-      "Authorization": `Bearer ${accessToken}`,
-      "Accept": "application/json",
-      "Content-Type": "application/json"
-    }
+    method: options.method || "GET",
+    headers,
+    body: options.body ? JSON.stringify(options.body) : undefined
   });
   const text = await response.text();
   const data = text ? parseJson(text) : null;
@@ -552,6 +860,20 @@ async function supabaseRest(accessToken, path) {
     throw error;
   }
   return Array.isArray(data) ? data : data ? [data] : [];
+}
+
+function parseScanHistoryRequest(urlValue) {
+  try {
+    const url = new URL(urlValue || "/", "http://rolesift.local");
+    const rawId = url.searchParams.get("id") || "";
+    return {
+      hasId: url.searchParams.has("id"),
+      id: cleanUuidLike(rawId),
+      limit: clampLimit(url.searchParams.get("limit"))
+    };
+  } catch {
+    return { hasId: false, id: "", limit: MAX_HISTORY_ROWS };
+  }
 }
 
 function parseLimit(urlValue) {
@@ -622,8 +944,8 @@ function cleanSeverity(value) {
 
 function cleanVerdict(value) {
   const verdict = String(value || "maybe").trim().toLowerCase().replace(/\s+/g, "_");
-  if (["strong_fit", "high_potential"].includes(verdict)) return "apply";
-  if (["partial_fit", "needs_review"].includes(verdict)) return "maybe";
+  if (["strong_fit", "high_potential", "strong_apply"].includes(verdict)) return "apply";
+  if (["partial_fit", "needs_review", "apply_after_tailoring"].includes(verdict)) return "maybe";
   if (["poor_fit", "low_potential"].includes(verdict)) return "skip";
   return ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
 }
@@ -678,7 +1000,15 @@ function normalizePublicScanType(value) {
 }
 
 function arrayOfText(value, limit) {
-  return Array.isArray(value) ? value.map(cleanText).filter(Boolean).slice(0, limit) : [];
+  return Array.isArray(value)
+    ? value.map((item) => {
+        if (typeof item === "string" || typeof item === "number") return cleanText(item);
+        if (item && typeof item === "object") {
+          return cleanText(item.skill || item.label || item.title || item.name || item.text || "");
+        }
+        return "";
+      }).filter(Boolean).slice(0, limit)
+    : [];
 }
 
 function cleanText(value) {
@@ -686,6 +1016,14 @@ function cleanText(value) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 500);
+}
+
+function cleanLongText(value, limit = 1200) {
+  const max = Math.max(1, Math.min(4000, Number(limit) || 1200));
+  return String(value || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
 }
 
 function clampScore(value) {
@@ -714,14 +1052,14 @@ function encodeValue(value) {
   return encodeURIComponent(String(value));
 }
 
-function setCorsHeaders(req, res) {
+function setCorsHeaders(req, res, methods = "GET, OPTIONS") {
   const origin = req.headers.origin || "";
   const allowedOrigin = allowedCorsOrigin(origin);
   if (allowedOrigin) {
     res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
     res.setHeader("Vary", "Origin");
   }
-  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", methods);
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
@@ -736,5 +1074,12 @@ function sendJson(res, statusCode, payload) {
 
 module.exports = {
   handleDashboardSummary,
-  handleScanHistory
+  handleScanHistory,
+  __test: {
+    buildScanHistoryInsights,
+    sanitizeScanResult,
+    scanHistoryListPath,
+    scanHistoryDetailPath,
+    scanHistorySoftDeletePath
+  }
 };

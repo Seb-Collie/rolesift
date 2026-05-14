@@ -473,6 +473,34 @@ button:focus-visible {
   box-shadow: 0 12px 24px rgba(15, 23, 42, .14);
 }
 
+.primary-cta:disabled {
+  cursor: not-allowed;
+  border-color: #cbd5e1;
+  background: #e5eaf1;
+  color: #64748b;
+  box-shadow: none;
+}
+
+.secondary-cta {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 36px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  color: #1f2a44;
+  font-weight: 900;
+}
+
+.secondary-cta:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+
+.manual-paste-cta {
+  margin-top: 8px;
+}
+
 .login-callout {
   width: 100%;
   margin: 0 0 8px;
@@ -516,7 +544,8 @@ button:focus-visible {
 }
 
 .manual-scan,
-.manual-result {
+.manual-result,
+.private-scan-notice {
   margin-bottom: 8px;
   padding: 10px;
   border: 1px solid #dbe7f3;
@@ -524,6 +553,34 @@ button:focus-visible {
   background: rgba(255, 255, 255, .92);
   box-shadow: 0 12px 28px rgba(15, 23, 42, .055);
   animation: popup-soft-pop .2s ease both;
+}
+
+.private-scan-notice {
+  border-color: #cfe5f7;
+  background: linear-gradient(180deg, #f8fcff 0, #eef7ff 100%);
+}
+
+.private-scan-notice h2 {
+  margin: 3px 0 5px;
+  color: #10233f;
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.private-scan-notice p {
+  margin: 0;
+  color: #52647b;
+  font-size: 11px;
+  line-height: 1.42;
+}
+
+.private-scan-status {
+  margin-top: 8px !important;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .78);
+  color: #1f2a44 !important;
+  font-weight: 800;
 }
 
 .manual-note {

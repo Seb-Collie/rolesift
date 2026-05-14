@@ -113,6 +113,33 @@ async function run() {
     }
   });
 
+  await test("static server blocks backend, repo, and dotfile paths", async () => {
+    const blockedPaths = [
+      "/.env.local",
+      "/.git/config",
+      "/.vercel/.env.production.local",
+      "/CODEX_RULES.md",
+      "/README.md",
+      "/api/analyze-job.js",
+      "/server.js",
+      "/scripts/smoke-api.js",
+      "/src/background/index.js",
+      "/src/prompts/jobAnalysisPrompt.js",
+      "/supabase/migrations/20260514110000_private_scan_history_metadata.sql"
+    ];
+    for (const pathname of blockedPaths) {
+      const response = await requestText(pathname);
+      expectStatus(response, 404);
+      if (/SUPABASE|SERVICE_ROLE|OPENAI|STRIPE|SECRET|BEGIN PRIVATE KEY/i.test(response.text || "")) {
+        throw new Error(`Blocked static path leaked sensitive-looking content: ${pathname}`);
+      }
+    }
+
+    expectStatus(await requestText("/site/index.html"), 200);
+    expectStatus(await requestText("/preview/index.html"), 200);
+    expectStatus(await requestText("/src/options/options.html"), 200);
+  });
+
   await test("GET /api/account-status unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/account-status");
     expectStatus(response, 401);
@@ -138,6 +165,12 @@ async function run() {
 
   await test("GET /api/scan-history unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/scan-history");
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("DELETE /api/scan-history unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/scan-history?id=scan_12345678", { method: "DELETE" });
     expectStatus(response, 401);
     expectAuthError(response);
   });
@@ -945,6 +978,18 @@ async function run() {
       }
       if (body.job_title !== "Graduate Commercial Analyst" || body.company !== "Example Retail") {
         throw new Error(`Structured scan insert should include lightweight job labels: ${JSON.stringify(body)}`);
+      }
+      if (
+        body.source_mode !== "manual_paste" ||
+        body.source_domain !== "example.com" ||
+        body.restricted_source !== true ||
+        body.eligible_for_shared_job_inventory !== false ||
+        body.description_state !== "manual_paste" ||
+        body.scan_quality !== "manual_paste" ||
+        body.extraction_method !== "manual_paste" ||
+        body.private_to_user !== true
+      ) {
+        throw new Error(`Structured scan insert should include private source/history metadata: ${JSON.stringify(body)}`);
       }
       if (body.role_category !== "commercial analyst" || body.sector !== "retail" || body.recommended_action !== "apply_after_tailoring") {
         throw new Error(`Structured scan insert missed normalized evidence fields: ${JSON.stringify(body)}`);
@@ -2333,6 +2378,28 @@ async function requestJson(pathname, options = {}) {
     status: response.status,
     contentType,
     json
+  };
+}
+
+async function requestText(pathname, options = {}) {
+  const method = options.method || "GET";
+  const url = `${baseUrl}${pathname}`;
+  const response = await fetch(url, {
+    method,
+    headers: {
+      "Accept": options.accept || "text/plain, text/html, */*"
+    }
+  }).catch((error) => {
+    throw new Error(`Could not reach ${baseUrl}. Run npm run smoke without ROLESIFT_SMOKE_BASE_URL to auto-start server.js, or point ROLESIFT_SMOKE_BASE_URL at the Node server. ${error.message || ""}`.trim());
+  });
+
+  const text = await response.text();
+  const contentType = response.headers.get("content-type") || "";
+  return {
+    status: response.status,
+    contentType,
+    text,
+    json: { textPreview: text.slice(0, 160) }
   };
 }
 

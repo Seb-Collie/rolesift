@@ -97,8 +97,12 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "PROFILE_SETUP_REQUIRED",
   "JOB_TEXT_INVALID",
   "JOB_LISTING_PAGE",
-  "DIRECT_SCAN_SOURCE_NOT_APPROVED"
+  "DIRECT_SCAN_SOURCE_NOT_APPROVED",
+  "SCAN_SOURCE_METADATA_INVALID"
 ]);
+const ALLOWED_DESCRIPTION_STATES = new Set(["collapsed_detected", "expanded_likely", "unknown", "manual_paste"]);
+const ALLOWED_SCAN_QUALITIES = new Set(["expanded_current_job", "partial_or_uncertain", "manual_paste"]);
+const ALLOWED_EXTRACTION_METHODS = new Set(["user_initiated_expanded_dom", "manual_paste", "approved_direct_source"]);
 const {
   canAccessCachedScan,
   canRunScan,
@@ -229,7 +233,7 @@ async function handleAnalyzeJob(req, res) {
       creditReservation
     ));
     const storedScan = await timedStage(timing, "saveMs", () =>
-      storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
+      saveScanHistory(user.accessToken, user.id, result, cacheKey, creditsToCharge).catch(() => null)
     );
     const freshAllowance = await timedStage(timing, "allowanceRefreshMs", () =>
       getCreditAllowance(user, user.accessToken).catch(() => null)
@@ -1417,13 +1421,21 @@ function validateAnalysisPayload(payload) {
     sourceUrl: sourceMetadata.sourceUrl,
     restrictedSource: sourceMetadata.restrictedSource,
     eligibleForSharedJobInventory: sourceMetadata.eligibleForSharedJobInventory,
+    descriptionState: sourceMetadata.descriptionState,
+    scanQuality: sourceMetadata.scanQuality,
+    extractionMethod: sourceMetadata.extractionMethod,
     jobMetadata: {
       ...sanitizeRecord(body.jobMetadata || {}),
+      title: cleanCacheText(body.job_title || body.jobTitle || body.jobMetadata?.title || ""),
+      company: cleanCacheText(body.company || body.jobMetadata?.company || ""),
       sourceMode: sourceMetadata.sourceMode,
       sourceDomain: sourceMetadata.sourceDomain,
       sourceUrl: sourceMetadata.sourceUrl,
       restrictedSource: sourceMetadata.restrictedSource,
-      eligibleForSharedJobInventory: sourceMetadata.eligibleForSharedJobInventory
+      eligibleForSharedJobInventory: sourceMetadata.eligibleForSharedJobInventory,
+      descriptionState: sourceMetadata.descriptionState,
+      scanQuality: sourceMetadata.scanQuality,
+      extractionMethod: sourceMetadata.extractionMethod
     },
     preferences: sanitizeRecord(body.preferences || {})
   };
@@ -1442,13 +1454,56 @@ function validateAnalysisSourceMetadata(body = {}) {
     : submittedDomain
       ? DomainPolicy.getScanModeForDomain(submittedDomain)
       : DomainPolicy.getScanModeForUrl("");
+  const approvedUrlPolicy = sourceUrl ? DomainPolicy.getScanModeForUrl(sourceUrl) : null;
+  const sourceDomain = cleanCacheText(policy.domain || policy.hostname || "");
+  const descriptionState = sanitizeDescriptionState(body.description_state || body.descriptionState || metadata.descriptionState || metadata.description_state || "");
+  const scanQuality = sanitizeScanQuality(body.scan_quality || body.scanQuality || metadata.scanQuality || metadata.scan_quality || "");
+  const extractionMethod = sanitizeExtractionMethod(body.extraction_method || body.extractionMethod || metadata.extractionMethod || metadata.extraction_method || "");
 
-  if (requestedMode === DomainPolicy.SOURCE_MODES.approvedDirect && policy.scanMode !== DomainPolicy.SCAN_MODES.approvedDirect) {
-    const error = new Error("Direct page scanning is not approved for this source. Use Manual scan mode and paste the job description.");
-    error.statusCode = 400;
-    error.code = "DIRECT_SCAN_SOURCE_NOT_APPROVED";
-    throw error;
+  if (requestedMode === DomainPolicy.SOURCE_MODES.approvedDirectScan) {
+    if (!sourceUrl || approvedUrlPolicy?.scanMode !== DomainPolicy.SCAN_MODES.approvedDirectScan) {
+      const error = new Error("Direct page scanning is not approved for this source. Use Private scan or paste the job description.");
+      error.statusCode = 400;
+      error.code = "DIRECT_SCAN_SOURCE_NOT_APPROVED";
+      throw error;
+    }
+    return {
+      sourceMode: DomainPolicy.SOURCE_MODES.approvedDirectScan,
+      sourceDomain: cleanCacheText(approvedUrlPolicy.domain || approvedUrlPolicy.hostname || ""),
+      sourceUrl: cleanCacheText(sourceUrl),
+      restrictedSource: false,
+      eligibleForSharedJobInventory: true,
+      descriptionState: "expanded_likely",
+      scanQuality: "expanded_current_job",
+      extractionMethod: "approved_direct_source"
+    };
   }
+
+  if (requestedMode === DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) {
+    if (policy.scanMode === DomainPolicy.SCAN_MODES.approvedDirectScan) {
+      const error = new Error("Approved RoleSift sources should use approved direct scan mode.");
+      error.statusCode = 400;
+      error.code = "SCAN_SOURCE_METADATA_INVALID";
+      throw error;
+    }
+    if (descriptionState !== "expanded_likely" || scanQuality !== "expanded_current_job" || extractionMethod !== "user_initiated_expanded_dom") {
+      const error = new Error("Open the full job description first, then scan the current job.");
+      error.statusCode = 400;
+      error.code = "SCAN_SOURCE_METADATA_INVALID";
+      throw error;
+    }
+    return {
+      sourceMode: DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan,
+      sourceDomain,
+      sourceUrl: cleanCacheText(sourceUrl),
+      restrictedSource: true,
+      eligibleForSharedJobInventory: false,
+      descriptionState,
+      scanQuality,
+      extractionMethod
+    };
+  }
+
   if (policy.restricted && !rawRequestedMode) {
     const error = new Error("Restricted sources must use Manual scan mode and explicitly provide pasted job text.");
     error.statusCode = 400;
@@ -1456,25 +1511,39 @@ function validateAnalysisSourceMetadata(body = {}) {
     throw error;
   }
 
-  const sourceMode = requestedMode === DomainPolicy.SOURCE_MODES.approvedDirect
-    ? DomainPolicy.SOURCE_MODES.approvedDirect
-    : DomainPolicy.SOURCE_MODES.manualPaste;
-  const restrictedSource = sourceMode !== DomainPolicy.SOURCE_MODES.approvedDirect || Boolean(policy.restricted);
-
   return {
-    sourceMode,
-    sourceDomain: cleanCacheText(policy.domain || policy.hostname || ""),
+    sourceMode: DomainPolicy.SOURCE_MODES.manualPaste,
+    sourceDomain,
     sourceUrl: cleanCacheText(sourceUrl),
-    restrictedSource,
-    eligibleForSharedJobInventory: sourceMode === DomainPolicy.SOURCE_MODES.approvedDirect && !restrictedSource
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste"
   };
 }
 
 function sanitizeSourceMode(value = "") {
+  if (DomainPolicy.normalizeSourceMode) return DomainPolicy.normalizeSourceMode(value);
   const cleanValue = cleanText(value).toLowerCase();
-  return cleanValue === DomainPolicy.SOURCE_MODES.approvedDirect
-    ? DomainPolicy.SOURCE_MODES.approvedDirect
-    : DomainPolicy.SOURCE_MODES.manualPaste;
+  if (cleanValue === "approved_direct" || cleanValue === "approved_direct_scan") return DomainPolicy.SOURCE_MODES.approvedDirectScan;
+  if (cleanValue === DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) return DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan;
+  return DomainPolicy.SOURCE_MODES.manualPaste;
+}
+
+function sanitizeDescriptionState(value = "") {
+  const cleanValue = cleanText(value).toLowerCase();
+  return ALLOWED_DESCRIPTION_STATES.has(cleanValue) ? cleanValue : "unknown";
+}
+
+function sanitizeScanQuality(value = "") {
+  const cleanValue = cleanText(value).toLowerCase();
+  return ALLOWED_SCAN_QUALITIES.has(cleanValue) ? cleanValue : "partial_or_uncertain";
+}
+
+function sanitizeExtractionMethod(value = "") {
+  const cleanValue = cleanText(value).toLowerCase();
+  return ALLOWED_EXTRACTION_METHODS.has(cleanValue) ? cleanValue : "manual_paste";
 }
 
 function validateJobDescriptionContent(jobDescription) {
@@ -1602,7 +1671,10 @@ function buildScanCacheKey(userId, input) {
     sourceDomain: cleanCacheText(input.sourceDomain || ""),
     sourceUrl: cleanCacheText(input.sourceUrl || jobUrl || ""),
     restrictedSource: Boolean(input.restrictedSource),
-    eligibleForSharedJobInventory: Boolean(input.eligibleForSharedJobInventory)
+    eligibleForSharedJobInventory: Boolean(input.eligibleForSharedJobInventory),
+    descriptionState: sanitizeDescriptionState(input.descriptionState || input.jobMetadata?.descriptionState || ""),
+    scanQuality: sanitizeScanQuality(input.scanQuality || input.jobMetadata?.scanQuality || ""),
+    extractionMethod: sanitizeExtractionMethod(input.extractionMethod || input.jobMetadata?.extractionMethod || "")
   };
 }
 
@@ -1712,6 +1784,9 @@ function attachScanBillingMetadata(result, input, upgradeContext) {
       sourceDomain: input.sourceDomain || "",
       restrictedSource: Boolean(input.restrictedSource),
       eligibleForSharedJobInventory: Boolean(input.eligibleForSharedJobInventory),
+      descriptionState: sanitizeDescriptionState(input.descriptionState),
+      scanQuality: sanitizeScanQuality(input.scanQuality),
+      extractionMethod: sanitizeExtractionMethod(input.extractionMethod),
       creditsCharged: upgradeContext.creditsCharged,
       nominalCredits: upgradeContext.targetTierCost,
       upgradeApplied: upgradeContext.applied,
@@ -1750,6 +1825,14 @@ async function storeScanResult(accessToken, userId, result, cacheKey, creditsCha
     source_url: cacheKey.sourceUrl || cacheKey.jobUrl || "",
     restricted_source: Boolean(cacheKey.restrictedSource),
     eligible_for_shared_job_inventory: Boolean(cacheKey.eligibleForSharedJobInventory),
+    description_state: cacheKey.descriptionState || "unknown",
+    scan_quality: cacheKey.scanQuality || "partial_or_uncertain",
+    extraction_method: cacheKey.extractionMethod || "manual_paste",
+    private_to_user: true,
+    recommendation: safeRecommendationFromResult(result),
+    red_flags: redFlagsFromResult(result),
+    tailoring_suggestions: tailoringSuggestionsFromResult(result),
+    result_summary: cleanCacheText(result?.summary || result?.verdictExplanation || ""),
     cv_fingerprint: cacheKey.cvFingerprint,
     result_json: result,
     credits_charged: Math.max(0, Number(creditsCharged || 0)),
@@ -1772,6 +1855,34 @@ async function storeScanResult(accessToken, userId, result, cacheKey, creditsCha
     if (isCacheUnavailableError(error)) return null;
     return null;
   }
+}
+
+async function saveScanHistory(accessToken, userId, result, cacheKey, creditsCharged) {
+  return storeScanResult(accessToken, userId, result, cacheKey, creditsCharged);
+}
+
+function safeRecommendationFromResult(result = {}) {
+  return cleanCacheText(result.recommended_action || result.recommendedAction || result.recommendedNextStep || "").slice(0, 500);
+}
+
+function redFlagsFromResult(result = {}) {
+  const flags = [
+    ...(Array.isArray(result.hardBlockers) ? result.hardBlockers : []),
+    ...(Array.isArray(result.softRisks) ? result.softRisks : []),
+    ...(Array.isArray(result.flags) ? result.flags : []),
+    ...(Array.isArray(result.screeningRisks) ? result.screeningRisks : [])
+  ];
+  return flags.slice(0, 20);
+}
+
+function tailoringSuggestionsFromResult(result = {}) {
+  const suggestions = [
+    ...(Array.isArray(result.howToImproveFit) ? result.howToImproveFit : []),
+    ...(Array.isArray(result.cvEmphasis) ? result.cvEmphasis : []),
+    ...(Array.isArray(result.briefTailoringPlan) ? result.briefTailoringPlan : []),
+    ...(Array.isArray(result.cvImprovementSuggestions) ? result.cvImprovementSuggestions : [])
+  ];
+  return suggestions.slice(0, 20);
 }
 
 function buildStructuredScanPersistenceFields(result = {}) {
@@ -4664,6 +4775,7 @@ module.exports = {
   buildLegacyAnalysisFromStructuredScanAnalysis,
   buildStructuredScanPersistenceFields,
   buildPlaceholderAnalysis,
+  saveScanHistory,
   normalizeAnalysisResult,
   setCorsHeaders
 };

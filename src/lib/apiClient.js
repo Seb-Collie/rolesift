@@ -222,10 +222,19 @@
       ? root.RoleSiftDomainPolicy.getScanModeForUrl(sourceUrl)
       : null;
     const sourceMode = sanitizeSourceMode(job.sourceMode || (
-      sourcePolicy?.scanMode === root.RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirect ? "approved_direct" : "manual_paste"
+      sourcePolicy?.scanMode === root.RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirectScan ? "approved_direct_scan" : "manual_paste"
     ));
     const sourceDomain = root.RoleSiftShared.cleanText(sourcePolicy?.domain || job.sourceDomain || "");
-    const restrictedSource = sourceMode !== "approved_direct" || Boolean(job.restrictedSource || sourcePolicy?.restricted);
+    const restrictedSource = sourceMode !== "approved_direct_scan" || Boolean(job.restrictedSource || sourcePolicy?.restricted);
+    const descriptionState = sanitizeDescriptionState(job.descriptionState || job.description_state || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "expanded_likely" : "unknown"
+    ));
+    const scanQuality = sanitizeScanQuality(job.scanQuality || job.scan_quality || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "user_initiated_expanded_current_job_scan" ? "expanded_current_job" : "partial_or_uncertain"
+    ));
+    const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
+      sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
+    ));
     const payload = {
       job_text: jobDescription,
       cv_text: "",
@@ -234,6 +243,13 @@
       source_mode: sourceMode,
       source_domain: sourceDomain,
       source_url: sourceUrl,
+      restricted_source: restrictedSource,
+      eligible_for_shared_job_inventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
+      description_state: descriptionState,
+      scan_quality: scanQuality,
+      extraction_method: extractionMethod,
+      job_title: root.RoleSiftShared.cleanText(job.title || ""),
+      company: root.RoleSiftShared.cleanText(job.company || ""),
       jobMetadata: {
         title: root.RoleSiftShared.cleanText(job.title || ""),
         company: root.RoleSiftShared.cleanText(job.company || ""),
@@ -245,7 +261,10 @@
         sourceMode,
         sourceDomain,
         restrictedSource,
-        eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct" && !restrictedSource)
+        eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
+        descriptionState,
+        scanQuality,
+        extractionMethod
       },
       preferences: {
         targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
@@ -266,8 +285,32 @@
   }
 
   function sanitizeSourceMode(value) {
+    if (root.RoleSiftDomainPolicy?.normalizeSourceMode) return root.RoleSiftDomainPolicy.normalizeSourceMode(value);
     const cleanValue = String(value || "").trim().toLowerCase();
-    return cleanValue === "approved_direct" ? "approved_direct" : "manual_paste";
+    if (cleanValue === "approved_direct" || cleanValue === "approved_direct_scan") return "approved_direct_scan";
+    if (cleanValue === "user_initiated_expanded_current_job_scan") return "user_initiated_expanded_current_job_scan";
+    return "manual_paste";
+  }
+
+  function sanitizeDescriptionState(value) {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["collapsed_detected", "expanded_likely", "unknown", "manual_paste"].includes(cleanValue)
+      ? cleanValue
+      : "unknown";
+  }
+
+  function sanitizeScanQuality(value) {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["expanded_current_job", "partial_or_uncertain", "manual_paste"].includes(cleanValue)
+      ? cleanValue
+      : "partial_or_uncertain";
+  }
+
+  function sanitizeExtractionMethod(value) {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return ["user_initiated_expanded_dom", "manual_paste", "approved_direct_source"].includes(cleanValue)
+      ? cleanValue
+      : "manual_paste";
   }
 
   function sanitizeRequestId(value) {

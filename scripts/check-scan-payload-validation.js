@@ -13,8 +13,11 @@ function main() {
   assertLongPayloadRejectedBeforeModel();
   assertManualSourceMetadataAccepted();
   assertManualUnknownSourceMetadataAccepted();
+  assertExpandedRestrictedCurrentJobAccepted();
   assertApprovedDirectSourceAccepted();
   assertRestrictedDirectSourceRejected();
+  assertApprovedDirectRequiresTrustedUrl();
+  assertCollapsedRestrictedCurrentJobRejected();
   assertLegacyRestrictedSourceWithoutModeRejected();
 
   console.log("PASS scan payload validation checks");
@@ -31,6 +34,9 @@ function assertManualSourceMetadataAccepted() {
   assert.equal(input.sourceDomain, "www.linkedin.com");
   assert.equal(input.restrictedSource, true);
   assert.equal(input.eligibleForSharedJobInventory, false);
+  assert.equal(input.descriptionState, "manual_paste");
+  assert.equal(input.scanQuality, "manual_paste");
+  assert.equal(input.extractionMethod, "manual_paste");
 }
 
 function assertManualUnknownSourceMetadataAccepted() {
@@ -46,14 +52,35 @@ function assertManualUnknownSourceMetadataAccepted() {
   assert.equal(input.eligibleForSharedJobInventory, false);
 }
 
+function assertExpandedRestrictedCurrentJobAccepted() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    job_text: validJobText()
+  });
+  assert.equal(input.sourceMode, "user_initiated_expanded_current_job_scan");
+  assert.equal(input.sourceDomain, "www.linkedin.com");
+  assert.equal(input.restrictedSource, true);
+  assert.equal(input.eligibleForSharedJobInventory, false);
+  assert.equal(input.descriptionState, "expanded_likely");
+  assert.equal(input.scanQuality, "expanded_current_job");
+  assert.equal(input.extractionMethod, "user_initiated_expanded_dom");
+}
+
 function assertApprovedDirectSourceAccepted() {
   const input = validateAnalysisPayload({
     scan_type: "quick",
-    source_mode: "approved_direct",
+    source_mode: "approved_direct_scan",
     source_url: "https://rolesift.com/preview/index.html",
     job_text: validJobText()
   });
-  assert.equal(input.sourceMode, "approved_direct");
+  assert.equal(input.sourceMode, "approved_direct_scan");
   assert.equal(input.sourceDomain, "rolesift.com");
   assert.equal(input.restrictedSource, false);
   assert.equal(input.eligibleForSharedJobInventory, true);
@@ -62,10 +89,31 @@ function assertApprovedDirectSourceAccepted() {
 function assertRestrictedDirectSourceRejected() {
   assertRejectsPayload({
     scan_type: "quick",
-    source_mode: "approved_direct",
+    source_mode: "approved_direct_scan",
     source_url: "https://www.linkedin.com/jobs/view/123",
     job_text: validJobText()
   }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
+}
+
+function assertApprovedDirectRequiresTrustedUrl() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "approved_direct_scan",
+    source_domain: "rolesift.com",
+    job_text: validJobText()
+  }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
+}
+
+function assertCollapsedRestrictedCurrentJobRejected() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    description_state: "collapsed_detected",
+    scan_quality: "partial_or_uncertain",
+    extraction_method: "user_initiated_expanded_dom",
+    job_text: validJobText()
+  }, "SCAN_SOURCE_METADATA_INVALID", 400);
 }
 
 function assertLegacyRestrictedSourceWithoutModeRejected() {

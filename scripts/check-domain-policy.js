@@ -19,6 +19,7 @@ function main() {
   assertApprovedDomainsUseDirectMode();
   assertUnknownDomainsUseManualMode();
   assertSourceModeCannotUpgradeRestrictedDomains();
+  assertSubdomainHandlingIsSafe();
   assertManifestsDoNotAutoInjectRestrictedDomains();
 
   console.log("PASS domain policy checks");
@@ -49,7 +50,7 @@ function assertRestrictedDomainsUseManualMode() {
     "https://www.prospects.ac.uk/job-profiles/example"
   ].forEach((url) => {
     const policy = getScanModeForUrl(url);
-    assert.equal(policy.scanMode, SCAN_MODES.restrictedManual, `${url} should be restricted manual`);
+    assert.equal(policy.scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan, `${url} should be restricted safe current-job scan`);
     assert.equal(policy.restricted, true, `${url} should be marked restricted`);
   });
 }
@@ -62,7 +63,7 @@ function assertApprovedDomainsUseDirectMode() {
     "http://127.0.0.1:4173/preview/index.html"
   ].forEach((url) => {
     const policy = getScanModeForUrl(url);
-    assert.equal(policy.scanMode, SCAN_MODES.approvedDirect, `${url} should be approved direct`);
+    assert.equal(policy.scanMode, SCAN_MODES.approvedDirectScan, `${url} should be approved direct`);
     assert.equal(policy.approvedDirect, true, `${url} should be marked approved`);
   });
 }
@@ -74,7 +75,7 @@ function assertUnknownDomainsUseManualMode() {
     "not-a-url"
   ].forEach((url) => {
     const policy = getScanModeForUrl(url);
-    assert.equal(policy.scanMode, SCAN_MODES.unknownManualByDefault, `${url} should default to manual`);
+    assert.equal(policy.scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault, `${url} should default to safe manual/current-job mode`);
     assert.equal(policy.manualRequired, true, `${url} should require manual scan mode`);
   });
 }
@@ -85,9 +86,20 @@ function assertSourceModeCannotUpgradeRestrictedDomains() {
     SOURCE_MODES.manualPaste
   );
   assert.equal(
-    sourceModeForUrl("https://rolesift.com/employer/jobs/123", SOURCE_MODES.approvedDirect),
-    SOURCE_MODES.approvedDirect
+    sourceModeForUrl("https://www.linkedin.com/jobs/view/123", SOURCE_MODES.userInitiatedExpandedCurrentJobScan),
+    SOURCE_MODES.userInitiatedExpandedCurrentJobScan
   );
+  assert.equal(
+    sourceModeForUrl("https://rolesift.com/employer/jobs/123", SOURCE_MODES.approvedDirect),
+    SOURCE_MODES.approvedDirectScan
+  );
+}
+
+function assertSubdomainHandlingIsSafe() {
+  assert.equal(getScanModeForUrl("https://jobs.linkedin.com/view/123").scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan);
+  assert.equal(getScanModeForUrl("https://linkedin.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault);
+  assert.equal(getScanModeForUrl("https://rolesift.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault);
+  assert.equal(getScanModeForUrl("https://partner.rolesift.com/jobs/123").scanMode, SCAN_MODES.approvedDirectScan);
 }
 
 function assertManifestsDoNotAutoInjectRestrictedDomains() {
@@ -101,7 +113,7 @@ function assertManifestsDoNotAutoInjectRestrictedDomains() {
       const host = String(pattern || "").replace(/^\*:\/\/|^https?:\/\//, "").split("/")[0].replace(/^\*\./, "");
       if (!host) continue;
       const policy = DomainPolicy.getScanModeForDomain(host);
-      assert.notEqual(policy.scanMode, SCAN_MODES.restrictedManual, `${manifestName} must not request/inject restricted domain ${pattern}`);
+      assert.notEqual(policy.scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan, `${manifestName} must not request/inject restricted domain ${pattern}`);
     }
   });
 }
