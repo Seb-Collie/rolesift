@@ -7,14 +7,18 @@ const vm = require("node:vm");
 
 const rootDir = path.resolve(__dirname, "..");
 const sharedSource = fs.readFileSync(path.join(rootDir, "src", "lib", "shared.js"), "utf8");
+const jobMetadataSource = fs.readFileSync(path.join(rootDir, "src", "lib", "jobMetadata.js"), "utf8");
 const contentIndexSource = fs.readFileSync(path.join(rootDir, "src", "content", "index.js"), "utf8");
 const genericJobBoardsSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "genericJobBoards.js"), "utf8");
+const linkedInSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "linkedinJobs.js"), "utf8");
 const universalSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "universalJobPosting.js"), "utf8");
 
 main();
 
 function main() {
   assertExistingSupportedSiteStillWorks();
+  assertLinkedInJobHeaderBeatsNotificationChrome();
+  assertLinkedInListingShellRejected();
   assertJsonLdJobPostingExtracts();
   assertGenericCompanyDomExtracts();
   assertListingPageRejected();
@@ -23,6 +27,42 @@ function main() {
   assertLegacyFallbackPrivacyFilters();
 
   console.log("PASS universal job extraction checks");
+}
+
+function assertLinkedInJobHeaderBeatsNotificationChrome() {
+  const document = fakeDocument({
+    url: "https://www.linkedin.com/jobs/view/123",
+    title: "0 notifications | LinkedIn",
+    body: el("body", {}, [
+      el("nav", {}, [el("h1", {}, [], "0 notifications")]),
+      el("main", {}, [
+        el("h1", { class: "job-details-jobs-unified-top-card__job-title" }, [], "Graduate Product Analyst"),
+        el("a", { href: "/company/example-analytics" }, [], "Example Analytics"),
+        el("section", { class: "jobs-description-content__text" }, [], validLinkedInDescription())
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [linkedInSource]);
+  const job = sandbox.RoleSiftExtractors.extractLinkedInJob();
+  assert.equal(job.title, "Graduate Product Analyst");
+  assert.equal(job.company, "Example Analytics");
+  assert.notEqual(job.title, "0 notifications");
+}
+
+function assertLinkedInListingShellRejected() {
+  const document = fakeDocument({
+    url: "https://www.linkedin.com/jobs/search/?keywords=analyst",
+    title: "Jobs & opportunities | LinkedIn",
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], "Jobs & opportunities"),
+        el("p", {}, [], "0 notifications"),
+        el("article", { class: "job-card" }, [], "Graduate Analyst\nLondon\nApply")
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [linkedInSource]);
+  assert.equal(sandbox.RoleSiftExtractors.extractLinkedInJob(), null);
 }
 
 function assertExistingSupportedSiteStillWorks() {
@@ -241,10 +281,22 @@ function loadExtractorSandbox(document, href, sources) {
   document.location = sandbox.location;
   document.defaultView = sandbox.window;
   vm.runInNewContext(sharedSource, sandbox, { filename: "shared.js" });
+  vm.runInNewContext(jobMetadataSource, sandbox, { filename: "jobMetadata.js" });
   for (const source of sources) {
     vm.runInNewContext(source, sandbox, { filename: "extractor.js" });
   }
   return sandbox;
+}
+
+function validLinkedInDescription() {
+  return [
+    "About the job",
+    "You will analyse product usage, build weekly insight reports, and communicate findings to stakeholders.",
+    "Responsibilities include dashboard maintenance, customer research, and experiment reporting.",
+    "Requirements include analytical thinking, clear written communication, and willingness to learn SQL.",
+    "Benefits include mentoring, hybrid working, pension, and a graduate development programme.",
+    "Apply by 30 June 2026."
+  ].join("\n");
 }
 
 function fakeDocument({ url, title, body, scripts = [], metas = [] }) {

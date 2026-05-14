@@ -17,6 +17,7 @@ function run() {
   testApplicationSanitization();
   testApplicationPaths();
   testApplicationPatch();
+  testManualApplicationRow();
   testDashboardAssets();
   testMigration();
   console.log("Applications dashboard checks passed.");
@@ -58,6 +59,14 @@ function testApplicationSanitization() {
   assert.equal(application.notes, "Prepare commercial awareness examples.");
   assert.equal(Object.hasOwn(application, "user_id"), false);
   assert.equal(Object.hasOwn(application, "deleted_at"), false);
+
+  const badHistorical = __test.sanitizeApplication({
+    ...row,
+    job_title: "0 notifications",
+    company: "Notifications"
+  });
+  assert.equal(badHistorical.job_title, "Untitled role");
+  assert.equal(badHistorical.company, "");
 }
 
 function testApplicationPaths() {
@@ -111,6 +120,27 @@ function testApplicationPatch() {
   assert.throws(() => __test.buildApplicationPatch({ deadline: "tomorrow" }), /YYYY-MM-DD/);
 }
 
+function testManualApplicationRow() {
+  const manual = __test.applicationRowFromManual({
+    job_title: "Graduate Data Analyst",
+    company: "Example Analytics",
+    source_url: "https://jobs.example.com/role",
+    current_stage: "online_tests",
+    next_step: "Complete online test"
+  }, "11111111-1111-4111-8111-111111111111");
+  assert.equal(manual.user_id, "11111111-1111-4111-8111-111111111111");
+  assert.equal(manual.scan_result_id, null);
+  assert.equal(manual.job_title, "Graduate Data Analyst");
+  assert.equal(manual.company, "Example Analytics");
+  assert.equal(manual.current_stage, "online_tests");
+  assert.equal(manual.status, "active");
+  assert.equal(manual.next_step, "Complete online test");
+  assert.throws(
+    () => __test.applicationRowFromManual({ job_title: "0 notifications" }, "11111111-1111-4111-8111-111111111111"),
+    /job title/
+  );
+}
+
 function testDashboardAssets() {
   const app = read("site/app.js");
   const css = read("site/site.css");
@@ -127,6 +157,10 @@ function testDashboardAssets() {
   assert.match(app, /function handleScanHistoryAddApplication/);
   assert.match(read("api/applications-data.js"), /serviceRole: true/);
   assert.match(app, /function renderApplicationsTable/);
+  assert.match(app, /data-application-manual-toggle/);
+  assert.match(app, /function renderApplicationsTabs/);
+  assert.match(app, /data-application-tab/);
+  assert.match(app, /function handleManualApplicationSubmit/);
   assert.match(app, /data-application-stage/);
   assert.match(app, /data-application-view-scan/);
   assert.match(app, /renderScanHistoryDetail\(cache\.scan/);
@@ -142,6 +176,7 @@ function testDashboardAssets() {
 
 function testMigration() {
   const migration = read("supabase/migrations/20260514120000_create_applications_tracker.sql");
+  const grantsMigration = read("supabase/migrations/20260514130000_revoke_applications_authenticated_write_grants.sql");
   const verifier = read("scripts/verify-supabase-production.js");
   const rlsHarness = read("scripts/rls-two-user-test.js");
 
@@ -155,6 +190,8 @@ function testMigration() {
   assert.doesNotMatch(migration, /applications_delete_own/);
   assert.match(migration, /grant select on public\.applications to authenticated/);
   assert.doesNotMatch(migration, /grant select, insert, update/);
+  assert.match(grantsMigration, /revoke insert, update, delete, truncate on public\.applications from authenticated/);
+  assert.match(grantsMigration, /grant all on public\.applications to service_role/);
   assert.match(migration, /online_tests/);
   assert.match(migration, /assessment_centre/);
   assert.match(migration, /interview_4/);

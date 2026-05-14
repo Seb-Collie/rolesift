@@ -7,6 +7,7 @@ const {
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
+const { sanitizeCompanyName, sanitizeJobTitle } = require("../src/lib/jobMetadata");
 
 const MAX_HISTORY_ROWS = 50;
 const MAX_USAGE_ROWS = 1000;
@@ -517,7 +518,7 @@ function getDisplayJobTitle(row = {}, result = {}) {
     result.metadata?.title,
     result.role?.title
   ];
-  const title = candidates.map(cleanText).find(isMeaningfulJobTitle);
+  const title = candidates.map((value) => sanitizeJobTitle(cleanText(value))).find(isMeaningfulJobTitle);
   return title || "Untitled scan";
 }
 
@@ -530,7 +531,7 @@ function getDisplayCompany(row = {}, result = {}) {
     result.metadata?.company,
     result.role?.company
   ];
-  const company = candidates.map(cleanText).find(isMeaningfulCompany);
+  const company = candidates.map((value) => sanitizeCompanyName(cleanText(value))).find(isMeaningfulCompany);
   return company || "Unknown company";
 }
 
@@ -562,6 +563,7 @@ function isMeaningfulJobTitle(value) {
   const text = cleanText(value);
   if (!text) return false;
   const lower = text.toLowerCase();
+  if (!sanitizeJobTitle(text)) return false;
   if (["unknown role", "current job", "detected job", "pasted job description", "untitled role", "untitled scan"].includes(lower)) return false;
   if (text.length > 180) return false;
   if (/\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i.test(text) && text.length > 90) return false;
@@ -572,6 +574,7 @@ function isMeaningfulCompany(value) {
   const text = cleanText(value);
   if (!text) return false;
   const lower = text.toLowerCase();
+  if (!sanitizeCompanyName(text)) return false;
   if (["unknown company", "unknown employer", "company"].includes(lower)) return false;
   return text.length <= 140;
 }

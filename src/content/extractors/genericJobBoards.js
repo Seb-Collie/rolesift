@@ -1,4 +1,6 @@
 (function () {
+  const Metadata = window.RoleSiftJobMetadata || {};
+
   const SITE_CONFIG = [
     {
       hostPattern: /(^|\.)brightnetwork\.co\.uk$/i,
@@ -63,15 +65,17 @@
     );
     if (rawText.length < 220) return null;
 
-    const title = cleanTitle(
-      readFirstText(config.selectors.title) ||
-      metaContent("og:title") ||
+    const title = cleanTitle([
+      Metadata.extractJsonLdJobMetadata?.(document)?.title,
+      readFirstText(config.selectors.title),
+      metaContent("og:title"),
       document.title
-    );
-    const company = cleanCompany(
-      readFirstText(config.selectors.company) ||
+    ]);
+    const company = cleanCompany([
+      Metadata.extractJsonLdJobMetadata?.(document)?.company,
+      readFirstText(config.selectors.company),
       parseCompanyFromLines(rawText, title)
-    );
+    ]);
     const locationText =
       readFirstText(config.selectors.location) ||
       parseLocation(rawText);
@@ -167,18 +171,21 @@
   }
 
   function cleanTitle(value) {
-    const text = window.RoleSiftShared.cleanText(value);
-    return text
+    const values = Array.isArray(value) ? value : [value];
+    const cleaned = values.map((item) => window.RoleSiftShared.cleanText(item)
       .replace(/\s*\|\s*(Bright Network|targetjobs|Prospects|Milkround).*$/i, "")
       .replace(/\s*-\s*(Bright Network|targetjobs|Prospects|Milkround).*$/i, "")
-      .slice(0, 180);
+      .slice(0, 180));
+    return Metadata.firstUsefulJobTitle ? Metadata.firstUsefulJobTitle(cleaned) : cleaned.find(Boolean) || "";
   }
 
   function cleanCompany(value) {
-    return window.RoleSiftShared.cleanText(value)
+    const values = Array.isArray(value) ? value : [value];
+    const cleaned = values.map((item) => window.RoleSiftShared.cleanText(item)
       .replace(/^by\s+/i, "")
       .replace(/\s+\|\s+.*$/, "")
-      .slice(0, 140);
+      .slice(0, 140));
+    return Metadata.firstUsefulCompanyName ? Metadata.firstUsefulCompanyName(cleaned) : cleaned.find(Boolean) || "";
   }
 
   function parseCompanyFromLines(text, title) {

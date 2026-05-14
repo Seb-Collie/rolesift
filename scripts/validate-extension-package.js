@@ -8,6 +8,7 @@ const manifestPath = path.join(extensionDir, "manifest.json");
 const failures = [];
 const REQUIRED_DYNAMIC_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
+  "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/content/currentJobScan.js",
   "src/content/extractors/linkedinJobs.js",

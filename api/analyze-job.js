@@ -7,6 +7,7 @@ const { recordOperationalError } = require("./monitoring");
 const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
 const { scoreStructuredScanEvidence } = require("./scan-scoring");
+const { sanitizeJobMetadata } = require("../src/lib/jobMetadata");
 
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
@@ -1409,6 +1410,13 @@ function validateAnalysisPayload(payload) {
     throw error;
   }
 
+  const rawJobMetadata = sanitizeRecord(body.jobMetadata || {});
+  const trustedJobMetadata = sanitizeJobMetadata({
+    ...rawJobMetadata,
+    title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
+    company: body.company || body.companyName || rawJobMetadata.company || ""
+  });
+
   return {
     requestId,
     scanType,
@@ -1425,9 +1433,9 @@ function validateAnalysisPayload(payload) {
     scanQuality: sourceMetadata.scanQuality,
     extractionMethod: sourceMetadata.extractionMethod,
     jobMetadata: {
-      ...sanitizeRecord(body.jobMetadata || {}),
-      title: cleanCacheText(body.job_title || body.jobTitle || body.jobMetadata?.title || ""),
-      company: cleanCacheText(body.company || body.companyName || body.jobMetadata?.company || ""),
+      ...rawJobMetadata,
+      title: cleanCacheText(trustedJobMetadata.title || ""),
+      company: cleanCacheText(trustedJobMetadata.company || ""),
       sourceMode: sourceMetadata.sourceMode,
       sourceDomain: sourceMetadata.sourceDomain,
       sourceUrl: sourceMetadata.sourceUrl,
@@ -2858,7 +2866,18 @@ function normalizeAnalysisResult(result, source, context = {}) {
     deepDive: normalizedScanType === "deep" ? normalizeDeepDive(safeResult.deepDive) : null,
     structuredScanAnalysis: safeStructuredScanAnalysisForResult(safeResult.structuredScanAnalysis || safeResult.structured_scan_analysis),
     roleSiftScoring: safeRoleSiftScoringForResult(safeResult.roleSiftScoring || safeResult.role_sift_scoring),
-    analysisSource: source
+    analysisSource: source,
+    jobMetadata: {
+      title: cleanText(context.jobMetadata?.title || ""),
+      company: cleanText(context.jobMetadata?.company || ""),
+      sourceDomain: cleanText(context.jobMetadata?.sourceDomain || context.sourceDomain || ""),
+      sourceUrl: cleanText(context.jobMetadata?.sourceUrl || context.sourceUrl || ""),
+      sourceMode: sanitizeSourceMode(context.jobMetadata?.sourceMode || context.sourceMode || ""),
+      restrictedSource: Boolean(context.jobMetadata?.restrictedSource || context.restrictedSource),
+      descriptionState: sanitizeDescriptionState(context.jobMetadata?.descriptionState || context.descriptionState || ""),
+      scanQuality: sanitizeScanQuality(context.jobMetadata?.scanQuality || context.scanQuality || ""),
+      extractionMethod: sanitizeExtractionMethod(context.jobMetadata?.extractionMethod || context.extractionMethod || "")
+    }
   };
   return enforceScanTierFields(normalizedResult);
 }

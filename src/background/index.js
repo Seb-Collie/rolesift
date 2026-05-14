@@ -1,4 +1,4 @@
-importScripts("../lib/domainPolicy.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
+importScripts("../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
 
 const DomainPolicy = self.RoleSiftDomainPolicy;
 const Shared = self.RoleSiftShared;
@@ -15,6 +15,7 @@ const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
 const contentScriptTabIds = new Set();
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
+  "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const DomainPolicy = require("../src/lib/domainPolicy");
+const Metadata = require("../src/lib/jobMetadata");
 const Shared = require("../src/lib/shared");
 
 const repoRoot = path.resolve(__dirname, "..");
@@ -16,8 +17,25 @@ main();
 function main() {
   assertNoPageAutomation();
   assertReadinessAndExtractionStates();
+  assertNotificationChromeIsNotUsedAsTitle();
   assertReadinessMessageDoesNotExtract();
   console.log("PASS safe current-job scan checks");
+}
+
+function assertNotificationChromeIsNotUsedAsTitle() {
+  const helper = loadHelper(makeDocument({
+    description: validDescription(),
+    title: "0 notifications",
+    company: "Example Analytics",
+    documentTitle: "Graduate Product Analyst - LinkedIn"
+  }));
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.title, "Graduate Product Analyst");
+  assert.equal(readiness.company, "Example Analytics");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Product Analyst");
+  assert.notEqual(extracted.job.title, "0 notifications");
 }
 
 function assertNoPageAutomation() {
@@ -111,6 +129,7 @@ function loadHelper(document) {
         search: ""
       },
       RoleSiftDomainPolicy: DomainPolicy,
+      RoleSiftJobMetadata: Metadata,
       RoleSiftShared: Shared,
       chrome: {
         runtime: {
@@ -130,7 +149,7 @@ function loadHelper(document) {
   return context.window.RoleSiftCurrentJobScan;
 }
 
-function makeDocument({ description, title, company, expansionButton = null, jobCards = 0 }) {
+function makeDocument({ description, title, company, documentTitle = title, expansionButton = null, jobCards = 0 }) {
   const descriptionNode = fakeElement({
     text: description,
     children: expansionButton ? [expansionButton] : []
@@ -139,7 +158,7 @@ function makeDocument({ description, title, company, expansionButton = null, job
   const companyNode = fakeElement({ text: company });
   const cards = Array.from({ length: jobCards }, () => fakeElement({ text: "Graduate Analyst\nApply" }));
   return {
-    title,
+    title: documentTitle,
     querySelector(selector) {
       if (selector === "h1") return titleNode;
       if (selector.includes("company")) return companyNode;

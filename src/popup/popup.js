@@ -49,6 +49,7 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
+  "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",
@@ -59,6 +60,7 @@ const FULL_CONTENT_SCRIPT_FILES = [
 ];
 const SAFE_CURRENT_JOB_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
+  "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/content/currentJobScan.js"
 ];

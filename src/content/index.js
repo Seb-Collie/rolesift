@@ -429,6 +429,7 @@
       job = window.RoleSiftSelection.extractFromSelection();
     }
 
+    if (job) job = sanitizeDetectedJobMetadata(job);
     state.currentJob = job;
     if (state.result) state.overlayState = "score_ready";
     else if (job) state.overlayState = "job_detected";
@@ -476,22 +477,23 @@
 
   function prepareJobObjectForScan(job) {
     if (!job) return null;
+    const safeJob = sanitizeDetectedJobMetadata(job);
     const prepared = Shared.prepareJobTextForScan
-      ? Shared.prepareJobTextForScan(job)
-      : { text: Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || ""), wasTruncated: false };
-    const sourceMode = normalizeSourceMode(job.sourceMode || sourceModeForPreparedJob(job));
-    const restrictedSource = sourceMode !== "approved_direct_scan" || Boolean(job.restrictedSource || currentDomainPolicy?.restricted);
-    const descriptionState = sanitizeDescriptionState(job.descriptionState || job.description_state || (
+      ? Shared.prepareJobTextForScan(safeJob)
+      : { text: Shared.jobTextFromJob ? Shared.jobTextFromJob(safeJob) : Shared.cleanText(safeJob.description || safeJob.rawText || ""), wasTruncated: false };
+    const sourceMode = normalizeSourceMode(safeJob.sourceMode || sourceModeForPreparedJob(safeJob));
+    const restrictedSource = sourceMode !== "approved_direct_scan" || Boolean(safeJob.restrictedSource || currentDomainPolicy?.restricted);
+    const descriptionState = sanitizeDescriptionState(safeJob.descriptionState || safeJob.description_state || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "expanded_likely" : "unknown"
     ));
-    const scanQuality = sanitizeScanQuality(job.scanQuality || job.scan_quality || (
+    const scanQuality = sanitizeScanQuality(safeJob.scanQuality || safeJob.scan_quality || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "user_initiated_expanded_current_job_scan" ? "expanded_current_job" : "partial_or_uncertain"
     ));
-    const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
+    const extractionMethod = sanitizeExtractionMethod(safeJob.extractionMethod || safeJob.extraction_method || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
     ));
     return {
-      ...job,
+      ...safeJob,
       scanText: prepared.text,
       scanTextMeta: prepared,
       scanTextWasTruncated: Boolean(prepared.wasTruncated),
@@ -505,9 +507,26 @@
       scanQuality,
       extractionMethod,
       extractionWarnings: [
-        ...(Array.isArray(job.extractionWarnings) ? job.extractionWarnings : []),
+        ...(Array.isArray(safeJob.extractionWarnings) ? safeJob.extractionWarnings : []),
         prepared.wasTruncated ? TRUNCATED_JOB_NOTICE_TEXT : ""
       ].filter(Boolean)
+    };
+  }
+
+  function sanitizeDetectedJobMetadata(job = {}) {
+    const source = job && typeof job === "object" ? job : {};
+    const metadata = window.RoleSiftJobMetadata?.sanitizeJobMetadata
+      ? window.RoleSiftJobMetadata.sanitizeJobMetadata(source)
+      : {
+          title: Shared.cleanText(source.title || source.jobTitle || ""),
+          company: Shared.cleanText(source.company || source.companyName || "")
+        };
+    return {
+      ...source,
+      title: metadata.title || "",
+      jobTitle: metadata.title || "",
+      company: metadata.company || "",
+      companyName: metadata.company || ""
     };
   }
 
@@ -554,8 +573,8 @@
     if (!bestDescription) return job || null;
     return Shared.makeExtractedJob({
       ...current,
-      title: current.title || current.jobTitle || readPageTitleFallback(),
-      company: current.company || current.companyName || readPageCompanyFallback(),
+      title: usefulJobTitle([current.title, current.jobTitle, readPageTitleFallback()]),
+      company: usefulCompanyName([current.company, current.companyName, readPageCompanyFallback()]),
       location: current.location || "",
       description: bestDescription,
       rawText: Shared.prepareJobAdvertBody
@@ -694,13 +713,25 @@
   }
 
   function readPageTitleFallback() {
-    return Shared.cleanText(document.querySelector("h1")?.innerText || document.title || "Detected job");
+    return usefulJobTitle([document.querySelector("h1")?.innerText, document.title]);
   }
 
   function readPageCompanyFallback() {
     const text = readBestPageJobText();
     const lines = String(text || "").split("\n").map(Shared.cleanText).filter(Boolean);
-    return lines.slice(0, 8).find((line) => /ltd|limited|llp|plc|group|company|bank|agency|consulting|technology|solutions|university|council/i.test(line)) || "Unknown company";
+    return usefulCompanyName(lines.slice(0, 8).find((line) => /ltd|limited|llp|plc|group|company|bank|agency|consulting|technology|solutions|university|council/i.test(line)) || "");
+  }
+
+  function usefulJobTitle(values) {
+    const list = Array.isArray(values) ? values : Array.from(arguments);
+    if (window.RoleSiftJobMetadata?.firstUsefulJobTitle) return window.RoleSiftJobMetadata.firstUsefulJobTitle(list);
+    return list.map(Shared.cleanText).find(Boolean) || "";
+  }
+
+  function usefulCompanyName(values) {
+    const list = Array.isArray(values) ? values : Array.from(arguments);
+    if (window.RoleSiftJobMetadata?.firstUsefulCompanyName) return window.RoleSiftJobMetadata.firstUsefulCompanyName(list);
+    return list.map(Shared.cleanText).find(Boolean) || "";
   }
 
   function isSupportedJobPageForFallback() {

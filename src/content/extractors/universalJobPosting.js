@@ -13,7 +13,7 @@
 
   const JOB_KEYWORD_PATTERN = /apply|salary|location|responsibilit|requirement|qualification|benefits?|job description|role overview|about the role|about this role|about the job|what you(?:'|')ll do|what you will do|what we(?:'|')re looking for|experience|skills?|deadline|closing date|employment type|hybrid|remote|internship|graduate|placement|vacancy/i;
   const JOB_TITLE_PATTERN = /engineer|developer|analyst|consultant|associate|assistant|manager|designer|intern|internship|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice|researcher|scientist|accountant|auditor|vacancy|role/i;
-  const GENERIC_TITLE_PATTERN = /^(?:jobs?|careers?|vacancies|opportunities|search results?|job search|open positions?|current vacancies|join us|join our team|available roles|all jobs)$/i;
+  const GENERIC_TITLE_PATTERN = /^(?:\d+\s+notifications?|jobs?|careers?|vacancies|opportunities|jobs?\s*(?:&|and)\s*opportunities|search results?|job search|open positions?|current vacancies|job alerts?|recommended jobs|similar jobs|new jobs for you|join us|join our team|available roles|all jobs)$/i;
   const LISTING_PATH_PATTERN = /(?:^|\/)(?:search|results|browse|job-search|jobs|vacancies|careers|opportunities|open-positions)(?:\/)?$/i;
   const LISTING_QUERY_PATTERN = /[?&](?:q|query|keyword|keywords|search|location|page|radius|department|category|filter|sort)=/i;
 
@@ -625,21 +625,28 @@
   }
 
   function cleanTitle(value) {
-    return cleanText(value)
+    const text = cleanText(value)
       .replace(/\s*\|\s*.*$/, "")
       .replace(/\s+-\s+(?:careers?|jobs?|vacancies|greenhouse|lever|workday|linkedin|indeed).*$/i, "")
       .slice(0, 180);
+    return window.RoleSiftJobMetadata?.sanitizeJobTitle
+      ? window.RoleSiftJobMetadata.sanitizeJobTitle(text)
+      : text;
   }
 
   function cleanCompany(value) {
-    return cleanText(value)
+    const text = cleanText(value)
       .replace(/^by\s+/i, "")
       .replace(/\s+\|\s+.*$/, "")
       .slice(0, 160);
+    return window.RoleSiftJobMetadata?.sanitizeCompanyName
+      ? window.RoleSiftJobMetadata.sanitizeCompanyName(text)
+      : text;
   }
 
   function isGenericTitle(value) {
     const text = cleanText(value);
+    if (window.RoleSiftJobMetadata?.isUsefulJobTitle) return !window.RoleSiftJobMetadata.isUsefulJobTitle(text);
     return !text || GENERIC_TITLE_PATTERN.test(text) || text.length < 4;
   }
 

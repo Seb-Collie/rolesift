@@ -82,6 +82,23 @@ function testTitleFallbacks() {
     result_json: {}
   });
   assert.equal(badDescriptionTitle.job_title, "Untitled scan");
+
+  const notificationTitle = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "0 notifications",
+    result_json: { jobMetadata: { title: "Graduate Product Analyst", company: "Example Analytics" } }
+  });
+  assert.equal(notificationTitle.job_title, "Graduate Product Analyst");
+  assert.equal(notificationTitle.company, "Acme");
+
+  const genericTitle = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "Jobs & opportunities",
+    company: "Notifications",
+    result_json: {}
+  });
+  assert.equal(genericTitle.job_title, "Untitled scan");
+  assert.equal(genericTitle.company, "Unknown company");
 }
 
 function testScoreFallbacks() {
@@ -211,7 +228,7 @@ function testDashboardAssets() {
   assert.match(app, /This scan may be based on an incomplete job description/);
   assert.match(app, /Scan history storage is being prepared/);
   assert.match(app, /method: "DELETE"/);
-  assert.match(css, /max-width: 1440px/);
+  assert.match(css, /max-width: none/);
   assert.match(css, /scan-history-expanded-panel[\s\S]*max-height: min\(760px, 72vh\)/);
   assert.match(css, /scan-history-expanded-panel[\s\S]*border-left: 3px solid #3465e8/);
   assert.match(css, /scan-history-table tbody \.scan-history-expanded-row[\s\S]*cursor: default/);

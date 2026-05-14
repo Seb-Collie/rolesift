@@ -2,6 +2,7 @@ const { getAuthenticatedUser } = require("./scan-access");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
+const { sanitizeCompanyName, sanitizeJobMetadata, sanitizeJobTitle } = require("../src/lib/jobMetadata");
 const {
   APPLICATION_STAGES,
   getApplicationStageLabel,
@@ -96,7 +97,7 @@ async function handleApplications(req, res) {
 
     if (req.method === "POST") {
       const input = parseJsonBody(await readRequestBody(req));
-      const created = await createApplicationFromScan(context.accessToken, context.user.id, input);
+      const created = await createApplication(context.accessToken, context.user.id, input);
       sendJson(res, created.already_exists ? 200 : 201, {
         ok: true,
         application: created.application,
@@ -155,13 +156,10 @@ async function readApplications(accessToken, userId, limit = MAX_APPLICATION_ROW
   }
 }
 
-async function createApplicationFromScan(accessToken, userId, input = {}) {
+async function createApplication(accessToken, userId, input = {}) {
   const scanResultId = cleanUuid(input.scan_result_id || input.scanResultId);
   if (!scanResultId) {
-    const error = new Error("Choose a saved scan before adding it to Applications.");
-    error.statusCode = 400;
-    error.code = "SCAN_RESULT_REQUIRED";
-    throw error;
+    return createManualApplication(accessToken, userId, input);
   }
 
   const existing = await readApplicationByScan(accessToken, userId, scanResultId);
@@ -187,6 +185,12 @@ async function createApplicationFromScan(accessToken, userId, input = {}) {
     }
     throw error;
   }
+}
+
+async function createManualApplication(accessToken, userId, input = {}) {
+  const row = applicationRowFromManual(input, userId);
+  const inserted = await insertApplication(accessToken, row);
+  return { application: sanitizeApplication(inserted), already_exists: false };
 }
 
 async function readApplicationByScan(accessToken, userId, scanResultId) {
@@ -280,6 +284,37 @@ function applicationRowFromScan(scan = {}, userId = "") {
   };
 }
 
+function applicationRowFromManual(input = {}, userId = "") {
+  const metadata = sanitizeJobMetadata(input);
+  if (!metadata.title) {
+    const error = new Error("Enter a job title for this application.");
+    error.statusCode = 400;
+    error.code = "APPLICATION_TITLE_REQUIRED";
+    throw error;
+  }
+  const stage = normalizeApplicationStage(input.current_stage || input.currentStage) || "applied";
+  const derivedStatus = getApplicationStatusFromStage(stage);
+  const status = derivedStatus !== "active" ? derivedStatus : normalizeApplicationStatus(input.status) || derivedStatus;
+  const sourceUrl = cleanUrl(input.source_url || input.sourceUrl || input.job_url || input.jobUrl);
+  return {
+    user_id: userId,
+    scan_result_id: null,
+    job_title: metadata.title,
+    company: metadata.company,
+    source_url: sourceUrl,
+    source_domain: cleanDomain(input.source_domain || input.sourceDomain || domainFromUrl(sourceUrl)),
+    score: null,
+    recommendation: "",
+    current_stage: stage,
+    status,
+    application_date: cleanNullableDate(input.application_date || input.applicationDate || todayIsoDate()),
+    deadline: cleanNullableDate(input.deadline),
+    notes: cleanNullableText(input.notes, 4000),
+    next_step: cleanNullableText(input.next_step ?? input.nextStep, 500),
+    next_step_date: cleanNullableDate(input.next_step_date ?? input.nextStepDate)
+  };
+}
+
 function buildApplicationPatch(input = {}) {
   const patch = {};
   if (Object.prototype.hasOwnProperty.call(input, "current_stage") || Object.prototype.hasOwnProperty.call(input, "currentStage")) {
@@ -314,8 +349,8 @@ function sanitizeApplication(row) {
   return {
     id: cleanText(row.id, 80),
     scan_result_id: cleanUuid(row.scan_result_id),
-    job_title: cleanText(row.job_title || "Untitled role", 240) || "Untitled role",
-    company: cleanText(row.company || "", 180),
+    job_title: sanitizeJobTitle(row.job_title) || "Untitled role",
+    company: sanitizeCompanyName(row.company),
     source_url: cleanUrl(row.source_url),
     source_domain: cleanDomain(row.source_domain || domainFromUrl(row.source_url)),
     score: clampScore(row.score),
@@ -467,7 +502,7 @@ function getDisplayJobTitle(row = {}, result = {}) {
     result.jobMetadata?.title,
     result.metadata?.title,
     result.role?.title
-  ].map((value) => cleanText(value, 240)).find(isMeaningfulJobTitle);
+  ].map((value) => sanitizeJobTitle(cleanText(value, 240))).find(isMeaningfulJobTitle);
   return title || "Untitled role";
 }
 
@@ -479,7 +514,7 @@ function getDisplayCompany(row = {}, result = {}) {
     result.jobMetadata?.company,
     result.metadata?.company,
     result.role?.company
-  ].map((value) => cleanText(value, 180)).find(isMeaningfulCompany);
+  ].map((value) => sanitizeCompanyName(cleanText(value, 180))).find(isMeaningfulCompany);
   return company || "";
 }
 
@@ -511,6 +546,7 @@ function isMeaningfulJobTitle(value) {
   const text = cleanText(value, 240);
   if (!text) return false;
   const lower = text.toLowerCase();
+  if (!sanitizeJobTitle(text)) return false;
   if (["unknown role", "current job", "detected job", "pasted job description", "untitled role", "untitled scan"].includes(lower)) return false;
   if (text.length > 180) return false;
   return !(/\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i.test(text) && text.length > 90);
@@ -519,7 +555,7 @@ function isMeaningfulJobTitle(value) {
 function isMeaningfulCompany(value) {
   const text = cleanText(value, 180);
   if (!text) return false;
-  return !["unknown company", "unknown employer", "company"].includes(text.toLowerCase()) && text.length <= 140;
+  return Boolean(sanitizeCompanyName(text)) && !["unknown company", "unknown employer", "company"].includes(text.toLowerCase()) && text.length <= 140;
 }
 
 function cleanText(value, maxLength = 500) {
@@ -682,6 +718,7 @@ module.exports = {
   __test: {
     applicationByIdPath,
     applicationByScanPath,
+    applicationRowFromManual,
     applicationRowFromScan,
     applicationsListPath,
     buildApplicationPatch,

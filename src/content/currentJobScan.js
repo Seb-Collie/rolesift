@@ -2,6 +2,7 @@
   const root = typeof window !== "undefined" ? window : globalThis;
   const DomainPolicy = root.RoleSiftDomainPolicy || {};
   const Shared = root.RoleSiftShared || {};
+  const Metadata = root.RoleSiftJobMetadata || {};
 
   const MIN_EXPANDED_DESCRIPTION_CHARS = 520;
   const MIN_EXTRACTED_JOB_CHARS = 120;
@@ -181,8 +182,8 @@
       };
     }
 
-    const title = readiness.title || readJobTitle(doc) || "Current job";
-    const company = readiness.company || readCompany(doc, description, title) || "";
+    const title = usefulJobTitle([readiness.title, readJobTitle(doc)]);
+    const company = usefulCompanyName([readiness.company, readCompany(doc, description, title)]);
     const sourceUrl = readiness.sourceUrl || currentUrl(options);
     const sourceDomain = readiness.sourceDomain || hostnameFromUrl(sourceUrl);
     const baseJob = Shared.makeExtractedJob
@@ -335,16 +336,19 @@
   }
 
   function readJobTitle(doc) {
-    return cleanText(readFirstText(doc, TITLE_SELECTORS) || titleFromDocument(doc)).slice(0, 180);
+    const candidates = TITLE_SELECTORS
+      .map((selector) => readFirstText(doc, [selector]))
+      .concat(titleFromDocument(doc));
+    return usefulJobTitle(candidates);
   }
 
   function readCompany(doc, text, title) {
-    const direct = readFirstText(doc, COMPANY_SELECTORS);
-    if (direct) return cleanText(direct).slice(0, 140);
+    const direct = usefulCompanyName(COMPANY_SELECTORS.map((selector) => readFirstText(doc, [selector])));
+    if (direct) return direct;
     const lines = String(text || "").split(/\n+/).map(cleanText).filter(Boolean);
     const titleIndex = title ? lines.findIndex((line) => line === title || line.includes(title)) : -1;
     const nearby = titleIndex >= 0 ? lines.slice(titleIndex + 1, titleIndex + 8) : lines.slice(0, 10);
-    return cleanText(nearby.find((line) => /limited|ltd|llp|plc|group|company|bank|agency|consulting|technology|solutions|university|council/i.test(line)) || "").slice(0, 140);
+    return usefulCompanyName(nearby.find((line) => /limited|ltd|llp|plc|group|company|bank|agency|consulting|technology|solutions|university|council/i.test(line)) || "");
   }
 
   function readFirstText(doc, selectors) {
@@ -358,6 +362,18 @@
 
   function titleFromDocument(doc) {
     return cleanText(doc?.title || "").replace(/\s+[-|].*$/, "");
+  }
+
+  function usefulJobTitle(values) {
+    const list = Array.isArray(values) ? values : Array.from(arguments);
+    if (Metadata.firstUsefulJobTitle) return Metadata.firstUsefulJobTitle(list);
+    return list.map(cleanText).find(Boolean) || "";
+  }
+
+  function usefulCompanyName(values) {
+    const list = Array.isArray(values) ? values : Array.from(arguments);
+    if (Metadata.firstUsefulCompanyName) return Metadata.firstUsefulCompanyName(list);
+    return list.map(cleanText).find(Boolean) || "";
   }
 
   function safeQuery(rootNode, selector) {

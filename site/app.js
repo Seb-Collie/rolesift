@@ -210,6 +210,7 @@
     renderCostMath();
     initCheckoutButtons();
     await initLogin();
+    await redirectAuthenticatedHomeToDashboard();
     await initCreateAccount();
     initConfirmEmailPage();
     initInviteAccessPage();
@@ -931,6 +932,17 @@
     ].includes(page);
   }
 
+  async function redirectAuthenticatedHomeToDashboard() {
+    if (currentFileName() !== "index.html") return;
+    if (!window.RoleSiftAuth?.getUser) return;
+    try {
+      const user = await window.RoleSiftAuth.getUser();
+      if (user) window.location.replace(getNavRoutes().dashboard);
+    } catch {
+      // Public landing page should stay available when auth state cannot be confirmed.
+    }
+  }
+
   function dashboardSidebarMarkup() {
     const routes = getNavRoutes();
     return `
@@ -1387,6 +1399,42 @@
           ok: false,
           error: "APPLICATION_CREATE_ERROR",
           message: "Could not add this scan to Applications."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function createManualApplication(token, application = {}) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before adding applications."
+      };
+    }
+    try {
+      const response = await fetch("/api/applications", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(application || {})
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_CREATE_ERROR",
+          message: "Could not add this application."
         };
       }
       return payload;
@@ -4030,11 +4078,13 @@
       applicationsAvailable: payload.applications_available !== false,
       selectedApplicationId: "",
       selectedApplicationMode: "",
+      activeTab: "all",
+      showManualForm: false,
       detailScanCache: {},
       updatingApplicationId: "",
       filters: {
         query: "",
-        status: "active",
+        status: "",
         stageGroup: ""
       }
     };
@@ -4046,6 +4096,7 @@
           <p>Track the roles you have applied to and manage next steps from one compact table.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Application tracker actions">
+          <button class="button primary dark" type="button" data-application-manual-toggle>Add application</button>
           <a class="button primary dark" href="${routes.scanHistory}">Add from Scan History</a>
           <a class="button secondary light" href="${routes.dashboard}">Dashboard</a>
         </div>
@@ -4068,7 +4119,9 @@
             </div>
             <span id="applicationsCount" class="scan-history-count" aria-live="polite"></span>
           </div>
+          ${renderApplicationsTabs("all")}
           ${renderApplicationsFilters()}
+          <div id="manualApplicationPanel" class="manual-application-panel" hidden></div>
           <p id="applicationsStatus" class="dashboard-note applications-status" role="status" aria-live="polite" hidden></p>
           <div id="applicationsList" class="applications-list" aria-live="polite"></div>
         </article>
@@ -4101,8 +4154,8 @@
         </label>
         <label>Status
           <select data-application-filter="status">
-            <option value="">All statuses</option>
-            <option value="active" selected>Active</option>
+            <option value="" selected>All statuses</option>
+            <option value="active">Active</option>
             <option value="successful">Successful</option>
             <option value="rejected">Rejected</option>
             <option value="withdrawn">Withdrawn</option>
@@ -4123,6 +4176,26 @@
     `;
   }
 
+  function renderApplicationsTabs(activeTab = "all") {
+    const tabs = [
+      { key: "all", label: "All" },
+      { key: "active", label: "Active" },
+      { key: "assessments", label: "Assessments" },
+      { key: "interviews", label: "Interviews" },
+      { key: "offers", label: "Offers" },
+      { key: "closed", label: "Rejected / Closed" }
+    ];
+    return `
+      <div class="applications-tabs" role="tablist" aria-label="Application views">
+        ${tabs.map((tab) => `
+          <button class="${activeTab === tab.key ? "active" : ""}" type="button" role="tab" aria-selected="${activeTab === tab.key ? "true" : "false"}" data-application-tab="${escapeHtml(tab.key)}">
+            ${escapeHtml(tab.label)}
+          </button>
+        `).join("")}
+      </div>
+    `;
+  }
+
   function bindApplicationsControls(root) {
     root.querySelectorAll("[data-application-filter]").forEach((control) => {
       control.addEventListener("input", refreshApplicationsList);
@@ -4135,12 +4208,28 @@
       }
     });
     root.addEventListener("submit", async (event) => {
+      const manualForm = event.target.closest("[data-application-manual-form]");
+      if (manualForm) {
+        event.preventDefault();
+        await handleManualApplicationSubmit(manualForm);
+        return;
+      }
       const form = event.target.closest("[data-application-edit-form]");
       if (!form) return;
       event.preventDefault();
       await handleApplicationEditSubmit(form.dataset.applicationEditForm, form);
     });
     root.addEventListener("click", async (event) => {
+      const manualToggle = event.target.closest("[data-application-manual-toggle]");
+      if (manualToggle) {
+        toggleManualApplicationForm();
+        return;
+      }
+      const tabButton = event.target.closest("[data-application-tab]");
+      if (tabButton) {
+        setApplicationsTab(tabButton.dataset.applicationTab || "all");
+        return;
+      }
       const editButton = event.target.closest("[data-application-edit]");
       if (editButton) {
         toggleApplicationDetail(editButton.dataset.applicationEdit, "edit");
@@ -4168,6 +4257,7 @@
       }
       const row = event.target.closest("[data-application-row]");
       if (row && (event.key === "Enter" || event.key === " ")) {
+        if (event.target.closest("a, button, input, select, textarea")) return;
         event.preventDefault();
         toggleApplicationDetail(row.dataset.applicationRow, "edit");
       }
@@ -4184,18 +4274,21 @@
       status: applicationFilterValue("status"),
       stageGroup: applicationFilterValue("stageGroup")
     };
-    const filtered = getFilteredApplications(state.applications, state.filters);
+    const filtered = getFilteredApplications(state.applications, state.filters, state.activeTab);
+    syncApplicationsTabs(state.activeTab);
+    renderManualApplicationPanel();
     list.innerHTML = renderApplicationsTable(filtered, state.applications.length, state);
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "application" : "applications"}`;
   }
 
-  function getFilteredApplications(applications = [], filters = {}) {
+  function getFilteredApplications(applications = [], filters = {}, activeTab = "all") {
     return applications.filter((application) => {
       const query = filters.query || "";
       if (query) {
         const haystack = `${application.job_title || ""} ${application.company || ""} ${application.source_domain || ""}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
+      if (!applicationMatchesTab(application, activeTab)) return false;
       if (filters.status && application.status !== filters.status) return false;
       if (!filters.stageGroup) return true;
       const stage = application.current_stage || "";
@@ -4204,6 +4297,103 @@
       if (filters.stageGroup === "closed") return stage === "rejected" || stage === "withdrawn";
       return stage === filters.stageGroup;
     });
+  }
+
+  function applicationMatchesTab(application = {}, activeTab = "all") {
+    const stage = application.current_stage || "";
+    const status = application.status || "";
+    if (!activeTab || activeTab === "all") return true;
+    if (activeTab === "active") return status === "active";
+    if (activeTab === "assessments") return stage === "online_tests" || stage === "assessment_centre";
+    if (activeTab === "interviews") return /^interview_/.test(stage);
+    if (activeTab === "offers") return stage === "offer" || status === "successful";
+    if (activeTab === "closed") return status === "rejected" || status === "withdrawn" || status === "archived" || stage === "rejected" || stage === "withdrawn";
+    return true;
+  }
+
+  function setApplicationsTab(tab) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state) return;
+    state.activeTab = tab || "all";
+    refreshApplicationsList();
+  }
+
+  function syncApplicationsTabs(activeTab = "all") {
+    document.querySelectorAll("[data-application-tab]").forEach((button) => {
+      const active = button.dataset.applicationTab === activeTab;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-selected", active ? "true" : "false");
+    });
+  }
+
+  function toggleManualApplicationForm() {
+    const state = window.__rolesiftApplicationsState;
+    if (!state) return;
+    state.showManualForm = !state.showManualForm;
+    renderManualApplicationPanel();
+  }
+
+  function renderManualApplicationPanel() {
+    const state = window.__rolesiftApplicationsState;
+    const panel = document.getElementById("manualApplicationPanel");
+    if (!state || !panel) return;
+    panel.hidden = !state.showManualForm;
+    panel.innerHTML = state.showManualForm ? renderManualApplicationForm() : "";
+  }
+
+  function renderManualApplicationForm() {
+    return `
+      <form class="application-edit-form manual-application-form" data-application-manual-form>
+        <div class="application-detail-head">
+          <div>
+            <h3>Manual add</h3>
+            <p>Add an application that was not created from Scan History.</p>
+          </div>
+        </div>
+        <div class="application-edit-grid">
+          <label>Job title
+            <input name="job_title" maxlength="240" required placeholder="Graduate Analyst">
+          </label>
+          <label>Company
+            <input name="company" maxlength="180" placeholder="Company name">
+          </label>
+          <label>Stage
+            <select name="current_stage">${renderApplicationStageOptions("applied")}</select>
+          </label>
+          <label>Status
+            <select name="status">
+              <option value="active" selected>Active</option>
+              <option value="successful">Successful</option>
+              <option value="rejected">Rejected</option>
+              <option value="withdrawn">Withdrawn</option>
+              <option value="archived">Archived</option>
+            </select>
+          </label>
+          <label class="wide">Source URL
+            <input name="source_url" type="url" maxlength="2000" placeholder="https://...">
+          </label>
+          <label>Applied date
+            <input name="application_date" type="date" value="${escapeHtml(new Date().toISOString().slice(0, 10))}">
+          </label>
+          <label>Next step
+            <input name="next_step" maxlength="500" placeholder="Complete online test">
+          </label>
+          <label>Next step date
+            <input name="next_step_date" type="date">
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date">
+          </label>
+          <label class="wide">Notes
+            <textarea name="notes" maxlength="4000" rows="3" placeholder="Application notes, prep ideas, follow-up reminders"></textarea>
+          </label>
+        </div>
+        <div class="application-edit-actions">
+          <button class="button primary dark" type="submit">Save application</button>
+          <button class="button secondary light" type="button" data-application-manual-toggle>Cancel</button>
+        </div>
+      </form>
+    `;
   }
 
   function applicationFilterValue(name) {
@@ -4262,6 +4452,7 @@
     const isOpen = state.selectedApplicationId === id;
     const detailId = applicationDetailDomId(id);
     const sourceHref = safeHttpHref(application.source_url);
+    const sourceLabel = shortSourceDomain(application.source_domain || application.source_url);
     return `
       <tr class="${isOpen ? "is-expanded" : ""}" data-application-row="${escapeHtml(id)}" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
         <td data-label="Applied date"><time datetime="${escapeHtml(application.application_date || "")}">${escapeHtml(formatDate(application.application_date || application.created_at))}</time></td>
@@ -4279,7 +4470,7 @@
         <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
         <td data-label="Next step date">${escapeHtml(formatApplicationDate(application.next_step_date))}</td>
         <td data-label="Deadline">${escapeHtml(formatApplicationDate(application.deadline))}</td>
-        <td data-label="Source">${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(application.source_domain || "Open")}</a>` : escapeHtml(application.source_domain || "--")}</td>
+        <td data-label="Source" title="${escapeHtml(application.source_url || application.source_domain || "")}">${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceLabel || "Open")}</a>` : escapeHtml(sourceLabel || "--")}</td>
         <td data-label="Actions">
           <div class="applications-table-actions">
             ${application.scan_result_id ? `<button class="scan-history-action" type="button" data-application-view-scan="${escapeHtml(id)}" aria-controls="${escapeHtml(detailId)}">${isOpen && state.selectedApplicationMode === "scan" ? "Close scan" : "View scan"}</button>` : ""}
@@ -4464,6 +4655,43 @@
     updateApplicationInState(payload.application);
     refreshApplicationsList();
     showApplicationsStatus("Application details saved.");
+  }
+
+  async function handleManualApplicationSubmit(form) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.token || !form) return;
+    const data = new FormData(form);
+    const application = {
+      job_title: String(data.get("job_title") || "").trim(),
+      company: String(data.get("company") || "").trim(),
+      source_url: String(data.get("source_url") || "").trim(),
+      current_stage: String(data.get("current_stage") || "applied").trim(),
+      status: String(data.get("status") || "active").trim(),
+      application_date: String(data.get("application_date") || "").trim() || null,
+      next_step: String(data.get("next_step") || "").trim(),
+      next_step_date: String(data.get("next_step_date") || "").trim() || null,
+      deadline: String(data.get("deadline") || "").trim() || null,
+      notes: String(data.get("notes") || "").trim()
+    };
+    const submit = form.querySelector('button[type="submit"]');
+    const originalText = submit?.textContent || "Save application";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving...";
+    }
+    const payload = await createManualApplication(state.token, application);
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = originalText;
+    }
+    if (!payload?.ok || !payload.application) {
+      showApplicationsStatus(payload?.message || "Could not save this application.", true);
+      return;
+    }
+    state.applications = [payload.application, ...state.applications.filter((item) => item.id !== payload.application.id)];
+    state.showManualForm = false;
+    refreshApplicationsList();
+    showApplicationsStatus("Application added.");
   }
 
   async function handleApplicationArchive(applicationId, button) {
@@ -5208,7 +5436,30 @@
     const text = cleanDisplayText(value);
     if (!text) return false;
     const lower = text.toLowerCase();
-    if (["unknown role", "current job", "detected job", "pasted job description", "untitled role", "untitled scan"].includes(lower)) return false;
+    if ([
+      "unknown role",
+      "current job",
+      "detected job",
+      "pasted job description",
+      "untitled role",
+      "untitled scan",
+      "jobs",
+      "job",
+      "jobs & opportunities",
+      "jobs and opportunities",
+      "careers",
+      "open positions",
+      "search results",
+      "job search",
+      "home",
+      "feed",
+      "messages",
+      "notifications",
+      "manual paste",
+      "open original"
+    ].includes(lower)) return false;
+    if (/^\d+\s+notifications?$/i.test(text)) return false;
+    if (/^(?:job alerts?|recommended jobs|similar jobs|new jobs for you)$/i.test(text)) return false;
     if (text.length > 180) return false;
     return !(/\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i.test(text) && text.length > 90);
   }
@@ -5216,7 +5467,9 @@
   function isUsefulDisplayCompany(value) {
     const text = cleanDisplayText(value);
     if (!text) return false;
-    return !["unknown company", "unknown employer", "company"].includes(text.toLowerCase()) && text.length <= 140;
+    if (["unknown company", "unknown employer", "company", "notifications", "messages", "search", "home", "feed"].includes(text.toLowerCase())) return false;
+    if (/^\d+\s+notifications?$/i.test(text)) return false;
+    return text.length <= 140;
   }
 
   function renderScanHistoryTextList(title, items = []) {
@@ -5298,6 +5551,16 @@
       return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
     } catch {
       return "";
+    }
+  }
+
+  function shortSourceDomain(value) {
+    const text = cleanDisplayText(value);
+    if (!text) return "";
+    try {
+      return new URL(text).hostname.replace(/^www\./, "").slice(0, 38);
+    } catch {
+      return text.replace(/^www\./, "").slice(0, 38);
     }
   }
 

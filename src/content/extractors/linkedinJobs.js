@@ -1,4 +1,6 @@
 (function () {
+  const Metadata = window.RoleSiftJobMetadata || {};
+
   function extractLinkedInJob() {
     if (window.RoleSiftPreview && typeof window.RoleSiftPreview.getCurrentJob === "function") {
       return window.RoleSiftShared.makeExtractedJob({
@@ -12,23 +14,31 @@
       return null;
     }
 
-    const title =
+    const listingShell = looksLikeLinkedInListingShell(text);
+    const title = firstUsefulTitle([
       readFirstText([
         ".jobs-unified-top-card__job-title h1",
         ".job-details-jobs-unified-top-card__job-title",
         ".jobs-unified-top-card__job-title",
         ".jobs-details-top-card__job-title",
-        "h1"
-      ]) || parseLine(text, 0);
+        ".jobs-details__main-content h1",
+        ".jobs-search__job-details h1"
+      ]),
+      metadataTitleFromPage(),
+      parseLine(text, 0)
+    ]);
+    if (!title && listingShell) return null;
 
-    const company =
+    const company = firstUsefulCompany([
       readFirstText([
         ".jobs-unified-top-card__company-name a",
         ".job-details-jobs-unified-top-card__company-name",
         ".jobs-unified-top-card__company-name",
         ".jobs-details-top-card__company-url",
         "a[href*='/company/']"
-      ]) || parseCompany(text);
+      ]),
+      parseCompany(text, title)
+    ]);
 
     const locationText =
       readFirstText([
@@ -70,6 +80,29 @@
     });
   }
 
+  function firstUsefulTitle(values) {
+    if (Metadata.firstUsefulJobTitle) return Metadata.firstUsefulJobTitle(values);
+    return values.map(window.RoleSiftShared.cleanText).find(Boolean) || "";
+  }
+
+  function firstUsefulCompany(values) {
+    if (Metadata.firstUsefulCompanyName) return Metadata.firstUsefulCompanyName(values);
+    return values.map(window.RoleSiftShared.cleanText).find(Boolean) || "";
+  }
+
+  function metadataTitleFromPage() {
+    const structured = Metadata.extractJsonLdJobMetadata
+      ? Metadata.extractJsonLdJobMetadata(document)
+      : null;
+    return structured?.title || metaContent("og:title") || metaContent("twitter:title") || document.title || "";
+  }
+
+  function metaContent(name) {
+    const escaped = window.CSS?.escape ? window.CSS.escape(name) : String(name || "").replace(/"/g, '\\"');
+    const node = document.querySelector(`meta[name="${escaped}"], meta[property="${escaped}"]`);
+    return window.RoleSiftShared.cleanText(node?.getAttribute?.("content") || "");
+  }
+
   function readFirstText(selectors) {
     for (const selector of selectors) {
       const node = document.querySelector(selector);
@@ -107,10 +140,27 @@
     return window.RoleSiftShared.cleanText(String(text || "").split("\n")[index] || "");
   }
 
-  function parseCompany(text) {
+  function parseCompany(text, title = "") {
     const lines = String(text || "").split("\n").map(window.RoleSiftShared.cleanText).filter(Boolean);
-    const titleIndex = lines.findIndex((line) => /engineer|manager|designer|developer|analyst|consultant|director|lead/i.test(line));
-    return lines[titleIndex + 1] || "";
+    const titleIndex = title
+      ? lines.findIndex((line) => line.toLowerCase() === title.toLowerCase())
+      : lines.findIndex((line) => /engineer|manager|designer|developer|analyst|consultant|director|lead|graduate|intern|associate/i.test(line));
+    return firstUsefulCompany(lines.slice(Math.max(0, titleIndex + 1), titleIndex >= 0 ? titleIndex + 7 : 8));
+  }
+
+  function looksLikeLinkedInListingShell(text) {
+    const path = String(location.pathname || "").toLowerCase();
+    const lower = String(text || "").toLowerCase();
+    const hasJobDetail = Boolean(document.querySelector([
+      ".jobs-search__job-details",
+      ".jobs-details__main-content",
+      ".jobs-unified-top-card",
+      ".job-details-jobs-unified-top-card__job-title"
+    ].join(",")));
+    return !hasJobDetail && (
+      /\/jobs\/(?:search|collections|recommended|people-also-viewed|viewed)/i.test(path) ||
+      /\b(?:jobs & opportunities|job alerts|recommended jobs|similar jobs|new jobs for you|search results)\b/i.test(lower)
+    );
   }
 
   function parseLocation(text) {

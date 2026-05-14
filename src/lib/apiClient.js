@@ -235,8 +235,14 @@
     const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
     ));
-    const jobTitle = root.RoleSiftShared.cleanText(job.title || job.jobTitle || "");
-    const companyName = root.RoleSiftShared.cleanText(job.company || job.companyName || "");
+    const metadata = root.RoleSiftJobMetadata?.sanitizeJobMetadata
+      ? root.RoleSiftJobMetadata.sanitizeJobMetadata(job)
+      : {
+          title: root.RoleSiftShared.cleanText(job.title || job.jobTitle || ""),
+          company: root.RoleSiftShared.cleanText(job.company || job.companyName || "")
+        };
+    const jobTitle = metadata.title || "";
+    const companyName = metadata.company || "";
     const payload = {
       job_text: jobDescription,
       cv_text: "",

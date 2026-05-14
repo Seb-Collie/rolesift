@@ -11,6 +11,10 @@ const domainPolicySource = fs.readFileSync(
   path.join(__dirname, "..", "src", "lib", "domainPolicy.js"),
   "utf8"
 );
+const jobMetadataSource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "lib", "jobMetadata.js"),
+  "utf8"
+);
 const messageSecuritySource = fs.readFileSync(
   path.join(__dirname, "..", "src", "background", "messageSecurity.js"),
   "utf8"
@@ -652,6 +656,8 @@ function createBackgroundSandbox(options = {}) {
     for (const scriptPath of scriptPaths) {
       if (scriptPath.endsWith("domainPolicy.js")) {
         vm.runInContext(domainPolicySource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("jobMetadata.js")) {
+        vm.runInContext(jobMetadataSource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("messageSecurity.js")) {
         vm.runInContext(messageSecuritySource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("supabaseAuth.js")) {

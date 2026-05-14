@@ -1278,7 +1278,9 @@ function checkProtectedWriteGrants(tableGrants) {
       fail(
         `Authenticated write grants on ${table}`,
         `Unsafe grants: ${unsafe.map((grant) => grant.privilege).join(", ")}`,
-        "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql (or 20260511120000_revoke_invite_code_redemptions_authenticated_write.sql for invite_code_redemptions)."
+        table === "applications"
+          ? "Apply/check migration: 20260514130000_revoke_applications_authenticated_write_grants.sql."
+          : "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql (or 20260511120000_revoke_invite_code_redemptions_authenticated_write.sql for invite_code_redemptions)."
       );
     } else {
       pass(`Authenticated write grants on ${table}`, "No authenticated write grants found.");
