@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -52,13 +52,13 @@
         <div class="section-head">
           <span class="eyebrow">Privacy notice</span>
           <h1>How RoleSift uses your personal information.</h1>
-          <p>RoleSift is a UK-based web app and Chrome extension for student, graduate, and early-career job-fit screening. This notice adapts the ICO-generated template for RoleSift's actual product data flows. It should receive final legal review before wider public launch.</p>
+          <p>RoleSift is a UK-based web app and Chrome extension for student, graduate, and early-career job-fit screening. This notice explains the personal information RoleSift uses to provide accounts, profile setup, job scans, subscriptions, support, export, and deletion controls.</p>
         </div>
 
         <div class="dashboard-grid">
           <article class="dashboard-card">
             <h2>Contact details</h2>
-            <p>For privacy, account, security, or support requests, contact RoleSift at <a href="mailto:sebcolliedog@gmail.com">sebcolliedog@gmail.com</a>. A domain-based support mailbox should be configured before full public launch.</p>
+            <p>For privacy, account, security, or support requests, contact RoleSift at <a href="mailto:sebcolliedog@gmail.com">sebcolliedog@gmail.com</a> or use the <a href="/site/contact-support.html">Contact/Support</a> page.</p>
           </article>
           <article class="dashboard-card">
             <h2>Do not submit secrets</h2>
@@ -69,9 +69,14 @@
             <p>RoleSift provides job-fit guidance and risk signals for you to consider. It does not make hiring decisions, employment decisions, credit decisions, or other legally significant decisions about you.</p>
           </article>
           <article class="dashboard-card">
-            <h2>Private MVP status</h2>
-            <p>Some account, extension, export, deletion, subscription, and saved-CV flows are still being completed for MVP testing. This notice describes the intended MVP behaviour and flags areas that need final legal and technical review.</p>
+            <h2>Use only what is needed</h2>
+            <p>A redacted CV or short profile summary is usually enough. RoleSift is designed for job-fit context, not sensitive identity, financial, medical, or employer-confidential information.</p>
           </article>
+        </div>
+        <div class="legal-meta-row" aria-label="Privacy notice highlights">
+          <span>Server-side AI calls</span>
+          <span>Consent before profile storage</span>
+          <span>Export and deletion controls where available</span>
         </div>
       </section>
 
@@ -96,15 +101,15 @@
           </article>
           <article>
             <strong>Scan results and usage events</strong>
-            <p>AI-generated scan results, scores, recommendations, risk flags, scan type, cached-result fingerprints, credit usage, scan-credit ledger entries, timestamps, and whether a result was fresh or loaded from cache. Cache records should not store raw CV text or raw job descriptions.</p>
+            <p>AI-generated scan results, scores, recommendations, risk flags, scan type, cached-result fingerprints, credit usage, scan-credit ledger entries, timestamps, and whether a result was fresh or loaded from cache. Cache records support duplicate detection and allowance integrity without needing raw CV text or raw job descriptions.</p>
           </article>
           <article>
             <strong>Subscription and payment status</strong>
-            <p>Plan, subscription status, Stripe customer/subscription identifiers, checkout events, billing status, current period dates, and payment-event metadata needed to provide paid plans. Stripe handles card details; RoleSift should not store full card numbers.</p>
+            <p>Plan, subscription status, Stripe customer/subscription identifiers, checkout events, billing status, current period dates, and payment-event metadata needed to provide paid plans. Stripe handles card details; RoleSift stores subscription status rather than full card numbers.</p>
           </article>
           <article>
             <strong>Chrome extension data</strong>
-            <p>Extension settings such as backend URL, authentication bridge state, scan preferences, the current tab or selected text you choose to scan, and local extension state needed to show results and account status. The extension should not contain server secrets.</p>
+            <p>Extension settings such as backend URL, authentication bridge state, scan preferences, the current tab or selected text you choose to scan, and local extension state needed to show results and account status. The extension does not contain server secrets.</p>
           </article>
           <article>
             <strong>Technical and security data</strong>
@@ -112,7 +117,7 @@
           </article>
           <article>
             <strong>Support and early-access contact data</strong>
-            <p>If you contact RoleSift, test the product, or help administer it, we may process your name, email address, message content, issue details, and support history. If RoleSift later needs a separate workforce or contractor privacy notice, that should be handled outside this product notice.</p>
+            <p>If you contact RoleSift, test the product, or help administer it, we may process your name, email address, message content, issue details, and support history. This product notice covers RoleSift user and support data, not separate workforce or contractor records.</p>
           </article>
         </div>
       </section>
@@ -121,7 +126,7 @@
         <div class="section-head">
           <span class="eyebrow">Why we use it</span>
           <h2>Purposes and lawful bases</h2>
-          <p>The lawful basis may depend on the feature. This section should be reviewed before public launch, especially for saved CVs, analytics, and marketing.</p>
+          <p>The lawful basis may depend on the feature and the reason the information is being used. The main purposes are listed below.</p>
         </div>
         <div class="dashboard-grid">
           <article class="dashboard-card">
@@ -137,8 +142,8 @@
             <p>We use subscription and payment-status data to provide paid plans, handle billing events, reconcile Stripe webhooks, and keep records required for accounting or legal compliance. The likely lawful bases are contract and legal obligation.</p>
           </article>
           <article class="dashboard-card">
-            <h2>Optional saved CVs and future features</h2>
-            <p>If RoleSift later stores CV text or offers optional marketing or product research, the feature should clearly explain what is stored, why, for how long, and whether consent is required. Users must be able to withdraw consent where consent is used.</p>
+            <h2>Consent-based profile storage</h2>
+            <p>Where RoleSift relies on consent, such as saving your reviewed structured job-fit profile, you can withdraw consent or delete relevant saved profile data through available privacy controls, subject to legal, billing, security, and abuse-prevention limits.</p>
           </article>
         </div>
       </section>
@@ -152,8 +157,8 @@
         <div class="value-grid">
           <article><strong>What may be sent</strong><p>For profile extraction, after your processing consent, RoleSift sends CV/profile text to OpenAI API server-side to extract factual CV details for a structured JobFitProfile. For a scan, RoleSift may send job text, selected page text, role metadata, your user-entered job search preferences, and your reviewed structured job-fit profile to OpenAI to generate fit scores, risk indicators, questions, recommendations, and application guidance.</p></article>
           <article><strong>What is returned</strong><p>RoleSift receives structured analysis such as scores, matched strengths, CV gaps, red flags, questions, and suggested next actions. Results may be cached for the authenticated user to avoid duplicate credit charges.</p></article>
-          <article><strong>Current storage boundary</strong><p>OpenAI calls happen from RoleSift's backend, not the browser or extension. RoleSift stores structured job-fit profile fields, scan fingerprints, and structured results, not raw CV text or raw job descriptions, unless a separate consent, encryption, retention, and deletion flow has been implemented and explained.</p></article>
-          <article><strong>OpenAI training note</strong><p>OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. RoleSift should not opt in to model training for submitted CV/profile text before live testing.</p></article>
+          <article><strong>Current storage boundary</strong><p>OpenAI calls happen from RoleSift's backend, not the browser or extension. RoleSift stores structured job-fit profile fields, scan fingerprints, and structured results. In the current setup flow, RoleSift does not save the original CV text or uploaded CV file to your profile.</p></article>
+          <article><strong>Provider boundary</strong><p>OpenAI processes submitted content for the AI features you request. RoleSift does not expose OpenAI API keys to browser, extension, or support workflows.</p></article>
         </div>
       </section>
 
@@ -161,13 +166,13 @@
         <div class="section-head">
           <span class="eyebrow">CV and profile data</span>
           <h2>What to submit, save, or delete</h2>
-          <p>RoleSift only needs information that helps judge job fit. A redacted CV or short profile summary is enough for MVP testing.</p>
+          <p>RoleSift only needs information that helps judge job fit. A redacted CV or short profile summary is usually enough.</p>
         </div>
         <div class="value-grid">
           <article><strong>What is useful</strong><p>For CV extraction, RoleSift needs factual CV details such as education level, degree subject, relevant skills, tools, projects, experience summaries, certifications, and leadership examples. In the preferences step, you can separately add target roles, target industries, target locations, work style, role type preferences, availability, salary expectations, and a short work-authorisation summary where relevant.</p></article>
           <article><strong>What is not needed</strong><p>Passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p></article>
           <article><strong>What is stored</strong><p>If you choose to save the profile, RoleSift stores the reviewed structured JobFitProfile, including reviewed CV facts and user-entered job search preferences, plus scan results, feedback, account data, consent records, and credit/subscription records needed to run the service. The original CV/profile text or uploaded file is not saved to your profile in the current setup flow.</p></article>
-          <article><strong>Deletion and admin views</strong><p>Signed-in users can delete their saved structured profile from Settings where implemented. Internal validation dashboards should show outcomes, decision changes, usefulness/trust scores, willingness-to-pay signals, and feedback, not raw CV/profile text. RoleSift is a decision aid, not a guarantee of job success or a replacement for professional careers advice.</p></article>
+          <article><strong>Your controls</strong><p>Signed-in users can use Settings to export account-associated data, delete scan history, and delete profile/preferences data where those controls are available. RoleSift is a decision aid, not a guarantee of job success or a replacement for professional careers advice.</p></article>
         </div>
       </section>
 
@@ -195,7 +200,7 @@
         <div class="dashboard-grid">
           <article class="dashboard-card">
             <h2>International transfers</h2>
-            <p>Supabase, Vercel, Stripe, OpenAI, and Google may process data outside the UK, including in the United States or other locations. Where personal information is transferred internationally, RoleSift should rely on appropriate safeguards such as UK-approved contractual protections, relevant data processing terms, or other lawful transfer mechanisms.</p>
+            <p>Supabase, Vercel, Stripe, OpenAI, and Google may process data outside the UK, including in the United States or other locations. Where personal information is transferred internationally, RoleSift relies on applicable provider terms, data processing terms, and lawful transfer safeguards where required.</p>
           </article>
           <article class="dashboard-card">
             <h2>Retention</h2>
@@ -206,8 +211,8 @@
             <p>Signed-in users can export RoleSift account-associated data, delete scan history, and delete profile/preferences data where those controls are implemented. These controls do not cancel Stripe subscriptions or delete Stripe records. Some immutable credit/billing records may be retained to prevent credit reset abuse and preserve payment integrity.</p>
           </article>
           <article class="dashboard-card">
-            <h2>Retention schedule review</h2>
-            <p>A full production retention schedule should be finalised before public launch, especially for logs, scan cache expiry, saved CVs, support messages, and billing records.</p>
+            <h2>Logs and operational records</h2>
+            <p>Technical, security, support, billing, and credit-ledger records may be kept for as long as needed to operate the service, protect accounts, resolve disputes, comply with legal duties, and prevent allowance or billing abuse.</p>
           </article>
         </div>
       </section>
@@ -245,7 +250,7 @@
           <article class="dashboard-card">
             <h2>Last updated</h2>
             <p>4 May 2026.</p>
-            <p>This notice replaces a generic ICO template with RoleSift-specific product privacy information.</p>
+            <p>This notice describes RoleSift's current public product data flows.</p>
           </article>
         </div>
       </section>

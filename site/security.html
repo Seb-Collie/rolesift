@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -51,15 +51,20 @@
       <section class="section">
         <div class="section-head">
           <span class="eyebrow">Trust and security</span>
-          <h1>RoleSift should stay narrow, transparent, and least-privilege.</h1>
-          <p>These notes support MVP review and Chrome Web Store preparation. They are not a substitute for a full security assessment.</p>
+          <h1>RoleSift keeps security boundaries clear.</h1>
+          <p>RoleSift is built around server-side account checks, server-side AI calls, limited extension permissions, and clear guidance about what not to submit.</p>
+        </div>
+        <div class="legal-callout">
+          <h2>Use RoleSift with redacted information where possible.</h2>
+          <p>Do not submit passwords, banking details, National Insurance numbers, passport details, API keys, employer-confidential material, medical information, or other unnecessary sensitive information.</p>
         </div>
         <div class="dashboard-grid">
-          <article class="dashboard-card"><h2>Authentication</h2><p>Supabase handles account auth. Backend endpoints must derive `user_id` from the bearer token and never trust client-supplied ownership values.</p></article>
+          <article class="dashboard-card"><h2>Authentication</h2><p>Supabase handles account auth. Protected backend endpoints derive account identity from authenticated requests rather than client-supplied ownership values.</p></article>
           <article class="dashboard-card"><h2>Payments</h2><p>Stripe handles checkout and card data. Webhooks update subscription state server-side using secret keys that never ship to the client or extension.</p></article>
-          <article class="dashboard-card"><h2>Extension permissions</h2><p>Permissions should remain limited to storage, active tab, context menus, scripting, the configured RoleSift backend, and supported job sites.</p></article>
-          <article class="dashboard-card"><h2>Data controls</h2><p>Users can export data, delete scan history, and clear profile/preferences. The immutable credit ledger is preserved for allowance integrity.</p></article>
-          <article class="dashboard-card"><h2>Sensitive data</h2><p>Profile extraction sends CV/profile text to OpenAI API from the backend only after consent, then stores only the reviewed structured job-fit profile. Raw CV/profile text and raw job descriptions must not be stored unless a separate consent, encryption, retention, and deletion flow is implemented and explained.</p></article>
+          <article class="dashboard-card"><h2>Extension permissions</h2><p>The extension uses storage, active tab, context menus, scripting, the configured RoleSift backend, and supported job sites so users can scan selected job content.</p></article>
+          <article class="dashboard-card"><h2>Data controls</h2><p>Signed-in users can export account-associated data, delete scan history, and clear profile/preferences where controls are available. The credit ledger is preserved for allowance integrity.</p></article>
+          <article class="dashboard-card"><h2>Sensitive data</h2><p>Profile extraction sends CV/profile text to OpenAI API from the backend only after consent, then saves the reviewed structured job-fit profile only after separate storage consent.</p></article>
+          <article class="dashboard-card"><h2>More detail</h2><p>For a fuller public overview, read <a href="/site/trust-security.html">Trust &amp; Security</a> and the <a href="/site/privacy-policy.html">Privacy Policy</a>.</p></article>
         </div>
       </section>
     </main>

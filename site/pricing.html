@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleSift plans for students and graduates who want quick checks, fit risk analysis, and full application strategy for priority roles.">
+    <meta name="description" content="RoleSift pricing and usage guide for credit-based Quick Check, Profile Match, and Application Strategy scans.">
     <title>RoleSift Pricing</title>
     <link rel="stylesheet" href="site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -48,133 +48,204 @@
     </header>
 
     <main>
-      <section class="pricing-hero landing-pricing-hero" data-animate>
+      <section class="pricing-hero pricing-usage-hero" data-animate>
         <div>
-          <span class="eyebrow">Pricing by scan depth</span>
+          <span class="eyebrow">Pricing and usage</span>
           <h1>Choose how deeply to check a role before you apply.</h1>
-          <p>Start quick. Go deeper when a role is worth serious tailoring, recruiter-risk checks, or a full application strategy.</p>
-          <p class="extension-install-copy">RoleSift works through the Chrome extension. <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Install it from the Chrome Web Store</a>, add your profile, then scan from the job page.</p>
+          <p>RoleSift uses credits so you can match the scan depth to the decision. Use a light check for fast filtering, then spend more credits only when a role deserves closer attention.</p>
+          <div class="hero-actions pricing-hero-actions">
+            <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="pricing_add_to_chrome_clicked">Install extension</a>
+            <a class="button secondary" href="/site/contact-support.html#request-access">Request invite</a>
+            <a class="button secondary" href="/site/login.html?from=pricing.html">Log in</a>
+          </div>
         </div>
-        <div class="pricing-summary">
-          <strong>Starter to Pro</strong>
-          <small>Quick checks, fit risk, and strategy</small>
-          <span>Paid checkout is still disabled during invite-only access.</span>
+        <aside class="pricing-access-card" aria-label="Private access status">
+          <span>Private access</span>
+          <strong>Invite-only while testing stays focused</strong>
+          <p>RoleSift is currently invite-only. Paid checkout will open after limited testing.</p>
+          <a href="/site/contact-support.html#request-access">Request access</a>
+        </aside>
+      </section>
+
+      <section class="section pricing-page-panel pricing-access-notice">
+        <div class="section-head">
+          <span class="eyebrow">Private-access notice</span>
+          <h2>Start with an invite, not a checkout.</h2>
+          <p>Invite access lets early users test the scan workflow before paid checkout opens. If you already have an account, log in and use your available credits. If you need access, request an invite.</p>
+        </div>
+        <div class="pricing-access-actions">
+          <a class="button primary dark" href="/site/contact-support.html#request-access">Request invite</a>
+          <a class="button secondary light" href="/site/login.html?from=pricing.html">Log in</a>
+          <a class="button secondary light" href="/site/contact-support.html">Contact support</a>
         </div>
       </section>
 
-      <section class="section pricing-page-panel" id="scan-types">
+      <section class="section pricing-page-panel pricing-scan-depth-section" id="scan-types">
         <div class="section-head">
-          <h2>Start quick. Go deeper when the role is worth it.</h2>
-          <p>Free lets you try RoleSift. Starter filters poor-fit roles quickly. Plus checks fit and rejection risk. Pro supports priority applications that deserve tailored effort.</p>
+          <span class="eyebrow">Scan depths</span>
+          <h2>Three ways to spend credits.</h2>
+          <p>Each scan depth answers a different question. Pick the lightest scan that gives you enough confidence for the next step.</p>
         </div>
-        <div class="pricing-grid plan-grid" data-plan-cards></div>
-        <p class="price-note" data-checkout-status>Paid checkout is not available yet. Use an invite code or contact support.</p>
+        <div class="pricing-scan-depth-grid">
+          <article class="pricing-depth-card quick-check-card">
+            <div class="pricing-depth-top">
+              <span>Quick Check</span>
+              <strong><b>2</b> credits</strong>
+            </div>
+            <h3>Use for fast filtering.</h3>
+            <p>Best when you are browsing many roles and need to decide whether a listing is worth opening, saving, or skipping.</p>
+            <ul>
+              <li>Fast apply/skip signal</li>
+              <li>Basic fit and blocker check</li>
+              <li>Good for early shortlist building</li>
+            </ul>
+          </article>
+          <article class="pricing-depth-card profile-match-card highlight-depth-card">
+            <div class="pricing-depth-top">
+              <span>Profile Match</span>
+              <strong><b>5</b> credits</strong>
+            </div>
+            <h3>Use for stronger-fit role validation.</h3>
+            <p>Best when a role looks promising and you want RoleSift to compare it against your saved profile before tailoring.</p>
+            <ul>
+              <li>Profile-aware match review</li>
+              <li>Likely blockers and evidence gaps</li>
+              <li>Clear next action for the role</li>
+            </ul>
+          </article>
+          <article class="pricing-depth-card application-strategy-card">
+            <div class="pricing-depth-top">
+              <span>Application Strategy</span>
+              <strong><b>10</b> credits</strong>
+            </div>
+            <h3>Use for priority applications.</h3>
+            <p>Best when the role is high priority and you want deeper positioning guidance before spending serious tailoring time.</p>
+            <ul>
+              <li>Application angle and emphasis</li>
+              <li>Recruiter priorities and likely risks</li>
+              <li>Best for roles worth extra effort</li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <section class="section pricing-page-panel">
+        <div class="section-head">
+          <span class="eyebrow">Decision guide</span>
+          <h2>Which scan should I use?</h2>
+          <p>Use credits like attention: spend fewer credits when the role is uncertain, more credits when the role could become a serious application.</p>
+        </div>
+        <div class="pricing-decision-grid">
+          <article>
+            <span>1</span>
+            <h3>Not sure the role is worth it?</h3>
+            <p>Run a Quick Check first. If the verdict is weak or the blocker is obvious, move on without spending more time.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>Looks relevant to your profile?</h3>
+            <p>Run Profile Match. Use it when you need more confidence about fit, evidence gaps, or whether to tailor.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>Planning to apply seriously?</h3>
+            <p>Run Application Strategy. Reserve it for roles where a stronger CV angle or cover-message plan could matter.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section pricing-page-panel">
+        <div class="section-head">
+          <span class="eyebrow">Example usage</span>
+          <h2>How students tend to spend credits.</h2>
+          <p>These examples are usage patterns, not fixed bundles. Your actual access and credits depend on your account status.</p>
+        </div>
+        <div class="pricing-scenario-grid">
+          <article>
+            <strong>Browsing many roles</strong>
+            <p>Use Quick Check across a batch of listings to remove weak fits early.</p>
+            <span>Example: 5 Quick Checks = 10 credits</span>
+          </article>
+          <article>
+            <strong>Shortlisting serious roles</strong>
+            <p>Use Profile Match on roles that survived the first pass and need evidence-based validation.</p>
+            <span>Example: 3 Profile Match scans = 15 credits</span>
+          </article>
+          <article>
+            <strong>Preparing a priority application</strong>
+            <p>Use Application Strategy when you are ready to tailor a CV, cover note, or application answers.</p>
+            <span>Example: 1 priority strategy = 10 credits</span>
+          </article>
+        </div>
       </section>
 
       <section class="section pricing-credit-card credits-work-card" aria-labelledby="creditsWorkTitle">
         <div class="credits-work-header">
-          <h2 id="creditsWorkTitle">How credits work</h2>
-          <p>Credits let you choose scan depth based on role priority. The deeper the scan, the better the results and the more credits it costs.</p>
+          <span class="eyebrow">Credits</span>
+          <h2 id="creditsWorkTitle">Credits make scan depth simple.</h2>
+          <p>Credits are the unit RoleSift uses for scan depth. The same job can be checked lightly or deeply, but a deeper scan costs more because it asks for more analysis.</p>
         </div>
 
-        <ol class="credit-depth-list" aria-label="Scan depth progression">
-          <li class="credit-depth-card quick-check-card">
-            <span class="credit-depth-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M13 2 4 14h7l-1 8 10-13h-7l0-7Z"></path>
-              </svg>
-            </span>
-            <div class="credit-depth-copy">
-              <div class="credit-depth-title">
-                <h3>Quick Check</h3>
-                <span class="credit-pill">2 credits</span>
-              </div>
-              <p>Basic scan to quickly filter low-fit roles.</p>
-            </div>
-          </li>
-
-          <li class="credit-depth-card profile-match-card">
-            <span class="credit-depth-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-4.4 0-8 2.4-8 5.4V21h16v-1.6c0-3-3.6-5.4-8-5.4Z"></path>
-              </svg>
-            </span>
-            <div class="credit-depth-copy">
-              <div class="credit-depth-title">
-                <h3>Profile Match</h3>
-                <span class="credit-pill">5 credits</span>
-              </div>
-              <p>Deeper match using your profile to find high-fit opportunities.</p>
-            </div>
-          </li>
-
-          <li class="credit-depth-card application-strategy-card">
-            <span class="credit-depth-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7V2Zm0 5a5 5 0 1 0 5 5h-3a2 2 0 1 1-2-2V7Zm6.7-4.7-2.8 2.8v2.6l-4.6 4.6 2.1 2.1L18 9.8h2.6l2.8-2.8h-3.7V3.3h-1Z"></path>
-              </svg>
-            </span>
-            <div class="credit-depth-copy">
-              <div class="credit-depth-title">
-                <h3>Application Strategy</h3>
-                <span class="credit-pill">10 credits</span>
-              </div>
-              <p>Deepest scan with strategic insights and tailored application guidance.</p>
-            </div>
-          </li>
-        </ol>
+        <div class="pricing-credit-flow" aria-label="Credit costs by scan depth">
+          <article>
+            <strong>2</strong>
+            <span>Quick Check credits</span>
+            <p>Fast filtering for roles you are still judging.</p>
+          </article>
+          <article>
+            <strong>5</strong>
+            <span>Profile Match credits</span>
+            <p>Profile-aware validation for roles that look relevant.</p>
+          </article>
+          <article>
+            <strong>10</strong>
+            <span>Application Strategy credits</span>
+            <p>Deep guidance for roles worth serious tailoring.</p>
+          </article>
+        </div>
 
         <div class="credit-progress" aria-label="Scan depth milestones">
           <span class="credit-progress-rail" aria-hidden="true"></span>
           <ol class="credit-milestones">
             <li class="quick-check-milestone">
-              <strong>Good</strong>
-              <span>Basic filtering</span>
+              <strong>Filter</strong>
+              <span>Basic fit check</span>
             </li>
             <li class="profile-match-milestone">
-              <strong>Better</strong>
-              <span>High-fit matches</span>
+              <strong>Validate</strong>
+              <span>Profile match</span>
             </li>
             <li class="application-strategy-milestone">
-              <strong>Best</strong>
-              <span>Optimal results</span>
+              <strong>Prepare</strong>
+              <span>Priority application</span>
             </li>
           </ol>
         </div>
+
+        <p class="pricing-credit-footnote">Credit checks and deduction happen through authenticated RoleSift backend endpoints. The pricing page does not decide whether a scan is allowed.</p>
       </section>
 
-      <section class="section pricing-cta-panel">
-        <div class="section-head center">
-          <h2>Protect tailoring time for roles that deserve it.</h2>
-          <p>Every scan should help you prioritise a role, check gaps first, or deprioritise a lower-potential listing before spending 30-90 minutes tailoring.</p>
-          <div class="section-cta">
-            <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Start with a quick check</a>
-          </div>
-          <p class="cta-microcopy">Set up in minutes. Scan directly from supported job pages.</p>
-        </div>
-      </section>
-
-      <section class="section split">
+      <section class="section pricing-page-panel">
         <div class="section-head">
-          <h2>What happens after you install</h2>
-          <p>During limited access, accounts are opened with access codes. Stripe subscriptions stay separate and inactive until launch.</p>
+          <span class="eyebrow">Plan allowances</span>
+          <h2>Prepared credit allowances for paid checkout.</h2>
+          <p>RoleSift is currently invite-only. Paid checkout will open after limited testing. The cards below show the prepared allowance structure when checkout is enabled for eligible accounts.</p>
         </div>
-        <div class="steps">
-          <article>
-            <span>1</span>
-            <h3>Install the extension</h3>
-            <p>RoleSift runs where the job listing is, including supported pages like LinkedIn.</p>
-          </article>
-          <article>
-            <span>2</span>
-            <h3>Add profile details</h3>
-            <p>Add profile details in setup, then choose scan depth from the job page.</p>
-          </article>
-          <article>
-            <span>3</span>
-            <h3>Choose scan depth</h3>
-            <p>Start with a quick check, then go deeper only when the role looks worth it.</p>
-          </article>
+        <div class="pricing-grid plan-grid" data-plan-cards></div>
+        <p class="price-note" data-checkout-status>RoleSift is currently invite-only. Paid checkout will open after limited testing.</p>
+      </section>
+
+      <section class="section pricing-cta-panel pricing-final-cta">
+        <div class="section-head center">
+          <span class="eyebrow">Next step</span>
+          <h2>Get access, then scan from the job page.</h2>
+          <p>Install the extension, request an invite if you need one, or log in if your account already has access.</p>
+          <div class="section-cta">
+            <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="pricing_final_chrome_clicked">Install extension</a>
+            <a class="button secondary light" href="/site/contact-support.html#request-access">Request invite</a>
+            <a class="button secondary light" href="/site/login.html?from=pricing.html">Log in</a>
+          </div>
+          <p class="cta-microcopy">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible.</p>
         </div>
       </section>
     </main>

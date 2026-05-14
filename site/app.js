@@ -17,7 +17,7 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
-  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "Paid checkout is not available yet. Use an invite code or contact support.";
+  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
@@ -123,7 +123,7 @@
       bestFor: "Students testing the decision workflow.",
       exampleUsage: "Example: 4 Quick Checks.",
       unlocked: ["Quick Check"],
-      locked: ["Fit + Risk Analysis", "Full Application Strategy"],
+      locked: ["Profile Match", "Application Strategy"],
       note: "Confirm email first. Upgrade when your free scans are used.",
       featured: false
     },
@@ -140,7 +140,7 @@
       bestFor: "Light weekly searches and first-pass triage.",
       exampleUsage: "Example: up to 15 Quick Checks per week.",
       unlocked: ["Quick Check", "Limited Profile Match"],
-      locked: ["Full Application Strategy"],
+      locked: ["Application Strategy"],
       note: "Profile Match is available within credits. Application Strategy is locked.",
       featured: false
     },
@@ -164,7 +164,7 @@
     {
       key: "pro",
       name: "Pro",
-      outcome: "Full Application Strategy",
+      outcome: "Application Strategy",
       price: "£14.99/mo",
       allowance: "100 credits weekly",
       equivalent: "Up to 50 Quick Check / 20 Profile Match / 10 Application Strategy",
@@ -172,7 +172,7 @@
       monthlyCredits: 435,
       decision: "Build a full application strategy for roles worth serious tailoring.",
       bestFor: "Peak application season and high-value roles.",
-      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Full Strategy scans.",
+      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Application Strategy scans.",
       unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
       locked: [],
       note: "Application Strategy is available within credits.",
@@ -480,7 +480,7 @@
 
     if (!isPaidCheckoutLive()) {
       if (key === "free") return disabledPlanAction("Invite-only access", "blocked-plan-card");
-      return disabledPlanAction("Paid plans not live yet", "blocked-plan-card");
+      return disabledPlanAction("Checkout opens after testing", "blocked-plan-card");
     }
 
     if (pricingAccountState.status === "logged_out") {
@@ -752,7 +752,7 @@
       <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
         <span></span><span></span><span></span>
       </button>
-      <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+      <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
         <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
         <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
         <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -840,11 +840,31 @@
   function initMobileNavigation(nav) {
     const toggle = nav.querySelector("[data-mobile-menu-toggle]");
     const panel = nav.querySelector("[data-mobile-nav-panel]");
+    const desktopNav = nav.querySelector(".nav-desktop");
     if (!toggle || !panel) return;
+
+    const mobileViewport = window.matchMedia?.("(max-width: 860px)");
+    const isMobileViewport = () => mobileViewport ? mobileViewport.matches : window.innerWidth <= 860;
+    const setInactiveElement = (element, isInactive, { useHidden = false } = {}) => {
+      if (!element) return;
+      element.toggleAttribute("inert", isInactive);
+      if (isInactive) {
+        element.setAttribute("aria-hidden", "true");
+      } else {
+        element.removeAttribute("aria-hidden");
+      }
+      if (useHidden) element.hidden = Boolean(isInactive);
+    };
     const setOpen = (isOpen) => {
-      nav.classList.toggle("is-mobile-open", isOpen);
-      toggle.setAttribute("aria-expanded", String(isOpen));
-      toggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
+      const isMobile = isMobileViewport();
+      const nextOpen = Boolean(isOpen && isMobile);
+      nav.classList.toggle("is-mobile-open", nextOpen);
+      toggle.hidden = !isMobile;
+      toggle.setAttribute("aria-expanded", String(nextOpen));
+      toggle.setAttribute("aria-label", nextOpen ? "Close navigation menu" : "Open navigation menu");
+      setInactiveElement(toggle, !isMobile);
+      setInactiveElement(desktopNav, isMobile, { useHidden: true });
+      setInactiveElement(panel, !nextOpen, { useHidden: true });
     };
     toggle.addEventListener("click", () => {
       setOpen(!nav.classList.contains("is-mobile-open"));
@@ -856,14 +876,14 @@
       if (!nav.contains(event.target)) setOpen(false);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && nav.classList.contains("is-mobile-open")) {
         setOpen(false);
         toggle.focus();
       }
     });
-    window.addEventListener("resize", () => {
-      if (window.matchMedia?.("(min-width: 861px)").matches) setOpen(false);
-    });
+    mobileViewport?.addEventListener?.("change", () => setOpen(nav.classList.contains("is-mobile-open")));
+    window.addEventListener("resize", () => setOpen(nav.classList.contains("is-mobile-open")));
+    setOpen(false);
   }
 
   function initDashboardShell() {
@@ -925,9 +945,7 @@
       "scan-history.html",
       "applications.html",
       "settings.html",
-      "pricing.html",
       "setup.html",
-      "extension-options.html",
       "feedback.html"
     ].includes(page);
   }

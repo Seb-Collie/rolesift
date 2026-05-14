@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleSift helps students and graduates decide whether a job deserves their effort before spending time tailoring applications.">
-    <title>RoleSift - Decide Which Graduate Jobs Deserve Your Effort</title>
+    <meta name="description" content="RoleSift is an AI job-fit scanner for students and graduates that helps you decide whether to apply, skip, or go deeper before tailoring.">
+    <title>RoleSift - AI Job-Fit Scanner for Students and Graduates</title>
     <link rel="stylesheet" href="/site/site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
     <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -51,83 +51,93 @@
       <section class="landing-hero rc-hero-v2" aria-labelledby="landingTitle">
         <div class="landing-hero-copy" data-animate>
           <span class="landing-eyebrow">AI job-fit scanner for students and graduates</span>
-          <h1 id="landingTitle">Stop wasting hours on graduate jobs you were never likely to get.</h1>
-          <p>RoleSift scans a role against your profile and helps you decide whether to apply, skip, or go deeper before you spend another hour tailoring.</p>
+          <h1 id="landingTitle">Know if a graduate job is worth your effort before you tailor.</h1>
+          <p>RoleSift scans a job page against your profile and gives a clear next move: apply, skip, or go deeper before you spend another hour on the application.</p>
           <div class="landing-actions" aria-label="Primary actions">
             <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="hero_add_to_chrome_clicked">Add to Chrome</a>
             <a class="button secondary" href="#how-it-works" data-analytics-event="hero_how_it_works_clicked">See how it works</a>
           </div>
-          <p class="hero-supporting-line">Available for Google Chrome. Built for students and graduates. Decision support, not a hiring guarantee.</p>
-          <div class="hero-trust-row" aria-label="RoleSift assurances">
-            <span>Made for graduate roles</span>
-            <span>Works beside job listings</span>
-            <span>Quick checks first</span>
-            <span>Go deeper on priority roles</span>
-          </div>
+          <p class="hero-supporting-line">Available for Google Chrome. Built around internships, graduate schemes, and early-career roles. Decision support, not a hiring guarantee.</p>
         </div>
 
         <div class="hero-product-stage" data-animate>
-          <article class="product-window scan-preview-card" aria-label="Example RoleSift scan result">
+          <article class="product-window hero-decision-card" aria-label="RoleSift decision flow preview">
             <div class="window-top">
               <span></span><span></span><span></span>
-              <b>RoleSift scan</b>
+              <b>RoleSift decision</b>
             </div>
-            <div class="job-row">
+            <div class="hero-decision-job">
+              <small>Open job page</small>
+              <strong>Graduate Commercial Analyst</strong>
+              <p>RoleSift checks role requirements, visible risks, and your saved profile signals.</p>
+            </div>
+            <div class="decision-route-list" aria-label="Possible RoleSift outcomes">
               <div>
-                <small>Graduate Sales Development Representative</small>
-                <strong>SaaS company · London hybrid</strong>
+                <span>Apply</span>
+                <p>Strong fit and worth tailoring now.</p>
               </div>
-              <em>Quick Check</em>
-            </div>
-            <div class="verdict-preview">
               <div>
-                <span>Verdict</span>
-                <strong>High Potential</strong>
+                <span>Skip</span>
+                <p>Major blocker makes the effort unlikely to pay off.</p>
               </div>
-              <b>82<small>%</small></b>
-            </div>
-            <div class="insight-stack">
-              <div><span>Biggest blocker</span><p>Limited CRM experience.</p></div>
-              <div><span>Next action</span><p>Apply, but tailor your CV around client-facing experience.</p></div>
-              <div><span>Estimated time saved</span><p>35-45 mins protected if skipped.</p></div>
+              <div>
+                <span>Go deeper</span>
+                <p>Promising role, but one risk needs checking first.</p>
+              </div>
             </div>
           </article>
-
-          <aside class="dashboard-mini-card" aria-label="Example dashboard time saved">
-            <span>Weekly dashboard</span>
-            <strong>7h</strong>
-            <p>Estimated application time protected by avoiding poor-fit roles.</p>
-            <div class="mini-bars" aria-hidden="true"><i></i><i></i><i></i></div>
-          </aside>
         </div>
       </section>
 
-      <section class="landing-section pain-section" data-animate>
-        <div class="landing-section-head center">
-          <span class="landing-kicker">Graduate applications are draining enough</span>
-          <h2>Every job looks possible until you spend 45 minutes tailoring.</h2>
+      <section class="landing-section product-proof-section" id="sample-scan" data-animate>
+        <div class="landing-section-head">
+          <span class="landing-kicker">Product proof</span>
+          <h2>A scan result should end in a decision, not more guesswork.</h2>
+          <p>One useful result is enough to show whether the role deserves attention, what might weaken you, and what to do next.</p>
         </div>
-        <div class="pain-grid">
-          <article><strong>Stop giving every listing the same level of effort.</strong></article>
-          <article><strong>Know when to apply, when to save, and when to skip.</strong></article>
-          <article><strong>Protect your energy for the roles that deserve it.</strong></article>
-        </div>
+        <article class="scan-result-showcase" aria-label="Example RoleSift scan result">
+          <div class="scan-result-topline">
+            <div>
+              <span class="scan-result-kicker">Quick Check example</span>
+              <h3>Graduate Sales Development Representative</h3>
+              <p>SaaS company · London hybrid</p>
+            </div>
+            <strong>82<small>%</small></strong>
+          </div>
+          <dl class="scan-result-grid">
+            <div>
+              <dt>Verdict</dt>
+              <dd>Go deeper before applying</dd>
+            </div>
+            <div>
+              <dt>Biggest blocker</dt>
+              <dd>CRM and pipeline experience are requested but not clearly evidenced.</dd>
+            </div>
+            <div>
+              <dt>Next action</dt>
+              <dd>Run Profile Match if this is a target role, then tailor around client-facing evidence.</dd>
+            </div>
+            <div>
+              <dt>Estimated time saved</dt>
+              <dd>35-45 minutes protected if the blocker makes this a skip.</dd>
+            </div>
+          </dl>
+        </article>
       </section>
 
       <section class="landing-section before-after-section" data-animate>
         <div class="landing-section-head">
-          <span class="landing-kicker">Before vs after</span>
-          <h2>Change the job-search reflex from “apply to everything” to “spend effort where it counts.”</h2>
+          <span class="landing-kicker">Why it matters</span>
+          <h2>Graduate applications get expensive when every role feels equally urgent.</h2>
         </div>
-        <div class="compare-grid">
+        <div class="compare-grid concise-compare-grid">
           <article class="compare-card before-card">
             <span>Before RoleSift</span>
-            <h3>Every role feels urgent.</h3>
+            <h3>Effort goes to the loudest deadline.</h3>
             <ul>
-              <li>Open 30 job tabs.</li>
-              <li>Guess which roles are realistic.</li>
-              <li>Spend 45 minutes tailoring before knowing if it is worth it.</li>
-              <li>Apply reactively because the deadline looks close.</li>
+              <li>Open too many tabs.</li>
+              <li>Guess whether inflated requirements are real blockers.</li>
+              <li>Tailor before knowing if the role is realistic.</li>
             </ul>
           </article>
           <article class="compare-card after-card">
@@ -135,202 +145,193 @@
             <h3>Effort follows evidence.</h3>
             <ul>
               <li>Scan the role first.</li>
-              <li>See fit, blockers, and next action.</li>
-              <li>Prioritise High Potential roles.</li>
-              <li>Save deeper effort for jobs that deserve it.</li>
+              <li>Check the main blocker and strongest fit signal.</li>
+              <li>Spend tailoring time on roles you choose to pursue.</li>
             </ul>
           </article>
-        </div>
-      </section>
-
-      <section class="landing-section differentiation-section" data-animate>
-        <div class="landing-section-head center">
-          <span class="landing-kicker">Not another CV generator</span>
-          <h2>Unlike AI CV tools, RoleSift helps you decide whether the job deserves your effort in the first place.</h2>
-        </div>
-        <div class="differentiation-grid">
-          <article>
-            <span>Generic AI tools</span>
-            <ul>
-              <li>Help you write more applications.</li>
-              <li>Often encourage volume.</li>
-              <li>Leave you to decide fit yourself.</li>
-              <li>Can create generic tailoring.</li>
-            </ul>
-          </article>
-          <article class="rolesift-difference">
-            <span>RoleSift</span>
-            <ul>
-              <li>Helps you decide whether to apply.</li>
-              <li>Highlights blockers before you waste time.</li>
-              <li>Estimates whether the application effort is worth it.</li>
-              <li>Prioritises stronger-fit roles.</li>
-              <li>Supports better application decisions.</li>
-            </ul>
-          </article>
-        </div>
-        <div class="section-cta">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Scan your next job</a>
         </div>
       </section>
 
       <section class="landing-section how-section" id="how-it-works" data-animate>
         <div class="landing-section-head center">
           <span class="landing-kicker">How it works</span>
-          <h2>Three short steps before you spend real application time.</h2>
+          <h2>Three steps before you spend real application time.</h2>
         </div>
         <div class="modern-steps">
           <article>
             <span>1</span>
             <h3>Add RoleSift to Chrome</h3>
-            <p>Install the extension, then open a graduate job listing.</p>
+            <p>Install the extension, then add the profile details you want RoleSift to use for fit checks.</p>
           </article>
           <article>
             <span>2</span>
-            <h3>Add a redacted profile</h3>
-            <p>Use only the background and preferences needed for job-fit scanning.</p>
+            <h3>Scan the job page</h3>
+            <p>Open a graduate role and run a scan beside the listing, without copying the whole job into a separate tool.</p>
           </article>
           <article>
             <span>3</span>
-            <h3>Scan a job listing</h3>
-            <p>Scan jobs directly on LinkedIn or supported jobsites and get a verdict, match score, blocker, and next action.</p>
+            <h3>Choose the next move</h3>
+            <p>Use the verdict, blocker, fit evidence, and next action to decide whether the role deserves more effort.</p>
           </article>
         </div>
       </section>
 
-      <section class="landing-section product-section" id="sample-scan" data-animate>
+      <section class="landing-section scan-depths-section" id="scan-depths" data-animate>
+        <span class="section-anchor" id="scan-types" aria-hidden="true"></span>
+        <span class="section-anchor" id="pricing" aria-hidden="true"></span>
         <div class="landing-section-head">
-          <span class="landing-kicker">Deeper scan example</span>
-          <h2>See what a deeper scan reveals</h2>
-          <p>A Quick Check gives the decision. Plus and Pro explain the risks, effort, and positioning behind it.</p>
+          <span class="landing-kicker">Scan depths</span>
+          <h2>Start light. Go deeper only when the role deserves it.</h2>
+          <p>Credits let you match scan depth to role priority, from fast shortlisting to fuller application strategy.</p>
         </div>
-        <div class="deep-scan-demo">
-          <article class="deep-scan-shell">
-            <div class="deep-scan-head">
+        <div class="scan-depth-grid home-scan-depth-grid">
+          <article>
+            <span class="credit-badge">2 credits</span>
+            <h3>Quick Check</h3>
+            <p>Use it when you need a fast apply/skip signal before opening another application form.</p>
+          </article>
+          <article class="featured-depth-card">
+            <span class="credit-badge">5 credits</span>
+            <h3>Profile Match</h3>
+            <p>Use it when the role looks plausible and you want a profile-aware read on fit evidence and gaps.</p>
+          </article>
+          <article>
+            <span class="credit-badge">10 credits</span>
+            <h3>Application Strategy</h3>
+            <p>Use it for priority roles where tailoring, recruiter concerns, and positioning are worth more attention.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="landing-section dashboard-section product-flow-section" id="dashboard-preview" data-animate>
+        <div class="dashboard-showcase product-flow-showcase">
+          <div class="product-flow-copy">
+            <span class="landing-kicker">Dashboard preview</span>
+            <h2>From one scan to a job-search operating system.</h2>
+            <p>RoleSift does not stop at a verdict. Each example scan becomes a saved decision, a next action, and a tracked application when you decide to move forward.</p>
+            <div class="dashboard-metrics product-flow-metrics" aria-label="Example dashboard metrics">
+              <article><strong>18</strong><span>Demo roles scanned</span></article>
+              <article><strong>6</strong><span>Demo roles worth tailoring</span></article>
+              <article><strong>7.5h</strong><span>Example effort protected</span></article>
+              <article><strong>4</strong><span>Demo next steps tracked</span></article>
+            </div>
+            <div class="product-flow-actions">
+              <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="dashboard_preview_add_to_chrome_clicked">Add to Chrome</a>
+              <a class="button secondary light" href="/site/pricing.html#scan-types" data-analytics-event="dashboard_preview_scan_types_clicked">Compare scan depths</a>
+            </div>
+          </div>
+
+          <div class="product-flow-board" aria-label="Demo workflow from scan history to application tracker">
+            <div class="product-flow-board-head">
               <div>
-                <span>Plus / Pro example</span>
-                <h3>Graduate Sales Development Representative</h3>
-                <p>How RoleSift turns a job listing into an application decision.</p>
+                <span>Demo workspace</span>
+                <strong>Scan history -> application tracker</strong>
               </div>
-              <strong>82%</strong>
+              <em>Example data only</em>
             </div>
-            <div class="deep-tab-rail" role="tablist" aria-label="Deeper scan sections">
-              <button type="button" class="is-active" id="deep-tab-button-quick-verdict" data-deep-tab="quick-verdict" role="tab" aria-selected="true" aria-controls="deep-tab-quick-verdict">Quick Verdict</button>
-              <button type="button" id="deep-tab-button-recruiter-concerns" data-deep-tab="recruiter-concerns" role="tab" aria-selected="false" aria-controls="deep-tab-recruiter-concerns">Recruiter Concerns</button>
-              <button type="button" id="deep-tab-button-application-roi" data-deep-tab="application-roi" role="tab" aria-selected="false" aria-controls="deep-tab-application-roi">Application ROI</button>
-              <button type="button" id="deep-tab-button-tailoring-strategy" data-deep-tab="tailoring-strategy" role="tab" aria-selected="false" aria-controls="deep-tab-tailoring-strategy">Tailoring Strategy</button>
-              <button type="button" id="deep-tab-button-hidden-role-reality" data-deep-tab="hidden-role-reality" role="tab" aria-selected="false" aria-controls="deep-tab-hidden-role-reality">Hidden Role Reality</button>
+            <p class="dashboard-preview-scroll-note">Narrow screens keep every scan column readable with scroll or stacked rows.</p>
+            <div class="product-table-wrap">
+              <table class="scan-history-demo-table">
+                <caption class="visually-hidden">Example scan history preview using demo data only.</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Job</th>
+                    <th scope="col">Company</th>
+                    <th scope="col">Fit Score</th>
+                    <th scope="col">Verdict</th>
+                    <th scope="col">Biggest Blocker</th>
+                    <th scope="col">Scan Depth</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Next Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td data-label="Job"><strong>Graduate Commercial Analyst</strong></td>
+                    <td data-label="Company">Northline Retail</td>
+                    <td data-label="Fit Score"><span class="demo-score-pill strong">84</span></td>
+                    <td data-label="Verdict"><span class="demo-verdict-pill go-deeper">Go deeper</span></td>
+                    <td data-label="Biggest Blocker">Excel modelling evidence is thin.</td>
+                    <td data-label="Scan Depth">Profile Match</td>
+                    <td data-label="Status">Saved decision</td>
+                    <td data-label="Next Action"><a class="demo-action-button" href="/site/login.html" data-analytics-event="dashboard_preview_add_tracker_clicked">Add to application tracker</a></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Job"><strong>Business Development Graduate</strong></td>
+                    <td data-label="Company">CloudBridge</td>
+                    <td data-label="Fit Score"><span class="demo-score-pill medium">71</span></td>
+                    <td data-label="Verdict"><span class="demo-verdict-pill apply">Apply</span></td>
+                    <td data-label="Biggest Blocker">CRM examples need sharpening.</td>
+                    <td data-label="Scan Depth">Quick Check</td>
+                    <td data-label="Status">Ready to track</td>
+                    <td data-label="Next Action"><a class="demo-action-button" href="/site/login.html" data-analytics-event="dashboard_preview_add_tracker_clicked">Add to tracker</a></td>
+                  </tr>
+                  <tr>
+                    <td data-label="Job"><strong>Junior Product Designer</strong></td>
+                    <td data-label="Company">Studio Atlas</td>
+                    <td data-label="Fit Score"><span class="demo-score-pill low">48</span></td>
+                    <td data-label="Verdict"><span class="demo-verdict-pill skip">Skip</span></td>
+                    <td data-label="Biggest Blocker">Portfolio seniority is too high.</td>
+                    <td data-label="Scan Depth">Quick Check</td>
+                    <td data-label="Status">Avoided</td>
+                    <td data-label="Next Action">Save reason, move on</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <div class="deep-insight-grid">
-              <article class="deep-insight-card featured-deep-card is-tab-focus" id="deep-tab-quick-verdict" data-deep-panel="quick-verdict" role="tabpanel" aria-labelledby="deep-tab-button-quick-verdict" tabindex="-1">
-                <span>Quick Verdict</span>
-                <dl>
-                  <div><dt>Verdict</dt><dd>High Potential</dd></div>
-                  <div><dt>Match</dt><dd>82%</dd></div>
-                  <div><dt>Main reason</dt><dd>Strong client-facing experience.</dd></div>
-                  <div><dt>Main blocker</dt><dd>Limited CRM evidence.</dd></div>
-                </dl>
-              </article>
-              <article class="deep-insight-card" id="deep-tab-recruiter-concerns" data-deep-panel="recruiter-concerns" role="tabpanel" aria-labelledby="deep-tab-button-recruiter-concerns" tabindex="-1">
-                <span>Recruiter Concerns</span>
-                <ul>
-                  <li>Your profile may not clearly prove experience with sales tools or pipeline tracking.</li>
-                  <li>Commercial motivation needs to be more explicit.</li>
-                  <li>Client-facing experience is relevant, but needs stronger measurable outcomes.</li>
-                </ul>
-              </article>
-              <article class="deep-insight-card" id="deep-tab-application-roi" data-deep-panel="application-roi" role="tabpanel" aria-labelledby="deep-tab-button-application-roi" tabindex="-1">
-                <span>Application ROI</span>
-                <ul>
-                  <li>Worth applying if you can tailor quickly.</li>
-                  <li>Estimated effort: 35-50 minutes.</li>
-                  <li>ROI: High if this is a target sector; Medium if applying casually.</li>
-                </ul>
-              </article>
-              <article class="deep-insight-card" id="deep-tab-tailoring-strategy" data-deep-panel="tailoring-strategy" role="tabpanel" aria-labelledby="deep-tab-button-tailoring-strategy" tabindex="-1">
-                <span>Tailoring Strategy</span>
-                <ul>
-                  <li>Lead with customer-facing experience.</li>
-                  <li>Quantify persuasion, communication, or target-driven examples.</li>
-                  <li>Add one line showing willingness to work in a KPI-led sales environment.</li>
-                </ul>
-              </article>
-              <article class="deep-insight-card hidden-reality-card" id="deep-tab-hidden-role-reality" data-deep-panel="hidden-role-reality" role="tabpanel" aria-labelledby="deep-tab-button-hidden-role-reality" tabindex="-1">
-                <span>Hidden Role Reality</span>
-                <p>This appears to be less about general graduate potential and more about resilience, outbound communication, and comfort with rejection.</p>
-              </article>
+
+            <div class="application-tracker-preview" aria-label="Example application tracker stages">
+              <div class="tracker-preview-head">
+                <span>Application tracker</span>
+                <strong>Pipeline view</strong>
+              </div>
+              <div class="application-stage-rail" aria-label="Demo application stages">
+                <span>Saved <b>4</b></span>
+                <span>Applied <b>3</b></span>
+                <span>Interview <b>2</b></span>
+                <span>Assessment <b>1</b></span>
+                <span>Offer <b>1</b></span>
+                <span>Rejected <b>4</b></span>
+              </div>
+              <div class="application-tracker-list">
+                <article>
+                  <span>Applied</span>
+                  <strong>Graduate Commercial Analyst</strong>
+                  <p>Next: complete numerical test by Friday.</p>
+                </article>
+                <article>
+                  <span>Interview</span>
+                  <strong>Business Development Graduate</strong>
+                  <p>Next: prepare client-facing examples.</p>
+                </article>
+              </div>
             </div>
-          </article>
-          <div class="section-cta">
-            <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Try this on a real role</a>
           </div>
-          <p class="cta-microcopy">Set up in minutes. Start with a quick check.</p>
         </div>
       </section>
 
-      <section class="landing-section product-proof-section" data-animate>
+      <section class="landing-section trust-section bottom-trust-section" data-animate>
         <div class="landing-section-head center">
-          <span class="landing-kicker">More than a match score</span>
-          <h2>Why the scan is more than a match score</h2>
+          <span class="landing-kicker">Trust and limits</span>
+          <h2>Use RoleSift as judgement support, not a promise of outcomes.</h2>
         </div>
-        <div class="product-proof-grid">
+        <div class="trust-grid compact-trust-grid">
           <article>
-            <span>01</span>
-            <h3>Finds the blocker</h3>
-            <p>RoleSift does not just say "good fit". It shows the specific issue that could weaken your application.</p>
+            <h3>No hiring guarantees</h3>
+            <p>RoleSift cannot predict recruiter decisions, interviews, offers, or final outcomes.</p>
           </article>
           <article>
-            <span>02</span>
-            <h3>Explains the effort</h3>
-            <p>Some roles deserve a 10-minute check. Others deserve a full tailoring strategy. RoleSift helps separate them.</p>
+            <h3>You control the profile</h3>
+            <p>Choose what profile information to provide, and use redacted details where possible.</p>
           </article>
           <article>
-            <span>03</span>
-            <h3>Shows the next move</h3>
-            <p>Apply, save, skip, or go deeper: each scan ends with a decision, not just more information.</p>
+            <h3>Privacy controls</h3>
+            <p>Settings include account data export and deletion controls. Read the <a href="/site/privacy-policy.html">Privacy Policy</a>.</p>
           </article>
-        </div>
-      </section>
-
-      <section class="landing-section dashboard-section" data-animate>
-        <div class="dashboard-showcase">
-          <div>
-            <span class="landing-kicker">Application dashboard</span>
-            <h2>Track where your application effort is going</h2>
-            <p>Over time, RoleSift helps you see what kinds of roles are actually worth your effort, where blockers repeat, and which applications deserve tailoring.</p>
-          </div>
-          <div class="dashboard-metrics" aria-label="Example dashboard metrics">
-            <article><strong>18</strong><span>jobs scanned</span></article>
-            <article><strong>9</strong><span>poor-fit roles avoided</span></article>
-            <article><strong>7h</strong><span>estimated hours protected</span></article>
-            <article><strong>3</strong><span>recurring blockers spotted</span></article>
-            <article><strong>Sales</strong><span>strongest-fit role category</span></article>
-            <article><strong>6</strong><span>roles worth tailoring</span></article>
-          </div>
-        </div>
-      </section>
-
-      <section class="landing-section founder-section" data-animate>
-        <div class="landing-section-head center">
-          <span class="landing-kicker">Why RoleSift exists</span>
-          <h2>The hard part was not writing another application.</h2>
-          <p>RoleSift was built after experiencing how exhausting graduate applications can become, especially when every role seems worth applying to until hours have already been spent tailoring.</p>
-        </div>
-      </section>
-
-      <section class="landing-section beta-feedback-section" data-animate>
-        <div class="landing-section-head center">
-          <span class="landing-kicker">Early access transparency</span>
-          <h2>Built transparently with early users</h2>
-          <p>RoleSift is being tested with real graduate-application workflows so the product improves around actual decision points: whether to apply, skip, or go deeper.</p>
-          <div class="transparency-grid">
-            <span>Feedback improves scan clarity</span>
-            <span>Early users shape scan usefulness</span>
-            <span>Upgrade value is tested against usefulness</span>
-          </div>
-          <div class="section-cta">
-            <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Try it on your next role</a>
-          </div>
+          <article>
+            <h3>Security notes</h3>
+            <p>Review how RoleSift handles trust, limits, and account protection in <a href="/site/trust-security.html">Trust &amp; Security</a>.</p>
+          </article>
         </div>
       </section>
 
@@ -338,40 +339,11 @@
         <div>
           <span class="landing-kicker">RoleSift for Chrome</span>
           <h2>Scan your next graduate role before you tailor.</h2>
-          <p>Available for Google Chrome. Install the extension, add your profile, and run a Quick Check before tailoring.</p>
+          <p>Install the extension, add your profile, and run a Quick Check when a listing looks worth considering.</p>
         </div>
         <div class="landing-actions">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Scan your next graduate role</a>
+          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Add to Chrome</a>
           <a class="button secondary" href="/site/pricing.html" data-analytics-event="pricing_cta_clicked">View pricing</a>
-        </div>
-      </section>
-
-      <section class="landing-section trust-section bottom-trust-section" data-animate>
-        <div class="landing-section-head center">
-          <span class="landing-kicker">Trust and limits</span>
-          <h2>Designed to support judgement, not replace it</h2>
-        </div>
-        <div class="trust-grid">
-          <article>
-            <h3>Prioritise, do not mass-apply</h3>
-            <p>RoleSift helps you decide which applications deserve your limited energy.</p>
-          </article>
-          <article>
-            <h3>No interview guarantees</h3>
-            <p>RoleSift helps decide where to spend energy. It does not guarantee interviews, offers, or hiring outcomes.</p>
-          </article>
-          <article>
-            <h3>Control your profile</h3>
-            <p>You choose what profile information to provide, and can use redacted details where possible.</p>
-          </article>
-          <article>
-            <h3>Export or delete data</h3>
-            <p>Settings include account data export and deletion controls. Read the <a href="/site/privacy-policy.html">Privacy Policy</a>.</p>
-          </article>
-          <article>
-            <h3>Graduate-role focus</h3>
-            <p>The experience is framed around internships, graduate schemes, and early-career applications.</p>
-          </article>
         </div>
       </section>
 

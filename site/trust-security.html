@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -50,17 +50,49 @@
     <main>
       <section class="section">
         <div class="section-head">
-          <span class="eyebrow">Trust basics</span>
+          <span class="eyebrow">Trust and security</span>
           <h1>RoleSift treats CV and job data as sensitive.</h1>
-          <p>You control what job text and profile context you submit. Use a redacted CV or short profile summary, and do not paste passwords, API keys, banking details, National Insurance numbers, passport details, medical information, or other secrets into RoleSift.</p>
+          <p>You control what job text and profile context you submit. Use a redacted CV or short profile summary where possible, and do not paste passwords, API keys, banking details, National Insurance numbers, passport details, medical information, or other unnecessary sensitive information into RoleSift.</p>
         </div>
+
+        <div class="legal-callout">
+          <h2>What RoleSift is and is not</h2>
+          <p>RoleSift is decision support for students, graduates, and early-career job seekers. It can help you decide whether to apply, skip, or investigate a role further, but it does not predict employer decisions, guarantee interviews, or replace your own judgement.</p>
+        </div>
+
         <div class="dashboard-grid">
-          <article class="dashboard-card"><h2>CV and job data</h2><p>Profile setup asks for processing consent before sending CV/profile text to OpenAI API server-side for extraction, and storage consent before saving. RoleSift saves the reviewed structured job-fit profile only after consent and does not store the original CV/profile text in the MVP flow.</p></article>
-          <article class="dashboard-card"><h2>Account authentication</h2><p>Supabase handles account signup, login, email confirmation, and authenticated API tokens. Service role keys never run in browser or extension code.</p></article>
-          <article class="dashboard-card"><h2>Payments</h2><p>Stripe handles subscription checkout and payment details. RoleSift stores plan/subscription state, not card numbers.</p></article>
-          <article class="dashboard-card"><h2>User control</h2><p>Signed-in users can export account data, delete scan history, and clear profile/preferences from Settings. Raw CV storage should remain gated behind explicit consent, encryption, retention, and deletion controls.</p></article>
-          <article class="dashboard-card"><h2>Extension permissions</h2><p>The extension requests storage, active tab, context menu, scripting, and supported host access so it can open overlays and scan selected job pages.</p></article>
-          <article class="dashboard-card"><h2>Support route</h2><p>Use the Contact/Support page for account, payment, extension, and security reports during private MVP testing.</p></article>
+          <article class="dashboard-card"><h2>CV and job data</h2><p>Profile setup asks for processing consent before sending CV/profile text to OpenAI API server-side for extraction, and storage consent before saving the reviewed structured job-fit profile. The current setup flow does not save the original CV/profile text or uploaded file to your profile.</p></article>
+          <article class="dashboard-card"><h2>Server-side AI calls</h2><p>AI analysis runs through RoleSift backend endpoints. The Chrome extension and browser frontend do not call OpenAI directly and do not contain OpenAI API keys.</p></article>
+          <article class="dashboard-card"><h2>Account authentication</h2><p>Supabase handles signup, login, email confirmation, and authenticated API tokens. Protected endpoints derive account identity server-side rather than trusting client-supplied user IDs.</p></article>
+          <article class="dashboard-card"><h2>Payments</h2><p>Stripe handles checkout and payment details. RoleSift stores plan and subscription status needed to provide access, not full card numbers.</p></article>
+          <article class="dashboard-card"><h2>User control</h2><p>Signed-in users can export account-associated data, delete scan history, and clear profile/preferences from Settings where those controls are available. Billing and immutable credit records may be retained where required.</p></article>
+          <article class="dashboard-card"><h2>Extension permissions</h2><p>The extension uses storage, active tab, context menu, scripting, and supported host access so users can scan selected job pages and connect to RoleSift account APIs.</p></article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="eyebrow">Data minimisation</span>
+          <h2>What not to put into RoleSift</h2>
+          <p>RoleSift works best with job-fit evidence, not sensitive identity or financial records.</p>
+        </div>
+        <div class="value-grid">
+          <article><strong>Useful context</strong><p>Education, skills, projects, tools, experience summaries, target roles, locations, work style preferences, and dealbreakers that help assess job fit.</p></article>
+          <article><strong>Do not submit</strong><p>Passwords, bank details, National Insurance numbers, passport numbers, full home address, medical data, API keys, or employer-confidential material.</p></article>
+          <article><strong>Redaction encouraged</strong><p>Remove unnecessary personal details from CV text before profile extraction. A short profile summary is often enough for early scans.</p></article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <span class="eyebrow">Questions or reports</span>
+          <h2>How to raise a concern</h2>
+          <p>Use the support route for account access, billing, extension issues, privacy requests, or security concerns.</p>
+        </div>
+        <div class="legal-callout">
+          <h3>Report safely</h3>
+          <p>Email support without including secrets or unnecessary personal data. Redact CV details, tokens, screenshots, and employer-confidential material unless the specific detail is needed to investigate the issue.</p>
+          <p><a href="/site/contact-support.html">Open Contact/Support</a></p>
         </div>
       </section>
     </main>

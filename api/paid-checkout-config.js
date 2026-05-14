@@ -1,4 +1,4 @@
-const PAID_CHECKOUT_DISABLED_MESSAGE = "Paid checkout is not available yet. Use an invite code or contact support.";
+const PAID_CHECKOUT_DISABLED_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
 
 function isPaidCheckoutEnabled(env = process.env) {
   if (hasEnvValue(env, "PAID_CHECKOUT_ENABLED")) {

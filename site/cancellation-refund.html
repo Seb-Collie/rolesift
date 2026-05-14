@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleSift cancellation and refund policy for private MVP subscription testing.">
+    <meta name="description" content="RoleSift cancellation and refund policy for subscription access handled through Stripe.">
     <title>RoleSift Cancellation and Refund Policy</title>
     <link rel="stylesheet" href="/site/site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
@@ -35,7 +35,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -52,13 +52,17 @@
         <div class="section-head">
           <span class="eyebrow">Billing policy</span>
           <h1>Subscription access is handled through Stripe.</h1>
-          <p>RoleSift uses Stripe for subscription checkout and billing records. This private MVP policy should be reviewed before broader public billing is enabled.</p>
+          <p>RoleSift uses Stripe for subscription checkout, payment processing, and billing records. This page explains how to request cancellation or refund support without sending sensitive payment details.</p>
         </div>
         <div class="dashboard-grid">
-          <article class="dashboard-card"><h2>Cancellation</h2><p>Production users should be able to cancel a paid subscription from account billing or support. Stripe should remain the source of billing records.</p></article>
-          <article class="dashboard-card"><h2>Refunds</h2><p>Refund requests should go through the contact/support route until a self-serve billing portal and reviewed refund rules are available.</p></article>
-          <article class="dashboard-card"><h2>Plan access</h2><p>Access should be based on trusted server-side subscription state, not frontend plan labels.</p></article>
-          <article class="dashboard-card"><h2>Support</h2><p>Use the contact/support page for account, billing, and extension support during private MVP testing.</p></article>
+          <article class="dashboard-card"><h2>Cancellation</h2><p>If a billing portal is available in your account, use Settings to manage your plan. If you cannot access the portal, contact support with your RoleSift account email and request cancellation help.</p></article>
+          <article class="dashboard-card"><h2>Refunds</h2><p>Refund requests are reviewed case by case. Contact support with your RoleSift account email, approximate charge date, and the reason for the request. Do not send card numbers.</p></article>
+          <article class="dashboard-card"><h2>Plan access</h2><p>Paid access is based on trusted server-side subscription state from Stripe and RoleSift account records, not frontend labels or screenshots.</p></article>
+          <article class="dashboard-card"><h2>Support</h2><p>Use the <a href="/site/contact-support.html">Contact/Support</a> page for account, billing, extension, privacy, or security help.</p></article>
+        </div>
+        <div class="legal-callout">
+          <h2>Payment data safety</h2>
+          <p>Stripe handles card details. RoleSift support does not need full card numbers, bank details, passwords, or national ID numbers to investigate subscription questions.</p>
         </div>
       </section>
     </main>

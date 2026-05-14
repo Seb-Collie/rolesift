@@ -8,6 +8,7 @@ const vm = require("node:vm");
 const root = path.resolve(__dirname, "..");
 const files = {
   app: path.join(root, "site", "app.js"),
+  index: path.join(root, "site", "index.html"),
   dashboard: path.join(root, "site", "dashboard.html"),
   settings: path.join(root, "site", "settings.html"),
   css: path.join(root, "site", "site.css"),
@@ -31,6 +32,8 @@ async function main() {
   await assertRequireAuthRedirectsWhenSignedOut();
   assertDashboardLogoutMarkupAndAccessibility();
   assertSettingsRouteAndAccountCta();
+  assertHomeKeepsPublicLandingShell();
+  assertTopNavigationExposureControls();
   console.log("PASS site auth flow checks");
 }
 
@@ -143,6 +146,48 @@ function assertSettingsRouteAndAccountCta() {
   assert.match(source.server, /url\.pathname === "\/account\/settings"/, "local server should serve /account/settings as settings.html");
   assert.match(source.vercel, /"src": "\/settings\/\?"/, "Vercel routes should include /settings");
   assert.match(source.vercel, /"src": "\/account\/settings\/\?"/, "Vercel routes should include /account/settings");
+}
+
+function assertHomeKeepsPublicLandingShell() {
+  assert.match(source.index, /class="top-nav"/, "home should keep the public top navigation shell");
+  assert.match(source.index, /rolesift-navbar-production-polish-v1/, "home should keep the navbar marker used by the static build check");
+  assert.match(source.index, /AI job-fit scanner for students and graduates/, "home should keep the student and graduate scanner positioning");
+  assert.match(source.index, /Know if a graduate job is worth your effort before you tailor/, "home should use the sharper public landing hero");
+  assert.match(source.index, /id="how-it-works"/, "home should keep the how-it-works anchor for the secondary CTA");
+  assert.match(source.index, /id="scan-types"/, "home should keep a scan-types compatibility anchor");
+  assert.match(source.index, /id="pricing"/, "home should keep a pricing compatibility anchor");
+  assert.match(source.index, /href="\/site\/pricing\.html#scan-types"/, "home nav should keep the scan types link");
+  assert.match(source.index, /href="\/site\/terms\.html"/, "home footer should keep the Terms link");
+  assert.match(source.index, /scan-history-demo-table/, "home should show a product-led scan history table preview");
+  assert.match(source.index, /Job[\s\S]*Company[\s\S]*Fit Score[\s\S]*Verdict[\s\S]*Biggest Blocker[\s\S]*Scan Depth[\s\S]*Status[\s\S]*Next Action/, "home scan history preview should keep the required demo columns");
+  assert.match(source.index, /Add to application tracker/, "home should show a clear add-to-tracker action");
+  assert.match(source.index, /Saved[\s\S]*Applied[\s\S]*Interview[\s\S]*Assessment[\s\S]*Offer[\s\S]*Rejected/, "home should preview the application tracker stages");
+  assert.match(source.index, /Example data only/, "home product preview should clearly label demo data");
+  assert.doesNotMatch(source.index, /fetch\(|RoleSiftAuth|getUser|scanHistoryDashboard|applicationsDashboard/, "home product preview should not fetch protected user data");
+  assert.doesNotMatch(source.index, /A cleaner way to scan jobs and track applications/, "home should no longer use the dashboard-shell copy");
+  assert.doesNotMatch(source.app, /"dashboard\.html",\s*"index\.html",\s*"scan-history\.html"/, "home should not be wrapped by the dashboard sidebar shell");
+}
+
+function assertTopNavigationExposureControls() {
+  assert.match(source.app, /data-mobile-nav-panel hidden inert aria-hidden="true"/, "JS-rendered mobile nav should start hidden and inert");
+  assert.match(source.app, /setInactiveElement\(desktopNav, isMobile, \{ useHidden: true \}\)/, "desktop nav should be hidden from mobile accessibility exposure");
+  assert.match(source.app, /setInactiveElement\(panel, !nextOpen, \{ useHidden: true \}\)/, "closed mobile nav should be hidden from accessibility exposure");
+  assert.match(source.app, /event\.key === "Escape" && nav\.classList\.contains\("is-mobile-open"\)/, "Escape should close the open mobile nav only");
+  assert.match(source.app, /event\.target\.closest\("a"\)\) setOpen\(false\)/, "clicking a mobile nav link should close the menu");
+  assert.match(source.css, /\.nav-desktop\[hidden\],[\s\S]*\.mobile-menu-toggle\[hidden\],[\s\S]*\.mobile-nav-panel\[hidden\]/, "hidden nav variants should not be displayed by author CSS");
+  const dashboardShellFunction = source.app.match(/function isDashboardShellPage\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.doesNotMatch(dashboardShellFunction, /"pricing\.html"/, "pricing should keep the public top navigation instead of the dashboard shell");
+  assert.doesNotMatch(dashboardShellFunction, /"extension-options\.html"/, "extension options guide should keep the public top navigation instead of the dashboard shell");
+
+  const siteDir = path.join(root, "site");
+  const headerPages = fs.readdirSync(siteDir)
+    .filter((file) => file.endsWith(".html"))
+    .filter((file) => fs.readFileSync(path.join(siteDir, file), "utf8").includes('class="main-menu"'));
+  assert.ok(headerPages.length > 0, "public pages with the shared header should be discovered");
+  headerPages.forEach((file) => {
+    const html = fs.readFileSync(path.join(siteDir, file), "utf8");
+    assert.match(html, /data-mobile-nav-panel hidden inert aria-hidden="true"/, `${file} should keep the static mobile nav hidden until opened`);
+  });
 }
 
 function runSupabaseClient({ fetch, storage, location = defaultLocation() }) {
