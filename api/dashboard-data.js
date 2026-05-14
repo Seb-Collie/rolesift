@@ -11,7 +11,7 @@ const { allowedCorsOrigin } = require("./cors");
 const MAX_HISTORY_ROWS = 50;
 const MAX_USAGE_ROWS = 1000;
 const MAX_VALIDATION_ROWS = 500;
-const SCAN_HISTORY_SELECT = [
+const SCAN_HISTORY_BASE_SELECT = [
   "id",
   "scan_type",
   "job_title",
@@ -30,16 +30,15 @@ const SCAN_HISTORY_SELECT = [
   "matched_skills",
   "missing_skills",
   "red_flags",
-  "tailoring_suggestions",
   "result_summary",
   "private_to_user",
   "role_category",
   "sector",
-  "result_json",
   "credits_charged",
   "created_at",
   "expires_at"
 ].join(",");
+const SCAN_HISTORY_DETAIL_SELECT = `${SCAN_HISTORY_BASE_SELECT},tailoring_suggestions,result_json`;
 const SCAN_COMPLETED_EVENTS = new Set([
   "scan_completed_quick",
   "scan_completed_full",
@@ -189,7 +188,7 @@ async function buildDashboardSummary(context) {
     readProfile(context.accessToken, context.user.id),
     readSubscription(context.accessToken, context.user.id),
     readUsageEvents(context.accessToken, context.user.id),
-    readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS),
+    readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS, { includeResultJson: true }),
     readValidationEvents(context.accessToken, context.user.id),
     readJobFitProfile(context.accessToken, context.user.id)
   ]);
@@ -344,11 +343,11 @@ async function readValidationEvents(accessToken, userId) {
   }
 }
 
-async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS) {
+async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS, options = {}) {
   try {
     const rows = await supabaseRest(
       accessToken,
-      scanHistoryListPath(userId, limit)
+      scanHistoryListPath(userId, limit, options)
     );
     return {
       available: true,
@@ -399,14 +398,15 @@ async function softDeleteScanHistoryItem(userId, scanId) {
   } : null;
 }
 
-function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS) {
-  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${SCAN_HISTORY_SELECT}&order=created_at.desc&limit=${clampLimit(limit)}`;
+function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS, options = {}) {
+  const select = options.includeResultJson ? SCAN_HISTORY_DETAIL_SELECT : SCAN_HISTORY_BASE_SELECT;
+  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${clampLimit(limit)}`;
 }
 
 function scanHistoryDetailPath(userId, scanId) {
   const id = cleanUuidLike(scanId);
   if (!id) return "scan_results?limit=0";
-  return `scan_results?user_id=eq.${encodeValue(userId)}&id=eq.${encodeValue(id)}&deleted_at=is.null&select=${SCAN_HISTORY_SELECT}&limit=1`;
+  return `scan_results?user_id=eq.${encodeValue(userId)}&id=eq.${encodeValue(id)}&deleted_at=is.null&select=${SCAN_HISTORY_DETAIL_SELECT}&limit=1`;
 }
 
 function scanHistorySoftDeletePath(userId, scanId) {
@@ -437,13 +437,17 @@ function sanitizeScanResult(row, options = {}) {
   const sourceDomain = cleanDomain(row.source_domain || domainFromUrl(sourceUrl));
   const recommendation = cleanText(row.recommendation || result.recommendation || result.decision || "");
   const recommendedAction = normalizeRecommendation(row.recommended_action || result.recommendedAction || result.decisionVerdict || result.overallVerdict);
+  const displayJobTitle = getDisplayJobTitle(row, result);
+  const displayCompany = getDisplayCompany(row, result);
   const creditsCharged = Number(row.credits_charged || 0);
   const expiresAt = row.expires_at || null;
   const sanitized = {
     id: cleanText(row.id),
     scan_type: normalizePublicScanType(row.scan_type),
-    job_title: cleanText(row.job_title || "Untitled role"),
-    company: cleanText(row.company || "Unknown company"),
+    job_title: displayJobTitle,
+    display_job_title: displayJobTitle,
+    company: displayCompany,
+    display_company: displayCompany,
     job_url: cleanText(row.job_url || ""),
     source_domain: sourceDomain,
     source_url: sourceUrl,
@@ -493,8 +497,110 @@ function sanitizeScanResult(row, options = {}) {
       time_worthiness: sanitized.time_worthiness,
       summary: sanitized.summary
     };
+    sanitized.full_scan_result = sanitizeFullScanResult(result);
   }
   return sanitized;
+}
+
+function getDisplayJobTitle(row = {}, result = {}) {
+  const candidates = [
+    row.job_title,
+    result.jobTitle,
+    result.job_title,
+    result.jobMetadata?.title,
+    result.metadata?.title,
+    result.role?.title
+  ];
+  const title = candidates.map(cleanText).find(isMeaningfulJobTitle);
+  return title || "Untitled scan";
+}
+
+function getDisplayCompany(row = {}, result = {}) {
+  const candidates = [
+    row.company,
+    result.company,
+    result.companyName,
+    result.jobMetadata?.company,
+    result.metadata?.company,
+    result.role?.company
+  ];
+  const company = candidates.map(cleanText).find(isMeaningfulCompany);
+  return company || "Unknown company";
+}
+
+function isMeaningfulJobTitle(value) {
+  const text = cleanText(value);
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  if (["unknown role", "current job", "detected job", "pasted job description", "untitled role", "untitled scan"].includes(lower)) return false;
+  if (text.length > 180) return false;
+  if (/\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i.test(text) && text.length > 90) return false;
+  return true;
+}
+
+function isMeaningfulCompany(value) {
+  const text = cleanText(value);
+  if (!text) return false;
+  const lower = text.toLowerCase();
+  if (["unknown company", "unknown employer", "company"].includes(lower)) return false;
+  return text.length <= 140;
+}
+
+function sanitizeFullScanResult(value, depth = 0) {
+  if (depth > 7) return null;
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") return cleanLongText(value, 3000);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "boolean") return value;
+  if (Array.isArray(value)) {
+    return value
+      .slice(0, 60)
+      .map((item) => sanitizeFullScanResult(item, depth + 1))
+      .filter((item) => item !== null && item !== undefined && item !== "");
+  }
+  if (typeof value !== "object") return null;
+
+  return Object.entries(value).reduce((safe, [key, item]) => {
+    const cleanKey = cleanResultKey(key);
+    if (!cleanKey || isBlockedFullResultKey(cleanKey)) return safe;
+    const cleaned = sanitizeFullScanResult(item, depth + 1);
+    if (cleaned === null || cleaned === undefined || cleaned === "") return safe;
+    if (Array.isArray(cleaned) && !cleaned.length) return safe;
+    if (typeof cleaned === "object" && !Array.isArray(cleaned) && !Object.keys(cleaned).length) return safe;
+    safe[cleanKey] = cleaned;
+    return safe;
+  }, {});
+}
+
+function cleanResultKey(key) {
+  return String(key || "").replace(/[^a-zA-Z0-9_.$-]/g, "").slice(0, 80);
+}
+
+function isBlockedFullResultKey(key) {
+  const normalized = String(key || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!normalized) return true;
+  return [
+    "jobtext",
+    "jobdescription",
+    "rawjobdescription",
+    "rawjobtext",
+    "rawtext",
+    "cvtext",
+    "rawcv",
+    "rawcvtext",
+    "prompt",
+    "systemprompt",
+    "userprompt",
+    "apikey",
+    "token",
+    "secret",
+    "authorization",
+    "debugtiming",
+    "serverusage",
+    "rolesiftmeta",
+    "rolecheckmeta",
+    "analysissource"
+  ].some((blocked) => normalized.includes(blocked));
 }
 
 function buildScanHistoryInsights(scans = []) {
@@ -1077,7 +1183,9 @@ module.exports = {
   handleScanHistory,
   __test: {
     buildScanHistoryInsights,
+    getDisplayJobTitle,
     sanitizeScanResult,
+    sanitizeFullScanResult,
     scanHistoryListPath,
     scanHistoryDetailPath,
     scanHistorySoftDeletePath

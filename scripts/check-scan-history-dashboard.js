@@ -9,6 +9,7 @@ run();
 
 function run() {
   testApiSanitization();
+  testTitleFallbacks();
   testInsights();
   testOwnerScopedPaths();
   testDashboardAssets();
@@ -29,6 +30,7 @@ function testApiSanitization() {
   assert.deepEqual(list.matched_skills, ["Excel", "SQL"]);
   assert.deepEqual(list.missing_skills, ["Python"]);
   assert.equal(Object.hasOwn(list, "result_json"), false);
+  assert.equal(Object.hasOwn(list, "full_scan_result"), false);
   assert.equal(Object.hasOwn(list, "job_text"), false);
   assert.equal(Object.hasOwn(list, "tailoring_suggestions"), false);
 
@@ -36,6 +38,49 @@ function testApiSanitization() {
   assert.deepEqual(detail.tailoring_suggestions, ["Lead with your SQL projects"]);
   assert.equal(Object.hasOwn(detail, "result_json"), false);
   assert.equal(Object.hasOwn(detail.safe_result_content, "summary"), true);
+  assert.equal(Object.hasOwn(detail.full_scan_result, "job_text"), false);
+  assert.equal(Object.hasOwn(detail.full_scan_result, "rawPrompt"), false);
+  assert.deepEqual(detail.full_scan_result.topReasons, ["Relevant analyst exposure"]);
+  assert.deepEqual(detail.full_scan_result.applicationROI, {
+    recommendation: "Apply after tailoring",
+    estimatedEffort: "Medium"
+  });
+  assert.deepEqual(detail.full_scan_result.hiddenRoleReality, {
+    recruiterSignals: ["Likely spreadsheet-heavy"]
+  });
+  assert.equal(detail.full_scan_result.roleSiftMeta, undefined);
+}
+
+function testTitleFallbacks() {
+  const normal = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "Graduate Product Analyst",
+    result_json: { jobMetadata: { title: "Ignored fallback" } }
+  });
+  assert.equal(normal.job_title, "Graduate Product Analyst");
+
+  const extractedFallback = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "Pasted job description",
+    result_json: { jobMetadata: { title: "Marketing Intern", company: "Northstar" } }
+  });
+  assert.equal(extractedFallback.job_title, "Marketing Intern");
+  assert.equal(extractedFallback.company, "Acme");
+
+  const missing = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "",
+    company: "",
+    result_json: {}
+  });
+  assert.equal(missing.job_title, "Untitled scan");
+
+  const badDescriptionTitle = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    job_title: "Responsibilities include owning all reporting requirements, qualifications, benefits and job description content for this long paragraph.",
+    result_json: {}
+  });
+  assert.equal(badDescriptionTitle.job_title, "Untitled scan");
 }
 
 function testInsights() {
@@ -80,11 +125,15 @@ function testOwnerScopedPaths() {
   assert.match(listPath, /user_id=eq\.user-123/);
   assert.match(listPath, /deleted_at=is\.null/);
   assert.match(listPath, /limit=50/);
+  assert.doesNotMatch(listPath, /result_json/);
+  assert.doesNotMatch(listPath, /tailoring_suggestions/);
 
   const detailPath = __test.scanHistoryDetailPath("user-123", "scan_12345678");
   assert.match(detailPath, /user_id=eq\.user-123/);
   assert.match(detailPath, /id=eq\.scan_12345678/);
   assert.match(detailPath, /deleted_at=is\.null/);
+  assert.match(detailPath, /result_json/);
+  assert.match(detailPath, /tailoring_suggestions/);
 
   const deletePath = __test.scanHistorySoftDeletePath("user-123", "scan_12345678");
   assert.match(deletePath, /user_id=eq\.user-123/);
@@ -100,6 +149,13 @@ function testDashboardAssets() {
 
   assert.match(html, /id="scanHistoryDashboard"/);
   assert.match(app, /function renderScanHistoryDashboard/);
+  assert.match(app, /function renderScanHistoryTable/);
+  assert.match(app, /function renderFullScanResult/);
+  assert.match(app, /function closeScanHistoryDetail/);
+  assert.match(app, /class="scan-history-modal"/);
+  assert.match(app, /data-scan-close/);
+  assert.match(app, /data-scan-row/);
+  assert.match(app, /Full scan output/);
   assert.match(app, /This scan is private to your account/);
   assert.match(app, /This scan may be based on an incomplete job description/);
   assert.match(app, /Scan history storage is being prepared/);
@@ -133,7 +189,18 @@ function fixtureScanRow() {
     private_to_user: true,
     result_json: {
       job_text: "Sensitive full job text must not be returned.",
+      rawPrompt: "Internal prompt must not be returned.",
       topReasons: ["Relevant analyst exposure"],
+      applicationROI: {
+        recommendation: "Apply after tailoring",
+        estimatedEffort: "Medium"
+      },
+      hiddenRoleReality: {
+        recruiterSignals: ["Likely spreadsheet-heavy"]
+      },
+      roleSiftMeta: {
+        scanResultId: "scan_12345678"
+      },
       scores: { cvFit: 70 },
       summary: "Fallback summary"
     },

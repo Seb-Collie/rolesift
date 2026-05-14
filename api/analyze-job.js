@@ -1427,7 +1427,7 @@ function validateAnalysisPayload(payload) {
     jobMetadata: {
       ...sanitizeRecord(body.jobMetadata || {}),
       title: cleanCacheText(body.job_title || body.jobTitle || body.jobMetadata?.title || ""),
-      company: cleanCacheText(body.company || body.jobMetadata?.company || ""),
+      company: cleanCacheText(body.company || body.companyName || body.jobMetadata?.company || ""),
       sourceMode: sourceMetadata.sourceMode,
       sourceDomain: sourceMetadata.sourceDomain,
       sourceUrl: sourceMetadata.sourceUrl,

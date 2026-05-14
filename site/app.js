@@ -3642,22 +3642,32 @@
         </section>
       ` : ""}
 
-      <section class="dashboard-grid scan-history-grid">
+      <section class="scan-history-grid">
         <article class="dashboard-card wide scan-history-list-card">
           <div class="scan-history-card-head">
             <div>
               <h2>Scanned jobs</h2>
-              <p>Newest scans appear first. Private scans stay in your account history.</p>
+              <p>Newest scans appear first. Select a row to review the full saved analysis.</p>
             </div>
             <span id="scanHistoryCount" class="scan-history-count" aria-live="polite"></span>
           </div>
           ${renderScanHistoryFilters(scans)}
           <div id="scanHistoryList" class="scan-history-list" aria-live="polite"></div>
         </article>
-        <aside id="scanHistoryDetail" class="dashboard-card scan-history-detail-card">
-          ${renderScanHistoryDetailEmpty()}
-        </aside>
       </section>
+      <div id="scanHistoryModal" class="scan-history-modal" hidden aria-hidden="true">
+        <div class="scan-history-backdrop" data-scan-close></div>
+        <section class="scan-history-dialog" role="dialog" aria-modal="true" aria-labelledby="scanHistoryModalTitle" tabindex="-1">
+          <div class="scan-history-modal-bar">
+            <div>
+              <span class="eyebrow">Scan detail</span>
+              <h2 id="scanHistoryModalTitle">Full scan results</h2>
+            </div>
+            <button class="button secondary light" type="button" data-scan-close>Close</button>
+          </div>
+          <div id="scanHistoryDetail" class="scan-history-detail-scroll"></div>
+        </section>
+      </div>
     `;
     bindScanHistoryControls(dashboard);
     refreshScanHistoryList();
@@ -3715,6 +3725,11 @@
       control.addEventListener("change", refreshScanHistoryList);
     });
     root.addEventListener("click", async (event) => {
+      const closeButton = event.target.closest("[data-scan-close]");
+      if (closeButton) {
+        closeScanHistoryDetail();
+        return;
+      }
       const viewButton = event.target.closest("[data-scan-view]");
       if (viewButton) {
         await openScanHistoryDetail(viewButton.dataset.scanView);
@@ -3723,6 +3738,22 @@
       const deleteButton = event.target.closest("[data-scan-delete]");
       if (deleteButton) {
         await handleScanHistoryDelete(deleteButton.dataset.scanDelete, deleteButton);
+        return;
+      }
+      const row = event.target.closest("[data-scan-row]");
+      if (row && !event.target.closest("a, button, input, select, textarea")) {
+        await openScanHistoryDetail(row.dataset.scanRow);
+      }
+    });
+    root.addEventListener("keydown", async (event) => {
+      if (event.key === "Escape") {
+        closeScanHistoryDetail();
+        return;
+      }
+      const row = event.target.closest("[data-scan-row]");
+      if (row && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        await openScanHistoryDetail(row.dataset.scanRow);
       }
     });
   }
@@ -3733,7 +3764,7 @@
     const count = document.getElementById("scanHistoryCount");
     if (!state || !list) return;
     const filtered = getFilteredScanHistory(state.scans);
-    list.innerHTML = renderScanHistoryCards(filtered, state.scans.length);
+    list.innerHTML = renderScanHistoryTable(filtered, state.scans.length);
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "scan" : "scans"}`;
   }
 
@@ -3743,7 +3774,7 @@
     const score = scanFilterValue("score");
     return scans.filter((scan) => {
       if (query) {
-        const haystack = `${scan.job_title || ""} ${scan.company || ""} ${scan.source_domain || ""}`.toLowerCase();
+        const haystack = `${getDisplayJobTitle(scan)} ${getDisplayCompany(scan)} ${scan.source_domain || ""}`.toLowerCase();
         if (!haystack.includes(query)) return false;
       }
       if (recommendation) {
@@ -3761,7 +3792,7 @@
     });
   }
 
-  function renderScanHistoryCards(scans = [], totalScans = scans.length) {
+  function renderScanHistoryTable(scans = [], totalScans = scans.length) {
     if (!Array.isArray(scans) || !scans.length) {
       if (!totalScans) {
         const routes = getNavRoutes();
@@ -3783,51 +3814,106 @@
         </div>
       `;
     }
-    return scans.map((scan) => {
-      const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict;
-      const privateLabel = scan.restricted_source || scan.private_to_user ? `<span class="scan-history-pill private">Private scan</span>` : "";
-      const qualityWarning = scan.scan_quality === "partial_or_uncertain"
-        ? `<p class="scan-history-warning">This scan may be based on an incomplete job description.</p>`
-        : "";
-      return `
-        <article class="scan-history-row" data-scan-id="${escapeHtml(scan.id)}">
-          <div class="scan-history-row-main">
-            <div>
-              <h3>${escapeHtml(scan.job_title || "Untitled role")}</h3>
-              <p>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(formatDate(scan.created_at))}</p>
-            </div>
-            <div class="scan-history-row-meta">
-              <strong>${escapeHtml(formatScanHistoryScore(scan.overall_score))}</strong>
-              <span>${escapeHtml(recommendationLabel(recommendation))}</span>
-            </div>
+    return `
+      <div class="scan-history-table-wrap">
+        <table class="scan-history-table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Job title</th>
+              <th scope="col">Company</th>
+              <th scope="col">Score</th>
+              <th scope="col">Recommendation</th>
+              <th scope="col">Source</th>
+              <th scope="col">Quality</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${scans.map(renderScanHistoryTableRow).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderScanHistoryTableRow(scan = {}) {
+    const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict || scan.recommendation;
+    const title = getDisplayJobTitle(scan);
+    const company = getDisplayCompany(scan);
+    const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
+    const isPrivate = scan.restricted_source || scan.private_to_user;
+    const qualityLabel = scan.scan_quality === "partial_or_uncertain"
+      ? "Partial"
+      : scanQualityLabel(scan.scan_quality);
+    return `
+      <tr data-scan-row="${escapeHtml(scan.id)}" tabindex="0">
+        <td data-label="Date"><time datetime="${escapeHtml(scan.created_at || "")}">${escapeHtml(formatDate(scan.created_at))}</time></td>
+        <td data-label="Job title" class="scan-history-title-cell" title="${escapeHtml(title)}">
+          <strong>${escapeHtml(title)}</strong>
+          ${isPrivate ? `<span class="scan-history-mini-badge private">Private scan</span>` : ""}
+        </td>
+        <td data-label="Company" title="${escapeHtml(company)}">${escapeHtml(company)}</td>
+        <td data-label="Score"><span class="scan-history-score-pill">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span></td>
+        <td data-label="Recommendation"><span class="scan-history-recommendation-pill">${escapeHtml(recommendationLabel(recommendation))}</span></td>
+        <td data-label="Source" title="${escapeHtml(scan.source_domain || "")}">${escapeHtml(scan.source_domain || "--")}</td>
+        <td data-label="Quality">
+          <span class="scan-history-mini-badge ${scan.scan_quality === "partial_or_uncertain" ? "warning" : ""}">${escapeHtml(qualityLabel)}</span>
+        </td>
+        <td data-label="Actions">
+          <div class="scan-history-table-actions">
+            <button class="scan-history-action" type="button" data-scan-view="${escapeHtml(scan.id)}">View</button>
+            ${sourceHref ? `<a class="scan-history-action" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open</a>` : ""}
+            <button class="scan-history-action danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
           </div>
-          <div class="scan-history-tags">
-            ${privateLabel}
-            ${scan.source_domain ? `<span class="scan-history-pill">${escapeHtml(scan.source_domain)}</span>` : ""}
-            ${scan.scan_quality ? `<span class="scan-history-pill">${escapeHtml(scanQualityLabel(scan.scan_quality))}</span>` : ""}
-          </div>
-          ${qualityWarning}
-          ${scan.result_summary ? `<p class="scan-history-summary">${escapeHtml(scan.result_summary)}</p>` : ""}
-          <div class="scan-history-card-actions">
-            <button class="button primary dark" type="button" data-scan-view="${escapeHtml(scan.id)}">Quick view</button>
-            <button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
-          </div>
-        </article>
-      `;
-    }).join("");
+        </td>
+      </tr>
+    `;
   }
 
   async function openScanHistoryDetail(scanId) {
     const detail = document.getElementById("scanHistoryDetail");
+    const title = document.getElementById("scanHistoryModalTitle");
     const state = window.__rolesiftScanHistoryState;
     if (!detail || !state?.token || !scanId) return;
-    detail.innerHTML = `<p class="dashboard-note">Loading scan detail...</p>`;
+    state.selectedScanId = scanId;
+    openScanHistoryModal();
+    if (title) title.textContent = "Full scan results";
+    detail.innerHTML = `<p class="dashboard-note">Loading full scan results...</p>`;
     const payload = await fetchScanHistory(state.token, { id: scanId });
     if (!payload?.ok || !payload.scan) {
       detail.innerHTML = `<p class="dashboard-note error">${escapeHtml(payload?.message || "Could not load this scan.")}</p>`;
       return;
     }
+    if (title) title.textContent = getDisplayJobTitle(payload.scan);
     detail.innerHTML = renderScanHistoryDetail(payload.scan);
+  }
+
+  function openScanHistoryModal() {
+    const modal = document.getElementById("scanHistoryModal");
+    const dialog = modal?.querySelector(".scan-history-dialog");
+    if (!modal) return;
+    if (modal.hidden) {
+      window.__rolesiftScanHistoryLastFocus = document.activeElement;
+    }
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("scan-history-modal-open");
+    setTimeout(() => dialog?.focus?.(), 0);
+  }
+
+  function closeScanHistoryDetail() {
+    const modal = document.getElementById("scanHistoryModal");
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("scan-history-modal-open");
+    const state = window.__rolesiftScanHistoryState;
+    if (state) state.selectedScanId = "";
+    const lastFocus = window.__rolesiftScanHistoryLastFocus;
+    if (lastFocus && typeof lastFocus.focus === "function") {
+      lastFocus.focus();
+    }
   }
 
   async function handleScanHistoryDelete(scanId, button) {
@@ -3847,15 +3933,7 @@
     }
     state.scans = state.scans.filter((scan) => scan.id !== scanId);
     refreshScanHistoryList();
-    const detail = document.getElementById("scanHistoryDetail");
-    if (detail) detail.innerHTML = `<p class="dashboard-note success">Scan deleted from your history.</p>`;
-  }
-
-  function renderScanHistoryDetailEmpty() {
-    return `
-      <h2>Scan detail</h2>
-      <p class="dashboard-note">Choose a scan to review matched skills, gaps, red flags, and tailoring suggestions.</p>
-    `;
+    if (state.selectedScanId === scanId) closeScanHistoryDetail();
   }
 
   function renderScanHistoryDetail(scan = {}) {
@@ -3869,9 +3947,14 @@
       : "";
     return `
       <div class="scan-history-detail-head">
-        <span class="eyebrow">Scan detail</span>
-        <h2>${escapeHtml(scan.job_title || "Untitled role")}</h2>
-        <p>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(formatDateTime(scan.created_at))}</p>
+        <div>
+          <h2>${escapeHtml(getDisplayJobTitle(scan))}</h2>
+          <p>${escapeHtml(getDisplayCompany(scan))} · ${escapeHtml(formatDateTime(scan.created_at))}</p>
+        </div>
+        <div class="scan-history-detail-actions">
+          ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>` : ""}
+          <button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
+        </div>
       </div>
       <div class="stack-list">
         <div><span>Score</span><b>${escapeHtml(formatScanHistoryScore(scan.overall_score))}</b></div>
@@ -3883,16 +3966,153 @@
       </div>
       ${privateCopy}
       ${qualityWarning}
-      ${scan.result_summary ? `<p class="scan-history-summary large">${escapeHtml(scan.result_summary)}</p>` : ""}
-      ${renderScanHistoryTextList("Matched skills", scan.matched_skills)}
-      ${renderScanHistoryTextList("Missing skills", scan.missing_skills)}
-      ${renderScanHistoryFlags(scan.red_flags)}
-      ${renderScanHistoryTextList("Tailoring suggestions", scan.tailoring_suggestions)}
-      <div class="scan-history-card-actions">
-        ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>` : ""}
-        <button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
+      ${renderFullScanResult(scan.full_scan_result, scan)}
+    `;
+  }
+
+  function renderFullScanResult(result, scan = {}) {
+    if (!result || typeof result !== "object" || !Object.keys(result).length) {
+      return renderScanHistoryFallbackDetail(scan);
+    }
+    return `
+      <section class="scan-full-result" aria-label="Full saved scan result">
+        ${scan.result_summary ? `<p class="scan-history-summary large">${escapeHtml(scan.result_summary)}</p>` : ""}
+        <div class="scan-result-tree">
+          <div class="scan-result-tree-head">
+            <h3>Full scan output</h3>
+            <p>Saved from the original RoleSift analysis, with private job text excluded.</p>
+          </div>
+          ${renderFullResultValue(result, "scan_result", 0)}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderScanHistoryFallbackDetail(scan = {}) {
+    return `
+      <section class="scan-full-result" aria-label="Saved scan overview">
+        <div class="scan-result-tree">
+          <div class="scan-result-tree-head">
+            <h3>Saved scan overview</h3>
+            <p>This older scan only has summary fields available.</p>
+          </div>
+          ${scan.result_summary ? `<p class="scan-history-summary large">${escapeHtml(scan.result_summary)}</p>` : ""}
+          ${renderScanHistoryTextList("Matched skills", scan.matched_skills)}
+          ${renderScanHistoryTextList("Missing skills", scan.missing_skills)}
+          ${renderScanHistoryFlags(scan.red_flags)}
+          ${renderScanHistoryTextList("Tailoring suggestions", scan.tailoring_suggestions)}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderFullResultValue(value, key = "", depth = 0) {
+    if (value === null || value === undefined || value === "") return "";
+    if (Array.isArray(value)) {
+      if (!value.length) return "";
+      return `
+        <ul class="scan-result-list">
+          ${value.map((item) => `<li>${renderFullResultValue(item, key, depth + 1)}</li>`).join("")}
+        </ul>
+      `;
+    }
+    if (typeof value === "object") {
+      const entries = Object.entries(value).filter(([, item]) => item !== null && item !== undefined && item !== "");
+      if (!entries.length) return "";
+      return `
+        <div class="scan-result-object depth-${Math.min(depth, 4)}">
+          ${entries.map(([childKey, item]) => renderFullResultField(childKey, item, depth)).join("")}
+        </div>
+      `;
+    }
+    return `<span class="scan-result-primitive">${escapeHtml(formatFullResultPrimitive(value))}</span>`;
+  }
+
+  function renderFullResultField(key, value, depth = 0) {
+    const label = scanResultFieldLabel(key);
+    const icon = scanResultFieldIcon(key);
+    const nested = value && typeof value === "object";
+    if (nested) {
+      return `
+        <section class="scan-result-block depth-${Math.min(depth, 4)}">
+          <h4><span aria-hidden="true">${escapeHtml(icon)}</span>${escapeHtml(label)}</h4>
+          ${renderFullResultValue(value, key, depth + 1)}
+        </section>
+      `;
+    }
+    return `
+      <div class="scan-result-line">
+        <span><span aria-hidden="true">${escapeHtml(icon)}</span>${escapeHtml(label)}</span>
+        <b>${escapeHtml(formatFullResultPrimitive(value))}</b>
       </div>
     `;
+  }
+
+  function formatFullResultPrimitive(value) {
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toFixed(1);
+    return String(value || "");
+  }
+
+  function scanResultFieldLabel(key) {
+    const clean = String(key || "")
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_.$-]+/g, " ")
+      .trim();
+    return clean ? titleCase(clean) : "Detail";
+  }
+
+  function scanResultFieldIcon(key) {
+    const clean = String(key || "").toLowerCase();
+    if (clean.includes("score") || clean.includes("fit")) return "#";
+    if (clean.includes("risk") || clean.includes("flag") || clean.includes("block")) return "!";
+    if (clean.includes("missing") || clean.includes("gap")) return "-";
+    if (clean.includes("match") || clean.includes("skill")) return "+";
+    if (clean.includes("recommend") || clean.includes("decision") || clean.includes("apply")) return ">";
+    return "*";
+  }
+
+  function getDisplayJobTitle(scan = {}) {
+    const candidates = [
+      scan.display_job_title,
+      scan.job_title,
+      scan.jobTitle,
+      scan.jobMetadata?.title,
+      scan.metadata?.title
+    ];
+    const title = candidates.map(cleanDisplayText).find(isUsefulDisplayJobTitle);
+    return title || "Untitled scan";
+  }
+
+  function getDisplayCompany(scan = {}) {
+    const candidates = [
+      scan.display_company,
+      scan.company,
+      scan.companyName,
+      scan.jobMetadata?.company,
+      scan.metadata?.company
+    ];
+    const company = candidates.map(cleanDisplayText).find(isUsefulDisplayCompany);
+    return company || "Unknown company";
+  }
+
+  function cleanDisplayText(value) {
+    return String(value || "").replace(/\s+/g, " ").trim();
+  }
+
+  function isUsefulDisplayJobTitle(value) {
+    const text = cleanDisplayText(value);
+    if (!text) return false;
+    const lower = text.toLowerCase();
+    if (["unknown role", "current job", "detected job", "pasted job description", "untitled role", "untitled scan"].includes(lower)) return false;
+    if (text.length > 180) return false;
+    return !(/\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i.test(text) && text.length > 90);
+  }
+
+  function isUsefulDisplayCompany(value) {
+    const text = cleanDisplayText(value);
+    if (!text) return false;
+    return !["unknown company", "unknown employer", "company"].includes(text.toLowerCase()) && text.length <= 140;
   }
 
   function renderScanHistoryTextList(title, items = []) {

@@ -235,6 +235,8 @@
     const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
     ));
+    const jobTitle = root.RoleSiftShared.cleanText(job.title || job.jobTitle || "");
+    const companyName = root.RoleSiftShared.cleanText(job.company || job.companyName || "");
     const payload = {
       job_text: jobDescription,
       cv_text: "",
@@ -248,11 +250,11 @@
       description_state: descriptionState,
       scan_quality: scanQuality,
       extraction_method: extractionMethod,
-      job_title: root.RoleSiftShared.cleanText(job.title || ""),
-      company: root.RoleSiftShared.cleanText(job.company || ""),
+      job_title: jobTitle,
+      company: companyName,
       jobMetadata: {
-        title: root.RoleSiftShared.cleanText(job.title || ""),
-        company: root.RoleSiftShared.cleanText(job.company || ""),
+        title: jobTitle,
+        company: companyName,
         location: root.RoleSiftShared.cleanText(job.location || ""),
         salaryRange: root.RoleSiftShared.cleanText(job.salaryRange || ""),
         contractType: root.RoleSiftShared.cleanText(job.contractType || ""),
