@@ -217,11 +217,23 @@
         Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
         Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
       ].filter(Boolean).join("\n"));
+    const sourceUrl = root.RoleSiftShared.cleanText(job.sourceUrl || job.applicationUrl || "");
+    const sourcePolicy = root.RoleSiftDomainPolicy?.getScanModeForUrl
+      ? root.RoleSiftDomainPolicy.getScanModeForUrl(sourceUrl)
+      : null;
+    const sourceMode = sanitizeSourceMode(job.sourceMode || (
+      sourcePolicy?.scanMode === root.RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirect ? "approved_direct" : "manual_paste"
+    ));
+    const sourceDomain = root.RoleSiftShared.cleanText(sourcePolicy?.domain || job.sourceDomain || "");
+    const restrictedSource = sourceMode !== "approved_direct" || Boolean(job.restrictedSource || sourcePolicy?.restricted);
     const payload = {
       job_text: jobDescription,
       cv_text: "",
       job_fit_profile: null,
       scan_type: scanType,
+      source_mode: sourceMode,
+      source_domain: sourceDomain,
+      source_url: sourceUrl,
       jobMetadata: {
         title: root.RoleSiftShared.cleanText(job.title || ""),
         company: root.RoleSiftShared.cleanText(job.company || ""),
@@ -229,7 +241,11 @@
         salaryRange: root.RoleSiftShared.cleanText(job.salaryRange || ""),
         contractType: root.RoleSiftShared.cleanText(job.contractType || ""),
         remoteSignal: root.RoleSiftShared.cleanText(job.remoteSignal || ""),
-        sourceUrl: root.RoleSiftShared.cleanText(job.sourceUrl || job.applicationUrl || "")
+        sourceUrl,
+        sourceMode,
+        sourceDomain,
+        restrictedSource,
+        eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct" && !restrictedSource)
       },
       preferences: {
         targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
@@ -247,6 +263,11 @@
     const safeRequestId = sanitizeRequestId(requestId);
     if (safeRequestId) payload.request_id = safeRequestId;
     return payload;
+  }
+
+  function sanitizeSourceMode(value) {
+    const cleanValue = String(value || "").trim().toLowerCase();
+    return cleanValue === "approved_direct" ? "approved_direct" : "manual_paste";
   }
 
   function sanitizeRequestId(value) {

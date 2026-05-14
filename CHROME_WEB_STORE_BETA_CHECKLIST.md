@@ -26,7 +26,7 @@ RoleSift should ship to a private tester group or unlisted selective-access rele
 
 RoleSift helps students and early-career applicants decide whether a job is worth more application time.
 
-Use the extension on supported job pages or selected job advert text to run:
+Use the extension on approved RoleSift/employer sources, or paste job advert text manually on restricted and unknown third-party job boards, to run:
 
 - Quick Check: fast triage, top signals, blocker, and next action.
 - Profile Match: compares the role against your reviewed structured job-fit profile.
@@ -39,15 +39,10 @@ RoleSift is a decision-support tool. It does not guarantee interviews or job out
 - `storage`: stores local extension settings, backend URL, session state, and cached result metadata.
 - `identity`: supports Chrome extension auth handoff and redirect handling for signed-in private testers.
 - `activeTab`: lets the extension work with the current tab after the user clicks it.
-- `scripting`: injects the RoleSift overlay when a supported page has not loaded it yet.
-- `contextMenus`: adds "RoleSift: Scan selected job text" for unsupported pages where the user selects the job advert manually.
-- `https://linkedin.com/jobs/*` and `https://www.linkedin.com/jobs/*`: scan visible LinkedIn Jobs listing text during private beta.
-- `https://www.google.com/*` and `https://www.google.co.uk/*`: scan visible Google Search/Google Jobs listings during private beta; automatic content-script matches remain narrowed to `/search*`.
-- `https://www.brightnetwork.co.uk/*` and `https://brightnetwork.co.uk/*`: scan visible Bright Network graduate job listings during private beta.
-- `https://www.targetjobs.co.uk/*` and `https://targetjobs.co.uk/*`: scan visible targetjobs graduate job listings during private beta.
-- `https://www.prospects.ac.uk/*` and `https://prospects.ac.uk/*`: scan visible Prospects graduate job listings during private beta.
-- `https://www.milkround.com/*` and `https://milkround.com/*`: scan visible Milkround graduate job listings during private beta.
-- `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync signed-in RoleSift web sessions to the extension and call authenticated account, profile, and scan APIs.
+- `sidePanel`: opens the manual scan surface on restricted or unknown third-party job boards when Chrome supports MV3 side panels.
+- `scripting`: injects the RoleSift overlay/content script only into approved direct-scan domains after user action.
+- `contextMenus`: opens manual scan mode on restricted/unknown pages and keeps selected-text scan handling limited to approved direct-scan domains.
+- `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync signed-in RoleSift web sessions to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
 - No `<all_urls>`, localhost, `127.0.0.1`, Edge, Firefox, Safari, mobile, or non-Chrome browser permissions are requested for this private Chrome release.
 
 ## Assets Needed
@@ -102,7 +97,7 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 - Artifact ZIP: `dist/rolesift-private-test.zip`.
 - ZIP SHA-256: `5cbfcec54e75db9c0610225d12046e6b141c1ad0bcf08c2fb09dffbb0b93cdcd`.
 - `npm run validate:extension` passed against `dist/rolesift-private-test`.
-- Generated `dist/rolesift-private-test/manifest.json` is copied from `manifest.private-test.json`, uses MV3, version `0.1.14`, production RoleSift origins, production job-site host permissions, and no localhost host/content permissions.
+- Generated `dist/rolesift-private-test/manifest.json` is copied from `manifest.private-test.json`, uses MV3, production RoleSift origins, side-panel support, no third-party job-board host permissions, and no localhost host/content permissions.
 
 ### Package Content Review
 
@@ -114,10 +109,10 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 
 ### Manifest And Permissions Review
 
-- Requested extension permissions: `storage`, `identity`, `activeTab`, `contextMenus`, `scripting`.
-- Host permissions are limited to LinkedIn Jobs, Google Search/Jobs, Bright Network, targetjobs, Prospects, Milkround, and RoleSift origins; no `<all_urls>` permission is present.
-- Automatic content scripts run on LinkedIn Jobs, Google Search/Jobs, Bright Network, targetjobs, Prospects, Milkround, and RoleSift site auth/profile-context pages.
-- The context-menu selected-text path can inject on arbitrary `http`/`https` pages only after user action.
+- Requested extension permissions: `storage`, `identity`, `activeTab`, `contextMenus`, `scripting`, `sidePanel`.
+- Host permissions are limited to RoleSift origins; no `<all_urls>` permission and no third-party job-board host permissions are present.
+- Automatic content scripts run only on RoleSift site auth/profile-context pages and approved direct-scan origins.
+- The context-menu path opens manual scan mode on restricted/unknown pages and does not inject into arbitrary `http`/`https` pages.
 - Backend remains source of truth for auth, account status, scan authorization, scan costs, and credit deduction.
 
 ### Fix Applied During QA
@@ -160,8 +155,9 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 - Test one valid invited/private-access account.
 - Test one signed-in account without access and confirm the access-code flow.
 - Confirm stale cached access-blocked state clears after successful access/login.
-- Test live LinkedIn job page.
-- Test at least one additional supported production job site from the manifest.
+- Test live LinkedIn job page and confirm manual mode only: no overlay and no automatic DOM extraction.
+- Test at least one additional restricted production job site, such as Indeed, with the same manual-only behaviour.
+- Test an approved RoleSift/employer/API source and confirm direct scan still works there.
 - Test unsupported/non-job page safe failure with no intrusive UI.
 - Confirm public install CTAs link to Chrome Web Store in desktop Chrome and show desktop-Chrome guidance on mobile/non-Chrome browsers.
 - Confirm Quick Check, Profile Match, and Application Strategy display `2/5/10` costs before scanning.
@@ -169,5 +165,5 @@ Status: **release blocked**. Packaging and static/security checks passed, and on
 - Confirm scan request reaches backend and successful result renders without `[object Object]`.
 - Confirm failed scan shows a safe useful error and does not claim credits were charged.
 - Confirm credit deduction/admin ledger matches actual scan level.
-- Confirm navigation between job posts does not break the overlay.
+- Confirm navigation between approved direct-scan job posts does not break the overlay.
 - Capture/update Chrome Web Store screenshots and private listing evidence.

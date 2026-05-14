@@ -30,6 +30,7 @@ function validateManifest(manifest) {
   validateExistingPath(manifest.options_page, "options_page");
   validateExistingPath(manifest.options_ui?.page, "options_ui.page");
   validateExistingPath(manifest.background?.service_worker, "background.service_worker");
+  validateExistingPath(manifest.side_panel?.default_path, "side_panel.default_path");
 
   for (const [size, iconPath] of Object.entries(manifest.icons || {})) {
     validateExistingPath(iconPath, `icons.${size}`);
@@ -62,7 +63,8 @@ function validateManifest(manifest) {
     manifest.action?.default_popup,
     manifest.browser_action?.default_popup,
     manifest.options_page,
-    manifest.options_ui?.page
+    manifest.options_ui?.page,
+    manifest.side_panel?.default_path
   ].filter(Boolean);
   for (const htmlPath of htmlPaths) validateHtmlAssetReferences(htmlPath);
 }

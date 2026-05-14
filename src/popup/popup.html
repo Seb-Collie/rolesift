@@ -93,6 +93,23 @@
           <p id="jobSummary">Review detected listing before scanning.</p>
         </section>
 
+        <section id="manualScanFields" class="manual-scan" hidden>
+          <div class="manual-note">
+            <strong>Manual scan mode</strong>
+            <p>Manual mode is used on this site. Paste the job description below to scan it privately.</p>
+          </div>
+          <label for="manualJobText">Job description</label>
+          <textarea id="manualJobText" rows="8" placeholder="Paste the role description, responsibilities, requirements, salary, location, and application notes."></textarea>
+          <div class="manual-grid">
+            <label for="manualJobTitle">Job title <span>optional</span></label>
+            <input id="manualJobTitle" type="text" autocomplete="off" placeholder="Graduate Analyst">
+            <label for="manualCompany">Company <span>optional</span></label>
+            <input id="manualCompany" type="text" autocomplete="off" placeholder="Example Ltd">
+            <label for="manualJobUrl">Job URL <span>optional</span></label>
+            <input id="manualJobUrl" type="url" autocomplete="off" placeholder="https://example.com/jobs/...">
+          </div>
+        </section>
+
         <div class="scan-heading">
           <span class="eyebrow">Scan depth</span>
           <strong>Choose how seriously you are considering this role.</strong>
@@ -114,6 +131,7 @@
         </div>
 
         <button id="scanButton" class="primary-cta" type="button">Scan this job</button>
+        <section id="manualResultPanel" class="manual-result" aria-live="polite" hidden></section>
         <div class="link-row">
           <button id="openPanel" type="button">Open overlay</button>
           <button id="dashboardButton" type="button">Open dashboard</button>
@@ -128,6 +146,7 @@
       <p class="version-line">v0.1.8</p>
     </main>
 
+    <script src="../lib/domainPolicy.js"></script>
     <script src="../lib/shared.js"></script>
     <script src="popup.js"></script>
   </body>

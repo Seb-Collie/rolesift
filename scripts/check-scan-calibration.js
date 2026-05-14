@@ -36,7 +36,8 @@ const requiredCalibrationConcepts = [
   "mandatory language"
 ];
 
-includesAll(promptText, requiredCalibrationConcepts, "Shared prompt");
+assert(/server-side only/i.test(promptText), "Client prompt module should not expose raw scan prompt text.");
+assert(!/Return this exact JSON structure|Applicant profile:|Job posting:/i.test(promptText), "Client prompt module must not expose the raw scan prompt.");
 includesAll(apiText, requiredCalibrationConcepts, "API prompt");
 
 const fixtures = [

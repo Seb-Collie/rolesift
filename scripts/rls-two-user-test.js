@@ -259,6 +259,7 @@ async function verifyDirectSupabaseRls(userBId) {
   for (const table of optionalOwnedTables) {
     await verifySupabaseTableRead(table, userBId, anonKey, supabaseUrl, true);
   }
+  await verifyScanResultsInsertDenied(userBId, anonKey, supabaseUrl);
 }
 
 async function verifySupabaseTableRead(table, userBId, anonKey, supabaseUrl, optional) {
@@ -301,6 +302,60 @@ async function verifySupabaseTableRead(table, userBId, anonKey, supabaseUrl, opt
     return;
   }
   record("pass", `Direct ${table} read as User A`, "No User B rows were visible.");
+}
+
+async function verifyScanResultsInsertDenied(userBId, anonKey, supabaseUrl) {
+  const payload = {
+    user_id: userBId,
+    scan_type: "quick",
+    scan_level: "quick",
+    job_fingerprint: "a".repeat(64),
+    job_description_hash: "b".repeat(64),
+    job_title: "RLS forbidden insert",
+    company: "Example",
+    cv_fingerprint: "none",
+    result_json: {},
+    credits_charged: 0,
+    overall_score: 99,
+    education_score: 99,
+    skills_score: 99,
+    experience_score: 99,
+    seniority_score: 99,
+    risk_score: 99,
+    application_roi_score: 99,
+    score_explanation_inputs: { source: "client-forbidden" },
+    competition_risk: {},
+    application_roi: {},
+    recommended_action: "strong_apply",
+    matched_skills: [],
+    missing_skills: [],
+    transferable_skills: [],
+    hard_blockers: [],
+    soft_risks: [],
+    cv_improvement_suggestions: [],
+    uncertainty_flags: []
+  };
+  const response = await fetch(`${supabaseUrl}/rest/v1/scan_results`, {
+    method: "POST",
+    headers: {
+      apikey: anonKey,
+      Authorization: `Bearer ${TOKEN_A}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    record("pass", "Direct scan_results insert as User A", `Supabase denied trusted scan insert with HTTP ${response.status}.`);
+    return;
+  }
+  if (response.ok) {
+    record("fail", "Direct scan_results insert as User A", "Authenticated users must not be able to insert trusted scan result or score fields directly.");
+    return;
+  }
+  record("fail", "Direct scan_results insert as User A", `Expected permission denial, got HTTP ${response.status}.`);
 }
 
 async function requestApi(method, path, token, body) {

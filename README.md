@@ -1,6 +1,6 @@
 # RoleSift - AI Job-Fit Review
 
-RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It injects a compact overlay into job pages and reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit.
+RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit. Direct page overlays run only on explicitly approved sources; restricted and unknown third-party job boards use manual paste mode in the extension UI.
 
 This version is intentionally no-bundler: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately. `npm run build` copies static assets into `public/` for Vercel; it does not compile a frontend framework.
 
@@ -9,10 +9,11 @@ For the current local testing, extension packaging, and Vercel deployment comman
 ## What Is Included
 
 - Chrome Extension Manifest V3 configuration.
-- LinkedIn Jobs extractor.
-- Google Search / Google Jobs fallback extractor.
-- Selected-text fallback parser.
-- Floating pill and slim side-panel overlay.
+- Central scan-mode domain policy for restricted, approved-direct, and unknown sites.
+- Manual paste scan mode in the side panel/popup for restricted and unknown job boards.
+- Approved-source direct scan overlay for explicitly allowlisted RoleSift/employer sources.
+- Selected-text fallback parser for approved direct-scan contexts.
+- Slim side-panel overlay for approved direct-scan contexts.
 - Popup with account status, real plan/credit display, and quick actions.
 - Options page for backend URL, account connection, and sanitized profile preferences.
 - Backend-enforced credit model:
@@ -649,10 +650,10 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 2. Enable `Developer mode`.
 3. Click `Load unpacked`.
 4. Select this `rolesift-extension` folder.
-5. Visit a supported page:
-   - `https://www.linkedin.com/jobs/...`
-   - Google Search pages with job results.
-   - Any normal `http` or `https` page using the right-click selected-text fallback.
+5. Visit a page and open RoleSift:
+   - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use manual paste mode with no page overlay or DOM extraction.
+   - Approved RoleSift-owned, employer-submitted, API/partner, or explicitly allowlisted domains can use direct scan.
+   - Unknown domains default to manual paste mode unless they are added to the approved-direct allowlist.
 
 ## Test Checklist
 
@@ -665,7 +666,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 - Internal developer dashboards are intentionally unavailable on the public site.
 - Setup/profile page loads at `/site/setup.html`.
 - Extension sandbox loads at `/preview/index.html`.
-- RoleSift pill opens in the sandbox.
+- RoleSift panel opens in the sandbox.
 - Preview Full + CV scan returns a mock result without deducting credits.
 - Extension options no longer store raw CV drafts by default; structured profile preferences may be cached locally for extension use.
 - Popup opens from the Chrome toolbar after loading unpacked.
@@ -1067,32 +1068,16 @@ dist/rolesift-private-test/
 dist/rolesift-private-test.zip
 ```
 
-The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all localhost and `127.0.0.1` host permissions and keeps exactly these private-test host permissions:
+The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all third-party job-board host permissions and keeps exactly these private-test host permissions:
 
-- `https://linkedin.com/jobs/*`
-- `https://www.linkedin.com/jobs/*`
-- `https://www.google.com/*`
-- `https://www.google.co.uk/*`
-- `https://www.brightnetwork.co.uk/*`
-- `https://brightnetwork.co.uk/*`
-- `https://www.targetjobs.co.uk/*`
-- `https://targetjobs.co.uk/*`
-- `https://www.prospects.ac.uk/*`
-- `https://prospects.ac.uk/*`
-- `https://www.milkround.com/*`
-- `https://milkround.com/*`
 - `https://rolesift.com/*`
 - `https://www.rolesift.com/*`
+- `https://*.rolesift.com/*`
 
 Private-test host permission justifications:
 
-- `https://linkedin.com/jobs/*` and `https://www.linkedin.com/jobs/*`: support invited testers scanning visible LinkedIn Jobs listings.
-- `https://www.google.com/*` and `https://www.google.co.uk/*`: support invited testers scanning visible Google Search/Google Jobs listings in the US/global and UK Google surfaces. Automatic content-script loading remains narrowed to `https://www.google.com/search*` and `https://www.google.co.uk/search*`.
-- `https://www.brightnetwork.co.uk/*` and `https://brightnetwork.co.uk/*`: support invited testers scanning graduate roles on Bright Network.
-- `https://www.targetjobs.co.uk/*` and `https://targetjobs.co.uk/*`: support invited testers scanning graduate roles on targetjobs.
-- `https://www.prospects.ac.uk/*` and `https://prospects.ac.uk/*`: support invited testers scanning graduate roles on Prospects.
-- `https://www.milkround.com/*` and `https://milkround.com/*`: support invited testers scanning graduate roles on Milkround.
-- `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account, profile, and scan APIs.
+- `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
+- Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. They use manual paste mode in the side panel/popup.
 
 The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. QA-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
 
@@ -1106,7 +1091,7 @@ Private QA install guide for desktop Google Chrome:
 6. Open [RoleSift](https://rolesift.com/site/login.html), log in, then open the extension popup.
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
-9. Test on a supported job page from the private-test manifest, for example LinkedIn Jobs or Google Jobs.
+9. Test manual paste mode on a restricted job board such as LinkedIn or Indeed, and test direct scan only on an approved RoleSift-owned or explicitly allowlisted source.
 10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolesift.com`, and click `Test backend connection`.
 
 Access and support during private QA:
@@ -1159,15 +1144,10 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
   - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleSift APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
   - `identity`: supports Chrome extension auth handoff and redirect handling for signed-in private testers.
   - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
-  - `scripting`: injects the RoleSift overlay/content script into the active supported tab only when the user starts a scan or opens the panel.
-  - `contextMenus`: adds a selected-text scan shortcut so users can scan visible job text they choose.
-  - `https://linkedin.com/jobs/*` and `https://www.linkedin.com/jobs/*`: read visible LinkedIn Jobs listing text after user action.
-  - `https://www.google.com/*` and `https://www.google.co.uk/*`: support Google Search/Google Jobs beta scans; automatic content-script loading is narrowed to `/search*`.
-  - `https://www.brightnetwork.co.uk/*` and `https://brightnetwork.co.uk/*`: read visible Bright Network job listing text after user action.
-  - `https://www.targetjobs.co.uk/*` and `https://targetjobs.co.uk/*`: read visible targetjobs listing text after user action.
-  - `https://www.prospects.ac.uk/*` and `https://prospects.ac.uk/*`: read visible Prospects listing text after user action.
-  - `https://www.milkround.com/*` and `https://milkround.com/*`: read visible Milkround listing text after user action.
-  - `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account, profile, and scan APIs.
+  - `sidePanel`: opens the manual scan surface on restricted or unknown third-party job boards when Chrome supports MV3 side panels.
+  - `scripting`: injects the RoleSift overlay/content script only into approved direct-scan domains after user action.
+  - `contextMenus`: opens the manual scan surface on restricted/unknown pages and keeps selected-text scan handling limited to approved direct-scan domains.
+  - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
 
 Before submission, confirm `https://rolesift.com` is connected to the Vercel project, `ROLESIFT_ALLOWED_ORIGINS` includes the production web origins, and Supabase redirect URLs point at the same production domain.
 

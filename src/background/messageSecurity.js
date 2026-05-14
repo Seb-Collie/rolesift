@@ -53,6 +53,15 @@
     if (allowed?.has(type)) {
       return { ok: true, context };
     }
+    if (context.kind === "site_bridge" && isSupportedJobContentUrl(parseUrl(context.url)) && JOB_CONTENT_SCRIPT_MESSAGE_TYPES.has(type)) {
+      return {
+        ok: true,
+        context: {
+          ...context,
+          kind: "job_content_script"
+        }
+      };
+    }
 
     return deny(
       "MESSAGE_NOT_ALLOWED",
@@ -104,20 +113,15 @@
   }
 
   function isSupportedJobContentUrl(url) {
-    const href = url.toString();
-    return /^https:\/\/(www\.)?linkedin\.com\/jobs\//i.test(href) ||
-      /^https:\/\/www\.google\.(com|co\.uk)\/search/i.test(href) ||
-      /^https:\/\/(www\.)?brightnetwork\.co\.uk\//i.test(href) ||
-      /^https:\/\/(www\.)?targetjobs\.co\.uk\//i.test(href) ||
-      /^https:\/\/(www\.)?prospects\.ac\.uk\//i.test(href) ||
-      /^https:\/\/(www\.)?milkround\.com\//i.test(href) ||
-      isUserInvokedUniversalJobContentUrl(url);
+    if (!url) return false;
+    const policy = root.RoleSiftDomainPolicy?.getScanModeForUrl?.(url.toString());
+    if (policy) return policy.scanMode === root.RoleSiftDomainPolicy.SCAN_MODES.approvedDirect;
+    return /^https:\/\/(www\.)?rolesift\.com\//i.test(url.toString()) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(url.toString());
   }
 
   function isUserInvokedUniversalJobContentUrl(url) {
-    if (!["http:", "https:"].includes(url.protocol)) return false;
-    if (isTrustedSiteBridgeUrl(url)) return false;
-    return !/^(?:chrome|chromewebstore)\.google\.com$/i.test(url.hostname);
+    return isSupportedJobContentUrl(url);
   }
 
   function sanitizeMessageType(type) {

@@ -43,10 +43,17 @@ const REQUIRED_TABLES = [
   },
   {
     name: "scan_results",
-    migration: "20260503000000_create_scan_results_cache.sql",
+    migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql",
     columns: [
       "id", "user_id", "scan_type", "job_fingerprint", "cv_fingerprint",
-      "result_json", "credits_charged", "expires_at"
+      "job_description_hash", "role_category", "sector", "seniority_level",
+      "scan_level", "overall_score", "education_score", "skills_score",
+      "experience_score", "seniority_score", "risk_score",
+      "application_roi_score", "score_explanation_inputs", "competition_risk",
+      "application_roi", "recommended_action", "matched_skills",
+      "missing_skills", "transferable_skills", "hard_blockers", "soft_risks",
+      "cv_improvement_suggestions", "uncertainty_flags", "result_json",
+      "credits_charged", "created_at", "updated_at", "expires_at"
     ]
   },
   {

@@ -22,7 +22,18 @@ const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
 const scanButton = document.getElementById("scanButton");
+const jobContextCard = scanPanel?.querySelector(".job-card");
 const jobSummary = document.getElementById("jobSummary");
+const manualScanFields = document.getElementById("manualScanFields");
+const manualJobText = document.getElementById("manualJobText");
+const manualJobTitle = document.getElementById("manualJobTitle");
+const manualCompany = document.getElementById("manualCompany");
+const manualJobUrl = document.getElementById("manualJobUrl");
+const manualResultPanel = document.getElementById("manualResultPanel");
+const openPanelButton = document.getElementById("openPanel");
+const scanHeading = scanPanel?.querySelector(".scan-heading");
+const scanDepthActions = scanPanel?.querySelector(".actions");
+const scanLinkRow = scanPanel?.querySelector(".link-row");
 const noJobTitle = noJobPanel?.querySelector("h2");
 const noJobBody = noJobPanel?.querySelector("p");
 const noJobMicrocopy = noJobPanel?.querySelector(".microcopy");
@@ -31,6 +42,17 @@ const DEFAULT_APP_URL = RoleSiftShared.PRODUCTION_APP_URL || "https://rolesift.c
 const NON_JOB_PAGE_MESSAGE = "This page does not look like a single job posting. Open a specific job advert and try again.";
 const LISTING_PAGE_MESSAGE = "This looks like a list of jobs rather than one job posting. Open an individual job advert to scan it.";
 const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from this page. Try opening the full job advert.";
+const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
+const FULL_CONTENT_SCRIPT_FILES = [
+  "src/lib/domainPolicy.js",
+  "src/lib/shared.js",
+  "src/content/extractors/linkedinJobs.js",
+  "src/content/extractors/googleJobs.js",
+  "src/content/extractors/genericJobBoards.js",
+  "src/content/extractors/universalJobPosting.js",
+  "src/content/extractors/genericSelection.js",
+  "src/content/index.js"
+];
 
 let currentProfile = null;
 let currentAuth = null;
@@ -49,6 +71,10 @@ let currentTabContext = { detected: false };
 let activeTabId = 0;
 let activeTabUrl = "";
 let activeContextSignature = "";
+let manualScanInProgress = false;
+let manualResultState = null;
+let manualResultActiveTab = "decision";
+let activeManualScanRequestId = "";
 let refreshTimer = null;
 let accountRefreshTimer = null;
 let authFlowInProgress = false;
@@ -76,7 +102,7 @@ function bindPopupControls() {
     chrome.runtime.openOptionsPage();
   });
 
-  document.getElementById("openPanel").addEventListener("click", () => {
+  openPanelButton?.addEventListener("click", () => {
     sendToActiveTab({ type: "OPEN_PANEL" });
   });
 
@@ -105,6 +131,25 @@ function bindPopupControls() {
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => selectScanType(button.dataset.scan));
+  });
+  manualJobText?.addEventListener("input", () => {
+    clearManualResultState({ clearInputs: false });
+    statusEl.textContent = "";
+  });
+  manualJobTitle?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
+  manualCompany?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
+  manualJobUrl?.addEventListener("input", () => clearManualResultState({ clearInputs: false }));
+  manualResultPanel?.addEventListener("click", (event) => {
+    const tabButton = event.target.closest("[data-manual-result-tab]");
+    if (tabButton) {
+      manualResultActiveTab = tabButton.dataset.manualResultTab || "decision";
+      if (manualResultState) renderManualScanResult(manualResultState.result, manualResultState.response);
+      return;
+    }
+
+    const actionButton = event.target.closest("[data-manual-result-action]");
+    if (!actionButton) return;
+    handleManualResultAction(actionButton.dataset.manualResultAction || "");
   });
 }
 
@@ -217,23 +262,30 @@ async function loadActiveTabScanContext() {
     if (!tab?.id) return { detected: false, reachable: false };
     activeTabId = tab.id;
     activeTabUrl = tab.url || "";
+    if (!/^https?:\/\//i.test(activeTabUrl) || /^https?:\/\/(?:chrome\.google\.com|chromewebstore\.google\.com)\//i.test(activeTabUrl)) {
+      return { detected: false, reachable: false, url: activeTabUrl, manualRequired: false };
+    }
+    const policy = scanPolicyForUrl(tab.url || "");
+    if (policy.scanMode !== RoleSiftDomainPolicy.SCAN_MODES.approvedDirect) {
+      return {
+        detected: false,
+        reachable: false,
+        url: tab.url || "",
+        domain: policy.domain || policy.hostname || "",
+        scanMode: policy.scanMode,
+        manualRequired: true,
+        restricted: Boolean(policy.restricted)
+      };
+    }
     let response;
     try {
       response = await promiseWithTimeout(chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" }), 900, null);
       if (!response) throw new Error("Content script did not respond before timeout.");
     } catch {
-      if (!isSupportedJobUrl(tab.url)) return { detected: false, reachable: false };
+      if (!isDirectScanAllowedUrl(tab.url)) return { detected: false, reachable: false };
       await promiseWithTimeout(chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: [
-          "src/lib/shared.js",
-          "src/content/extractors/linkedinJobs.js",
-          "src/content/extractors/googleJobs.js",
-          "src/content/extractors/genericJobBoards.js",
-          "src/content/extractors/universalJobPosting.js",
-          "src/content/extractors/genericSelection.js",
-          "src/content/index.js"
-        ]
+        files: FULL_CONTENT_SCRIPT_FILES
       }), 1800, null);
       response = await promiseWithTimeout(chrome.tabs.sendMessage(tab.id, { type: "GET_SCAN_CONTEXT" }), 1200, null);
     }
@@ -241,6 +293,10 @@ async function loadActiveTabScanContext() {
       detected: Boolean(response?.detected),
       reachable: Boolean(response?.ok),
       url: tab.url || "",
+      domain: policy.domain || policy.hostname || "",
+      scanMode: policy.scanMode,
+      manualRequired: false,
+      restricted: false,
       title: cleanDisplayName(response?.title || ""),
       company: cleanDisplayName(response?.company || ""),
       location: cleanDisplayName(response?.location || ""),
@@ -253,11 +309,25 @@ async function loadActiveTabScanContext() {
   }
 }
 
-function isSupportedJobUrl(url = "") {
+function isDirectScanAllowedUrl(url = "") {
   const value = String(url || "");
   if (!/^https?:\/\//i.test(value)) return false;
   if (/^https?:\/\/(?:chrome\.google\.com|chromewebstore\.google\.com)\//i.test(value)) return false;
-  return true;
+  return scanPolicyForUrl(value).scanMode === RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirect;
+}
+
+function scanPolicyForUrl(url = "") {
+  if (!RoleSiftDomainPolicy?.getScanModeForUrl || !RoleSiftDomainPolicy?.SCAN_MODES?.unknownManualByDefault) {
+    return {
+      scanMode: "unknown_manual_by_default",
+      hostname: "",
+      domain: "",
+      restricted: false,
+      approvedDirect: false,
+      manualRequired: true
+    };
+  }
+  return RoleSiftDomainPolicy.getScanModeForUrl(url);
 }
 
 function bindPopupRefreshListeners() {
@@ -293,9 +363,20 @@ function scheduleContextRefresh(reason) {
 async function refreshActiveTabContext(reason = "refresh") {
   if (requiresLogin || requiresBackend) return;
   const previousSignature = activeContextSignature;
+  const previousManualKey = manualScanContextKey(currentTabContext);
   statusPill.textContent = "Refreshing";
   const nextContext = await loadActiveTabScanContext();
   const nextSignature = scanContextSignature(nextContext);
+  const nextManualKey = manualScanContextKey(nextContext);
+  const manualJobChanged = Boolean(previousManualKey && nextManualKey && previousManualKey !== nextManualKey);
+  const staleManualResult = Boolean(
+    manualResultState?.contextKey &&
+    nextManualKey &&
+    manualResultState.contextKey !== nextManualKey
+  );
+  if (manualJobChanged || staleManualResult) {
+    clearManualResultState({ clearInputs: true, sourceUrl: nextContext.url || activeTabUrl || "" });
+  }
   currentTabContext = nextContext;
   activeContextSignature = nextSignature;
   renderPopupState();
@@ -309,7 +390,9 @@ async function refreshActiveTabContext(reason = "refresh") {
 function scanContextSignature(context = {}) {
   return [
     context.url || activeTabUrl || "",
+    context.scanMode || "",
     context.detected ? "detected" : "missing",
+    context.manualRequired ? "manual" : "direct",
     context.title || "",
     context.company || "",
     context.location || "",
@@ -325,13 +408,24 @@ function renderPopupState() {
   const blocked = signedIn && (!currentProfile?.backendUrl || !backendAvailable || !accountReady || inviteAccessBlocked);
   const profileSetupRequired = signedIn && accountReady && accountRequiresSetup(currentAccountStatus);
   const jobDetected = Boolean(currentTabContext?.detected);
+  const manualMode = shouldUseManualScanMode(currentTabContext);
+  const canScanInPopup = jobDetected || manualMode;
+  const manualResultViewActive = manualMode && (manualScanInProgress || Boolean(manualResultState));
 
   setVisibility(signedOutPanel, !signedIn && !checkingAccount);
   setVisibility(connectionPanel, signedIn && blocked && !checkingAccount);
   setVisibility(profileSetupPanel, signedIn && !blocked && profileSetupRequired && !checkingAccount);
-  setVisibility(signedInSummary, checkingAccount || signedIn && !blocked);
-  setVisibility(noJobPanel, signedIn && !blocked && !profileSetupRequired && !jobDetected && !checkingAccount);
-  setVisibility(scanPanel, signedIn && !blocked && !profileSetupRequired && jobDetected && !checkingAccount);
+  setVisibility(signedInSummary, (checkingAccount || signedIn && !blocked) && !manualResultViewActive);
+  setVisibility(noJobPanel, signedIn && !blocked && !profileSetupRequired && !canScanInPopup && !checkingAccount);
+  setVisibility(scanPanel, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount);
+  setVisibility(jobContextCard, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(manualScanFields, signedIn && !blocked && !profileSetupRequired && manualMode && !checkingAccount && !manualResultViewActive);
+  setVisibility(scanHeading, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(scanDepthActions, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(scanButton, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(scanLinkRow, signedIn && !blocked && !profileSetupRequired && canScanInPopup && !checkingAccount && !manualResultViewActive);
+  setVisibility(openPanelButton, signedIn && !blocked && !profileSetupRequired && jobDetected && !manualMode && !checkingAccount && !manualResultViewActive);
+  if (!manualMode && manualResultPanel) clearManualResultState({ clearInputs: false });
   authStatusEl.hidden = true;
   if (logoutButton) logoutButton.hidden = !signedIn || checkingAccount;
 
@@ -364,17 +458,33 @@ function renderPopupState() {
   } else if (profileSetupRequired) {
     statusPill.textContent = "Finish setup";
     document.body.dataset.popupState = "profile-setup";
-  } else if (jobDetected) {
-    statusPill.textContent = "Ready";
-    jobSummary.textContent = detectedJobLabel(currentTabContext);
-    document.body.dataset.popupState = "ready";
+  } else if (canScanInPopup) {
+    statusPill.textContent = manualMode ? "Manual mode" : "Ready";
+    jobSummary.textContent = manualMode ? manualModeLabel(currentTabContext) : detectedJobLabel(currentTabContext);
+    if (manualMode && manualJobUrl && !manualJobUrl.value && currentTabContext?.url) {
+      manualJobUrl.value = currentTabContext.url;
+    }
+    document.body.dataset.popupState = manualResultViewActive ? "manual-result" : "ready";
   } else {
     statusPill.textContent = "Ready";
     renderNoJobCopy(currentTabContext);
     document.body.dataset.popupState = "no-job";
   }
 
+  if (manualResultViewActive) {
+    if (manualScanInProgress) renderManualLoadingResult();
+    else if (manualResultState) renderManualScanResult(manualResultState.result, manualResultState.response);
+  } else if (manualMode && manualResultPanel?.dataset.resultMode !== "inline") {
+    setVisibility(manualResultPanel, false);
+  }
+
   renderScanSelection();
+}
+
+function shouldUseManualScanMode(context = {}) {
+  if (context?.manualRequired) return true;
+  if (!context?.detected) return true;
+  return false;
 }
 
 function renderNoJobCopy(context = {}) {
@@ -410,6 +520,12 @@ function detectedJobLabel(context = {}) {
   return "Review detected listing before scanning.";
 }
 
+function manualModeLabel(context = {}) {
+  const domain = cleanDisplayName(context.domain || RoleSiftDomainPolicy.hostnameFromUrl(context.url || activeTabUrl) || "this site");
+  if (context.restricted) return `${domain} uses Manual scan mode. Paste the job description below.`;
+  return `${domain || "This site"} is not approved for direct page scanning. Paste the job description below.`;
+}
+
 function selectScanType(scanType) {
   selectedScanType = normalizeScanType(scanType);
   renderScanSelection();
@@ -424,7 +540,7 @@ function renderScanSelection() {
   if (scanButton) {
     const cost = scanCost(selectedScanType, currentAccountStatus);
     const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
-    scanButton.textContent = `Scan this job — ${cost} credits${betaSuffix}`;
+    scanButton.textContent = `${shouldUseManualScanMode(currentTabContext) ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
   }
 }
 
@@ -592,15 +708,17 @@ function handleScanClick(scanType) {
   }
   if (requiresLogin) {
     statusEl.textContent = "Log in to scan this job.";
-    sendToActiveTab({
-      type: "OPEN_OVERLAY_STATUS",
-      status: {
-        state: "error",
-        code: "AUTHENTICATION_REQUIRED",
-        message: "Log in to scan this job.",
-        helpText: "Open RoleSift login, then return to this job page."
-      }
-    });
+    if (!shouldUseManualScanMode(currentTabContext)) {
+      sendToActiveTab({
+        type: "OPEN_OVERLAY_STATUS",
+        status: {
+          state: "error",
+          code: "AUTHENTICATION_REQUIRED",
+          message: "Log in to scan this job.",
+          helpText: "Open RoleSift login, then return to this job page."
+        }
+      });
+    }
     openLoginPage();
     return;
   }
@@ -612,15 +730,17 @@ function handleScanClick(scanType) {
         ? backendUnavailableMessage()
         : "Set your backend URL in Settings.";
     statusEl.textContent = message;
-    sendToActiveTab({
-      type: "OPEN_OVERLAY_STATUS",
-      status: {
-        state: "error",
-        code: currentProfile?.backendUrl ? currentBackendError || "BACKEND_UNAVAILABLE" : "BACKEND_URL_MISSING",
-        message,
-        helpText: "Open Extension Settings to confirm the backend connection."
-      }
-    });
+    if (!shouldUseManualScanMode(currentTabContext)) {
+      sendToActiveTab({
+        type: "OPEN_OVERLAY_STATUS",
+        status: {
+          state: "error",
+          code: currentProfile?.backendUrl ? currentBackendError || "BACKEND_UNAVAILABLE" : "BACKEND_URL_MISSING",
+          message,
+          helpText: "Open Extension Settings to confirm the backend connection."
+        }
+      });
+    }
     return;
   }
 
@@ -628,22 +748,871 @@ function handleScanClick(scanType) {
   if (block && block.code !== "SCAN_LIMIT_REACHED") {
     statusEl.textContent = block.message;
     pricingButton.hidden = !block.showPricing;
-    sendToActiveTab({
-      type: "OPEN_OVERLAY_STATUS",
-      status: {
-        state: "error",
-        code: block.code,
-        message: block.message,
-        helpText: block.helpText,
-        setupUrl: block.setupUrl || "",
-        upgradeUrl: block.showPricing ? "/site/pricing.html" : ""
-      }
+    if (!shouldUseManualScanMode(currentTabContext)) {
+      sendToActiveTab({
+        type: "OPEN_OVERLAY_STATUS",
+        status: {
+          state: "error",
+          code: block.code,
+          message: block.message,
+          helpText: block.helpText,
+          setupUrl: block.setupUrl || "",
+          upgradeUrl: block.showPricing ? "/site/pricing.html" : ""
+        }
+      });
+    }
+    return;
+  }
+
+  if (shouldUseManualScanMode(currentTabContext)) {
+    startManualScan(scanType).catch((error) => {
+      statusEl.textContent = error?.message || "Could not scan the pasted job text.";
     });
     return;
   }
 
   scanButton?.classList.add("is-loading");
   sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType });
+}
+
+async function startManualScan(scanType) {
+  const normalizedScanType = normalizeScanType(scanType);
+  const text = RoleSiftShared.cleanText(manualJobText?.value || "");
+  clearManualResultState({ clearInputs: false });
+  if (text.length < MIN_MANUAL_SCAN_TEXT_CHARS) {
+    statusEl.textContent = `Paste at least ${MIN_MANUAL_SCAN_TEXT_CHARS} characters from the job description before scanning.`;
+    renderManualResult({
+      ok: false,
+      title: "More job detail needed",
+      message: "Paste the main job advert text, including responsibilities and requirements."
+    });
+    manualJobText?.focus();
+    return;
+  }
+
+  const sourceUrl = RoleSiftShared.cleanText(manualJobUrl?.value || activeTabUrl || "");
+  const policy = scanPolicyForUrl(sourceUrl || activeTabUrl || "");
+  const sourceDomain = policy.domain || RoleSiftDomainPolicy.hostnameFromUrl(sourceUrl || activeTabUrl || "");
+  const requestContextKey = manualScanContextKey(currentTabContext) || manualScanContextKey({ url: sourceUrl || activeTabUrl || "", domain: sourceDomain });
+  const title = RoleSiftShared.cleanText(manualJobTitle?.value || "Pasted job description");
+  const company = RoleSiftShared.cleanText(manualCompany?.value || "");
+  const job = RoleSiftShared.makeExtractedJob({
+    title,
+    company,
+    location: "",
+    description: text,
+    rawText: text,
+    applicationUrl: sourceUrl,
+    sourceUrl,
+    sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
+    sourceDomain,
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    extractorId: "manual-paste"
+  });
+
+  manualScanInProgress = true;
+  manualResultActiveTab = "decision";
+  const requestId = createPopupRequestId();
+  activeManualScanRequestId = requestId;
+  setManualScanBusy(true, normalizedScanType);
+  renderPopupState();
+
+  let response;
+  try {
+    response = await sendRuntimeMessageWithTimeout({
+      type: "SCAN_JOB",
+      job,
+      scanType: normalizedScanType,
+      requestId
+    }, 90_000);
+  } catch (error) {
+    if (activeManualScanRequestId !== requestId) return;
+    activeManualScanRequestId = "";
+    manualScanInProgress = false;
+    setManualScanBusy(false, normalizedScanType);
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan could not finish",
+      message: error?.message || "Could not scan the pasted job text."
+    });
+    return;
+  }
+
+  if (activeManualScanRequestId !== requestId) return;
+  activeManualScanRequestId = "";
+
+  manualScanInProgress = false;
+  setManualScanBusy(false, normalizedScanType);
+  if (!response?.ok) {
+    const message = response?.error || "Could not scan the pasted job text.";
+    statusEl.textContent = message;
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan could not finish",
+      message,
+      helpText: response?.helpText || ""
+    });
+    return;
+  }
+
+  if (response.accountStatus?.ok || response.serverUsage) {
+    applyBackendState({
+      accountStatus: response.accountStatus || currentAccountStatus,
+      scanAllowance: response.serverUsage || currentAllowance,
+      backendAvailable: true
+    });
+    renderAllAccountState();
+  } else {
+    refreshAccountStatusSoon(500);
+  }
+
+  const latestContextKey = manualScanContextKey(currentTabContext);
+  if (latestContextKey && requestContextKey && latestContextKey !== requestContextKey) {
+    clearManualResultState({ clearInputs: true, sourceUrl: currentTabContext?.url || activeTabUrl || "" });
+    renderPopupState();
+    statusEl.textContent = "The active job changed. Paste the new job description to scan it.";
+    return;
+  }
+
+  manualResultState = {
+    result: response.result || {},
+    response,
+    scanType: normalizedScanType,
+    job,
+    contextKey: requestContextKey
+  };
+  statusEl.textContent = "";
+  renderPopupState();
+}
+
+function setManualScanBusy(isBusy, scanType) {
+  if (!scanButton) return;
+  scanButton.disabled = Boolean(isBusy);
+  scanButton.classList.toggle("is-loading", Boolean(isBusy));
+  scanButton.textContent = isBusy ? "Scanning pasted job..." : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
+}
+
+function handleManualResultAction(action) {
+  if (action === "scan-another") {
+    clearManualResultState({ clearInputs: true, sourceUrl: currentTabContext?.url || activeTabUrl || "" });
+    renderPopupState();
+    statusEl.textContent = "Paste the next job description to scan.";
+    manualJobText?.focus();
+    return;
+  }
+  if (action === "edit-paste") {
+    clearManualResultState({ clearInputs: false });
+    renderPopupState();
+    statusEl.textContent = "";
+    manualJobText?.focus();
+    return;
+  }
+  if (action === "rescan") {
+    startManualScan(manualResultState?.scanType || selectedScanType).catch((error) => {
+      manualScanInProgress = false;
+      renderPopupState();
+      statusEl.textContent = error?.message || "Could not re-scan the pasted job text.";
+    });
+    return;
+  }
+  if (action === "open-dashboard") {
+    openDashboardPage();
+    return;
+  }
+  if (action === "edit-profile") {
+    openProfilePage();
+  }
+}
+
+function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
+  manualScanInProgress = false;
+  manualResultState = null;
+  manualResultActiveTab = "decision";
+  activeManualScanRequestId = "";
+  if (manualResultPanel) {
+    manualResultPanel.hidden = true;
+    manualResultPanel.innerHTML = "";
+    manualResultPanel.className = "manual-result";
+    delete manualResultPanel.dataset.resultMode;
+  }
+  if (!clearInputs) return;
+  if (manualJobText) manualJobText.value = "";
+  if (manualJobTitle) manualJobTitle.value = "";
+  if (manualCompany) manualCompany.value = "";
+  if (manualJobUrl) manualJobUrl.value = sourceUrl || "";
+}
+
+function manualScanContextKey(context = {}) {
+  const contextUrl = RoleSiftShared.cleanText(context.url || activeTabUrl || "");
+  if (contextUrl) return contextUrl;
+  const parts = [
+    context.domain || "",
+    context.scanMode || "",
+    context.title || "",
+    context.company || ""
+  ].filter(Boolean);
+  return parts.length ? parts.join("|") : "";
+}
+
+function renderManualLoadingResult() {
+  if (!manualResultPanel) return;
+  manualResultPanel.hidden = false;
+  manualResultPanel.className = "manual-result manual-result-view manual-result-loading-view";
+  manualResultPanel.dataset.resultMode = "full";
+  manualResultPanel.innerHTML = `
+    <section class="manual-result-loading" aria-live="polite">
+      <span class="manual-spinner" aria-hidden="true"></span>
+      <strong>Scanning pasted job text</strong>
+      <p>RoleSift is checking the role against your saved profile.</p>
+    </section>
+  `;
+}
+
+function renderManualScanResult(result = {}, response = {}) {
+  if (!manualResultPanel) return;
+  const scanType = normalizeScanType(manualResultState?.scanType || result.scanType || selectedScanType);
+  const job = manualResultState?.job || {};
+  const enrichedResult = enrichManualResult(result, job, scanType);
+  const verdict = manualDecisionVerdict(enrichedResult);
+  const verdictClass = ["apply", "maybe", "skip", "high_risk"].includes(verdict) ? verdict : "maybe";
+  const decisionLabel = manualDecisionLabel(enrichedResult);
+  const score = manualOverallScore(enrichedResult);
+  const fitBand = enrichedResult.fitBand || (RoleSiftShared.getFitBand ? RoleSiftShared.getFitBand(enrichedResult, verdict) : "");
+  const tabs = manualResultTabs(enrichedResult, scanType);
+  if (!tabs.some((tab) => tab.id === manualResultActiveTab)) manualResultActiveTab = "decision";
+
+  manualResultPanel.hidden = false;
+  manualResultPanel.className = "manual-result manual-result-view";
+  manualResultPanel.dataset.resultMode = "full";
+  manualResultPanel.innerHTML = `
+    <section class="manual-result-hero manual-result-${verdictClass}">
+      <div class="manual-result-hero-copy">
+        <span>${escapeHtml(scanDisplayLabel(scanType))}${response.cached ? " · Cached" : ""}</span>
+        <h2>${escapeHtml(decisionLabel)}</h2>
+        ${fitBand ? `<p>${escapeHtml(fitBand)}</p>` : ""}
+      </div>
+      ${Number.isFinite(score) ? `
+        <strong class="manual-result-score">
+          ${Math.round(score)}
+          <small>/100</small>
+          <b>fit score</b>
+        </strong>
+      ` : ""}
+    </section>
+
+    <div class="manual-result-actions" aria-label="Manual scan actions">
+      <button type="button" class="manual-primary-action" data-manual-result-action="scan-another">Scan another job</button>
+      <button type="button" data-manual-result-action="edit-paste">Edit pasted text</button>
+      <button type="button" data-manual-result-action="rescan">Re-scan</button>
+    </div>
+
+    <div class="manual-result-tabs" role="tablist">
+      ${tabs.map((tab) => `
+        <button
+          type="button"
+          class="${manualResultActiveTab === tab.id ? "active" : ""}"
+          data-manual-result-tab="${escapeHtml(tab.id)}"
+          role="tab"
+          aria-selected="${manualResultActiveTab === tab.id ? "true" : "false"}"
+        >${escapeHtml(tab.label)}</button>
+      `).join("")}
+    </div>
+
+    <div class="manual-result-body" role="tabpanel">
+      ${renderManualResultTabContent(enrichedResult, response, scanType)}
+    </div>
+
+    <div class="manual-result-footer-actions">
+      <button type="button" data-manual-result-action="open-dashboard">Open dashboard</button>
+      <button type="button" data-manual-result-action="edit-profile">Edit profile</button>
+    </div>
+  `;
+}
+
+function renderManualResult(state = {}) {
+  if (!manualResultPanel) return;
+  const bullets = Array.isArray(state.bullets) ? state.bullets.filter(Boolean) : [];
+  manualResultPanel.hidden = false;
+  manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
+  manualResultPanel.dataset.resultMode = "inline";
+  manualResultPanel.innerHTML = `
+    <strong>${escapeHtml(state.title || "Manual scan mode")}</strong>
+    ${state.message ? `<p>${escapeHtml(state.message)}</p>` : ""}
+    ${state.helpText ? `<p>${escapeHtml(state.helpText)}</p>` : ""}
+    ${state.meta ? `<p>${escapeHtml(state.meta)}</p>` : ""}
+    ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+  `;
+}
+
+function enrichManualResult(result = {}, job = {}, scanType = "full") {
+  const safeResult = result && typeof result === "object" && !Array.isArray(result) ? result : {};
+  const baseResult = { ...safeResult, scanType: safeResult.scanType || scanType };
+  try {
+    if (RoleSiftShared.enrichDecisionAnalysis) {
+      return RoleSiftShared.enrichDecisionAnalysis(baseResult, job, currentProfile || {});
+    }
+  } catch {
+    // Fall through to the raw result if enrichment cannot run in the popup context.
+  }
+  return baseResult;
+}
+
+function manualResultTabs(result = {}, scanType = "full") {
+  const tabs = [
+    { id: "decision", label: "Decision", available: true },
+    { id: "fit", label: "Fit", available: manualResultHasFit(result) },
+    { id: "profile", label: "Profile", available: manualResultHasProfile(result) },
+    { id: "strategy", label: "Strategy", available: normalizeScanType(scanType) === "deep" || manualResultHasStrategy(result) },
+    { id: "questions", label: "Questions", available: manualResultHasQuestions(result) }
+  ].filter((tab) => tab.available);
+  return tabs.length ? tabs : [{ id: "decision", label: "Decision", available: true }];
+}
+
+function renderManualResultTabContent(result = {}, response = {}, scanType = "full") {
+  if (manualResultActiveTab === "fit") return renderManualFitTab(result);
+  if (manualResultActiveTab === "profile") return renderManualProfileTab(result, scanType);
+  if (manualResultActiveTab === "strategy") return renderManualStrategyTab(result);
+  if (manualResultActiveTab === "questions") return renderManualQuestionsTab(result);
+  return renderManualDecisionTab(result, response);
+}
+
+function renderManualDecisionTab(result = {}, response = {}) {
+  const verdict = manualDecisionVerdict(result);
+  const blocker = result.biggestBlocker || RoleSiftShared.getBiggestBlocker?.(result, verdict) || "";
+  const summary = firstResultText(
+    result.summary,
+    result.verdictExplanation,
+    result.final_decision?.reasoning,
+    result.shouldApply?.reasoning
+  );
+  const timeSaved = result.estimatedTimeSaved || RoleSiftShared.getEstimatedTimeSaved?.(verdict) || {};
+  const improvements = normaliseResultList(
+    result.howToImproveFit ||
+      RoleSiftShared.buildHowToImproveFit?.(result, verdict, blocker) ||
+      result.briefTailoringPlan,
+    4
+  );
+  const cautions = normaliseResultList(
+    result.summaryCautions ||
+      result.summary_cautions ||
+      RoleSiftShared.buildSummaryCautions?.(result, verdict, blocker) ||
+      (blocker ? [blocker] : []),
+    4
+  );
+  const topReasons = normaliseResultList(result.topReasons || RoleSiftShared.buildTopReasons?.(result, verdict), 4);
+
+  return `
+    <section class="manual-result-section">
+      <div class="manual-value-grid">
+        ${renderManualValue("Time-worthiness", result.timeWorthiness || RoleSiftShared.getTimeWorthiness?.(verdict) || "Worth checking")}
+        ${renderManualValue("Estimated time saved", timeSaved.range || "Depends", timeSaved.copy || "")}
+        ${renderManualValue("Confidence", result.confidenceLevel || RoleSiftShared.getConfidenceLevel?.(result, manualResultState?.job || {}) || result.confidence || "Medium")}
+      </div>
+      ${summary ? renderManualTextCard("Overall read", summary) : ""}
+      ${renderManualTextCard("Recommended next step", result.recommendedNextStep || RoleSiftShared.getRecommendedNextStep?.(result, verdict) || "Review the strongest signal before deciding.")}
+      ${topReasons.length ? renderManualListCard("Top signals", topReasons) : ""}
+      ${cautions.length ? renderManualListCard("Key cautions", cautions, "manual-warning-card") : ""}
+      ${improvements.length ? renderManualListCard("What to improve or emphasise", improvements) : ""}
+      ${response.cached ? `<p class="manual-result-note">This result came from a matching cached scan.</p>` : ""}
+    </section>
+  `;
+}
+
+function renderManualFitTab(result = {}) {
+  const scores = result.scores || {};
+  const scoreRows = manualScoreRows(scores);
+  const breakdown = Array.isArray(result.graduateFitBreakdown)
+    ? result.graduateFitBreakdown
+    : RoleSiftShared.buildGraduateFitBreakdown?.(result, manualResultState?.job || {}, currentProfile || {}, manualDecisionVerdict(result)) || [];
+  const positives = normaliseResultList(result.positiveSignals, 5);
+  const missing = normaliseResultList(result.missingInformation || result.missingRequirements, 6);
+
+  return `
+    <section class="manual-result-section">
+      ${breakdown.length ? `
+        <div class="manual-fit-grid">
+          ${breakdown.slice(0, 8).map((item) => {
+            const isObject = item && typeof item === "object" && !Array.isArray(item);
+            const factor = isObject ? firstResultText(item.factor, item.label, item.name, item.title) : "Fit factor";
+            const status = isObject ? firstResultText(item.status, item.value, item.rating) : "Unknown";
+            const summary = isObject ? firstResultText(item.summary, item.detail, item.description) || formatResultItem(item) : formatResultItem(item);
+            return `
+              <article>
+                <span>${escapeHtml(factor || "Fit factor")}</span>
+                <strong>${escapeHtml(status || "Unknown")}</strong>
+                <small>${escapeHtml(summary || "Not enough evidence was available to compare this factor.")}</small>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : ""}
+      ${scoreRows.length ? `
+        <div class="manual-score-card">
+          <h3>Score breakdown</h3>
+          ${scoreRows.map(([label, value]) => `
+            <div class="manual-score-row">
+              <span>${escapeHtml(label)}</span>
+              <div><i style="width:${Math.max(0, Math.min(100, Number(value)))}%; background:${scoreColor(value)}"></i></div>
+              <strong>${Math.round(Number(value))}</strong>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+      ${positives.length ? renderManualListCard("Positive signals", positives) : ""}
+      ${missing.length ? renderManualListCard("Missing information", missing, "manual-warning-card") : ""}
+      ${renderManualFlags(result)}
+    </section>
+  `;
+}
+
+function renderManualProfileTab(result = {}, scanType = "full") {
+  const notes = result.cvFitNotes || {};
+  const matchedSkills = normaliseResultList(notes.matchedSkills, 10);
+  const missingSkills = normaliseResultList(notes.missingSkills || result.missingRequirements, 8);
+  const cvEvidence = normaliseResultList(result.cvEvidence, 5);
+  const positioning = normaliseResultList(result.cvPositioningBullets, 5);
+  const transferable = normaliseResultList(result.transferableStrengths, 5);
+  return `
+    <section class="manual-result-section">
+      ${renderManualPlusAnalysis(result)}
+      ${renderManualTextCard("Profile vs job", firstResultText(notes.applicationAdvice, notes.seniorityAssessment, result.shouldApply?.reasoning, result.summary) || "RoleSift compared your saved profile with the pasted job information.")}
+      ${matchedSkills.length ? renderManualTagCard("Matched skills", matchedSkills) : ""}
+      ${missingSkills.length ? renderManualListCard("Gaps to address", missingSkills, "manual-warning-card") : ""}
+      ${cvEvidence.length ? renderManualListCard("CV evidence", cvEvidence) : ""}
+      ${transferable.length ? renderManualListCard("Transferable strengths", transferable) : ""}
+      ${positioning.length ? renderManualListCard("CV positioning", positioning) : ""}
+      ${renderManualScreeningRisks(result)}
+      ${renderManualCvEmphasis(result)}
+      ${normalizeScanType(scanType) === "quick" && result.lockedPreviews?.length ? renderManualLockedPreviews(result.lockedPreviews) : ""}
+    </section>
+  `;
+}
+
+function renderManualStrategyTab(result = {}) {
+  return `
+    <section class="manual-result-section">
+      ${renderManualApplicationStrategy(result)}
+      ${renderManualProStrategy(result)}
+      ${renderManualDeepDive(result)}
+      ${!manualResultHasStrategy(result) ? renderManualTextCard("Strategy", "No separate strategy details were returned for this scan.") : ""}
+    </section>
+  `;
+}
+
+function renderManualQuestionsTab(result = {}) {
+  const notes = result.cvFitNotes || {};
+  const strategy = result.applicationStrategyPlan || result.application_strategy || {};
+  const questions = normaliseResultList([
+    ...normaliseResultList(result.questionsToAsk, 10),
+    ...normaliseResultList(strategy.recruiter_questions || strategy.recruiterQuestions, 5)
+  ], 12);
+  const notesText = [notes.seniorityAssessment, notes.applicationAdvice].map(cleanResultText).filter(Boolean);
+  return `
+    <section class="manual-result-section">
+      ${questions.length ? renderManualListCard("Questions to ask", questions) : renderManualTextCard("Questions to ask", "No specific questions were returned for this scan.")}
+      ${notesText.length ? renderManualListCard("CV fit notes", notesText) : ""}
+      ${renderManualScreeningRisks(result)}
+    </section>
+  `;
+}
+
+function renderManualPlusAnalysis(result = {}) {
+  const plus = result.plusAnalysis;
+  if (!plus || typeof plus !== "object") return "";
+  const redFlags = normaliseResultList(plus.recruiterRedFlags, 4);
+  const roleTags = normaliseResultList(plus.roleStyleMatch?.tags, 6);
+  const emphasis = normaliseResultList(plus.whatToEmphasise, 5);
+  return `
+    <div class="manual-tier-extra">
+      <h3>Plus · Fit + Risk Analysis</h3>
+      ${redFlags.length ? renderManualListCard("Recruiter red flags", redFlags, "manual-warning-card") : ""}
+      ${plus.biggestRejectionRisk ? renderManualTextCard("Biggest rejection risk", formatResultItem(plus.biggestRejectionRisk), "manual-warning-card") : ""}
+      ${plus.effortRecommendation ? renderManualTextCard("Effort recommendation", effortRecommendationLabel(plus.effortRecommendation)) : ""}
+      ${plus.applicationRoi ? renderManualTextCard("Application ROI", applicationRoiLabel(plus.applicationRoi)) : ""}
+      ${roleTags.length ? renderManualTagCard("Role style match", roleTags, plus.roleStyleMatch?.summary || "") : ""}
+      ${emphasis.length ? renderManualListCard("What to emphasise", emphasis) : ""}
+    </div>
+  `;
+}
+
+function renderManualApplicationStrategy(result = {}) {
+  const strategy = result.applicationStrategyPlan || result.application_strategy;
+  if (!strategy || typeof strategy !== "object") return "";
+  const steps = normaliseResultList(strategy.steps, 6);
+  const questions = normaliseResultList(strategy.recruiter_questions || strategy.recruiterQuestions, 4);
+  return `
+    <div class="manual-tier-extra">
+      <h3>Application strategy</h3>
+      ${renderManualTextCard(strategy.strategy_title || strategy.strategyTitle || strategyTitleLabel(strategy.strategy_label || strategy.strategyLabel), firstResultText(strategy.summary, strategy.recommended_time_investment, strategy.recommendedTimeInvestment) || "Use this strategy when deciding whether to apply.")}
+      ${steps.length ? renderManualListCard("Steps", steps) : ""}
+      ${questions.length ? renderManualListCard("Recruiter questions", questions) : ""}
+    </div>
+  `;
+}
+
+function renderManualProStrategy(result = {}) {
+  const pro = result.proStrategy;
+  if (!pro || typeof pro !== "object") return "";
+  const priorities = normaliseResultList(pro.recruiterPriorities, 5);
+  const shortlist = normaliseResultList(pro.shortlistReasons, 4);
+  const rejected = normaliseResultList(pro.rejectionReasons, 4);
+  const heatmap = Array.isArray(pro.tailoringPriorityHeatmap) ? pro.tailoringPriorityHeatmap : [];
+  const bullets = normaliseResultList(pro.applicationStrategy?.cvBulletIdeas, 4);
+  return `
+    <div class="manual-tier-extra">
+      <h3>Pro · Full Application Strategy</h3>
+      ${pro.hiddenRoleReality ? renderManualTextCard("Hidden role reality", pro.hiddenRoleReality) : ""}
+      ${priorities.length ? renderManualListCard("What the recruiter cares about", priorities) : ""}
+      ${shortlist.length ? renderManualListCard("Why you could get shortlisted", shortlist) : ""}
+      ${rejected.length ? renderManualListCard("Why you could get rejected", rejected, "manual-warning-card") : ""}
+      ${heatmap.length ? `
+        <div class="manual-fit-grid manual-heatmap-grid">
+          ${heatmap.slice(0, 6).map((item) => `
+            <article>
+              <span>${escapeHtml(item.priority || "Important")}</span>
+              <strong>${escapeHtml(item.area || "Profile area")}</strong>
+              <small>${escapeHtml(item.reason || "Strengthen this if accurate.")}</small>
+            </article>
+          `).join("")}
+        </div>
+      ` : ""}
+      ${pro.mostImportantMissingCvLine ? renderManualTextCard("Most important missing CV line", pro.mostImportantMissingCvLine, "manual-warning-card") : ""}
+      ${pro.applicationStrategy?.positioningAngle ? renderManualTextCard("Positioning angle", pro.applicationStrategy.positioningAngle) : ""}
+      ${bullets.length ? renderManualListCard("CV bullet ideas", bullets) : ""}
+    </div>
+  `;
+}
+
+function renderManualDeepDive(result = {}) {
+  const deepDive = result.deepDive;
+  if (!deepDive || typeof deepDive !== "object") return "";
+  const groups = [
+    ["Expectation audit", deepDive.expectationAudit],
+    ["Career value read", deepDive.careerValueRead],
+    ["Risk review", deepDive.riskReview],
+    ["Compensation risks", deepDive.compensationRisks],
+    ["Interview / task risks", deepDive.interviewRisks],
+    ["Negotiation questions", deepDive.negotiationQuestions],
+    ["What would change this", deepDive.whatWouldChangeRecommendation],
+    ["Positioning strategy", deepDive.positioningStrategy],
+    ["Do not emphasise", deepDive.doNotEmphasise]
+  ];
+  return `
+    <div class="manual-tier-extra">
+      <h3>Deep detail</h3>
+      ${deepDive.decisionSummary ? renderManualTextCard("Decision summary", deepDive.decisionSummary) : ""}
+      ${groups.map(([title, items]) => {
+        const list = normaliseResultList(items, 8);
+        return list.length ? renderManualListCard(title, list) : "";
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderManualScreeningRisks(result = {}) {
+  const risks = Array.isArray(result.screeningRisks)
+    ? result.screeningRisks
+    : Array.isArray(result.screening_risks)
+      ? result.screening_risks
+      : [];
+  if (!risks.length) return "";
+  return `
+    <div class="manual-tier-extra">
+      <h3>Likely screening risks</h3>
+      ${risks.slice(0, 4).map((risk) => {
+        const isObject = risk && typeof risk === "object" && !Array.isArray(risk);
+        const title = isObject ? firstResultText(risk.risk, risk.title, risk.point, risk.requirement) : formatResultItem(risk);
+        const detail = isObject ? firstResultText(risk.why_it_matters, risk.whyItMatters, risk.summary, risk.detail, risk.reason) : "";
+        const severity = isObject ? cleanResultText(risk.severity || "medium") : "medium";
+        return renderManualTextCard(title || "Visible screening risk", detail || formatResultItem(risk), "manual-warning-card", `${severity} risk`);
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderManualCvEmphasis(result = {}) {
+  const points = Array.isArray(result.cvEmphasis)
+    ? result.cvEmphasis
+    : Array.isArray(result.cv_emphasis)
+      ? result.cv_emphasis
+      : [];
+  if (!points.length) return "";
+  return `
+    <div class="manual-tier-extra">
+      <h3>What to emphasise in your CV/application</h3>
+      ${points.slice(0, 5).map((item) => {
+        const isObject = item && typeof item === "object" && !Array.isArray(item);
+        const title = isObject ? firstResultText(item.point, item.title, item.requirement) : formatResultItem(item);
+        const detail = isObject ? firstResultText(item.reason, item.summary, item.detail) : "";
+        return renderManualTextCard(title || "Evidence to emphasise", detail || formatResultItem(item), "", emphasisSourceLabel(isObject ? item.source : ""));
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderManualLockedPreviews(previews = []) {
+  const items = normaliseResultList(previews, 5);
+  if (!items.length) return "";
+  return renderManualListCard("Unlocked in deeper scans", items, "manual-locked-card");
+}
+
+function renderManualFlags(result = {}) {
+  const flags = Array.isArray(result.flags) ? result.flags : [];
+  if (!flags.length) return "";
+  return `
+    <div class="manual-tier-extra">
+      <h3>Risk flags</h3>
+      ${flags.slice(0, 5).map((flag) => renderManualTextCard(
+        flag.title || "Risk flag",
+        flag.detail || flag.reason || "Check this before applying.",
+        flag.severity === "high" ? "manual-danger-card" : "manual-warning-card",
+        [flag.category, flag.severity].filter(Boolean).join(" · ")
+      )).join("")}
+    </div>
+  `;
+}
+
+function renderManualValue(label, value, detail = "") {
+  return `
+    <article>
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(value || "Not visible")}</strong>
+      ${detail ? `<small>${escapeHtml(detail)}</small>` : ""}
+    </article>
+  `;
+}
+
+function renderManualTextCard(title, body, className = "", meta = "") {
+  const text = cleanResultText(body);
+  if (!title && !text) return "";
+  return `
+    <article class="manual-mini-card ${escapeHtml(className)}">
+      <h3>${escapeHtml(title || "Scan detail")}</h3>
+      ${text ? `<p>${escapeHtml(text)}</p>` : ""}
+      ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
+    </article>
+  `;
+}
+
+function renderManualListCard(title, items = [], className = "") {
+  const list = normaliseResultList(items, 8);
+  if (!list.length) return "";
+  return `
+    <article class="manual-mini-card ${escapeHtml(className)}">
+      <h3>${escapeHtml(title)}</h3>
+      <ul>${list.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+    </article>
+  `;
+}
+
+function renderManualTagCard(title, tags = [], detail = "") {
+  const cleanTags = normaliseResultList(tags, 12);
+  if (!cleanTags.length && !detail) return "";
+  return `
+    <article class="manual-mini-card">
+      <h3>${escapeHtml(title)}</h3>
+      ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
+      ${cleanTags.length ? `<div class="manual-tags">${cleanTags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
+    </article>
+  `;
+}
+
+function manualResultHasFit(result = {}) {
+  return Boolean(
+    result.scores && Object.keys(result.scores).length ||
+    Array.isArray(result.graduateFitBreakdown) && result.graduateFitBreakdown.length ||
+    Array.isArray(result.flags) && result.flags.length ||
+    Array.isArray(result.positiveSignals) && result.positiveSignals.length
+  );
+}
+
+function manualResultHasProfile(result = {}) {
+  return Boolean(
+    result.plusAnalysis ||
+    result.cvFitNotes ||
+    Array.isArray(result.screeningRisks) && result.screeningRisks.length ||
+    Array.isArray(result.cvEmphasis) && result.cvEmphasis.length ||
+    Array.isArray(result.cvEvidence) && result.cvEvidence.length ||
+    Array.isArray(result.cvPositioningBullets) && result.cvPositioningBullets.length ||
+    result.applicationAngle ||
+    result.shouldApply?.reasoning
+  );
+}
+
+function manualResultHasStrategy(result = {}) {
+  return Boolean(
+    result.applicationStrategyPlan ||
+    result.application_strategy ||
+    result.proStrategy ||
+    result.deepDive
+  );
+}
+
+function manualResultHasQuestions(result = {}) {
+  const strategy = result.applicationStrategyPlan || result.application_strategy || {};
+  return Boolean(
+    Array.isArray(result.questionsToAsk) && result.questionsToAsk.length ||
+    Array.isArray(strategy.recruiter_questions) && strategy.recruiter_questions.length ||
+    Array.isArray(strategy.recruiterQuestions) && strategy.recruiterQuestions.length ||
+    result.cvFitNotes?.applicationAdvice ||
+    result.cvFitNotes?.seniorityAssessment
+  );
+}
+
+function manualDecisionVerdict(result = {}) {
+  return RoleSiftShared.getDecisionVerdict ? RoleSiftShared.getDecisionVerdict(result) : "maybe";
+}
+
+function manualDecisionLabel(result = {}) {
+  return cleanDisplayName(
+    result.decisionLabel ||
+    result.final_decision?.decision ||
+    result.shouldApply?.decision ||
+    result.decision ||
+    (RoleSiftShared.getDecisionLabel ? RoleSiftShared.getDecisionLabel(manualDecisionVerdict(result)) : "") ||
+    "Scan result ready"
+  );
+}
+
+function manualOverallScore(result = {}) {
+  const value = Number(result.overallScore ?? result.fitScore ?? result.score ?? result.scores?.overall ?? result.scores?.overallFit);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : NaN;
+}
+
+function manualScoreRows(scores = {}) {
+  return [
+    ["CV Match", scores.cvFit],
+    ["Salary Realism", scores.salaryRealism],
+    ["Contract Clarity", scores.contractClarity],
+    ["Scam Safety", scores.scamRisk],
+    ["Career Value", scores.careerValue],
+    ["Commute/Flex", scores.commuteFlexibility],
+    ["Role Clarity", scores.roleExpectationClarity]
+  ].filter(([, value]) => Number.isFinite(Number(value)));
+}
+
+function scanDisplayLabel(scanType = "full") {
+  return {
+    quick: "Starter · Quick Fit Check",
+    full: "Plus · Fit + Risk Analysis",
+    deep: "Pro · Full Application Strategy"
+  }[normalizeScanType(scanType)] || "Plus · Fit + Risk Analysis";
+}
+
+function effortRecommendationLabel(value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return formatResultItem(value);
+  return [
+    value.level ? `${value.level} effort` : "",
+    value.recommended_time_investment || value.recommendedTimeInvestment || "",
+    value.reasoning || value.reason || ""
+  ].filter(Boolean).join(" - ");
+}
+
+function applicationRoiLabel(value = {}) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return formatResultItem(value);
+  const score = Number(value.score ?? value.value);
+  const scoreLabel = Number.isFinite(score) ? `${Math.round(score)}/10` : "";
+  return [scoreLabel, value.reasoning || value.reason || value.summary || ""].filter(Boolean).join(" - ");
+}
+
+function strategyTitleLabel(value = "") {
+  return {
+    quick_apply: "Quick apply with light tailoring",
+    light_tailor: "Lightly tailor before applying",
+    tailor_heavily: "Tailor heavily if this is a priority role",
+    clarify_first: "Clarify key uncertainty first",
+    deprioritise: "Deprioritise unless the blocker changes"
+  }[String(value || "").toLowerCase()] || "Application strategy";
+}
+
+function emphasisSourceLabel(value = "") {
+  const source = String(value || "both").toLowerCase();
+  if (source === "profile") return "Based on saved profile";
+  if (source === "job") return "Based on pasted job text";
+  return "Based on profile + pasted job text";
+}
+
+function normaliseResultList(value, limit = 8) {
+  const source = Array.isArray(value) ? value : value === null || value === undefined || value === "" ? [] : [value];
+  return source
+    .flatMap((item) => Array.isArray(item) ? item : [item])
+    .map(formatResultItem)
+    .filter(Boolean)
+    .slice(0, limit);
+}
+
+function formatResultItem(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return cleanResultText(value);
+  if (Array.isArray(value)) return value.map(formatResultItem).filter(Boolean).join(", ");
+  if (typeof value !== "object") return cleanResultText(value);
+
+  const title = firstResultText(value.point, value.title, value.risk, value.requirement, value.factor, value.name, value.text);
+  const detail = firstResultText(value.why_it_matters, value.whyItMatters, value.reasoning, value.reason, value.teaser, value.summary, value.detail, value.description);
+  const evidence = formatEvidenceText(value.evidence || value);
+  const meta = [
+    value.severity ? `Severity: ${cleanResultText(value.severity)}` : "",
+    value.confidence ? `Confidence: ${cleanResultText(value.confidence)}` : "",
+    value.source ? `Source: ${cleanResultText(value.source)}` : "",
+    evidence
+  ].filter(Boolean).join(". ");
+  const main = title && detail && title !== detail ? `${title} - ${detail}` : title || detail;
+
+  if (main && meta) return `${main}. ${meta}`;
+  if (main) return main;
+  if (meta) return meta;
+  return "";
+}
+
+function formatEvidenceText(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const profile = firstResultText(value.profile, value.profileEvidence);
+  const job = firstResultText(value.job, value.jobEvidence);
+  return [
+    profile ? `Profile: ${profile}` : "",
+    job ? `Job: ${job}` : ""
+  ].filter(Boolean).join(". ");
+}
+
+function firstResultText(...values) {
+  for (const value of values) {
+    const text = cleanResultText(value);
+    if (text && text !== "[object Object]") return text;
+  }
+  return "";
+}
+
+function cleanResultText(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "object") return "";
+  return String(value)
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function scoreColor(value) {
+  const score = Number(value);
+  if (score >= 78) return "#54b883";
+  if (score >= 55) return "#f4c64f";
+  return "#ef6b6b";
+}
+
+function createPopupRequestId() {
+  return `popup_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.replace(/[^a-zA-Z0-9_.:-]/g, "");
+}
+
+function escapeHtml(value) {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function renderUnavailableState(message) {
@@ -987,6 +1956,10 @@ async function sendToActiveTab(message) {
     statusEl.textContent = "No active tab found.";
     return;
   }
+  if (!isDirectScanAllowedUrl(tab.url || "")) {
+    statusEl.textContent = "Manual mode is used on this site. Paste the job description in RoleSift instead.";
+    return;
+  }
   try {
     await chrome.tabs.sendMessage(tab.id, message);
     statusEl.textContent = "Done.";
@@ -995,15 +1968,7 @@ async function sendToActiveTab(message) {
     try {
       await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        files: [
-          "src/lib/shared.js",
-          "src/content/extractors/linkedinJobs.js",
-          "src/content/extractors/googleJobs.js",
-          "src/content/extractors/genericJobBoards.js",
-          "src/content/extractors/universalJobPosting.js",
-          "src/content/extractors/genericSelection.js",
-          "src/content/index.js"
-        ]
+        files: FULL_CONTENT_SCRIPT_FILES
       });
       await chrome.tabs.sendMessage(tab.id, message);
       statusEl.textContent = "Done.";

@@ -12,6 +12,13 @@
   const NON_JOB_PAGE_MESSAGE = "This page does not look like a single job posting. Open a specific job advert and try again.";
   const NO_USABLE_JOB_TEXT_TITLE = "We could not extract enough job details from this page. Try opening the full job advert.";
   const NO_USABLE_JOB_TEXT_HELP_TEXT = "Try opening the full job advert or select the main job description text.";
+  const domainPolicy = window.RoleSiftDomainPolicy;
+  const currentDomainPolicy = domainPolicy?.getScanModeForUrl?.(window.location.href);
+
+  if (!window.RoleSiftPreview && (!domainPolicy?.SCAN_MODES?.approvedDirect || currentDomainPolicy?.scanMode !== domainPolicy.SCAN_MODES.approvedDirect)) {
+    removeStaleRoleSiftHosts();
+    return;
+  }
 
   if (window.__ROLESIFT_LOADED__) {
     if (typeof window.__ROLESIFT_DISPOSE__ === "function") {
@@ -47,8 +54,6 @@
     panelOpen: Boolean(window.RoleSiftPreview),
     panelExpanded: false,
     panelPosition: null,
-    pillPosition: null,
-    pillSuppressClick: false,
     activeTab: "decision",
     lockedTabNotice: "",
     scanType: "full",
@@ -474,16 +479,31 @@
     const prepared = Shared.prepareJobTextForScan
       ? Shared.prepareJobTextForScan(job)
       : { text: Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || ""), wasTruncated: false };
+    const sourceMode = job.sourceMode || sourceModeForPreparedJob(job);
+    const restrictedSource = sourceMode !== "approved_direct" || Boolean(job.restrictedSource || currentDomainPolicy?.restricted);
     return {
       ...job,
       scanText: prepared.text,
       scanTextMeta: prepared,
       scanTextWasTruncated: Boolean(prepared.wasTruncated),
+      sourceMode,
+      sourceDomain: job.sourceDomain || currentDomainPolicy?.domain || currentDomainPolicy?.hostname || "",
+      restrictedSource,
+      eligibleForSharedJobInventory: job.eligibleForSharedJobInventory === undefined
+        ? sourceMode === "approved_direct" && !restrictedSource
+        : Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct" && !restrictedSource),
       extractionWarnings: [
         ...(Array.isArray(job.extractionWarnings) ? job.extractionWarnings : []),
         prepared.wasTruncated ? TRUNCATED_JOB_NOTICE_TEXT : ""
       ].filter(Boolean)
     };
+  }
+
+  function sourceModeForPreparedJob(job = {}) {
+    if (job.sourceMode) return job.sourceMode;
+    const extractorId = String(job.extractorId || "").toLowerCase();
+    if (extractorId.includes("selection") || extractorId.includes("manual")) return "manual_paste";
+    return "approved_direct";
   }
 
   function enrichJobWithPageFallback(job) {
@@ -649,7 +669,7 @@
   }
 
   function isSupportedJobPageForFallback() {
-    return /linkedin\.com\/jobs|brightnetwork\.co\.uk|targetjobs\.co\.uk|prospects\.ac\.uk|milkround\.com|google\./i.test(window.location.href);
+    return Boolean(domainPolicy?.SCAN_MODES?.approvedDirect && currentDomainPolicy?.scanMode === domainPolicy.SCAN_MODES.approvedDirect);
   }
 
   function jobTextLength(job) {
@@ -1209,7 +1229,6 @@
     app.classList.toggle("rc-stable-render", stableRender);
     app.dataset.renderReason = options.reason || "render";
     app.innerHTML = `
-      ${state.panelOpen ? "" : renderPill()}
       ${state.panelOpen ? renderPanel() : ""}
     `;
     restorePanelUiState(snapshot);
@@ -1266,27 +1285,6 @@
   function cssEscape(value) {
     if (window.CSS?.escape) return CSS.escape(value);
     return String(value).replace(/["\\]/g, "\\$&");
-  }
-
-  function renderPill() {
-    const label = pillLabel();
-    const score = state.result ? `<span class="rc-pill-score">${escapeHtml(decisionLabel(state.result))}</span>` : "";
-    const positionStyle = pillPositionStyle();
-    return `
-      <button class="rc-pill" data-action="toggle-panel" aria-label="RoleSift" title="Click to open. Drag to move." ${positionStyle ? `style="${positionStyle}"` : ""}>
-        <span class="rc-dot rc-dot-${state.overlayState}"></span>
-        <span>${escapeHtml(label)}</span>
-        ${score}
-      </button>
-    `;
-  }
-
-  function pillLabel() {
-    if (state.overlayState === "idle") return "RoleSift";
-    if (state.overlayState === "job_detected") return "Job detected";
-    if (state.overlayState === "scanning") return "Scanning...";
-    if (state.overlayState === "error") return "Check needed";
-    return state.result ? decisionLabel(state.result) : "Needs Review";
   }
 
   function renderPanel() {
@@ -2889,14 +2887,6 @@
       return;
     }
 
-    if (action === "toggle-panel") {
-      if (state.pillSuppressClick && target.classList.contains("rc-pill")) {
-        state.pillSuppressClick = false;
-        return;
-      }
-      state.panelOpen = !state.panelOpen;
-      render({ reason: "toggle_panel", preserveScroll: true });
-    }
     if (action === "close-panel") {
       state.panelOpen = false;
       state.panelExpanded = false;
@@ -3040,75 +3030,7 @@
 
   function startOverlayDrag(event) {
     if (isContentScriptInactive()) return;
-    if (startPillDrag(event)) return;
     startPanelDrag(event);
-  }
-
-  function startPillDrag(event) {
-    const pill = event.target.closest(".rc-pill");
-    if (!pill) return false;
-
-    state.pillSuppressClick = false;
-    const hostRect = getOverlayDragBounds();
-    const pillRect = pill.getBoundingClientRect();
-    const drag = {
-      startX: event.clientX,
-      startY: event.clientY,
-      originLeft: pillRect.left - hostRect.left,
-      originTop: pillRect.top - hostRect.top,
-      pillWidth: pillRect.width,
-      pillHeight: pillRect.height,
-      hostRect,
-      moved: false
-    };
-
-    pill.classList.add("rc-pill-dragging");
-    try {
-      pill.setPointerCapture?.(event.pointerId);
-    } catch (error) {
-      // Pointer capture is best-effort across extension/preview contexts.
-    }
-    safeAddElementListener(pill, "pointermove", onPillDragMove);
-    safeAddElementListener(pill, "pointerup", stopPillDrag);
-    safeAddElementListener(pill, "pointercancel", stopPillDrag);
-    return true;
-
-    function onPillDragMove(moveEvent) {
-      try {
-        moveEvent.preventDefault();
-        const deltaX = moveEvent.clientX - drag.startX;
-        const deltaY = moveEvent.clientY - drag.startY;
-        if (Math.hypot(deltaX, deltaY) > 4) drag.moved = true;
-        const nextLeft = drag.originLeft + deltaX;
-        const nextTop = drag.originTop + deltaY;
-        state.pillPosition = {
-          left: clampOverlayPosition(nextLeft, 8, drag.hostRect.width - drag.pillWidth - 8),
-          top: clampOverlayPosition(nextTop, 8, drag.hostRect.height - drag.pillHeight - 8)
-        };
-        applyPillPosition(pill);
-      } catch (error) {
-        handleOverlayDragError(error, stopPillDrag);
-      }
-    }
-
-    function stopPillDrag() {
-      safeRemoveClass(pill, "rc-pill-dragging");
-      try {
-        pill.releasePointerCapture?.(event.pointerId);
-      } catch (error) {
-        // Pointer capture is best-effort across extension/preview contexts.
-      }
-      state.pillSuppressClick = drag.moved;
-      if (drag.moved) {
-        trackedSetTimeout(() => {
-          if (isContentScriptInactive()) return;
-          state.pillSuppressClick = false;
-        }, 300);
-      }
-      safeRemoveElementListener(pill, "pointermove", onPillDragMove);
-      safeRemoveElementListener(pill, "pointerup", stopPillDrag);
-      safeRemoveElementListener(pill, "pointercancel", stopPillDrag);
-    }
   }
 
   function startPanelDrag(event) {
@@ -3189,19 +3111,6 @@
   function panelPositionStyle() {
     if (!state.panelPosition) return "";
     return `left:${state.panelPosition.left}px; top:${state.panelPosition.top}px; right:auto; bottom:auto;`;
-  }
-
-  function pillPositionStyle() {
-    if (!state.pillPosition) return "";
-    return `left:${state.pillPosition.left}px; top:${state.pillPosition.top}px; right:auto; bottom:auto;`;
-  }
-
-  function applyPillPosition(pill) {
-    if (!state.pillPosition) return;
-    pill.style.left = `${state.pillPosition.left}px`;
-    pill.style.top = `${state.pillPosition.top}px`;
-    pill.style.right = "auto";
-    pill.style.bottom = "auto";
   }
 
   function applyPanelPosition(panel) {
@@ -3863,7 +3772,6 @@
       * { box-sizing: border-box; }
       .rc-root { --rc-ink: #111827; --rc-muted: #66758b; --rc-line: #e3e9f2; --rc-soft: #f5f7fb; --rc-blue: #3465e8; --rc-cyan: #24d9f0; --rc-violet: #7c5cff; --rc-green: #54b883; --rc-amber: #f4c64f; --rc-red: #ef6b6b; --rc-shadow: 0 28px 70px rgba(15,23,42,.24); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--rc-ink); letter-spacing: 0; }
       .rc-root button:focus-visible { outline: 3px solid rgba(52,101,232,.32); outline-offset: 2px; }
-      .rc-root.rc-stable-render .rc-pill,
       .rc-root.rc-stable-render .rc-panel,
       .rc-root.rc-stable-render .rc-empty,
       .rc-root.rc-stable-render .rc-loading-steps span,
@@ -3872,16 +3780,6 @@
       .rc-root.rc-stable-render .rc-locked-preview,
       .rc-root.rc-stable-render .rc-validation-card,
       .rc-root.rc-stable-render .rc-upsell-card { animation: none !important; }
-      .rc-pill { pointer-events: auto; position: fixed; right: 18px; bottom: 96px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: radial-gradient(circle at 18% 12%, rgba(36,240,245,.2), transparent 34%), radial-gradient(circle at 92% 16%, rgba(124,92,255,.2), transparent 32%), linear-gradient(135deg, #070b1c 0, #101a3a 58%, #152a66 100%); color: #fff; font: 800 13px/1 Inter, system-ui, sans-serif; box-shadow: 0 18px 44px rgba(15,23,42,.26); cursor: grab; touch-action: none; user-select: none; z-index: 2147483647; transition: transform .18s ease, box-shadow .18s ease, opacity .18s ease; animation: rc-soft-pop .22s ease both; }
-      .rc-pill:hover { transform: translateY(-1px); box-shadow: 0 20px 46px rgba(15,23,42,.26); }
-      .rc-pill:active { transform: translateY(1px) scale(.99); }
-      .rc-pill-dragging, .rc-pill-dragging:hover, .rc-pill-dragging:active { cursor: grabbing; transform: none; box-shadow: 0 24px 58px rgba(15,23,42,.3); }
-      .rc-dot { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; }
-      .rc-dot-job_detected { background: #3b82f6; }
-      .rc-dot-scanning { width: 11px; height: 11px; border-radius: 0; background: linear-gradient(135deg, #24f0f5, #7c5cff); clip-path: polygon(50% 0, 61% 38%, 100% 50%, 61% 62%, 50% 100%, 39% 62%, 0 50%, 39% 38%); animation: rc-star-dot-pulse .9s ease-in-out infinite; }
-      .rc-dot-score_ready { background: #22c55e; }
-      .rc-dot-error { background: #ef4444; }
-      .rc-pill-score { display: inline-flex; min-width: 28px; min-height: 24px; align-items: center; justify-content: center; border-radius: 999px; background: #fff; color: #111827; padding: 0 7px; }
       .rc-panel { pointer-events: auto; position: fixed; right: 18px; bottom: 72px; width: 430px; max-width: calc(100vw - 36px); height: min(650px, calc(100vh - 104px)); background: #fff; border: 1px solid #dce6f1; border-radius: 22px; box-shadow: var(--rc-shadow); z-index: 2147483646; overflow: hidden; display: flex; flex-direction: column; animation: rc-overlay-in .22s ease both; transition: box-shadow .18s ease, border-color .18s ease, opacity .18s ease; }
       .rc-panel-expanded { right: 20px; bottom: 20px; width: min(720px, calc(100vw - 40px)); height: min(800px, calc(100vh - 40px)); }
       .rc-panel-head { min-height: 78px; flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, auto) auto; align-items: center; gap: 12px; padding: 14px; border-bottom: 1px solid rgba(255,255,255,.12); background: radial-gradient(circle at 12% 8%, rgba(36,240,245,.18), transparent 34%), radial-gradient(circle at 92% 12%, rgba(124,92,255,.2), transparent 32%), linear-gradient(135deg, #070b1c 0, #101a3a 58%, #152a66 100%); cursor: grab; user-select: none; touch-action: none; }
@@ -4082,7 +3980,6 @@
       .rc-meta { margin: 8px 0 0; text-align: center; color: #8b98aa; font-size: 11px; }
       :host(.rolesift-preview-host) { display: block; }
       :host(.rolesift-preview-host) .rc-root { position: relative; width: 100%; height: 100%; }
-      :host(.rolesift-preview-host) .rc-pill { position: absolute; right: 18px; bottom: 18px; z-index: 4; }
       :host(.rolesift-preview-host) .rc-panel { position: absolute; right: 18px; bottom: 18px; width: 430px; max-width: min(430px, calc(100% - 36px)); height: min(620px, calc(100% - 36px)); border: 1px solid #d8e1ea; border-radius: 22px; box-shadow: 0 20px 52px rgba(15,23,42,.18); z-index: 3; }
       :host(.rolesift-preview-host) .rc-panel-expanded { top: 16px; right: 16px; bottom: 16px; width: min(650px, calc(100% - 32px)); max-width: calc(100% - 32px); height: auto; }
       @keyframes rc-overlay-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -4095,8 +3992,8 @@
       @keyframes rc-spinner-ring { to { transform: rotate(360deg); } }
       @media (max-width: 900px) { :host(.rolesift-preview-host) .rc-panel, :host(.rolesift-preview-host) .rc-panel-expanded { left: 16px; width: auto; max-width: none; } }
       @media (max-width: 560px) { .rc-panel-head { grid-template-columns: minmax(0, 1fr) auto; } .rc-head-status { display: none; } }
-      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-pill { right: 12px; bottom: 84px; } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 18px; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-locked-tab-hint { align-items: stretch; flex-direction: column; } .rc-locked-tab-hint button { width: 100%; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
-      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-pill, .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
+      @media (max-width: 520px) { .rc-panel, .rc-panel-expanded { left: 10px; right: 10px; bottom: 10px; width: auto; max-width: none; height: min(620px, calc(100vh - 20px)); } .rc-value-grid, .rc-fit-grid, .rc-feedback-grid, .rc-locked-preview > div { grid-template-columns: 1fr; } .rc-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 18px; } .rc-tabs button { padding-left: 5px; padding-right: 5px; font-size: 11px; } .rc-locked-tab-hint { align-items: stretch; flex-direction: column; } .rc-locked-tab-hint button { width: 100%; } .rc-upsell-card { align-items: stretch; flex-direction: column; } }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } .rc-panel, .rc-empty, .rc-loading-steps span, .rc-cache-note, .rc-section { animation: none !important; } }
     `;
   }
 })();

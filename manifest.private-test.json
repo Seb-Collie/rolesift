@@ -16,23 +16,13 @@
     "identity",
     "activeTab",
     "contextMenus",
-    "scripting"
+    "scripting",
+    "sidePanel"
   ],
   "host_permissions": [
-    "https://linkedin.com/jobs/*",
-    "https://www.linkedin.com/jobs/*",
-    "https://www.google.com/*",
-    "https://www.google.co.uk/*",
-    "https://www.brightnetwork.co.uk/*",
-    "https://brightnetwork.co.uk/*",
-    "https://www.targetjobs.co.uk/*",
-    "https://targetjobs.co.uk/*",
-    "https://www.prospects.ac.uk/*",
-    "https://prospects.ac.uk/*",
-    "https://www.milkround.com/*",
-    "https://milkround.com/*",
     "https://rolesift.com/*",
-    "https://www.rolesift.com/*"
+    "https://www.rolesift.com/*",
+    "https://*.rolesift.com/*"
   ],
   "web_accessible_resources": [
     {
@@ -43,18 +33,9 @@
         "src/assets/brand/rolesift-logo-dark.png"
       ],
       "matches": [
-        "https://linkedin.com/*",
-        "https://www.linkedin.com/*",
-        "https://www.google.com/*",
-        "https://www.google.co.uk/*",
-        "https://www.brightnetwork.co.uk/*",
-        "https://brightnetwork.co.uk/*",
-        "https://www.targetjobs.co.uk/*",
-        "https://targetjobs.co.uk/*",
-        "https://www.prospects.ac.uk/*",
-        "https://prospects.ac.uk/*",
-        "https://www.milkround.com/*",
-        "https://milkround.com/*"
+        "https://rolesift.com/*",
+        "https://www.rolesift.com/*",
+        "https://*.rolesift.com/*"
       ]
     }
   ],
@@ -71,32 +52,6 @@
         "src/content/siteAuthBridge.js"
       ],
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://linkedin.com/jobs/*",
-        "https://www.linkedin.com/jobs/*",
-        "https://www.google.com/search*",
-        "https://www.google.co.uk/search*",
-        "https://www.brightnetwork.co.uk/*",
-        "https://brightnetwork.co.uk/*",
-        "https://www.targetjobs.co.uk/*",
-        "https://targetjobs.co.uk/*",
-        "https://www.prospects.ac.uk/*",
-        "https://prospects.ac.uk/*",
-        "https://www.milkround.com/*",
-        "https://milkround.com/*"
-      ],
-      "js": [
-        "src/lib/shared.js",
-        "src/content/extractors/linkedinJobs.js",
-        "src/content/extractors/googleJobs.js",
-        "src/content/extractors/genericJobBoards.js",
-        "src/content/extractors/universalJobPosting.js",
-        "src/content/extractors/genericSelection.js",
-        "src/content/index.js"
-      ],
-      "run_at": "document_idle"
     }
   ],
   "action": {
@@ -108,6 +63,9 @@
     },
     "default_popup": "src/popup/popup.html",
     "default_title": "RoleSift"
+  },
+  "side_panel": {
+    "default_path": "src/popup/popup.html"
   },
   "options_page": "src/options/options.html"
 }

@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { Readable } = require("node:stream");
+const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_HOST = "127.0.0.1";
@@ -416,12 +417,9 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify({
-                overallScore: 72,
-                overallVerdict: "maybe",
-                confidence: "medium",
-                summary: "The role has enough relevant early-career signal to check before tailoring."
-              })
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "save_for_later"
+              }))
             })
           };
         }
@@ -531,12 +529,9 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify({
-                overallScore: 76,
-                overallVerdict: "maybe",
-                confidence: "medium",
-                summary: "The role has enough relevant signal to consider a tailored application."
-              })
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
             })
           };
         }
@@ -820,12 +815,9 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify({
-                overallScore: 74,
-                overallVerdict: "maybe",
-                confidence: "medium",
-                summary: "The role is plausible enough to consider with light tailoring."
-              })
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
             })
           };
         }
@@ -864,6 +856,115 @@ async function run() {
       }
       if (openAiCalls.length !== cases.length) {
         throw new Error(`Expected one AI call per successful fresh scan, received ${openAiCalls.length}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job saves structured scan columns through service role", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      allowedScanTypes: ["quick", "full_cv", "deep"],
+      userId: "smoke-structured-scan-user"
+    });
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_FULL",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const insertBodies = [];
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_FULL = "gpt-smoke";
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("api.openai.com")) {
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                role_category: "commercial analyst",
+                sector: "retail",
+                recommended_action: "apply_after_tailoring"
+              }))
+            })
+          };
+        }
+        if (requestUrl.includes("/rest/v1/scan_results?")) {
+          return fetchResponse(200, []);
+        }
+        if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
+          if (options.headers?.Authorization !== "Bearer smoke-service-role-key" || options.headers?.apikey !== "smoke-service-role-key") {
+            throw new Error("Structured scan persistence must use the service-role Supabase token.");
+          }
+          const body = JSON.parse(String(options.body || "{}"));
+          insertBodies.push(body);
+          return fetchResponse(201, [{ id: "smoke-structured-scan-result", ...body }]);
+        }
+        throw new Error(`Unexpected structured scan persistence request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-structured-scan-save",
+        scan_type: "full",
+        job_text: validJobText(),
+        jobMetadata: {
+          title: "Graduate Commercial Analyst",
+          company: "Example Retail",
+          sourceUrl: "https://example.com/jobs/commercial-analyst"
+        }
+      });
+      expectStatus(response, 200);
+      if (response.json?.cache_stored !== true || response.json?.scan_result_id !== "smoke-structured-scan-result") {
+        throw new Error(`Expected structured scan to be stored, received ${JSON.stringify(response.json)}`);
+      }
+      if (insertBodies.length !== 1) {
+        throw new Error(`Expected exactly one scan_results insert, received ${insertBodies.length}.`);
+      }
+      const body = insertBodies[0];
+      if (body.user_id !== "smoke-structured-scan-user" || body.scan_level !== "full" || body.scan_type !== "full") {
+        throw new Error(`Structured scan insert was not linked to the authenticated user and scan level: ${JSON.stringify(body)}`);
+      }
+      if (!/^[a-f0-9]{64}$/.test(body.job_description_hash || "") || !/^[a-f0-9]{64}$/.test(body.job_fingerprint || "")) {
+        throw new Error("Structured scan insert should store SHA-256 fingerprints, not raw job text.");
+      }
+      if (body.job_title !== "Graduate Commercial Analyst" || body.company !== "Example Retail") {
+        throw new Error(`Structured scan insert should include lightweight job labels: ${JSON.stringify(body)}`);
+      }
+      if (body.role_category !== "commercial analyst" || body.sector !== "retail" || body.recommended_action !== "apply_after_tailoring") {
+        throw new Error(`Structured scan insert missed normalized evidence fields: ${JSON.stringify(body)}`);
+      }
+      if (!Array.isArray(body.matched_skills) || !body.matched_skills.includes("Excel reporting")) {
+        throw new Error(`Structured scan insert should include matched skill evidence: ${JSON.stringify(body.matched_skills)}`);
+      }
+      if (!Array.isArray(body.missing_skills) || !body.missing_skills.includes("SQL")) {
+        throw new Error(`Structured scan insert should include missing skill evidence: ${JSON.stringify(body.missing_skills)}`);
+      }
+      for (const scoreColumn of ["overall_score", "education_score", "skills_score", "experience_score", "seniority_score", "risk_score", "application_roi_score"]) {
+        if (!Number.isFinite(body[scoreColumn]) || body[scoreColumn] < 0 || body[scoreColumn] > 100) {
+          throw new Error(`Structured scan insert should include backend-calculated ${scoreColumn}, received ${body[scoreColumn]}.`);
+        }
+      }
+      if (body.score_explanation_inputs?.ruleset_version !== "rolesift_scoring_rules_v1") {
+        throw new Error(`Structured scan insert should include deterministic score explanation inputs: ${JSON.stringify(body.score_explanation_inputs)}`);
+      }
+      if (!body.result_json?.structuredScanAnalysis || body.result_json.structuredScanAnalysis.role_category !== "commercial analyst" || !body.result_json?.roleSiftScoring) {
+        throw new Error("Structured scan insert should retain structuredScanAnalysis and roleSiftScoring inside result_json for current UI/cache compatibility.");
       }
     } finally {
       global.fetch = originalFetch;
@@ -922,12 +1023,9 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify({
-                overallScore: 72,
-                overallVerdict: "maybe",
-                confidence: "medium",
-                summary: "The role has enough relevant early-career signal to check before tailoring."
-              })
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
             })
           };
         }

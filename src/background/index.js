@@ -1,5 +1,6 @@
-importScripts("./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js", "../prompts/jobAnalysisPrompt.js");
+importScripts("../lib/domainPolicy.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
 
+const DomainPolicy = self.RoleSiftDomainPolicy;
 const Shared = self.RoleSiftShared;
 const ApiClient = self.RoleSiftApiClient;
 const Auth = self.RoleSiftSupabaseAuth;
@@ -12,6 +13,16 @@ const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
 const contentScriptTabIds = new Set();
+const FULL_CONTENT_SCRIPT_FILES = [
+  "src/lib/domainPolicy.js",
+  "src/lib/shared.js",
+  "src/content/extractors/linkedinJobs.js",
+  "src/content/extractors/googleJobs.js",
+  "src/content/extractors/genericJobBoards.js",
+  "src/content/extractors/universalJobPosting.js",
+  "src/content/extractors/genericSelection.js",
+  "src/content/index.js"
+];
 
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
@@ -28,9 +39,11 @@ const LEGACY_STORAGE_KEYS = {
 };
 
 setTrustedStorageAccessLevel().catch(() => {});
+configureSidePanel().catch(() => {});
 
 chrome.runtime.onInstalled.addListener(() => {
   migrateStoredBackendUrl().catch(() => {});
+  configureSidePanel().catch(() => {});
   chrome.contextMenus.create({
     id: "rolesift-scan-selection",
     title: "RoleSift: Scan selected job text",
@@ -44,6 +57,10 @@ chrome.runtime.onInstalled.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== "rolesift-scan-selection" || !tab?.id) return;
+  if (!canUseDirectScanForUrl(tab.url || info.pageUrl || "")) {
+    openManualScanSurface(tab).catch(() => {});
+    return;
+  }
   sendSelectionToTab(tab.id, {
     type: "SCAN_SELECTED_TEXT",
     text: info.selectionText || "",
@@ -52,23 +69,38 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 async function sendSelectionToTab(tabId, message) {
+  if (!canUseDirectScanForUrl(message.sourceUrl || "")) {
+    return openManualScanSurface({ id: tabId, url: message.sourceUrl || "" });
+  }
   try {
     await chrome.tabs.sendMessage(tabId, message);
   } catch (error) {
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: [
-        "src/lib/shared.js",
-        "src/content/extractors/linkedinJobs.js",
-        "src/content/extractors/googleJobs.js",
-        "src/content/extractors/genericJobBoards.js",
-        "src/content/extractors/universalJobPosting.js",
-        "src/content/extractors/genericSelection.js",
-        "src/content/index.js"
-      ]
+      files: FULL_CONTENT_SCRIPT_FILES
     });
     await chrome.tabs.sendMessage(tabId, message);
   }
+}
+
+async function configureSidePanel() {
+  if (!chrome.sidePanel?.setPanelBehavior) return;
+  await chrome.action?.setPopup?.({ popup: "" });
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+}
+
+async function openManualScanSurface(tab = {}) {
+  if (!chrome.sidePanel?.open) return;
+  const options = {};
+  if (tab.windowId) options.windowId = tab.windowId;
+  else if (tab.id) options.tabId = tab.id;
+  if (!options.windowId && !options.tabId) return;
+  await chrome.sidePanel.open(options);
+}
+
+function canUseDirectScanForUrl(url = "") {
+  if (!DomainPolicy?.getScanModeForUrl || !DomainPolicy?.SCAN_MODES?.approvedDirect) return false;
+  return DomainPolicy.getScanModeForUrl(url)?.scanMode === DomainPolicy.SCAN_MODES.approvedDirect;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

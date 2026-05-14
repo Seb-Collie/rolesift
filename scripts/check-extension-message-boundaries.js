@@ -7,6 +7,10 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const runtimeId = "abcdefghijklmnopabcdefghijklmnop";
+const domainPolicySource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "lib", "domainPolicy.js"),
+  "utf8"
+);
 const messageSecuritySource = fs.readFileSync(
   path.join(__dirname, "..", "src", "background", "messageSecurity.js"),
   "utf8"
@@ -44,6 +48,7 @@ const sandbox = {
   },
   URL
 };
+vm.runInNewContext(domainPolicySource, sandbox, { filename: "domainPolicy.js" });
 vm.runInNewContext(messageSecuritySource, sandbox, { filename: "messageSecurity.js" });
 
 const security = sandbox.self.RoleSiftMessageSecurity;
@@ -100,7 +105,8 @@ function extensionIdFromManifestKey(key) {
 function assertMessageBoundaries() {
   const popupSender = senderForExtensionPage("/src/popup/popup.html");
   const optionsSender = senderForExtensionPage("/src/options/options.html");
-  const jobSender = senderForContentScript("https://www.linkedin.com/jobs/view/123");
+  const jobSender = senderForContentScript("https://employers.rolesift.com/jobs/123");
+  const restrictedJobSender = senderForContentScript("https://www.linkedin.com/jobs/view/123");
   const siteBridgeSender = senderForContentScript("https://rolesift.com/site/profile.html");
   const productionSiteSender = senderForContentScript("https://rolesift.com/site/login.html");
   const universalJobSender = senderForContentScript("https://example.com/jobs/123");
@@ -121,8 +127,10 @@ function assertMessageBoundaries() {
   assertAllowed("job content can scan", "SCAN_JOB", jobSender);
   assertAllowed("job content can submit feedback", "SUBMIT_SCAN_FEEDBACK", jobSender);
   assertAllowed("job content can report context", "ROLESIFT_JOB_CONTEXT_CHANGED", jobSender);
-  assertAllowed("user-invoked universal content can bootstrap overlay state", "GET_BOOTSTRAP", universalJobSender);
-  assertAllowed("user-invoked universal content can scan", "SCAN_JOB", universalJobSender);
+  assertDenied("restricted content cannot bootstrap overlay state", "GET_BOOTSTRAP", restrictedJobSender);
+  assertDenied("restricted content cannot scan", "SCAN_JOB", restrictedJobSender);
+  assertDenied("unknown universal content cannot bootstrap overlay state", "GET_BOOTSTRAP", universalJobSender);
+  assertDenied("unknown universal content cannot scan", "SCAN_JOB", universalJobSender);
   assertAllowed("site bridge can sync profile context", "SYNC_SITE_PROFILE_CONTEXT", siteBridgeSender);
 
   for (const type of ["AUTH_LOGIN", "AUTH_SIGNUP"]) {
@@ -145,7 +153,7 @@ function assertMessageBoundaries() {
   assertDenied("job content cannot reset local data", "RESET_LOCAL_DATA", jobSender);
   assertDenied("job content cannot sync site profile context", "SYNC_SITE_PROFILE_CONTEXT", jobSender);
   assertDenied("site bridge cannot start auth", "START_EXTENSION_AUTH_FLOW", siteBridgeSender);
-  assertDenied("site bridge cannot scan", "SCAN_JOB", siteBridgeSender);
+  assertAllowed("approved RoleSift origin can scan through job content messages", "SCAN_JOB", siteBridgeSender);
   assertDenied("site bridge cannot clear auth session", "CLEAR_SITE_AUTH_SESSION", siteBridgeSender);
   assertDenied("browser store content cannot bootstrap", "GET_BOOTSTRAP", browserStoreSender);
   assertDenied("browser store content cannot scan", "SCAN_JOB", browserStoreSender);
@@ -642,7 +650,9 @@ function createBackgroundSandbox(options = {}) {
   let context = null;
   sandbox.importScripts = (...scriptPaths) => {
     for (const scriptPath of scriptPaths) {
-      if (scriptPath.endsWith("messageSecurity.js")) {
+      if (scriptPath.endsWith("domainPolicy.js")) {
+        vm.runInContext(domainPolicySource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("messageSecurity.js")) {
         vm.runInContext(messageSecuritySource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("supabaseAuth.js")) {
         vm.runInContext(supabaseAuthSource, context, { filename: scriptPath });

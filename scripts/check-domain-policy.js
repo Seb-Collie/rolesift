@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const DomainPolicy = require("../src/lib/domainPolicy");
+
+const {
+  SCAN_MODES,
+  SOURCE_MODES,
+  getScanModeForUrl,
+  sourceModeForUrl
+} = DomainPolicy;
+
+main();
+
+function main() {
+  assertRestrictedDomainsUseManualMode();
+  assertApprovedDomainsUseDirectMode();
+  assertUnknownDomainsUseManualMode();
+  assertSourceModeCannotUpgradeRestrictedDomains();
+  assertManifestsDoNotAutoInjectRestrictedDomains();
+
+  console.log("PASS domain policy checks");
+}
+
+function assertRestrictedDomainsUseManualMode() {
+  [
+    "https://linkedin.com/jobs/view/123",
+    "https://www.linkedin.com/jobs/view/123",
+    "https://indeed.com/viewjob?jk=123",
+    "https://uk.indeed.com/viewjob?jk=123",
+    "https://glassdoor.com/job-listing/example",
+    "https://glassdoor.co.uk/job-listing/example",
+    "https://reed.co.uk/jobs/example/123",
+    "https://www.reed.co.uk/jobs/example/123",
+    "https://totaljobs.com/job/example",
+    "https://www.totaljobs.com/job/example",
+    "https://milkround.com/jobs/example",
+    "https://www.milkround.com/jobs/example",
+    "https://gradcracker.com/hub/example/job",
+    "https://www.gradcracker.com/hub/example/job",
+    "https://brightnetwork.co.uk/graduate-jobs/example",
+    "https://www.brightnetwork.co.uk/graduate-jobs/example",
+    "https://targetjobs.co.uk/jobs/example",
+    "https://www.targetjobs.co.uk/jobs/example",
+    "https://groupgti.com/jobs/example",
+    "https://prospects.ac.uk/job-profiles/example",
+    "https://www.prospects.ac.uk/job-profiles/example"
+  ].forEach((url) => {
+    const policy = getScanModeForUrl(url);
+    assert.equal(policy.scanMode, SCAN_MODES.restrictedManual, `${url} should be restricted manual`);
+    assert.equal(policy.restricted, true, `${url} should be marked restricted`);
+  });
+}
+
+function assertApprovedDomainsUseDirectMode() {
+  [
+    "https://rolesift.com/preview/index.html",
+    "https://www.rolesift.com/employer/jobs/123",
+    "http://localhost:4173/preview/index.html",
+    "http://127.0.0.1:4173/preview/index.html"
+  ].forEach((url) => {
+    const policy = getScanModeForUrl(url);
+    assert.equal(policy.scanMode, SCAN_MODES.approvedDirect, `${url} should be approved direct`);
+    assert.equal(policy.approvedDirect, true, `${url} should be marked approved`);
+  });
+}
+
+function assertUnknownDomainsUseManualMode() {
+  [
+    "https://example.com/careers/software-engineer",
+    "https://jobs.example.org/roles/graduate-analyst",
+    "not-a-url"
+  ].forEach((url) => {
+    const policy = getScanModeForUrl(url);
+    assert.equal(policy.scanMode, SCAN_MODES.unknownManualByDefault, `${url} should default to manual`);
+    assert.equal(policy.manualRequired, true, `${url} should require manual scan mode`);
+  });
+}
+
+function assertSourceModeCannotUpgradeRestrictedDomains() {
+  assert.equal(
+    sourceModeForUrl("https://www.linkedin.com/jobs/view/123", SOURCE_MODES.approvedDirect),
+    SOURCE_MODES.manualPaste
+  );
+  assert.equal(
+    sourceModeForUrl("https://rolesift.com/employer/jobs/123", SOURCE_MODES.approvedDirect),
+    SOURCE_MODES.approvedDirect
+  );
+}
+
+function assertManifestsDoNotAutoInjectRestrictedDomains() {
+  ["manifest.json", "manifest.private-test.json"].forEach((manifestName) => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", manifestName), "utf8"));
+    const patterns = [
+      ...(manifest.host_permissions || []),
+      ...((manifest.content_scripts || []).flatMap((script) => script.matches || []))
+    ];
+    for (const pattern of patterns) {
+      const host = String(pattern || "").replace(/^\*:\/\/|^https?:\/\//, "").split("/")[0].replace(/^\*\./, "");
+      if (!host) continue;
+      const policy = DomainPolicy.getScanModeForDomain(host);
+      assert.notEqual(policy.scanMode, SCAN_MODES.restrictedManual, `${manifestName} must not request/inject restricted domain ${pattern}`);
+    }
+  });
+}

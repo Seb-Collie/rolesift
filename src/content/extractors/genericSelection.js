@@ -27,6 +27,10 @@
       rawText,
       applicationUrl: sourceUrl || location.href,
       sourceUrl: sourceUrl || location.href,
+      sourceMode: "manual_paste",
+      sourceDomain: window.RoleSiftDomainPolicy?.hostnameFromUrl?.(sourceUrl || location.href) || "",
+      restrictedSource: true,
+      eligibleForSharedJobInventory: false,
       extractorId: "generic-selection"
     });
   }
