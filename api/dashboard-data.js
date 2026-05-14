@@ -38,6 +38,7 @@ const SCAN_HISTORY_BASE_SELECT = [
   "created_at",
   "expires_at"
 ].join(",");
+const SCAN_HISTORY_SCORE_SELECT = `${SCAN_HISTORY_BASE_SELECT},result_json`;
 const SCAN_HISTORY_DETAIL_SELECT = `${SCAN_HISTORY_BASE_SELECT},tailoring_suggestions,result_json`;
 const SCAN_COMPLETED_EVENTS = new Set([
   "scan_completed_quick",
@@ -188,7 +189,7 @@ async function buildDashboardSummary(context) {
     readProfile(context.accessToken, context.user.id),
     readSubscription(context.accessToken, context.user.id),
     readUsageEvents(context.accessToken, context.user.id),
-    readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS, { includeResultJson: true }),
+    readScanHistory(context.accessToken, context.user.id, MAX_HISTORY_ROWS),
     readValidationEvents(context.accessToken, context.user.id),
     readJobFitProfile(context.accessToken, context.user.id)
   ]);
@@ -347,7 +348,7 @@ async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS, op
   try {
     const rows = await supabaseRest(
       accessToken,
-      scanHistoryListPath(userId, limit, options)
+      scanHistoryListPath(userId, limit, { includeScoreFallbackJson: true, ...options })
     );
     return {
       available: true,
@@ -399,7 +400,11 @@ async function softDeleteScanHistoryItem(userId, scanId) {
 }
 
 function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS, options = {}) {
-  const select = options.includeResultJson ? SCAN_HISTORY_DETAIL_SELECT : SCAN_HISTORY_BASE_SELECT;
+  const select = options.includeResultJson
+    ? SCAN_HISTORY_DETAIL_SELECT
+    : options.includeScoreFallbackJson
+      ? SCAN_HISTORY_SCORE_SELECT
+      : SCAN_HISTORY_BASE_SELECT;
   return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${clampLimit(limit)}`;
 }
 
@@ -439,6 +444,7 @@ function sanitizeScanResult(row, options = {}) {
   const recommendedAction = normalizeRecommendation(row.recommended_action || result.recommendedAction || result.decisionVerdict || result.overallVerdict);
   const displayJobTitle = getDisplayJobTitle(row, result);
   const displayCompany = getDisplayCompany(row, result);
+  const overallScore = resolvedOverallScore(row, result, scores);
   const creditsCharged = Number(row.credits_charged || 0);
   const expiresAt = row.expires_at || null;
   const sanitized = {
@@ -465,7 +471,7 @@ function sanitizeScanResult(row, options = {}) {
     verdict: cleanVerdict(result.decisionVerdict || result.overallVerdict),
     decision_verdict: cleanDecisionVerdict(recommendedAction || result.decisionVerdict || result.overallVerdict),
     decision: cleanText(result.decision || ""),
-    overall_score: clampScore(row.overall_score ?? result.overallScore ?? result.fitScore),
+    overall_score: overallScore,
     recommendation,
     recommended_action: recommendedAction,
     result_summary: cleanLongText(row.result_summary || result.summary || result.verdictExplanation || ""),
@@ -526,6 +532,30 @@ function getDisplayCompany(row = {}, result = {}) {
   ];
   const company = candidates.map(cleanText).find(isMeaningfulCompany);
   return company || "Unknown company";
+}
+
+function resolvedOverallScore(row = {}, result = {}, scores = {}) {
+  const storedScore = clampScore(row.overall_score);
+  const structuredScore = firstScore(
+    result.overallScore,
+    result.fitScore,
+    result.score,
+    result.overall_score,
+    result.fit_score,
+    scores.overall,
+    scores.overallFit,
+    scores.cvFit
+  );
+  if (storedScore === 0 && structuredScore !== null && structuredScore > 0) return structuredScore;
+  return storedScore ?? structuredScore;
+}
+
+function firstScore(...values) {
+  for (const value of values) {
+    const score = clampScore(value);
+    if (score !== null) return score;
+  }
+  return null;
 }
 
 function isMeaningfulJobTitle(value) {
@@ -1184,6 +1214,7 @@ module.exports = {
   __test: {
     buildScanHistoryInsights,
     getDisplayJobTitle,
+    resolvedOverallScore,
     sanitizeScanResult,
     sanitizeFullScanResult,
     scanHistoryListPath,

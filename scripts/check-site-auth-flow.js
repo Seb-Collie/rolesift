@@ -123,7 +123,8 @@ function assertDashboardLogoutMarkupAndAccessibility() {
   assert.match(source.app, /button\.disabled = Boolean\(isLoading\)/, "logout button should disable while processing");
   assert.match(source.app, /button\.textContent = "Logging out\.\.\."/,
     "logout button should expose a loading label");
-  assert.match(source.app, /renderUserDashboard\(\{\s*notice:/, "logout should re-render dashboard state after clearing session");
+  assert.match(source.app, /handlePostLogout\(\{\s*notice:/, "logout should route through the shared post-logout cleanup");
+  assert.match(source.app, /await renderUserDashboard\(options\)/, "dashboard logout should still re-render dashboard state after clearing session");
   assert.match(source.css, /button:focus-visible/, "site should retain visible button focus styles");
   assert.match(source.css, /\.dashboard-logout-button:disabled/, "dashboard logout disabled state should be styled");
 }
@@ -135,7 +136,7 @@ function assertSettingsRouteAndAccountCta() {
   assert.match(source.settings, /href="\/site\/setup\.html\?updateCv=1"/, "settings should link to CV management with a root-safe URL");
   assert.match(source.app, /settings: "\/settings"/, "site navigation should expose the distinct settings route");
   assert.match(source.app, /nav_settings_clicked">Settings<\/a>/, "authenticated top nav should label the settings route distinctly");
-  assert.match(source.app, /Account Settings/, "dashboard account area should expose a clear Account Settings CTA");
+  assert.match(source.app, /Account settings/, "dashboard account area should expose a clear Account settings CTA");
   assert.match(source.app, /pathname === "\/settings" \|\| pathname === "\/account\/settings"/, "settings aliases should resolve as the settings page for active navigation");
   assert.match(source.app, /\[A-Za-z0-9\]\[A-Za-z0-9\._-\]\*\\\.html/, "safe redirects should allow local html return targets such as settings.html");
   assert.match(source.server, /url\.pathname === "\/settings"[\s\S]*serveStatic\("\/site\/settings\.html"/, "local server should serve /settings as settings.html");

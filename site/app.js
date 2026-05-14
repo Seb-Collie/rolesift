@@ -203,6 +203,7 @@
     hydrateChromeStoreLinks();
     initDropdowns();
     syncTopNavigationActiveState();
+    initDashboardShell();
     renderInitialLoadingStates();
     window.addEventListener("hashchange", syncTopNavigationActiveState);
     renderPlanCards();
@@ -219,6 +220,7 @@
     initBillingPortalButton();
     await renderUserDashboard();
     await renderScanHistoryDashboard();
+    await renderApplicationsDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
     // Marketing pages should render immediately; account/nav enrichment can finish after paint.
@@ -548,6 +550,12 @@
         account: null
       };
       renderPlanCards();
+      renderDashboardSidebarAccountState({
+        authenticated: false,
+        email: "Not signed in",
+        plan: "Account unavailable",
+        allowance: "Refresh once auth loads"
+      });
       showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
       return;
     }
@@ -561,6 +569,12 @@
         account: null
       };
       renderPlanCards();
+      renderDashboardSidebarAccountState({
+        authenticated: false,
+        email: "Not signed in",
+        plan: "Free account",
+        allowance: "Log in to view plan and credits"
+      });
       showCheckoutStatus(isPaidCheckoutLive() ? "Log in or create an account to choose a paid plan." : PAID_CHECKOUT_UNAVAILABLE_MESSAGE);
       return;
     }
@@ -574,6 +588,12 @@
         account: null
       };
       renderPlanCards();
+      renderDashboardSidebarAccountState({
+        authenticated: true,
+        email: "Signed in",
+        plan: "Plan unavailable",
+        allowance: "Could not load credits"
+      });
       showCheckoutStatus("Sign in or refresh account status to choose a plan.", true);
       return;
     }
@@ -585,6 +605,8 @@
       account
     };
     renderPlanCards();
+    const user = await window.RoleSiftAuth.getUser().catch(() => null);
+    renderDashboardSidebarAccountFromAccount(user, account);
     showCheckoutStatus(pricingStatusMessage(account));
   }
 
@@ -843,6 +865,236 @@
     });
   }
 
+  function initDashboardShell() {
+    if (!isDashboardShellPage()) return;
+    const main = document.querySelector("main");
+    if (!main || document.querySelector("[data-dashboard-sidebar]")) return;
+
+    const layout = document.createElement("div");
+    layout.className = "dashboard-app-layout";
+    layout.dataset.dashboardAppLayout = "true";
+
+    const sidebar = document.createElement("aside");
+    sidebar.id = "dashboardSidebar";
+    sidebar.className = "dashboard-sidebar";
+    sidebar.dataset.dashboardSidebar = "true";
+    sidebar.innerHTML = dashboardSidebarMarkup();
+
+    const backdrop = document.createElement("button");
+    backdrop.className = "dashboard-sidebar-backdrop";
+    backdrop.type = "button";
+    backdrop.dataset.dashboardSidebarClose = "true";
+    backdrop.setAttribute("aria-label", "Close dashboard navigation");
+
+    const content = document.createElement("div");
+    content.className = "dashboard-app-content";
+
+    const mobileBar = document.createElement("div");
+    mobileBar.className = "dashboard-mobile-bar";
+    mobileBar.innerHTML = dashboardMobileBarMarkup();
+
+    document.body.classList.add("dashboard-app-page");
+    main.classList.add("dashboard-app-main");
+    main.parentNode.insertBefore(layout, main);
+    layout.append(sidebar, backdrop, content);
+    content.append(mobileBar, main);
+
+    bindDashboardShellControls(layout);
+    renderDashboardSidebarAccountState({
+      authenticated: false,
+      status: "loading",
+      email: "Checking account",
+      plan: "Loading plan",
+      allowance: "Loading credits"
+    });
+    hydrateDashboardSidebarAccount().catch(() => {
+      renderDashboardSidebarAccountState({
+        authenticated: false,
+        email: "Not signed in",
+        plan: "Free account available",
+        allowance: "Log in to view plan and credits"
+      });
+    });
+  }
+
+  function isDashboardShellPage() {
+    const page = currentFileName();
+    return [
+      "dashboard.html",
+      "scan-history.html",
+      "applications.html",
+      "settings.html",
+      "pricing.html",
+      "setup.html",
+      "extension-options.html",
+      "feedback.html"
+    ].includes(page);
+  }
+
+  function dashboardSidebarMarkup() {
+    const routes = getNavRoutes();
+    return `
+      <div class="dashboard-sidebar-inner">
+        <a class="dashboard-sidebar-brand" href="${routes.dashboard}" aria-label="RoleSift dashboard">
+          <img src="/site/assets/brand/rolesift-logo-dark.png" alt="RoleSift">
+        </a>
+        <nav class="dashboard-sidebar-nav" aria-label="Dashboard navigation">
+          <span class="dashboard-nav-kicker">Workspace</span>
+          ${dashboardSidebarItems().map(dashboardSidebarItemMarkup).join("")}
+        </nav>
+        <div class="dashboard-sidebar-spacer"></div>
+        <div class="dashboard-sidebar-account" data-dashboard-sidebar-account>
+          <span class="dashboard-sidebar-loading">Loading account...</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function dashboardMobileBarMarkup() {
+    return `
+      <button class="dashboard-mobile-menu-button" type="button" aria-controls="dashboardSidebar" aria-expanded="false" data-dashboard-sidebar-toggle>
+        <span aria-hidden="true"></span>
+        Menu
+      </button>
+      <a class="dashboard-mobile-brand" href="${getNavRoutes().dashboard}" aria-label="RoleSift dashboard">
+        <img src="/site/assets/brand/rolesift-logo-dark.png" alt="RoleSift">
+      </a>
+    `;
+  }
+
+  function dashboardSidebarItems() {
+    const routes = getNavRoutes();
+    return [
+      { label: "Dashboard", href: routes.dashboard, match: "dashboard.html" },
+      { label: "Scan History", href: routes.scanHistory, match: "scan-history.html" },
+      { label: "Applications", href: routes.applications, match: "applications.html" },
+      { label: "Profile and CV", href: routes.setup, match: "setup.html" },
+      { label: "Pricing / Plans", href: routes.pricing, match: "pricing.html" },
+      { label: "Settings", href: routes.settings, match: "settings.html" },
+      { label: "Extension Options", href: routes.extensionOptions, match: "extension-options.html" },
+      { label: "Feedback", href: routes.feedback, match: "feedback.html" }
+    ];
+  }
+
+  function dashboardSidebarItemMarkup(item) {
+    const active = isCurrentPage(item.match);
+    return `
+      <a class="dashboard-sidebar-link ${active ? "active" : ""}" href="${item.href}" ${active ? 'aria-current="page"' : ""}>
+        <span>${escapeHtml(item.label)}</span>
+      </a>
+    `;
+  }
+
+  function bindDashboardShellControls(layout) {
+    const toggle = layout.querySelector("[data-dashboard-sidebar-toggle]");
+    const closeTargets = layout.querySelectorAll("[data-dashboard-sidebar-close]");
+    const close = () => setDashboardSidebarOpen(false);
+    toggle?.addEventListener("click", () => {
+      setDashboardSidebarOpen(!document.body.classList.contains("dashboard-sidebar-open"));
+    });
+    closeTargets.forEach((target) => target.addEventListener("click", close));
+    layout.querySelectorAll(".dashboard-sidebar-link").forEach((link) => {
+      link.addEventListener("click", close);
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close();
+    });
+    window.addEventListener("resize", () => {
+      if (window.matchMedia?.("(min-width: 981px)").matches) close();
+    });
+  }
+
+  function setDashboardSidebarOpen(isOpen) {
+    document.body.classList.toggle("dashboard-sidebar-open", Boolean(isOpen));
+    document.querySelectorAll("[data-dashboard-sidebar-toggle]").forEach((button) => {
+      button.setAttribute("aria-expanded", String(Boolean(isOpen)));
+    });
+  }
+
+  async function hydrateDashboardSidebarAccount() {
+    if (!document.querySelector("[data-dashboard-sidebar-account]")) return;
+    if (!window.RoleSiftAuth) {
+      renderDashboardSidebarAccountState({
+        authenticated: false,
+        email: "Not signed in",
+        plan: "Account unavailable",
+        allowance: "Refresh once auth loads"
+      });
+      return;
+    }
+    const user = await window.RoleSiftAuth.getUser();
+    if (!user) {
+      renderDashboardSidebarAccountState({
+        authenticated: false,
+        email: "Not signed in",
+        plan: "Free account available",
+        allowance: "Create an account to start scanning"
+      });
+      return;
+    }
+    const token = await window.RoleSiftAuth.getAccessToken();
+    const allowance = token ? await fetchScanAllowance(token) : null;
+    renderDashboardSidebarAccountState({
+      authenticated: true,
+      email: user.email || "Signed in",
+      plan: allowance ? `${formatPlanName(allowance.currentPlan)} plan` : "Plan unavailable",
+      allowance: allowance ? accountAllowanceLabel(allowance) : "Could not load scan allowance"
+    });
+  }
+
+  function renderDashboardSidebarAccountState(state = {}) {
+    const target = document.querySelector("[data-dashboard-sidebar-account]");
+    if (!target) return;
+    const routes = getNavRoutes();
+    if (state.status === "loading") {
+      target.innerHTML = `
+        <span class="dashboard-nav-kicker">Account</span>
+        <div class="dashboard-account-card is-loading">
+          <strong>${escapeHtml(state.plan || "Loading plan")}</strong>
+          <span>${escapeHtml(state.allowance || "Loading credits")}</span>
+        </div>
+      `;
+      return;
+    }
+    if (!state.authenticated) {
+      target.innerHTML = `
+        <span class="dashboard-nav-kicker">Account</span>
+        <div class="dashboard-account-card">
+          <strong>${escapeHtml(state.plan || "Free account")}</strong>
+          <span>${escapeHtml(state.allowance || "Log in to view plan and credits")}</span>
+        </div>
+        <div class="dashboard-sidebar-actions">
+          <a class="dashboard-sidebar-button primary" href="${routes.login}">Log in</a>
+          <a class="dashboard-sidebar-button" href="${routes.createAccount}">Create account</a>
+        </div>
+      `;
+      return;
+    }
+    target.innerHTML = `
+      <span class="dashboard-nav-kicker">Account</span>
+      <div class="dashboard-account-card">
+        <strong>${escapeHtml(state.plan || "Current plan")}</strong>
+        <span>${escapeHtml(state.allowance || "Credits unavailable")}</span>
+        <small title="${escapeHtml(state.email || "Signed in")}">${escapeHtml(state.email || "Signed in")}</small>
+      </div>
+      <div class="dashboard-sidebar-actions">
+        <a class="dashboard-sidebar-button" href="${routes.settings}">Account settings</a>
+        <button class="dashboard-sidebar-button" type="button" data-logout aria-describedby="dashboardSidebarLogoutStatus">Log out</button>
+      </div>
+      <p id="dashboardSidebarLogoutStatus" class="dashboard-logout-status sidebar" role="status" aria-live="polite" data-logout-status hidden></p>
+    `;
+    initLogoutButtons(target);
+  }
+
+  function renderDashboardSidebarAccountFromAccount(user = {}, account = {}) {
+    renderDashboardSidebarAccountState({
+      authenticated: Boolean(user),
+      email: user?.email || "Signed in",
+      plan: account?.planDisplayName || account?.plan_label || `${formatPlanName(account?.planKey || account?.plan)} plan`,
+      allowance: account ? `${dashboardCreditsLabel(account)} ${dashboardCreditWindowLabel(account).toLowerCase()} credits` : "Credits unavailable"
+    });
+  }
+
   function navAuthLinksMarkup(state = {}, mobile = false) {
     const routes = getNavRoutes();
     if (state.authenticated) {
@@ -866,6 +1118,7 @@
     document.querySelectorAll("[data-mobile-auth-nav]").forEach((target) => {
       target.innerHTML = navAuthLinksMarkup(state, true);
     });
+    renderDashboardSidebarAccountState(state);
     syncTopNavigationActiveState();
   }
 
@@ -1062,6 +1315,148 @@
           ok: false,
           error: "SCAN_HISTORY_DELETE_ERROR",
           message: "Could not delete this scan."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function fetchApplications(token, options = {}) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to view applications."
+      };
+    }
+    const params = new URLSearchParams();
+    if (options.limit) params.set("limit", String(options.limit));
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    try {
+      const response = await fetch(`/api/applications${suffix}`, {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATIONS_ERROR",
+          message: "Could not load applications."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function createApplicationFromScan(token, scanId) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before adding applications."
+      };
+    }
+    try {
+      const response = await fetch("/api/applications", {
+        method: "POST",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ scan_result_id: scanId })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_CREATE_ERROR",
+          message: "Could not add this scan to Applications."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function updateApplication(token, applicationId, patch) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before updating applications."
+      };
+    }
+    try {
+      const response = await fetch(`/api/applications?id=${encodeURIComponent(applicationId)}`, {
+        method: "PATCH",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(patch || {})
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_UPDATE_ERROR",
+          message: "Could not update this application."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function deleteApplication(token, applicationId) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before archiving applications."
+      };
+    }
+    try {
+      const response = await fetch(`/api/applications?id=${encodeURIComponent(applicationId)}`, {
+        method: "DELETE",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_DELETE_ERROR",
+          message: "Could not archive this application."
         };
       }
       return payload;
@@ -1320,6 +1715,7 @@
       ${summary}
       <a class="${isCurrentPage("dashboard.html") ? "active-sub" : ""}" href="${routes.dashboard}" role="menuitem">Dashboard</a>
       <a class="${isCurrentPage("scan-history.html") ? "active-sub" : ""}" href="${routes.scanHistory}" role="menuitem">Scan History</a>
+      <a class="${isCurrentPage("applications.html") ? "active-sub" : ""}" href="${routes.applications}" role="menuitem">Applications</a>
       <a class="${isCurrentPage("setup.html") ? "active-sub" : ""}" href="${routes.setup}" role="menuitem">Complete profile</a>
       <a class="${isCurrentPage("feedback.html") ? "active-sub" : ""}" href="${routes.feedback}" role="menuitem">Feedback</a>
       <a class="${isCurrentPage("settings.html") ? "active-sub" : ""}" href="${routes.settings}" role="menuitem">Settings</a>
@@ -1452,6 +1848,7 @@
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
+        applications: "../site/applications.html",
         developer: "../site/developer-dashboard.html",
         settings: "../site/settings.html",
         setup: "../site/setup.html",
@@ -1474,6 +1871,7 @@
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
+        applications: "../../site/applications.html",
         developer: "../../site/developer-dashboard.html",
         settings: "../../site/settings.html",
         setup: "../../site/setup.html",
@@ -1495,6 +1893,7 @@
       download: "download-extension.html",
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
+      applications: "applications.html",
       developer: "developer-dashboard.html",
       settings: "settings.html",
       setup: "setup.html",
@@ -1518,6 +1917,7 @@
       download: "/site/download-extension.html",
       dashboard: "/site/dashboard.html",
       scanHistory: "/dashboard/scans",
+      applications: "/dashboard/applications",
       developer: "/site/developer-dashboard.html",
       settings: "/settings",
       setup: "/site/setup.html",
@@ -1541,6 +1941,7 @@
     if (!pathname || pathname === "/") return "index.html";
     if (pathname === "/settings" || pathname === "/account/settings") return "settings.html";
     if (pathname === "/dashboard/scans") return "scan-history.html";
+    if (pathname === "/dashboard/applications") return "applications.html";
     return pathname.split("/").pop() || "index.html";
   }
 
@@ -1671,8 +2072,9 @@
 
       await window.RoleSiftAuth.signOut({ requireServerLogout: true });
       clearSiteAuthState();
+      clearPrivateDashboardState();
       setSignedOutNavState();
-      await renderUserDashboard({
+      await handlePostLogout({
         notice: {
           message: "Logged out. Your account data has been cleared from this page.",
           isError: false
@@ -1683,8 +2085,9 @@
       const message = error?.message || "Could not log out. Check your connection and try again.";
       if (error?.localSessionCleared) {
         clearSiteAuthState();
+        clearPrivateDashboardState();
         setSignedOutNavState();
-        await renderUserDashboard({
+        await handlePostLogout({
           notice: {
             message,
             isError: true
@@ -1697,6 +2100,15 @@
     } finally {
       if (button && document.contains(button)) setDashboardLogoutLoading(button, false);
     }
+  }
+
+  async function handlePostLogout(options = {}) {
+    const dashboard = document.getElementById("userDashboard");
+    if (dashboard) {
+      await renderUserDashboard(options);
+      return;
+    }
+    window.location.href = getNavRoutes().login;
   }
 
   function setDashboardLogoutLoading(button, isLoading) {
@@ -3096,6 +3508,7 @@
     }
     renderSettingsAccountState(user, account);
     renderSettingsCvProfileState(user, jobFitProfile);
+    if (user && account?.ok) renderDashboardSidebarAccountFromAccount(user, account);
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -3456,19 +3869,23 @@
     const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
     const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
     const deepStatus = dashboardDeepScanStatus(account);
+    const recentScores = (summary.recent_scans || [])
+      .map((scan) => Number(scan.overall_score))
+      .filter((score) => Number.isFinite(score));
+    const averageRecentScore = recentScores.length
+      ? Math.round(recentScores.reduce((sum, score) => sum + score, 0) / recentScores.length)
+      : null;
+    renderDashboardSidebarAccountFromAccount(session, account);
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Student dashboard</span>
+          <span class="eyebrow">Dashboard</span>
           <h1>Welcome back, ${escapeHtml(displayName)}</h1>
-          <p>See where your effort is going. Track roles worth pursuing, repeated blockers, and estimated application time protected.</p>
+          <p>Track recent scans, credits, and the next jobs worth your application time.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Dashboard actions">
-          ${dashboardLogoutButtonMarkup()}
-          <a class="button secondary light" href="${routes.settings}">Account Settings</a>
           <a class="button primary dark" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
-          ${chromeInstallCtaMarkup("button secondary light", "chrome_extension_install_clicked")}
-          <a class="button secondary light" href="${routes.feedback}">Give feedback</a>
+          <a class="button secondary light" href="${routes.scanHistory}">View scan history</a>
           <p id="dashboardLogoutStatus" class="dashboard-logout-status" role="status" aria-live="polite" data-logout-status hidden></p>
         </div>
       </section>
@@ -3476,22 +3893,11 @@
       ${renderBetaAccessNotice(account)}
       ${renderProfileSetupCta(summary.job_fit_profile, routes)}
 
-      <section class="metric-grid">
-        ${dashboardMetric(planName, "Current plan")}
+      <section class="metric-grid dashboard-overview-stats">
         ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
-        ${account.beta_status ? dashboardMetric(betaTrialStatusLabel(account), "Early access") : ""}
-        ${dashboardMetric(allowedScans, "Included scan types")}
-        ${dashboardMetric(deepStatus, "Application Strategy allowance")}
-        ${dashboardMetric(account.email_confirmed ? "Confirmed" : "Confirmation needed", "Email status")}
         ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
-        ${dashboardMetric(metrics.skipped ?? 0, "Poor-fit roles avoided")}
-        ${dashboardMetric(formatHoursSaved(metrics.estimated_hours_saved), "Estimated hours protected")}
-        ${dashboardMetric(metrics.strong_fit_jobs_found ?? metrics.worth_applying ?? 0, "Strongest-fit roles found")}
+        ${dashboardMetric(averageRecentScore === null ? "--" : `${averageRecentScore}`, "Average recent score")}
         ${dashboardMetric(metrics.applications_prioritised ?? 0, "Roles worth tailoring")}
-        ${dashboardMetric(metrics.risky ?? 0, "Risky listings")}
-        ${dashboardMetric(formatPercent(metrics.decision_changed_percentage), "Decisions changed")}
-        ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
-        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
       </section>
 
       <section class="dashboard-grid">
@@ -3500,26 +3906,28 @@
           ${renderRecentScans(summary.recent_scans || [], summary.history_available)}
         </article>
         <article class="dashboard-card">
-          <h2>Account status</h2>
+          <h2>Plan and credits</h2>
           <div class="stack-list">
-            <div><span>Email</span><b>${escapeHtml(session.email || "Signed in")}</b></div>
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
             <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
+            <div><span>Included scans</span><b>${escapeHtml(allowedScans)}</b></div>
+            <div><span>Application Strategy</span><b>${escapeHtml(deepStatus)}</b></div>
             ${account.beta_status ? `<div><span>Early access</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
             ${account.beta_active ? `<div><span>Application Strategy</span><b>${escapeHtml(applicationStrategyUsageLabel(account))}</b></div>` : ""}
             <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
           </div>
           <div class="hero-actions">
-            <a class="button primary dark" href="${routes.settings}">Account Settings</a>
-            <a class="button secondary light" href="${routes.pricing}">Upgrade plan</a>
+            <a class="button primary dark" href="${routes.pricing}">Plans</a>
+            <a class="button secondary light" href="${routes.settings}">Account</a>
           </div>
         </article>
         <article class="dashboard-card">
-          <h2>Install the Chrome extension</h2>
-          <p>Use RoleSift directly on supported job sites like LinkedIn to scan listings before you spend time applying.</p>
+          <h2>Quick actions</h2>
+          <p>Keep the scanning flow close to your job search without crowding the dashboard.</p>
           <div class="hero-actions">
             ${chromeInstallCtaMarkup("button primary dark", "chrome_extension_install_clicked")}
-            <a class="button secondary light" href="${routes.download}">Setup guide</a>
+            <a class="button secondary light" href="${routes.preview}">Paste job</a>
+            <a class="button secondary light" href="${routes.settings}">Settings</a>
           </div>
         </article>
         <article class="dashboard-card">
@@ -3531,31 +3939,617 @@
           ${renderRiskFlags(summary.common_risk_flags || [])}
         </article>
         <article class="dashboard-card">
-          <h2>Salary realism trend</h2>
-          ${renderTrend(summary.salary_realism_trend || [])}
-        </article>
-        <article class="dashboard-card">
-          <h2>Saved preferences</h2>
+          <h2>Profile snapshot</h2>
           ${renderProfilePreferences(summary.profile || {})}
           <div class="hero-actions">
             <a class="button secondary light" href="${routes.setup}">${profileSetupButtonLabel(summary.job_fit_profile)}</a>
           </div>
         </article>
         <article class="dashboard-card">
-          <h2>CV fit average</h2>
-          ${renderCvFitAverage(summary.cv_fit_average)}
-        </article>
-        <article class="dashboard-card wide">
-          <h2>MVP validation signals</h2>
-          ${renderValidationMetrics(summary.validation_metrics || metrics, summary.recent_feedback || [])}
-        </article>
-        <article class="dashboard-card wide">
           <h2>Roles worth pursuing next</h2>
           ${renderSuggestedActions(summary.suggested_next_actions || [])}
         </article>
       </section>
     `;
     initLogoutButtons(dashboard);
+  }
+
+  const APPLICATION_STAGE_OPTIONS = [
+    { value: "applied", label: "Applied", tone: "blue" },
+    { value: "online_tests", label: "Online Tests", tone: "amber" },
+    { value: "assessment_centre", label: "Assessment Centre", tone: "purple" },
+    { value: "interview_1", label: "1st Interview", tone: "indigo" },
+    { value: "interview_2", label: "2nd Interview", tone: "indigo" },
+    { value: "interview_3", label: "3rd Interview", tone: "indigo" },
+    { value: "interview_4", label: "4th Interview", tone: "indigo" },
+    { value: "offer", label: "Offer", tone: "green" },
+    { value: "rejected", label: "Rejected", tone: "red" },
+    { value: "withdrawn", label: "Withdrawn", tone: "slate" }
+  ];
+
+  async function renderApplicationsDashboard() {
+    const dashboard = document.getElementById("applicationsDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    renderDashboardLoadingSkeleton(dashboard, "Loading applications.", {
+      metricCount: 4,
+      panelCount: 4,
+      widePanels: [1]
+    });
+
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to view your Applications tracker.</h1>
+          <p>Applications are private to your account and only load after a Supabase session is available.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to login</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Applications unavailable</span>
+          <h1>No active Supabase user session is loaded.</h1>
+          <p>Log in again to view private application rows and next steps.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in as a user</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const payload = await fetchApplications(token, { limit: 100 });
+    if (!payload?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Applications unavailable</span>
+          <h1>RoleSift could not load your Applications tracker.</h1>
+          <p>${escapeHtml(payload?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
+            <a class="button secondary light" href="${routes.dashboard}">Back to dashboard</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const applications = Array.isArray(payload.applications) ? payload.applications : [];
+    window.__rolesiftApplicationsState = {
+      token,
+      applications,
+      applicationsAvailable: payload.applications_available !== false,
+      selectedApplicationId: "",
+      selectedApplicationMode: "",
+      detailScanCache: {},
+      updatingApplicationId: "",
+      filters: {
+        query: "",
+        status: "active",
+        stageGroup: ""
+      }
+    };
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Applications</span>
+          <h1>Applications</h1>
+          <p>Track the roles you have applied to and manage next steps from one compact table.</p>
+        </div>
+        <div class="dashboard-head-actions" aria-label="Application tracker actions">
+          <a class="button primary dark" href="${routes.scanHistory}">Add from Scan History</a>
+          <a class="button secondary light" href="${routes.dashboard}">Dashboard</a>
+        </div>
+      </section>
+
+      ${payload.applications_available === false ? `
+        <section class="dashboard-note warning applications-migration-note">
+          Apply the Applications Supabase migration before using this tracker.
+        </section>
+      ` : ""}
+
+      ${renderApplicationsSummary(applications)}
+
+      <section class="applications-grid">
+        <article class="dashboard-card wide applications-list-card">
+          <div class="scan-history-card-head">
+            <div>
+              <h2>Tracked roles</h2>
+              <p>Newest applications appear first. Update stage, next step, notes, or open the linked scan report in place.</p>
+            </div>
+            <span id="applicationsCount" class="scan-history-count" aria-live="polite"></span>
+          </div>
+          ${renderApplicationsFilters()}
+          <p id="applicationsStatus" class="dashboard-note applications-status" role="status" aria-live="polite" hidden></p>
+          <div id="applicationsList" class="applications-list" aria-live="polite"></div>
+        </article>
+      </section>
+    `;
+    bindApplicationsControls(dashboard);
+    refreshApplicationsList();
+  }
+
+  function renderApplicationsSummary(applications = []) {
+    const active = applications.filter((application) => application.status === "active").length;
+    const interviews = applications.filter((application) => /^interview_/.test(application.current_stage || "")).length;
+    const tests = applications.filter((application) => application.current_stage === "online_tests" || application.current_stage === "assessment_centre").length;
+    const offers = applications.filter((application) => application.current_stage === "offer").length;
+    return `
+      <section class="metric-grid applications-overview-stats">
+        ${dashboardMetric(active, "Active applications")}
+        ${dashboardMetric(tests, "Tests or assessment centres")}
+        ${dashboardMetric(interviews, "Interview stages")}
+        ${dashboardMetric(offers, "Offers")}
+      </section>
+    `;
+  }
+
+  function renderApplicationsFilters() {
+    return `
+      <div class="applications-filters" aria-label="Application filters">
+        <label>Search
+          <input type="search" data-application-filter="query" placeholder="Company or job title">
+        </label>
+        <label>Status
+          <select data-application-filter="status">
+            <option value="">All statuses</option>
+            <option value="active" selected>Active</option>
+            <option value="successful">Successful</option>
+            <option value="rejected">Rejected</option>
+            <option value="withdrawn">Withdrawn</option>
+          </select>
+        </label>
+        <label>Stage
+          <select data-application-filter="stageGroup">
+            <option value="">All stages</option>
+            <option value="applied">Applied</option>
+            <option value="tests">Tests</option>
+            <option value="assessment_centre">Assessment Centre</option>
+            <option value="interviews">Interviews</option>
+            <option value="offer">Offers</option>
+            <option value="closed">Rejected / Withdrawn</option>
+          </select>
+        </label>
+      </div>
+    `;
+  }
+
+  function bindApplicationsControls(root) {
+    root.querySelectorAll("[data-application-filter]").forEach((control) => {
+      control.addEventListener("input", refreshApplicationsList);
+      control.addEventListener("change", refreshApplicationsList);
+    });
+    root.addEventListener("change", async (event) => {
+      const stageSelect = event.target.closest("[data-application-stage]");
+      if (stageSelect) {
+        await handleApplicationStageChange(stageSelect.dataset.applicationStage, stageSelect.value, stageSelect);
+      }
+    });
+    root.addEventListener("submit", async (event) => {
+      const form = event.target.closest("[data-application-edit-form]");
+      if (!form) return;
+      event.preventDefault();
+      await handleApplicationEditSubmit(form.dataset.applicationEditForm, form);
+    });
+    root.addEventListener("click", async (event) => {
+      const editButton = event.target.closest("[data-application-edit]");
+      if (editButton) {
+        toggleApplicationDetail(editButton.dataset.applicationEdit, "edit");
+        return;
+      }
+      const scanButton = event.target.closest("[data-application-view-scan]");
+      if (scanButton) {
+        await toggleApplicationDetail(scanButton.dataset.applicationViewScan, "scan");
+        return;
+      }
+      const archiveButton = event.target.closest("[data-application-delete]");
+      if (archiveButton) {
+        await handleApplicationArchive(archiveButton.dataset.applicationDelete, archiveButton);
+        return;
+      }
+      const row = event.target.closest("[data-application-row]");
+      if (row && !event.target.closest("a, button, input, select, textarea")) {
+        toggleApplicationDetail(row.dataset.applicationRow, "edit");
+      }
+    });
+    root.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        closeApplicationDetail();
+        return;
+      }
+      const row = event.target.closest("[data-application-row]");
+      if (row && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        toggleApplicationDetail(row.dataset.applicationRow, "edit");
+      }
+    });
+  }
+
+  function refreshApplicationsList() {
+    const state = window.__rolesiftApplicationsState;
+    const list = document.getElementById("applicationsList");
+    const count = document.getElementById("applicationsCount");
+    if (!state || !list) return;
+    state.filters = {
+      query: applicationFilterValue("query"),
+      status: applicationFilterValue("status"),
+      stageGroup: applicationFilterValue("stageGroup")
+    };
+    const filtered = getFilteredApplications(state.applications, state.filters);
+    list.innerHTML = renderApplicationsTable(filtered, state.applications.length, state);
+    if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "application" : "applications"}`;
+  }
+
+  function getFilteredApplications(applications = [], filters = {}) {
+    return applications.filter((application) => {
+      const query = filters.query || "";
+      if (query) {
+        const haystack = `${application.job_title || ""} ${application.company || ""} ${application.source_domain || ""}`.toLowerCase();
+        if (!haystack.includes(query)) return false;
+      }
+      if (filters.status && application.status !== filters.status) return false;
+      if (!filters.stageGroup) return true;
+      const stage = application.current_stage || "";
+      if (filters.stageGroup === "tests") return stage === "online_tests";
+      if (filters.stageGroup === "interviews") return /^interview_/.test(stage);
+      if (filters.stageGroup === "closed") return stage === "rejected" || stage === "withdrawn";
+      return stage === filters.stageGroup;
+    });
+  }
+
+  function applicationFilterValue(name) {
+    return String(document.querySelector(`[data-application-filter="${name}"]`)?.value || "").trim().toLowerCase();
+  }
+
+  function renderApplicationsTable(applications = [], totalApplications = applications.length, state = {}) {
+    if (!Array.isArray(applications) || !applications.length) {
+      const routes = getNavRoutes();
+      if (!totalApplications) {
+        return `
+          <div class="empty-state">
+            <strong>No applications yet.</strong>
+            <p>Add a job from Scan History after you apply. RoleSift will copy the title, company, source, score, and recommendation for private tracking.</p>
+            <div class="hero-actions">
+              <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
+              <a class="button secondary light" href="${routes.download}">Use extension</a>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="empty-state">
+          <strong>No applications match these filters.</strong>
+          <p>Try a different status or search term.</p>
+        </div>
+      `;
+    }
+    return `
+      <div class="applications-table-wrap">
+        <table class="applications-table">
+          <thead>
+            <tr>
+              <th scope="col">Applied date</th>
+              <th scope="col">Job title</th>
+              <th scope="col">Company</th>
+              <th scope="col">Score</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Next step</th>
+              <th scope="col">Next step date</th>
+              <th scope="col">Deadline</th>
+              <th scope="col">Source</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${applications.map((application) => renderApplicationsTableRow(application, state)).join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  function renderApplicationsTableRow(application = {}, state = {}) {
+    const id = application.id || "";
+    const isOpen = state.selectedApplicationId === id;
+    const detailId = applicationDetailDomId(id);
+    const sourceHref = safeHttpHref(application.source_url);
+    return `
+      <tr class="${isOpen ? "is-expanded" : ""}" data-application-row="${escapeHtml(id)}" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
+        <td data-label="Applied date"><time datetime="${escapeHtml(application.application_date || "")}">${escapeHtml(formatDate(application.application_date || application.created_at))}</time></td>
+        <td data-label="Job title" class="applications-title-cell" title="${escapeHtml(application.job_title || "")}">
+          <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
+          ${application.scan_result_id ? `<span class="scan-history-mini-badge private">Linked scan</span>` : ""}
+        </td>
+        <td data-label="Company" title="${escapeHtml(application.company || "")}">${escapeHtml(application.company || "--")}</td>
+        <td data-label="Score">${applicationScoreMarkup(application.score)}</td>
+        <td data-label="Stage">
+          <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
+            ${renderApplicationStageOptions(application.current_stage)}
+          </select>
+        </td>
+        <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
+        <td data-label="Next step date">${escapeHtml(formatApplicationDate(application.next_step_date))}</td>
+        <td data-label="Deadline">${escapeHtml(formatApplicationDate(application.deadline))}</td>
+        <td data-label="Source">${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(application.source_domain || "Open")}</a>` : escapeHtml(application.source_domain || "--")}</td>
+        <td data-label="Actions">
+          <div class="applications-table-actions">
+            ${application.scan_result_id ? `<button class="scan-history-action" type="button" data-application-view-scan="${escapeHtml(id)}" aria-controls="${escapeHtml(detailId)}">${isOpen && state.selectedApplicationMode === "scan" ? "Close scan" : "View scan"}</button>` : ""}
+            <button class="scan-history-action" type="button" data-application-edit="${escapeHtml(id)}" aria-controls="${escapeHtml(detailId)}">${isOpen && state.selectedApplicationMode === "edit" ? "Close" : "Edit"}</button>
+            <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}">Archive</button>
+          </div>
+        </td>
+      </tr>
+      ${isOpen ? renderApplicationDetailRow(application, state, detailId) : ""}
+    `;
+  }
+
+  function renderApplicationDetailRow(application = {}, state = {}, detailId = "") {
+    const mode = state.selectedApplicationMode || "edit";
+    const content = mode === "scan"
+      ? renderApplicationScanDetailContent(application, state)
+      : renderApplicationEditForm(application);
+    return `
+      <tr class="applications-expanded-row" data-application-expanded-row>
+        <td colspan="10">
+          <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
+            ${content}
+          </div>
+        </td>
+      </tr>
+    `;
+  }
+
+  function renderApplicationEditForm(application = {}) {
+    return `
+      <form class="application-edit-form" data-application-edit-form="${escapeHtml(application.id || "")}">
+        <div class="application-detail-head">
+          <div>
+            <h3>${escapeHtml(application.job_title || "Untitled role")}</h3>
+            <p>${escapeHtml(application.company || "Unknown company")} · ${escapeHtml(applicationStatusLabel(application.status))}</p>
+          </div>
+          <span class="application-stage-pill tone-${escapeHtml(applicationStageTone(application.current_stage))}">${escapeHtml(applicationStageLabel(application.current_stage))}</span>
+        </div>
+        <div class="application-edit-grid">
+          <label>Next step
+            <input name="next_step" maxlength="500" value="${escapeHtml(application.next_step || "")}" placeholder="Complete online test">
+          </label>
+          <label>Next step date
+            <input name="next_step_date" type="date" value="${escapeHtml(application.next_step_date || "")}">
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date" value="${escapeHtml(application.deadline || "")}">
+          </label>
+          <label>Applied date
+            <input name="application_date" type="date" value="${escapeHtml(application.application_date || "")}">
+          </label>
+          <label class="wide">Notes
+            <textarea name="notes" maxlength="4000" rows="4" placeholder="Interview notes, prep ideas, follow-up reminders">${escapeHtml(application.notes || "")}</textarea>
+          </label>
+        </div>
+        <div class="application-edit-actions">
+          <button class="button primary dark" type="submit">Save details</button>
+          <button class="button secondary light" type="button" data-application-edit="${escapeHtml(application.id || "")}">Close</button>
+        </div>
+      </form>
+    `;
+  }
+
+  function renderApplicationScanDetailContent(application = {}, state = {}) {
+    const cache = state.detailScanCache?.[application.id];
+    if (state.detailLoadingApplicationId === application.id) {
+      return `<p class="dashboard-note" aria-live="polite">Loading linked scan report...</p>`;
+    }
+    if (cache?.ok && cache.scan) {
+      return renderScanHistoryDetail(cache.scan, {
+        applicationScanIds: new Set([cache.scan.id]),
+        applicationByScanId: { [cache.scan.id]: application }
+      }, { hideDelete: true });
+    }
+    if (cache && !cache.ok) {
+      return `<p class="dashboard-note error">${escapeHtml(cache.message || "Could not load the linked scan report.")}</p>`;
+    }
+    return `<p class="dashboard-note">Select View scan to load the linked scan report.</p>`;
+  }
+
+  async function toggleApplicationDetail(applicationId, mode) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state || !applicationId) return;
+    if (state.selectedApplicationId === applicationId && state.selectedApplicationMode === mode) {
+      closeApplicationDetail();
+      return;
+    }
+    state.selectedApplicationId = applicationId;
+    state.selectedApplicationMode = mode;
+    if (mode !== "scan") {
+      refreshApplicationsList();
+      return;
+    }
+    const application = state.applications.find((item) => item.id === applicationId);
+    if (!application?.scan_result_id || !state.token) {
+      state.detailScanCache[applicationId] = {
+        ok: false,
+        message: "This application is not linked to a saved scan report."
+      };
+      refreshApplicationsList();
+      return;
+    }
+    if (state.detailScanCache[applicationId]) {
+      refreshApplicationsList();
+      return;
+    }
+    state.detailLoadingApplicationId = applicationId;
+    refreshApplicationsList();
+    const payload = await fetchScanHistory(state.token, { id: application.scan_result_id });
+    if (state.selectedApplicationId !== applicationId || state.selectedApplicationMode !== mode) return;
+    state.detailLoadingApplicationId = "";
+    state.detailScanCache[applicationId] = payload?.ok && payload.scan
+      ? { ok: true, scan: payload.scan }
+      : { ok: false, message: payload?.message || "Could not load the linked scan report." };
+    refreshApplicationsList();
+  }
+
+  function closeApplicationDetail() {
+    const state = window.__rolesiftApplicationsState;
+    if (!state) return;
+    state.selectedApplicationId = "";
+    state.selectedApplicationMode = "";
+    state.detailLoadingApplicationId = "";
+    refreshApplicationsList();
+  }
+
+  async function handleApplicationStageChange(applicationId, nextStage, select) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.token || !applicationId) return;
+    const previous = state.applications.find((item) => item.id === applicationId);
+    if (!previous) return;
+    const previousStage = previous.current_stage;
+    state.updatingApplicationId = applicationId;
+    updateApplicationInState({
+      ...previous,
+      current_stage: nextStage,
+      stage_label: applicationStageLabel(nextStage),
+      stage_tone: applicationStageTone(nextStage),
+      status: applicationStatusFromStage(nextStage)
+    });
+    refreshApplicationsList();
+    const payload = await updateApplication(state.token, applicationId, { current_stage: nextStage });
+    state.updatingApplicationId = "";
+    if (!payload?.ok || !payload.application) {
+      updateApplicationInState({ ...previous, current_stage: previousStage });
+      refreshApplicationsList();
+      showApplicationsStatus(payload?.message || "Could not update stage.", true);
+      return;
+    }
+    updateApplicationInState(payload.application);
+    refreshApplicationsList();
+    showApplicationsStatus("Application stage updated.");
+    if (select) select.value = payload.application.current_stage;
+  }
+
+  async function handleApplicationEditSubmit(applicationId, form) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.token || !applicationId || !form) return;
+    const data = new FormData(form);
+    const patch = {
+      next_step: String(data.get("next_step") || "").trim(),
+      next_step_date: String(data.get("next_step_date") || "").trim() || null,
+      deadline: String(data.get("deadline") || "").trim() || null,
+      application_date: String(data.get("application_date") || "").trim() || null,
+      notes: String(data.get("notes") || "").trim()
+    };
+    const submit = form.querySelector('button[type="submit"]');
+    const originalText = submit?.textContent || "Save details";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving...";
+    }
+    const payload = await updateApplication(state.token, applicationId, patch);
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = originalText;
+    }
+    if (!payload?.ok || !payload.application) {
+      showApplicationsStatus(payload?.message || "Could not save details.", true);
+      return;
+    }
+    updateApplicationInState(payload.application);
+    refreshApplicationsList();
+    showApplicationsStatus("Application details saved.");
+  }
+
+  async function handleApplicationArchive(applicationId, button) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.token || !applicationId) return;
+    const confirmed = window.confirm("Archive this application?");
+    if (!confirmed) return;
+    const originalText = button?.textContent || "Archive";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Archiving...";
+    }
+    const payload = await deleteApplication(state.token, applicationId);
+    if (!payload?.ok) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+      showApplicationsStatus(payload?.message || "Could not archive application.", true);
+      return;
+    }
+    state.applications = state.applications.filter((application) => application.id !== applicationId);
+    delete state.detailScanCache[applicationId];
+    if (state.selectedApplicationId === applicationId) closeApplicationDetail();
+    refreshApplicationsList();
+    showApplicationsStatus("Application archived.");
+  }
+
+  function updateApplicationInState(application) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.applications || !application?.id) return;
+    state.applications = state.applications.map((item) => item.id === application.id ? { ...item, ...application } : item);
+  }
+
+  function showApplicationsStatus(message, isError = false) {
+    const status = document.getElementById("applicationsStatus");
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+  }
+
+  function renderApplicationStageOptions(selectedStage) {
+    return APPLICATION_STAGE_OPTIONS.map((stage) => `
+      <option value="${escapeHtml(stage.value)}" ${stage.value === selectedStage ? "selected" : ""}>${escapeHtml(stage.label)}</option>
+    `).join("");
+  }
+
+  function applicationStageLabel(value) {
+    const stage = APPLICATION_STAGE_OPTIONS.find((item) => item.value === value);
+    return stage?.label || "Applied";
+  }
+
+  function applicationStageTone(value) {
+    const stage = APPLICATION_STAGE_OPTIONS.find((item) => item.value === value);
+    return stage?.tone || "blue";
+  }
+
+  function applicationStatusFromStage(value) {
+    if (value === "offer") return "successful";
+    if (value === "rejected") return "rejected";
+    if (value === "withdrawn") return "withdrawn";
+    return "active";
+  }
+
+  function applicationStatusLabel(value) {
+    return {
+      active: "Active",
+      successful: "Successful",
+      rejected: "Rejected",
+      withdrawn: "Withdrawn",
+      archived: "Archived"
+    }[String(value || "").toLowerCase()] || "Active";
+  }
+
+  function applicationScoreMarkup(value) {
+    return `<span class="scan-history-score-pill">${escapeHtml(formatScanHistoryScore(value))}</span>`;
+  }
+
+  function formatApplicationDate(value) {
+    return value ? formatDate(value) : "--";
+  }
+
+  function applicationDetailDomId(applicationId) {
+    return `application-detail-${String(applicationId || "application").replace(/[^A-Za-z0-9_-]+/g, "-")}`;
   }
 
   async function renderScanHistoryDashboard() {
@@ -3615,21 +4609,31 @@
     }
 
     const scans = Array.isArray(payload.scans) ? payload.scans : [];
+    const applicationsPayload = await fetchApplications(token, { limit: 100 });
+    const existingApplications = applicationsPayload?.ok && Array.isArray(applicationsPayload.applications)
+      ? applicationsPayload.applications
+      : [];
+    const applicationByScanId = Object.fromEntries(existingApplications
+      .filter((application) => application.scan_result_id)
+      .map((application) => [application.scan_result_id, application]));
     window.__rolesiftScanHistoryState = {
       token,
       scans,
+      detailCache: {},
       insights: payload.insights || {},
-      historyAvailable: payload.history_available !== false
+      historyAvailable: payload.history_available !== false,
+      applicationsAvailable: applicationsPayload?.ok ? applicationsPayload.applications_available !== false : false,
+      applicationByScanId,
+      applicationScanIds: new Set(Object.keys(applicationByScanId))
     };
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Student dashboard</span>
+          <span class="eyebrow">Scan History</span>
           <h1>Scan History</h1>
-          <p>Review jobs you've scanned and spot patterns in your applications.</p>
+          <p>Review your saved scans in a compact table. Select a row to open the full saved result below it.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Scan history actions">
-          <a class="button secondary light" href="${routes.dashboard}">Dashboard</a>
           <a class="button primary dark" href="${routes.download}">Use extension</a>
           <a class="button secondary light" href="${routes.preview}">Paste a job description</a>
         </div>
@@ -3647,7 +4651,7 @@
           <div class="scan-history-card-head">
             <div>
               <h2>Scanned jobs</h2>
-              <p>Newest scans appear first. Select a row to review the full saved analysis.</p>
+              <p>Newest scans appear first. One expanded result stays open at a time.</p>
             </div>
             <span id="scanHistoryCount" class="scan-history-count" aria-live="polite"></span>
           </div>
@@ -3655,19 +4659,6 @@
           <div id="scanHistoryList" class="scan-history-list" aria-live="polite"></div>
         </article>
       </section>
-      <div id="scanHistoryModal" class="scan-history-modal" hidden aria-hidden="true">
-        <div class="scan-history-backdrop" data-scan-close></div>
-        <section class="scan-history-dialog" role="dialog" aria-modal="true" aria-labelledby="scanHistoryModalTitle" tabindex="-1">
-          <div class="scan-history-modal-bar">
-            <div>
-              <span class="eyebrow">Scan detail</span>
-              <h2 id="scanHistoryModalTitle">Full scan results</h2>
-            </div>
-            <button class="button secondary light" type="button" data-scan-close>Close</button>
-          </div>
-          <div id="scanHistoryDetail" class="scan-history-detail-scroll"></div>
-        </section>
-      </div>
     `;
     bindScanHistoryControls(dashboard);
     refreshScanHistoryList();
@@ -3725,14 +4716,14 @@
       control.addEventListener("change", refreshScanHistoryList);
     });
     root.addEventListener("click", async (event) => {
-      const closeButton = event.target.closest("[data-scan-close]");
-      if (closeButton) {
-        closeScanHistoryDetail();
-        return;
-      }
       const viewButton = event.target.closest("[data-scan-view]");
       if (viewButton) {
-        await openScanHistoryDetail(viewButton.dataset.scanView);
+        await toggleScanHistoryDetail(viewButton.dataset.scanView);
+        return;
+      }
+      const addApplicationButton = event.target.closest("[data-scan-add-application]");
+      if (addApplicationButton) {
+        await handleScanHistoryAddApplication(addApplicationButton.dataset.scanAddApplication, addApplicationButton);
         return;
       }
       const deleteButton = event.target.closest("[data-scan-delete]");
@@ -3742,7 +4733,7 @@
       }
       const row = event.target.closest("[data-scan-row]");
       if (row && !event.target.closest("a, button, input, select, textarea")) {
-        await openScanHistoryDetail(row.dataset.scanRow);
+        await toggleScanHistoryDetail(row.dataset.scanRow);
       }
     });
     root.addEventListener("keydown", async (event) => {
@@ -3753,7 +4744,7 @@
       const row = event.target.closest("[data-scan-row]");
       if (row && (event.key === "Enter" || event.key === " ")) {
         event.preventDefault();
-        await openScanHistoryDetail(row.dataset.scanRow);
+        await toggleScanHistoryDetail(row.dataset.scanRow);
       }
     });
   }
@@ -3764,7 +4755,7 @@
     const count = document.getElementById("scanHistoryCount");
     if (!state || !list) return;
     const filtered = getFilteredScanHistory(state.scans);
-    list.innerHTML = renderScanHistoryTable(filtered, state.scans.length);
+    list.innerHTML = renderScanHistoryTable(filtered, state.scans.length, state);
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "scan" : "scans"}`;
   }
 
@@ -3792,7 +4783,7 @@
     });
   }
 
-  function renderScanHistoryTable(scans = [], totalScans = scans.length) {
+  function renderScanHistoryTable(scans = [], totalScans = scans.length, state = {}) {
     if (!Array.isArray(scans) || !scans.length) {
       if (!totalScans) {
         const routes = getNavRoutes();
@@ -3830,24 +4821,26 @@
             </tr>
           </thead>
           <tbody>
-            ${scans.map(renderScanHistoryTableRow).join("")}
+            ${scans.map((scan) => renderScanHistoryTableRow(scan, state)).join("")}
           </tbody>
         </table>
       </div>
     `;
   }
 
-  function renderScanHistoryTableRow(scan = {}) {
+  function renderScanHistoryTableRow(scan = {}, state = {}) {
     const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict || scan.recommendation;
     const title = getDisplayJobTitle(scan);
     const company = getDisplayCompany(scan);
     const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
     const isPrivate = scan.restricted_source || scan.private_to_user;
+    const isExpanded = state.selectedScanId === scan.id;
+    const detailId = scanHistoryDetailDomId(scan.id);
     const qualityLabel = scan.scan_quality === "partial_or_uncertain"
       ? "Partial"
       : scanQualityLabel(scan.scan_quality);
     return `
-      <tr data-scan-row="${escapeHtml(scan.id)}" tabindex="0">
+      <tr class="${isExpanded ? "is-expanded" : ""}" data-scan-row="${escapeHtml(scan.id)}" tabindex="0" aria-expanded="${isExpanded ? "true" : "false"}">
         <td data-label="Date"><time datetime="${escapeHtml(scan.created_at || "")}">${escapeHtml(formatDate(scan.created_at))}</time></td>
         <td data-label="Job title" class="scan-history-title-cell" title="${escapeHtml(title)}">
           <strong>${escapeHtml(title)}</strong>
@@ -3862,58 +4855,160 @@
         </td>
         <td data-label="Actions">
           <div class="scan-history-table-actions">
-            <button class="scan-history-action" type="button" data-scan-view="${escapeHtml(scan.id)}">View</button>
-            ${sourceHref ? `<a class="scan-history-action" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open</a>` : ""}
+            <button class="scan-history-action" type="button" data-scan-view="${escapeHtml(scan.id)}" aria-expanded="${isExpanded ? "true" : "false"}" aria-controls="${escapeHtml(detailId)}">${isExpanded ? "Close" : "View"}</button>
+            ${renderScanApplicationAction(scan, state, { compact: true })}
+            ${sourceHref ? `<a class="scan-history-action" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original</a>` : ""}
             <button class="scan-history-action danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
+          </div>
+        </td>
+      </tr>
+      ${isExpanded ? renderScanHistoryExpandedRow(scan, state, detailId) : ""}
+    `;
+  }
+
+  function renderScanHistoryExpandedRow(scan = {}, state = {}, detailId = "") {
+    const cache = state.detailCache?.[scan.id];
+    const isLoading = state.detailLoadingId === scan.id;
+    let content = "";
+    if (isLoading) {
+      content = `<p class="dashboard-note" aria-live="polite">Loading full scan results...</p>`;
+    } else if (cache?.ok && cache.scan) {
+      content = renderScanHistoryDetail(cache.scan, state);
+    } else if (cache && !cache.ok) {
+      content = `<p class="dashboard-note error">${escapeHtml(cache.message || "Could not load this scan.")}</p>`;
+    } else {
+      content = `<p class="dashboard-note">Select View to load the full saved scan result.</p>`;
+    }
+    return `
+      <tr class="scan-history-expanded-row" data-scan-expanded-row>
+        <td colspan="8">
+          <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
+            ${content}
           </div>
         </td>
       </tr>
     `;
   }
 
-  async function openScanHistoryDetail(scanId) {
-    const detail = document.getElementById("scanHistoryDetail");
-    const title = document.getElementById("scanHistoryModalTitle");
-    const state = window.__rolesiftScanHistoryState;
-    if (!detail || !state?.token || !scanId) return;
-    state.selectedScanId = scanId;
-    openScanHistoryModal();
-    if (title) title.textContent = "Full scan results";
-    detail.innerHTML = `<p class="dashboard-note">Loading full scan results...</p>`;
-    const payload = await fetchScanHistory(state.token, { id: scanId });
-    if (!payload?.ok || !payload.scan) {
-      detail.innerHTML = `<p class="dashboard-note error">${escapeHtml(payload?.message || "Could not load this scan.")}</p>`;
-      return;
+  function renderScanApplicationAction(scan = {}, state = {}, options = {}) {
+    const scanId = scan.id || "";
+    if (!scanId) return "";
+    const isInApplications = state.applicationScanIds?.has(scanId);
+    const isLoading = state.applicationLoadingScanId === scanId;
+    const applicationsRoute = getNavRoutes().applications;
+    if (isInApplications) {
+      return options.compact
+        ? `<a class="scan-history-action success" href="${applicationsRoute}">In Applications</a>`
+        : `<a class="button secondary light" href="${applicationsRoute}">View in Applications</a>`;
     }
-    if (title) title.textContent = getDisplayJobTitle(payload.scan);
-    detail.innerHTML = renderScanHistoryDetail(payload.scan);
+    const label = isLoading ? "Adding..." : (options.compact ? "Add" : "Add to Applications");
+    const classes = options.compact ? "scan-history-action" : "button primary dark";
+    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""}>${escapeHtml(label)}</button>`;
   }
 
-  function openScanHistoryModal() {
-    const modal = document.getElementById("scanHistoryModal");
-    const dialog = modal?.querySelector(".scan-history-dialog");
-    if (!modal) return;
-    if (modal.hidden) {
-      window.__rolesiftScanHistoryLastFocus = document.activeElement;
+  function scanHistoryDetailDomId(scanId) {
+    return `scan-detail-${String(scanId || "scan").replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+  }
+
+  async function toggleScanHistoryDetail(scanId) {
+    const state = window.__rolesiftScanHistoryState;
+    if (!state?.token || !scanId) return;
+    if (state.selectedScanId === scanId) {
+      closeScanHistoryDetail();
+      return;
     }
-    modal.hidden = false;
-    modal.setAttribute("aria-hidden", "false");
-    document.body.classList.add("scan-history-modal-open");
-    setTimeout(() => dialog?.focus?.(), 0);
+    state.selectedScanId = scanId;
+    state.detailCache = {};
+    state.detailLoadingId = scanId;
+    refreshScanHistoryList();
+    const payload = await fetchScanHistory(state.token, { id: scanId });
+    if (state.selectedScanId !== scanId) return;
+    if (state.detailLoadingId === scanId) state.detailLoadingId = "";
+    if (!payload?.ok || !payload.scan) {
+      state.detailCache[scanId] = {
+        ok: false,
+        message: payload?.message || "Could not load this scan."
+      };
+      refreshScanHistoryList();
+      return;
+    }
+    state.detailCache[scanId] = {
+      ok: true,
+      scan: payload.scan
+    };
+    refreshScanHistoryList();
   }
 
   function closeScanHistoryDetail() {
-    const modal = document.getElementById("scanHistoryModal");
-    if (!modal || modal.hidden) return;
-    modal.hidden = true;
-    modal.setAttribute("aria-hidden", "true");
-    document.body.classList.remove("scan-history-modal-open");
     const state = window.__rolesiftScanHistoryState;
-    if (state) state.selectedScanId = "";
-    const lastFocus = window.__rolesiftScanHistoryLastFocus;
-    if (lastFocus && typeof lastFocus.focus === "function") {
-      lastFocus.focus();
+    if (state) {
+      state.selectedScanId = "";
+      state.detailLoadingId = "";
+      state.detailCache = {};
+      refreshScanHistoryList();
     }
+  }
+
+  function clearPrivateDashboardState() {
+    const state = window.__rolesiftScanHistoryState;
+    if (state) {
+      state.token = "";
+      state.scans = [];
+      state.selectedScanId = "";
+      state.detailLoadingId = "";
+      state.detailCache = {};
+      state.applicationByScanId = {};
+      state.applicationScanIds = new Set();
+    }
+    if (window.__rolesiftApplicationsState) {
+      window.__rolesiftApplicationsState.token = "";
+      window.__rolesiftApplicationsState.applications = [];
+      window.__rolesiftApplicationsState.detailScanCache = {};
+      window.__rolesiftApplicationsState.selectedApplicationId = "";
+    }
+  }
+
+  async function handleScanHistoryAddApplication(scanId, button) {
+    const state = window.__rolesiftScanHistoryState;
+    if (!state?.token || !scanId || state.applicationScanIds?.has(scanId)) return;
+    if (state.applicationsAvailable === false) {
+      state.detailCache[scanId] = {
+        ok: false,
+        message: "Apply the Applications database migration before adding scanned jobs."
+      };
+      state.selectedScanId = scanId;
+      refreshScanHistoryList();
+      return;
+    }
+    const originalText = button?.textContent || "";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Adding...";
+    }
+    state.applicationLoadingScanId = scanId;
+    refreshScanHistoryList();
+    const payload = await createApplicationFromScan(state.token, scanId);
+    state.applicationLoadingScanId = "";
+    if (!payload?.ok || !payload.application) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText || "Add";
+      }
+      state.detailCache[scanId] = {
+        ok: false,
+        message: payload?.message || "Could not add this scan to Applications."
+      };
+      state.selectedScanId = scanId;
+      refreshScanHistoryList();
+      return;
+    }
+    state.applicationByScanId = {
+      ...(state.applicationByScanId || {}),
+      [scanId]: payload.application
+    };
+    state.applicationScanIds = new Set([...(state.applicationScanIds || []), scanId]);
+    state.applicationsAvailable = true;
+    refreshScanHistoryList();
   }
 
   async function handleScanHistoryDelete(scanId, button) {
@@ -3927,16 +5022,24 @@
     if (!payload?.ok) {
       button.disabled = false;
       button.textContent = "Delete";
-      const detail = document.getElementById("scanHistoryDetail");
-      if (detail) detail.innerHTML = `<p class="dashboard-note error">${escapeHtml(payload?.message || "Could not delete this scan.")}</p>`;
+      state.detailCache[scanId] = {
+        ok: false,
+        message: payload?.message || "Could not delete this scan."
+      };
+      state.selectedScanId = scanId;
+      refreshScanHistoryList();
       return;
     }
     state.scans = state.scans.filter((scan) => scan.id !== scanId);
+    delete state.detailCache[scanId];
+    if (state.selectedScanId === scanId) {
+      closeScanHistoryDetail();
+      return;
+    }
     refreshScanHistoryList();
-    if (state.selectedScanId === scanId) closeScanHistoryDetail();
   }
 
-  function renderScanHistoryDetail(scan = {}) {
+  function renderScanHistoryDetail(scan = {}, state = window.__rolesiftScanHistoryState || {}, options = {}) {
     const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict;
     const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
     const privateCopy = scan.restricted_source || scan.private_to_user
@@ -3952,8 +5055,9 @@
           <p>${escapeHtml(getDisplayCompany(scan))} · ${escapeHtml(formatDateTime(scan.created_at))}</p>
         </div>
         <div class="scan-history-detail-actions">
+          ${renderScanApplicationAction(scan, state, { compact: false })}
           ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>` : ""}
-          <button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>
+          ${options.hideDelete ? "" : `<button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>`}
         </div>
       </div>
       <div class="stack-list">
@@ -4896,21 +6000,36 @@
         </div>
       `;
     }
+    const rows = scans.slice(0, 5);
     return `
-      <div class="decision-list">
-        ${scans.map((scan) => {
+      <div class="dashboard-table-wrap">
+        <table class="dashboard-mini-table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Role</th>
+              <th scope="col">Score</th>
+              <th scope="col">Recommendation</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((scan) => {
           const decision = scan.decision_verdict || scan.verdict;
-          const statusClass = scan.verdict === "high_risk" ? "risky" : decision;
-          const cacheLabel = scan.cached_reusable ? "Reusable cache" : "Fresh scan";
-          const savedLabel = scan.estimated_time_saved?.range ? ` · ${scan.estimated_time_saved.range} saved` : "";
+          const score = Number.isFinite(Number(scan.overall_score)) ? formatScanHistoryScore(scan.overall_score) : "--";
           return `
-            <div>
-              <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
-              <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))} · ${escapeHtml(cacheLabel)}${escapeHtml(savedLabel)} · ${escapeHtml(formatDate(scan.created_at))}</span>
-              <b class="${escapeHtml(statusClass)}">${escapeHtml(verdictLabel(decision))}</b>
-            </div>
+              <tr>
+                <td>${escapeHtml(formatDate(scan.created_at))}</td>
+                <td>
+                  <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
+                  <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))}</span>
+                </td>
+                <td><span class="scan-history-score-pill">${escapeHtml(score)}</span></td>
+                <td><span class="scan-history-recommendation-pill">${escapeHtml(verdictLabel(decision))}</span></td>
+              </tr>
           `;
         }).join("")}
+          </tbody>
+        </table>
       </div>
       <div class="hero-actions">
         <a class="button secondary light" href="${getNavRoutes().scanHistory}">Open Scan History</a>

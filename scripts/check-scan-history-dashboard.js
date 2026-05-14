@@ -10,6 +10,7 @@ run();
 function run() {
   testApiSanitization();
   testTitleFallbacks();
+  testScoreFallbacks();
   testInsights();
   testOwnerScopedPaths();
   testDashboardAssets();
@@ -83,6 +84,36 @@ function testTitleFallbacks() {
   assert.equal(badDescriptionTitle.job_title, "Untitled scan");
 }
 
+function testScoreFallbacks() {
+  const structuredScore = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    overall_score: 0,
+    result_json: { overallScore: 84 }
+  });
+  assert.equal(structuredScore.overall_score, 84);
+
+  const storedScore = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    overall_score: 69,
+    result_json: { overallScore: 84 }
+  });
+  assert.equal(storedScore.overall_score, 69);
+
+  const nestedScore = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    overall_score: null,
+    result_json: { scores: { cvFit: 77 } }
+  });
+  assert.equal(nestedScore.overall_score, 77);
+
+  const trueZero = __test.sanitizeScanResult({
+    ...fixtureScanRow(),
+    overall_score: 0,
+    result_json: {}
+  });
+  assert.equal(trueZero.overall_score, 0);
+}
+
 function testInsights() {
   const scans = [
     __test.sanitizeScanResult({ ...fixtureScanRow(), id: "scan-one", overall_score: 72 }),
@@ -128,6 +159,14 @@ function testOwnerScopedPaths() {
   assert.doesNotMatch(listPath, /result_json/);
   assert.doesNotMatch(listPath, /tailoring_suggestions/);
 
+  const listPathWithStructuredFallbacks = __test.scanHistoryListPath("user-123", 500, { includeScoreFallbackJson: true });
+  assert.match(listPathWithStructuredFallbacks, /result_json/);
+  assert.doesNotMatch(listPathWithStructuredFallbacks, /tailoring_suggestions/);
+
+  const listPathWithFullDetail = __test.scanHistoryListPath("user-123", 500, { includeResultJson: true });
+  assert.match(listPathWithFullDetail, /result_json/);
+  assert.match(listPathWithFullDetail, /tailoring_suggestions/);
+
   const detailPath = __test.scanHistoryDetailPath("user-123", "scan_12345678");
   assert.match(detailPath, /user_id=eq\.user-123/);
   assert.match(detailPath, /id=eq\.scan_12345678/);
@@ -143,23 +182,41 @@ function testOwnerScopedPaths() {
 
 function testDashboardAssets() {
   const app = read("site/app.js");
+  const css = read("site/site.css");
   const html = read("site/scan-history.html");
   const server = read("server.js");
   const vercel = read("vercel.json");
 
   assert.match(html, /id="scanHistoryDashboard"/);
   assert.match(app, /function renderScanHistoryDashboard/);
+  assert.match(app, /function initDashboardShell/);
+  assert.match(app, /dashboard-sidebar-link/);
+  assert.match(app, /Pricing \/ Plans/);
   assert.match(app, /function renderScanHistoryTable/);
   assert.match(app, /function renderFullScanResult/);
+  assert.match(app, /function toggleScanHistoryDetail/);
   assert.match(app, /function closeScanHistoryDetail/);
-  assert.match(app, /class="scan-history-modal"/);
-  assert.match(app, /data-scan-close/);
+  assert.match(app, /function clearPrivateDashboardState/);
+  assert.match(app, /state\.selectedScanId !== scanId/);
+  assert.match(app, /state\.detailLoadingId === scanId/);
+  assert.match(app, /scan-history-expanded-row/);
+  assert.match(app, /scan-history-expanded-panel/);
+  assert.doesNotMatch(app, /class="scan-history-modal"/);
+  assert.doesNotMatch(app, /data-scan-close/);
   assert.match(app, /data-scan-row/);
+  assert.match(app, /data-scan-add-application/);
+  assert.match(app, /function handleScanHistoryAddApplication/);
   assert.match(app, /Full scan output/);
   assert.match(app, /This scan is private to your account/);
   assert.match(app, /This scan may be based on an incomplete job description/);
   assert.match(app, /Scan history storage is being prepared/);
   assert.match(app, /method: "DELETE"/);
+  assert.match(css, /max-width: 1440px/);
+  assert.match(css, /scan-history-expanded-panel[\s\S]*max-height: min\(760px, 72vh\)/);
+  assert.match(css, /scan-history-expanded-panel[\s\S]*border-left: 3px solid #3465e8/);
+  assert.match(css, /scan-history-table tbody \.scan-history-expanded-row[\s\S]*cursor: default/);
+  assert.match(css, /body\.dashboard-app-page \.pricing-grid \.featured/);
+  assert.doesNotMatch(css, /scan-history-modal/);
   assert.match(server, /\/dashboard\/scans/);
   assert.match(vercel, /\/dashboard\/scans\/\?/);
 }

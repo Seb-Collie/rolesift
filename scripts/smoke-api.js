@@ -175,6 +175,36 @@ async function run() {
     expectAuthError(response);
   });
 
+  await test("GET /api/applications unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/applications");
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("POST /api/applications unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/applications", {
+      method: "POST",
+      body: { scan_result_id: "00000000-0000-4000-8000-000000000000" }
+    });
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("PATCH /api/applications unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/applications?id=00000000-0000-4000-8000-000000000000", {
+      method: "PATCH",
+      body: { current_stage: "online_tests" }
+    });
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
+  await test("DELETE /api/applications unauthenticated returns 401 JSON", async () => {
+    const response = await requestJson("/api/applications?id=00000000-0000-4000-8000-000000000000", { method: "DELETE" });
+    expectStatus(response, 401);
+    expectAuthError(response);
+  });
+
   await test("POST /api/analyze-job unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/analyze-job", {
       method: "POST",

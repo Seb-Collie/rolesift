@@ -339,7 +339,8 @@ async function exportUserData(req) {
     consentRecords,
     scanResults,
     scanCreditEvents,
-    jobFitProfiles
+    jobFitProfiles,
+    applications
   ] = await Promise.all([
     safeReadOwnedRows(req, "profiles", user.id),
     safeReadOwnedRows(req, "cvs", user.id),
@@ -349,7 +350,8 @@ async function exportUserData(req) {
     safeReadOwnedRows(req, "consent_records", user.id),
     safeReadOwnedRows(req, "scan_results", user.id),
     safeReadOwnedRows(req, "scan_credit_events", user.id),
-    safeReadOwnedRows(req, "job_fit_profiles", user.id)
+    safeReadOwnedRows(req, "job_fit_profiles", user.id),
+    safeReadOwnedRows(req, "applications", user.id)
   ]);
 
   return {
@@ -367,12 +369,14 @@ async function exportUserData(req) {
       consent_records: consentRecords,
       scan_results: scanResults,
       scan_credit_events: scanCreditEvents,
-      job_fit_profiles: jobFitProfiles
+      job_fit_profiles: jobFitProfiles,
+      applications
     },
     notes: [
       "Export includes only rows visible to the authenticated user through Supabase RLS.",
       "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleSift privacy controls.",
       "Scan credit events are exported for account transparency but are not deleted by scan-history privacy controls because they enforce billing and allowance integrity.",
+      "Applications tracker rows are exported but remain separate from scan-history deletion unless archived from the Applications page.",
       "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present.",
       "job_fit_profiles contains reviewed structured profile data only and should not contain the original CV."
     ]

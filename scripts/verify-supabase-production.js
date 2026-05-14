@@ -61,6 +61,17 @@ const REQUIRED_TABLES = [
     ]
   },
   {
+    name: "applications",
+    migration: "20260514120000_create_applications_tracker.sql",
+    columns: [
+      "id", "user_id", "scan_result_id", "job_title", "company",
+      "source_url", "source_domain", "score", "recommendation",
+      "current_stage", "status", "application_date", "deadline",
+      "notes", "next_step", "next_step_date", "created_at",
+      "updated_at", "deleted_at"
+    ]
+  },
+  {
     name: "stripe_webhook_events",
     migration: "20260508040000_create_operational_reliability_tables.sql",
     columns: ["stripe_event_id", "status", "attempts", "processing_started_at", "received_at"]
@@ -161,6 +172,7 @@ const ANON_BLOCKED_TABLES = [
   "job_fit_profiles",
   "scan_credit_events",
   "scan_results",
+  "applications",
   "stripe_webhook_events",
   "operational_error_events",
   "extension_auth_code_exchanges",
@@ -269,6 +281,9 @@ const EXPECTED_POLICIES = [
   ["subscriptions", "subscriptions_select_own"],
   ["scan_results", "scan_results_select_own"],
   ["scan_results", "scan_results_delete_own"],
+  ["applications", "applications_select_own"],
+  ["applications", "applications_insert_own"],
+  ["applications", "applications_update_own"],
   ["beta_access", "beta_access_select_own_email"],
   ["beta_trials", "beta_trials_select_own"],
   ["invite_code_redemptions", "invite_code_redemptions_select_own"]
@@ -288,6 +303,11 @@ const EXPECTED_INDEXES = [
   ["scan_results", "scan_results_user_lookup_idx"],
   ["scan_results", "scan_results_private_history_idx"],
   ["scan_results", "scan_results_source_policy_idx"],
+  ["applications", "applications_user_id_idx"],
+  ["applications", "applications_user_stage_idx"],
+  ["applications", "applications_user_created_at_idx"],
+  ["applications", "applications_scan_result_idx"],
+  ["applications", "applications_user_scan_result_active_uidx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_expires_idx"],
@@ -414,6 +434,35 @@ const EXPECTED_CONSTRAINTS = [
       "jsonb_typeof(red_flags)",
       "jsonb_typeof(tailoring_suggestions)",
       "jsonb_typeof(score_explanation_inputs)"
+    ]
+  },
+  {
+    table: "applications",
+    name: "applications_stage_check",
+    migration: "20260514120000_create_applications_tracker.sql",
+    snippets: [
+      "online_tests",
+      "assessment_centre",
+      "interview_4"
+    ]
+  },
+  {
+    table: "applications",
+    name: "applications_status_check",
+    migration: "20260514120000_create_applications_tracker.sql",
+    snippets: [
+      "active",
+      "successful",
+      "archived"
+    ]
+  },
+  {
+    table: "applications",
+    name: "applications_score_check",
+    migration: "20260514120000_create_applications_tracker.sql",
+    snippets: [
+      "score",
+      "100"
     ]
   },
   {
@@ -638,6 +687,7 @@ const SENSITIVE_PROFILE_COLUMNS = new Set([
 
 const PROTECTED_WRITE_TABLES = new Set([
   "scan_credit_events",
+  "applications",
   "subscriptions",
   "stripe_webhook_events",
   "operational_error_events",

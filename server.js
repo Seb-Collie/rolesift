@@ -8,6 +8,7 @@ loadEnvLocal();
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
 const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/admin-validation");
+const { handleApplications } = require("./api/applications-data");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleBetaFeedback } = require("./api/beta-feedback");
 const { handleCreateBillingPortalSession } = require("./api/create-billing-portal-session");
@@ -108,6 +109,11 @@ async function routeRequest(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/dashboard/applications" || url.pathname === "/dashboard/applications/") {
+    serveStatic("/site/applications.html", req, res);
+    return;
+  }
+
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
     return;
@@ -135,6 +141,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/scan-history") {
     await handleScanHistory(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/applications") {
+    await handleApplications(req, res);
     return;
   }
 

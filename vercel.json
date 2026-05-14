@@ -40,6 +40,7 @@
     { "src": "/settings/?", "dest": "/site/settings.html" },
     { "src": "/account/settings/?", "dest": "/site/settings.html" },
     { "src": "/dashboard/scans/?", "dest": "/site/scan-history.html" },
+    { "src": "/dashboard/applications/?", "dest": "/site/applications.html" },
     { "src": "/site/(.*)", "dest": "/site/$1" },
     { "src": "/preview/(.*)", "dest": "/preview/$1" },
     { "src": "/src/(assets|content|icons|lib|options|popup)/(.*)", "dest": "/src/$1/$2" },

@@ -29,7 +29,8 @@ const requiredOwnedTables = [
   "subscriptions",
   "consent_records",
   "scan_results",
-  "scan_credit_events"
+  "scan_credit_events",
+  "applications"
 ];
 const optionalOwnedTables = [
   "profile_preferences",
@@ -99,6 +100,7 @@ async function main() {
   await verifyProfileSettingsIsolation(userAId, userBId, attackUserId);
   await verifyDashboardIsolation(userAId, userBId, attackUserId);
   await verifyScanHistoryIsolation(userAId, userBId, attackUserId);
+  await verifyApplicationsIsolation(userAId, userBId, attackUserId);
   await verifyDirectSupabaseRls(userBId);
 
   if (RUN_MUTATION) {
@@ -199,6 +201,25 @@ async function verifyScanHistoryIsolation(userAId, userBId, attackUserId) {
     return;
   }
   record("pass", "GET /api/scan-history isolation", "Scan history response did not expose ownership fields.");
+}
+
+async function verifyApplicationsIsolation(userAId, userBId, attackUserId) {
+  const response = await requestApi("GET", `/api/applications?user_id=${encodeURIComponent(attackUserId)}&limit=25`, TOKEN_A);
+  if (!assertStatus(response, 200, "GET /api/applications with User B user_id query")) return;
+  const leaks = findUserIdMatches(response.data, userBId);
+  if (leaks.length) {
+    record("fail", "Applications leaked User B data", `Found User B user_id at ${leaks.slice(0, 3).join(", ")}.`);
+    return;
+  }
+  if (findUserIdMatches(response.data, userAId).length) {
+    record("fail", "Applications API exposed raw user_id", "Applications responses should omit ownership fields after using bearer-token scoping.");
+    return;
+  }
+  if (Array.isArray(response.data?.applications)) {
+    record("pass", "GET /api/applications isolation", "Applications did not expose User B ownership data.");
+    return;
+  }
+  record("fail", "GET /api/applications shape", "Expected applications array in response.");
 }
 
 async function verifyProfileSettingsMutationIsolation(userAId, userBId, attackUserId) {
