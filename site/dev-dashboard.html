@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>[DEV] Dashboard Preview</title>
+    <link rel="stylesheet" href="/site/site.css">
+  </head>
+  <body class="dashboard-page" data-auth-required>
+    <script>
+      // ── Dev mock: bypass Supabase auth ──────────────────────────────────
+      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+
+      const _origFetch = window.fetch;
+      window.fetch = function (url, opts) {
+        const u = String(url);
+        if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+        if (u.includes("/api/scan-history")) {
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true, history_available: true, scans: [], insights: {}
+          }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("/api/dashboard-summary")) {
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true,
+            user: { display_name: "Dev Student" },
+            account: { plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] },
+            metrics: { total_scans: 12, applications_prioritised: 3 },
+            recent_scans: [{ overall_score: 82 }, { overall_score: 61 }, { overall_score: 74 }],
+            job_fit_profile: { target_role: "Finance Analyst", target_industry: "Finance" },
+            profile: { target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025" },
+            suggested_next_actions: [],
+            common_risk_flags: [],
+            applications_available: true
+          }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("/api/applications")) {
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true,
+            applications_available: true,
+            applications: [
+              { id: "app-1", scan_result_id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", status: "applied", created_at: "2025-11-14T10:00:00Z", notes: "" },
+              { id: "app-2", scan_result_id: null, job_title: "Marketing Executive", company: "Unilever", status: "interview", created_at: "2025-09-05T09:00:00Z", notes: "Phone screen booked" },
+              { id: "app-3", scan_result_id: null, job_title: "Software Engineer", company: "Google", status: "rejected", created_at: "2024-06-20T14:00:00Z", notes: "" }
+            ]
+          }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("account-status") || u.includes("/api/account")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", credits_remaining: 47, credits_allowance: 100 }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("/api/profile-settings")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025", location_preference: "London", cv_text: "" }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("/api/scan-allowance")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+        }
+        if (u.includes("/api/job-fit-profile")) {
+          return Promise.resolve(new Response(JSON.stringify({ ok: true, target_role: "Finance Analyst", target_industry: "Finance" }), { headers: { "Content-Type": "application/json" } }));
+        }
+        return _origFetch.apply(this, arguments);
+      };
+    </script>
+
+    <script src="/site/supabase-client.js"></script>
+
+    <script>
+      window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+        getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+        getAccessToken: () => Promise.resolve("dev-mock-token"),
+        requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+        onAuthStateChange: (cb) => {
+          setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+          return { data: { subscription: { unsubscribe: () => {} } } };
+        }
+      });
+    </script>
+
+    <script src="/site/page-guard.js"></script>
+
+    <main id="userDashboard" class="dashboard-shell"></main>
+
+    <script src="/site/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleSift plans for students and graduates who want quick checks, fit risk analysis, and full application strategy for priority roles.">
+    <title>RoleSift Pricing</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page">
+    <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+  const _origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    const u = String(url);
+    if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+    if (u.includes("/api/scan-history")) return Promise.resolve(new Response(JSON.stringify({ ok: true, history_available: true, scans: [], insights: {} }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/applications")) return Promise.resolve(new Response(JSON.stringify({ ok: true, applications_available: true, applications: [] }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("account-status") || u.includes("/api/account")) return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", credits_remaining: 47, credits_allowance: 100 }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/profile-settings")) return Promise.resolve(new Response(JSON.stringify({ ok: true, settings: { display_name: "Dev Student", target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025", location_preference: "London", cv_text: "" } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/scan-allowance")) return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/job-fit-profile")) return Promise.resolve(new Response(JSON.stringify({ ok: true, profile: null }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/dashboard-summary")) return Promise.resolve(new Response(JSON.stringify({ ok: true, user: { display_name: "Dev Student" }, account: { plan: "pro", planKey: "pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] }, metrics: { total_scans: 12, applications_prioritised: 3 }, recent_scans: [], job_fit_profile: null, profile: {}, suggested_next_actions: [], common_risk_flags: [], applications_available: true }), { headers: { "Content-Type": "application/json" } }));
+    return _origFetch.apply(this, arguments);
+  };
+</script>
+<script src="/site/supabase-client.js"></script>
+<script>
+  window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+    getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    getAccessToken: () => Promise.resolve("dev-mock-token"),
+    requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    onAuthStateChange: (cb) => {
+      setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    }
+  });
+</script>
+<script src="/site/page-guard.js"></script>
+
+    <main>
+      <section class="pricing-hero landing-pricing-hero" data-animate>
+        <div>
+          <span class="eyebrow">Pricing by scan depth</span>
+          <h1>Choose how deeply to check a role before you apply.</h1>
+          <p>Start quick. Go deeper when a role is worth serious tailoring, recruiter-risk checks, or a full application strategy.</p>
+          <p class="extension-install-copy">RoleSift works through the Chrome extension. <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Install it from the Chrome Web Store</a>, add your profile, then scan from the job page.</p>
+        </div>
+        <div class="pricing-summary">
+          <strong>Starter to Pro</strong>
+          <small>Quick checks, fit risk, and strategy</small>
+          <span>Paid checkout is still disabled during invite-only access.</span>
+        </div>
+      </section>
+
+      <section class="section pricing-page-panel" id="scan-types">
+        <div class="section-head">
+          <h2>Start quick. Go deeper when the role is worth it.</h2>
+          <p>Free lets you try RoleSift. Starter filters poor-fit roles quickly. Plus checks fit and rejection risk. Pro supports priority applications that deserve tailored effort.</p>
+        </div>
+        <div class="pricing-grid plan-grid" data-plan-cards></div>
+        <p class="price-note" data-checkout-status>Paid checkout is not available yet. Use an invite code or contact support.</p>
+      </section>
+
+      <section class="section pricing-credit-card credits-work-card" aria-labelledby="creditsWorkTitle">
+        <div class="credits-work-header">
+          <h2 id="creditsWorkTitle">How credits work</h2>
+          <p>Credits let you choose scan depth based on role priority. The deeper the scan, the better the results and the more credits it costs.</p>
+        </div>
+
+        <ol class="credit-depth-list" aria-label="Scan depth progression">
+          <li class="credit-depth-card quick-check-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M13 2 4 14h7l-1 8 10-13h-7l0-7Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Quick Check</h3>
+                <span class="credit-pill">2 credits</span>
+              </div>
+              <p>Basic scan to quickly filter low-fit roles.</p>
+            </div>
+          </li>
+
+          <li class="credit-depth-card profile-match-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5Zm0 2c-4.4 0-8 2.4-8 5.4V21h16v-1.6c0-3-3.6-5.4-8-5.4Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Profile Match</h3>
+                <span class="credit-pill">5 credits</span>
+              </div>
+              <p>Deeper match using your profile to find high-fit opportunities.</p>
+            </div>
+          </li>
+
+          <li class="credit-depth-card application-strategy-card">
+            <span class="credit-depth-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 2a10 10 0 1 0 10 10h-3a7 7 0 1 1-7-7V2Zm0 5a5 5 0 1 0 5 5h-3a2 2 0 1 1-2-2V7Zm6.7-4.7-2.8 2.8v2.6l-4.6 4.6 2.1 2.1L18 9.8h2.6l2.8-2.8h-3.7V3.3h-1Z"></path>
+              </svg>
+            </span>
+            <div class="credit-depth-copy">
+              <div class="credit-depth-title">
+                <h3>Application Strategy</h3>
+                <span class="credit-pill">10 credits</span>
+              </div>
+              <p>Deepest scan with strategic insights and tailored application guidance.</p>
+            </div>
+          </li>
+        </ol>
+
+        <div class="credit-progress" aria-label="Scan depth milestones">
+          <span class="credit-progress-rail" aria-hidden="true"></span>
+          <ol class="credit-milestones">
+            <li class="quick-check-milestone">
+              <strong>Good</strong>
+              <span>Basic filtering</span>
+            </li>
+            <li class="profile-match-milestone">
+              <strong>Better</strong>
+              <span>High-fit matches</span>
+            </li>
+            <li class="application-strategy-milestone">
+              <strong>Best</strong>
+              <span>Optimal results</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="section pricing-cta-panel">
+        <div class="section-head center">
+          <h2>Protect tailoring time for roles that deserve it.</h2>
+          <p>Every scan should help you prioritise a role, check gaps first, or deprioritise a lower-potential listing before spending 30-90 minutes tailoring.</p>
+          <div class="section-cta">
+            <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Start with a quick check</a>
+          </div>
+          <p class="cta-microcopy">Set up in minutes. Scan directly from supported job pages.</p>
+        </div>
+      </section>
+
+      <section class="section split">
+        <div class="section-head">
+          <h2>What happens after you install</h2>
+          <p>During limited access, accounts are opened with access codes. Stripe subscriptions stay separate and inactive until launch.</p>
+        </div>
+        <div class="steps">
+          <article>
+            <span>1</span>
+            <h3>Install the extension</h3>
+            <p>RoleSift runs where the job listing is, including supported pages like LinkedIn.</p>
+          </article>
+          <article>
+            <span>2</span>
+            <h3>Add profile details</h3>
+            <p>Add profile details in setup, then choose scan depth from the job page.</p>
+          </article>
+          <article>
+            <span>3</span>
+            <h3>Choose scan depth</h3>
+            <p>Start with a quick check, then go deeper only when the role looks worth it.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleSift</strong>
+      <p class="footer-assurance">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible, and review export or deletion controls in Settings.</p>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+      <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

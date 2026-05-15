@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Extension Options</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page">
+    <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+  const _origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    const u = String(url);
+    if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+    if (u.includes("/api/scan-history")) return Promise.resolve(new Response(JSON.stringify({ ok: true, history_available: true, scans: [], insights: {} }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/applications")) return Promise.resolve(new Response(JSON.stringify({ ok: true, applications_available: true, applications: [] }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("account-status") || u.includes("/api/account")) return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", credits_remaining: 47, credits_allowance: 100 }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/profile-settings")) return Promise.resolve(new Response(JSON.stringify({ ok: true, settings: { display_name: "Dev Student", target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025", location_preference: "London", cv_text: "" } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/scan-allowance")) return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/job-fit-profile")) return Promise.resolve(new Response(JSON.stringify({ ok: true, profile: null }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/dashboard-summary")) return Promise.resolve(new Response(JSON.stringify({ ok: true, user: { display_name: "Dev Student" }, account: { plan: "pro", planKey: "pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] }, metrics: { total_scans: 12, applications_prioritised: 3 }, recent_scans: [], job_fit_profile: null, profile: {}, suggested_next_actions: [], common_risk_flags: [], applications_available: true }), { headers: { "Content-Type": "application/json" } }));
+    return _origFetch.apply(this, arguments);
+  };
+</script>
+<script src="/site/supabase-client.js"></script>
+<script>
+  window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+    getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    getAccessToken: () => Promise.resolve("dev-mock-token"),
+    requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    onAuthStateChange: (cb) => {
+      setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    }
+  });
+</script>
+<script src="/site/page-guard.js"></script>
+
+    <main class="guide-shell">
+      <section class="guide-hero">
+        <span class="eyebrow">Extension help</span>
+        <h1>Connect the RoleSift extension to your account.</h1>
+        <p>RoleSift currently supports Google Chrome. Use this page when the popup says not signed in, backend unavailable, or credits unavailable.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          <a class="button secondary light" href="../src/options/options.html">Open technical options</a>
+          <a class="button secondary light" href="download-extension.html">Setup guide</a>
+        </div>
+      </section>
+
+      <section class="guide-grid">
+        <article><span>1</span><h2>Install state</h2><p>The extension is installed from the Chrome Web Store in Google Chrome. Version is shown in the popup header.</p></article>
+        <article><span>2</span><h2>Backend URL</h2><p>Packaged builds should use the deployed RoleSift backend by default. Invited users should not change this unless instructed by the RoleSift team.</p></article>
+        <article><span>3</span><h2>Secure extension login</h2><p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and returns the signed-in session to the extension.</p></article>
+        <article><span>4</span><h2>If it says not signed in</h2><p>Use the popup login button again, or reload the unpacked extension and confirm the backend URL matches the site you are using.</p></article>
+        <article><span>5</span><h2>Chrome storage</h2><p>Extension settings and optional profile context are stored in browser extension storage. Authenticated scans use the configured RoleSift backend.</p></article>
+        <article><span>6</span><h2>Next step</h2><p>Use Profile Setup to add CV details and job preferences, then scan jobs from the popup or overlay.</p><a href="setup.html">Open profile setup</a></article>
+      </section>
+    </main>
+
+    <footer>
+      <strong>RoleSift</strong>
+      <p class="footer-assurance">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible, and review export or deletion controls in Settings.</p>
+      <a href="/site/privacy-policy.html">Privacy Policy</a>
+      <a href="/site/terms.html">Terms</a>
+      <a href="/site/cookie-policy.html">Cookie Policy</a>
+      <a href="/site/contact-support.html">Contact/Support</a>
+      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
+      <a href="/site/trust-security.html">Trust &amp; Security</a>
+      <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
+    </footer>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

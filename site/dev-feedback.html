@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RoleSift early-access feedback form.">
+    <title>RoleSift Early Access Feedback</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page" data-auth-required>
+    <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+  const _origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    const u = String(url);
+    if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+    if (u.includes("/api/scan-history")) return Promise.resolve(new Response(JSON.stringify({ ok: true, history_available: true, scans: [], insights: {} }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/applications")) return Promise.resolve(new Response(JSON.stringify({ ok: true, applications_available: true, applications: [] }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("account-status") || u.includes("/api/account")) return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", credits_remaining: 47, credits_allowance: 100 }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/profile-settings")) return Promise.resolve(new Response(JSON.stringify({ ok: true, settings: { display_name: "Dev Student", target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025", location_preference: "London", cv_text: "" } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/scan-allowance")) return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/job-fit-profile")) return Promise.resolve(new Response(JSON.stringify({ ok: true, profile: null }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/dashboard-summary")) return Promise.resolve(new Response(JSON.stringify({ ok: true, user: { display_name: "Dev Student" }, account: { plan: "pro", planKey: "pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] }, metrics: { total_scans: 12, applications_prioritised: 3 }, recent_scans: [], job_fit_profile: null, profile: {}, suggested_next_actions: [], common_risk_flags: [], applications_available: true }), { headers: { "Content-Type": "application/json" } }));
+    return _origFetch.apply(this, arguments);
+  };
+</script>
+<script src="/site/supabase-client.js"></script>
+<script>
+  window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+    getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    getAccessToken: () => Promise.resolve("dev-mock-token"),
+    requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    onAuthStateChange: (cb) => {
+      setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    }
+  });
+</script>
+<script src="/site/page-guard.js"></script>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Early access feedback</span>
+          <h1>Help improve RoleSift.</h1>
+          <p>Share what worked, what felt wrong, and whether RoleSift changed how you approach applications. Takes around 2 minutes.</p>
+        </div>
+        <a class="button secondary light" href="dashboard.html">Back to dashboard</a>
+      </section>
+
+      <section class="dashboard-card wide">
+        <p class="dashboard-note">Please do not include sensitive personal information, full CV text, or private job application details in this feedback form.</p>
+        <form id="betaFeedbackForm" class="plan-editor feedback-form">
+          <label>Overall, how useful was RoleSift?
+            <input name="overall_usefulness" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>How much did you trust the scan results?
+            <input name="trust_score" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>How likely are you to use it again during application season?
+            <input name="likelihood_to_use_again" type="number" min="1" max="10" required placeholder="1-10">
+          </label>
+          <label>Did RoleSift change how you would approach a job application?
+            <select name="changed_application_decision" required>
+              <option value="">Choose one</option>
+              <option value="changed_decision">Yes, it changed my decision</option>
+              <option value="confirmed_thought">It confirmed what I already thought</option>
+              <option value="made_less_sure">It made me less sure</option>
+              <option value="did_not_help">No, it did not help</option>
+              <option value="not_tested_enough">I have not tested enough yet</option>
+            </select>
+          </label>
+          <label>What was the most useful part?
+            <textarea name="most_useful_part" maxlength="1200" rows="4" required placeholder="Keep this high-level. No CV text or private job details."></textarea>
+          </label>
+          <label>What felt wrong, vague, or unhelpful?
+            <textarea name="confusing_or_wrong" maxlength="1200" rows="4" required placeholder="Tell us where the product missed, overreached, or confused you."></textarea>
+          </label>
+          <fieldset class="feedback-fieldset">
+            <legend>Which parts did you use?</legend>
+            <label><input type="checkbox" name="parts_used" value="quick_check"> Quick Check</label>
+            <label><input type="checkbox" name="parts_used" value="profile_match"> Profile Match</label>
+            <label><input type="checkbox" name="parts_used" value="application_strategy"> Application Strategy</label>
+            <label><input type="checkbox" name="parts_used" value="chrome_extension"> Chrome extension</label>
+            <label><input type="checkbox" name="parts_used" value="profile_setup"> Profile setup</label>
+          </fieldset>
+          <label>Would you pay for this during application season?
+            <select name="willingness_to_pay">
+              <option value="">Choose one</option>
+              <option value="yes">Yes</option>
+              <option value="maybe">Maybe</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label>What would make it worth paying for?
+            <textarea name="worth_paying_for" maxlength="1200" rows="3" placeholder="Optional"></textarea>
+          </label>
+          <label>Any other comments?
+            <textarea name="additional_comments" maxlength="1200" rows="3" placeholder="Optional"></textarea>
+          </label>
+          <button id="betaFeedbackSubmit" type="submit">Submit feedback</button>
+        </form>
+        <p id="betaFeedbackStatus" class="status-line" aria-live="polite">Ready when you are.</p>
+        <div id="betaFeedbackSuccessActions" class="hero-actions" hidden>
+          <a class="button primary dark" href="dashboard.html">Back to dashboard</a>
+          <a class="button secondary light" href="download-extension.html">Scan another job</a>
+        </div>
+      </section>
+    </main>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
+    <script>
+      (function () {
+        const form = document.getElementById("betaFeedbackForm");
+        const status = document.getElementById("betaFeedbackStatus");
+        const button = document.getElementById("betaFeedbackSubmit");
+        const successActions = document.getElementById("betaFeedbackSuccessActions");
+
+        dispatchFeedbackEvent("beta_feedback_opened", {});
+
+        form.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          if (!window.RoleSiftAuth) {
+            setStatus("Log in before submitting feedback.", true);
+            return;
+          }
+          const token = await window.RoleSiftAuth.getAccessToken();
+          if (!token) {
+            setStatus("Log in before submitting feedback.", true);
+            return;
+          }
+
+          button.disabled = true;
+          button.textContent = "Submitting feedback...";
+          setStatus("Submitting feedback...", false);
+
+          const formData = new FormData(form);
+          const payload = {
+            overall_usefulness: Number(formData.get("overall_usefulness")),
+            trust_score: Number(formData.get("trust_score")),
+            likelihood_to_use_again: Number(formData.get("likelihood_to_use_again")),
+            changed_application_decision: String(formData.get("changed_application_decision") || ""),
+            most_useful_part: String(formData.get("most_useful_part") || ""),
+            confusing_or_wrong: String(formData.get("confusing_or_wrong") || ""),
+            parts_used: formData.getAll("parts_used").map(String),
+            willingness_to_pay: String(formData.get("willingness_to_pay") || ""),
+            worth_paying_for: String(formData.get("worth_paying_for") || ""),
+            additional_comments: String(formData.get("additional_comments") || "")
+          };
+
+          try {
+            const response = await fetch("/api/beta-feedback", {
+              method: "POST",
+              headers: {
+                "Accept": "application/json",
+                "Authorization": `Bearer ${token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(payload)
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) {
+              throw new Error(data.message || "Could not submit feedback.");
+            }
+            form.hidden = true;
+            successActions.hidden = false;
+            setStatus("Thanks — your feedback was submitted.", false, true);
+            dispatchFeedbackEvent("beta_feedback_submitted", {
+              partsUsed: payload.parts_used,
+              changedApplicationDecision: payload.changed_application_decision,
+              willingnessToPay: payload.willingness_to_pay || "not_answered"
+            });
+          } catch (error) {
+            button.disabled = false;
+            button.textContent = "Submit feedback";
+            setStatus(error.message || "Could not submit feedback.", true);
+          }
+        });
+
+        function setStatus(message, isError, isSuccess) {
+          status.textContent = message;
+          status.classList.toggle("error", Boolean(isError));
+          status.classList.toggle("success", Boolean(isSuccess));
+        }
+
+        function dispatchFeedbackEvent(name, detail) {
+          window.dispatchEvent(new CustomEvent("rolesift:analytics", {
+            detail: {
+              event: name,
+              ...detail
+            }
+          }));
+        }
+      })();
+    </script>
+  </body>
+</html>

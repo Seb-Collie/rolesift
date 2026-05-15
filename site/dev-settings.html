@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Settings</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page" data-auth-required>
+    <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+  const _origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    const u = String(url);
+    if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+    if (u.includes("/api/scan-history")) return Promise.resolve(new Response(JSON.stringify({ ok: true, history_available: true, scans: [], insights: {} }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/applications")) return Promise.resolve(new Response(JSON.stringify({ ok: true, applications_available: true, applications: [] }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("account-status") || u.includes("/api/account")) return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", credits_remaining: 47, credits_allowance: 100 }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/profile-settings")) return Promise.resolve(new Response(JSON.stringify({ ok: true, settings: { display_name: "Dev Student", target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025", location_preference: "London", cv_text: "" } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/scan-allowance")) return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/job-fit-profile")) return Promise.resolve(new Response(JSON.stringify({ ok: true, profile: null }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/dashboard-summary")) return Promise.resolve(new Response(JSON.stringify({ ok: true, user: { display_name: "Dev Student" }, account: { plan: "pro", planKey: "pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] }, metrics: { total_scans: 12, applications_prioritised: 3 }, recent_scans: [], job_fit_profile: null, profile: {}, suggested_next_actions: [], common_risk_flags: [], applications_available: true }), { headers: { "Content-Type": "application/json" } }));
+    return _origFetch.apply(this, arguments);
+  };
+</script>
+<script src="/site/supabase-client.js"></script>
+<script>
+  window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+    getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    getAccessToken: () => Promise.resolve("dev-mock-token"),
+    requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    onAuthStateChange: (cb) => {
+      setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    }
+  });
+</script>
+<script src="/site/page-guard.js"></script>
+
+    <main class="dashboard-shell">
+      <section class="dashboard-head">
+        <div>
+          <span class="eyebrow">Settings</span>
+          <h1>Settings</h1>
+          <p>Manage the profile, CV, job preferences, billing, and privacy controls attached to your signed-in RoleSift account.</p>
+        </div>
+        <a class="button secondary light" href="/site/setup.html">Profile and CV</a>
+      </section>
+
+      <section class="metric-grid compact" id="settingsAccountState">
+        <article><span>Loading</span><small>Account status</small></article>
+      </section>
+
+      <section class="dashboard-card wide cv-management-card" id="settingsCvProfileState" aria-live="polite">
+        <div>
+          <span class="eyebrow">CV used for scans</span>
+          <h2>Loading CV status...</h2>
+          <p>Checking the structured profile RoleSift uses for future scans.</p>
+        </div>
+        <a class="button secondary light" href="/site/setup.html?updateCv=1">Update CV</a>
+      </section>
+
+      <section class="dashboard-card wide">
+        <h2>Preferences</h2>
+        <form id="accountSettingsForm" class="plan-editor">
+          <label>Display name
+            <input data-settings-field="display_name" placeholder="Your preferred name">
+          </label>
+          <label>Target roles
+            <input data-settings-field="target_roles" placeholder="Graduate schemes, internships, data roles">
+          </label>
+          <label>Target salary
+            <input data-settings-field="target_salary" type="number" min="0" placeholder="28000">
+          </label>
+          <label>Location
+            <input data-settings-field="location" placeholder="London, UK">
+          </label>
+          <label>Remote preference
+            <select data-settings-field="remote_preference">
+              <option value="">Any</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="on-site">On-site</option>
+            </select>
+          </label>
+          <label>Contract preference
+            <select data-settings-field="contract_preference">
+              <option value="">Any</option>
+              <option value="full-time">Full-time</option>
+              <option value="internship">Internship</option>
+              <option value="fixed-term">Fixed-term</option>
+              <option value="part-time">Part-time</option>
+            </select>
+          </label>
+          <section class="preference-section form-section" aria-labelledby="settingsStartDateHeading">
+            <div class="section-copy compact">
+              <h3 id="settingsStartDateHeading">Start date preferences</h3>
+              <p>RoleSift uses this to flag roles where the start date, intake, or urgency may not fit your availability.</p>
+            </div>
+            <div class="setup-grid">
+              <label>Availability type
+                <select data-settings-field="start_availability_type" data-start-availability-type>
+                  <option value="">Choose availability</option>
+                  <option value="available_immediately">Available immediately</option>
+                  <option value="specific_date">Available from a specific date</option>
+                  <option value="after_graduation">Available after graduation</option>
+                  <option value="flexible">Flexible / depends on role</option>
+                  <option value="not_sure">Not sure yet</option>
+                </select>
+              </label>
+              <label class="conditional-field" data-specific-start-date-field>Earliest available start date
+                <input type="date" data-settings-field="earliest_start_date" data-earliest-start-date>
+              </label>
+              <label>Preferred start window
+                <select data-settings-field="preferred_start_window">
+                  <option value="">Choose a window</option>
+                  <option value="immediately">Immediately</option>
+                  <option value="within_1_month">Within 1 month</option>
+                  <option value="1_3_months">1-3 months</option>
+                  <option value="3_6_months">3-6 months</option>
+                  <option value="6_plus_months">6+ months</option>
+                  <option value="graduate_scheme_intake">Graduate scheme intake</option>
+                  <option value="flexible">Flexible</option>
+                </select>
+              </label>
+              <label>Graduation / course end date
+                <input type="date" data-settings-field="graduation_or_course_end_date">
+              </label>
+            </div>
+            <label>Start date notes
+              <textarea data-settings-field="start_date_notes" rows="3" maxlength="500" placeholder="Available after exams in June&#10;Can start part-time before September&#10;Need to give notice at current job"></textarea>
+            </label>
+          </section>
+          <label>Skills
+            <input data-settings-field="skills" placeholder="JavaScript, SQL, research, Excel">
+          </label>
+          <label>Dealbreakers
+            <input data-settings-field="dealbreakers" placeholder="Commission-only, unpaid tasks, no salary range">
+          </label>
+          <label>Career goals
+            <input data-settings-field="career_goals" placeholder="Graduate training, analyst pathway, product experience">
+          </label>
+          <button type="submit">Save settings</button>
+        </form>
+        <p id="settingsSaveStatus" class="status-line">Loading saved settings...</p>
+        <div class="hero-actions">
+          <button class="button secondary light" type="button" id="manageBillingButton">Manage plan</button>
+          <a class="button secondary light" href="/site/pricing.html">View pricing</a>
+          <a class="button secondary light" href="/site/extension-options.html">Extension options</a>
+          <a class="button secondary light" href="/site/feedback.html">Give feedback</a>
+        </div>
+        <p id="billingPortalStatus" class="status-line"></p>
+      </section>
+
+      <section class="dashboard-card wide privacy-controls">
+        <h2>Privacy controls</h2>
+        <p>Export or delete RoleSift data associated with your signed-in account. These actions do not delete your Supabase Auth user or Stripe subscription records.</p>
+        <div class="privacy-action-grid">
+          <article>
+            <h3>Export my data</h3>
+            <p>Download a JSON export of your own RoleSift rows visible through Supabase RLS.</p>
+            <button class="button secondary light" type="button" id="exportDataButton">Export my data</button>
+          </article>
+          <article>
+            <h3>Delete scan history</h3>
+            <p>Deletes saved scan results, historical scan rows, and usage events where your RLS policies allow deletion.</p>
+            <button class="button danger" type="button" id="deleteScanHistoryButton">Delete scan history</button>
+          </article>
+          <article>
+            <h3>Delete profile/preferences</h3>
+            <p>Clears saved preferences and deletes CV/consent rows. Your account, plan, and subscription are preserved.</p>
+            <button class="button danger" type="button" id="deleteProfileDataButton">Delete profile/preferences</button>
+          </article>
+          <article>
+            <h3>Delete saved structured profile</h3>
+            <p>This removes your saved structured job-fit profile from future scans. It does not delete feedback, aggregate validation metrics, account data, scans, or subscription records unless separately requested or supported.</p>
+            <button class="button danger" type="button" id="deleteJobFitProfileButton">Delete saved structured profile</button>
+          </article>
+        </div>
+        <p id="privacyControlStatus" class="status-line">Privacy controls are ready after login.</p>
+      </section>
+    </main>
+
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>
