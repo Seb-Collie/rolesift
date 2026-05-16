@@ -52,10 +52,11 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V3";
-const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3";
-const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v1";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v6";
+const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V5";
+const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5";
+const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V3";
+const POPUP_BUNDLE_VERSION = "popup-debug-v3";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -222,7 +223,7 @@ function sanitizeScannerDebugDetails(details = {}) {
   for (const [key, value] of Object.entries(source)) {
     if (/descriptionPreview|preview/i.test(key)) {
       next[key] = cleanDebugValue(value, 120);
-    } else if (/descriptionLength|candidateContainerCount|candidateCount|cost|statusCode/i.test(key)) {
+    } else if (/descriptionLength|TextLength|RawLength|CleanedLength|Score|candidateContainerCount|candidateCount|cost|statusCode/i.test(key)) {
       next[key] = Number(value || 0);
     } else if (/keys|warnings|Reasons|rejectionReasons|contaminationReasons/i.test(key)) {
       next[key] = Array.isArray(value) ? value.map((item) => cleanDebugValue(item, 120)).filter(Boolean).slice(0, 20) : [];
@@ -306,11 +307,25 @@ function renderScannerDebugPanel() {
     ["Candidates", content.candidateContainerCount || content.candidateCount || 0],
     ["Selected container", content.selectedCandidatePath || content.selectedContainerPath || ""],
     ["Candidate type", content.selectedCandidateType || ""],
+    ["Candidate tag", content.selectedCandidateTag || ""],
+    ["Candidate classes", content.selectedCandidateClassName || ""],
+    ["Candidate chars", content.selectedCandidateTextLength || 0],
+    ["Candidate preview", content.selectedCandidatePreview || ""],
+    ["Body source", content.descriptionSourceCategory || ""],
+    ["Body selector", content.descriptionSourceSelector || ""],
+    ["Body path", content.descriptionSourcePath || ""],
+    ["Body raw chars", content.descriptionRawLength || 0],
+    ["Body clean chars", content.descriptionCleanedLength || 0],
+    ["Body score", content.descriptionPositiveScore || 0],
+    ["Body positive", (content.descriptionPositiveReasons || []).join(", ")],
+    ["Body rejected", (content.descriptionRejectionReasons || []).join(", ")],
     ["Extractor chars", content.descriptionLength || 0],
     ["Frontend chars", frontend.jobDescriptionLength || frontend.descriptionLength || 0],
     ["Background chars", background.canonicalDescriptionLength || 0],
     ["Local cache", boolDebug(background.localCacheHit)],
     ["Backend call", boolDebug(background.backendCallAttempted)],
+    ["Validation layer", background.finalValidationLayer || backend.finalValidationLayer || ""],
+    ["Credit reached", boolDebug(background.creditReservationReached || backend.creditValidationReached)],
     ["Backend cache", boolDebug(background.backendCacheHit)],
     ["Retry bypass", boolDebug(background.cacheBypassRetried)],
     ["Backend debug", boolDebug(background.backendDebugReturned || backend.routeHit)],
@@ -404,11 +419,23 @@ function recordContentDebugReport(report = {}) {
     selectedCandidatePath: report.selectedCandidatePath || report.selectedContainerPath || "",
     selectedCandidateReason: report.selectedContainerReason || "",
     selectedCandidateType: report.selectedCandidateType || "",
+    selectedCandidateTag: report.selectedCandidate?.tag || "",
+    selectedCandidateClassName: report.selectedCandidate?.className || "",
+    selectedCandidateTextLength: Number(report.selectedCandidate?.textLength || 0),
+    selectedCandidatePreview: report.selectedCandidate?.preview || "",
     titleFound: Boolean(extraction.title),
     companyFound: Boolean(extraction.company),
     locationFound: Boolean(extraction.location),
     descriptionLength: Number(extraction.descriptionLength || 0),
     descriptionPreview: extraction.descriptionPreview || "",
+    descriptionSourceSelector: extraction.descriptionSourceSelector || "",
+    descriptionSourcePath: extraction.descriptionSourcePath || "",
+    descriptionSourceCategory: extraction.descriptionSourceCategory || "",
+    descriptionRawLength: Number(extraction.descriptionRawLength || 0),
+    descriptionCleanedLength: Number(extraction.descriptionCleanedLength || 0),
+    descriptionPositiveScore: Number(extraction.descriptionPositiveScore || 0),
+    descriptionPositiveReasons: extraction.descriptionPositiveReasons || [],
+    descriptionRejectionReasons: extraction.descriptionRejectionReasons || [],
     confidence: extraction.confidence || "",
     warnings: report.warnings || extraction.warnings || [],
     rejectionReasons: extraction.rejectionReasons || [],
@@ -781,6 +808,10 @@ function safeCurrentJobFallbackContext(tab = {}, policy = {}) {
   };
 }
 
+function isExpectedSafeCurrentJobHelper(response = {}) {
+  return Boolean(response?.ok && response.helperVersion === SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION);
+}
+
 async function ensureSafeCurrentJobScript(tabId) {
   try {
     const response = await promiseWithTimeout(
@@ -788,7 +819,13 @@ async function ensureSafeCurrentJobScript(tabId) {
       700,
       null
     );
-    if (response?.ok) return;
+    if (isExpectedSafeCurrentJobHelper(response)) return;
+    if (response?.ok) {
+      recordScannerDebugStage("frontend", {
+        staleHelperVersion: response.helperVersion || "",
+        requiredHelperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION
+      });
+    }
   } catch {
     // The safe helper may not be present on this active tab yet.
   }
@@ -802,7 +839,13 @@ async function ensureSafeCurrentJobScript(tabId) {
       1400,
       null
     );
-    if (response?.ok) return;
+    if (isExpectedSafeCurrentJobHelper(response)) return;
+    if (response?.ok) {
+      recordScannerDebugStage("frontend", {
+        staleHelperVersion: response.helperVersion || "",
+        requiredHelperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION
+      });
+    }
   } catch {
     // The caller will attempt extraction and show a safe fallback if the page cannot be reached.
   }
@@ -1605,10 +1648,25 @@ async function tryExtractActiveJobWithTemporaryAccess(tabId) {
       5000,
       null
     );
+    const helperVersion = extracted?.helperVersion || extracted?.readiness?.helperVersion || "";
     recordScannerDebugStage("frontend", {
       extractionResponseReceived: Boolean(extracted),
+      helperVersion,
       responseKeys: extracted && typeof extracted === "object" ? Object.keys(extracted).sort() : []
     });
+    if (helperVersion && helperVersion !== SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION) {
+      recordScannerDebugStage("frontend", {
+        staleHelperVersion: helperVersion,
+        requiredHelperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+        apiCallAttempted: false
+      });
+      return {
+        ok: false,
+        code: "STALE_ACTIVE_JOB_HELPER",
+        error: "RoleSift is still using an older LinkedIn scanner helper. Reload the extension and refresh LinkedIn, then try again.",
+        readiness: extracted?.readiness || {}
+      };
+    }
     if (extracted && isPopupScannerDebugEnabled()) {
       const debugResponse = await readSafeCurrentJobDebug(tabId);
       if (debugResponse?.debug) {
@@ -1637,6 +1695,13 @@ async function readSafeCurrentJobDebug(tabId) {
       2500,
       null
     );
+    if (response?.debug?.helperVersion && response.debug.helperVersion !== SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION) {
+      recordScannerDebugStage("frontend", {
+        staleDebugHelperVersion: response.debug.helperVersion,
+        requiredHelperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION
+      });
+      return null;
+    }
     if (response?.debug) {
       console.groupCollapsed?.("RoleSift LinkedIn extraction debug");
       console.debug?.(response.debug);

@@ -5,7 +5,7 @@
     buildName: "source-dev",
     buildId: "source-dev",
     buildTimestamp: "",
-    popupBundleVersion: "popup-debug-v1"
+    popupBundleVersion: "popup-debug-v3"
   };
 
   if (typeof module !== "undefined" && module.exports) {

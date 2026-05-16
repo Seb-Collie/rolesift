@@ -1634,6 +1634,8 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
     backendDebugReturned: Boolean(extras.backendDebugReturned),
     cacheVersion: Shared.cleanText(extras.cacheVersion || ""),
     backendCallAttempted: Boolean(extras.backendCallAttempted),
+    finalValidationLayer: Shared.cleanText(extras.finalValidationLayer || (extras.backendCallAttempted ? "backend" : "background")),
+    creditReservationReached: Boolean(extras.creditReservationReached || extras.serverDebug?.backend?.creditValidationReached),
     returnedErrorCode: Shared.cleanText(extras.returnedErrorCode || ""),
     cost: Number(extras.cost || 0)
   };
