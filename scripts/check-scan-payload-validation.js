@@ -38,6 +38,7 @@ function main() {
   assertCurrentJobRecommendationsFeedRejected();
   assertLinkedInCompanyPromoCurrentJobRejected();
   assertLinkedInExactBaePromoAlumniCurrentJobRejected();
+  assertLinkedInExactBaeCompanyCultureCurrentJobRejected();
   assertLinkedInRecommendedCardCurrentJobRejected();
   assertReadableLinkedInMissingIdentityCurrentJobAccepted();
   assertValidLinkedInOpportunitySentenceAccepted();
@@ -104,7 +105,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.14",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v6"
+        popupBundleVersion: "popup-debug-v7"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -359,6 +360,34 @@ function assertLinkedInExactBaePromoAlumniCurrentJobRejected() {
     job_title: "Unknown role",
     company: "Unknown company",
     job_text: exactBaePromoAlumniText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInExactBaeCompanyCultureCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: exactBaeCulturePromoText(),
+    rawText: exactBaeCulturePromoText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: exactBaeCulturePromoText()
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
 }
 
@@ -770,7 +799,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.14",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v6"
+        popupBundleVersion: "popup-debug-v7"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -835,6 +864,16 @@ function exactBaePromoAlumniText() {
     "The company encourages people to navigate through ambiguity, support a team, and bring diverse skills, abilities, and perspectives.",
     "Life at BAE Systems includes community stories, employee networks, company overview details, and general workplace values.",
     "This content describes the employer profile, not the active role responsibilities, requirements, qualifications, skills, duties, or application process.",
+    "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
+  ].join("\n\n");
+}
+
+function exactBaeCulturePromoText() {
+  return [
+    "A welcoming workplaceThis is a place where you\u2019ll be able to make a real difference. You\u2019ll be part of an inclusive culture that values diverse perspectives and helps colleagues feel supported.",
+    "Our people share stories about belonging, curiosity, community, and making work meaningful across the organisation.",
+    "Life at BAE Systems includes employee networks, community stories, social impact, volunteering, and general workplace values.",
+    "This company profile copy describes the employer and culture, not the active advert.",
     "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
   ].join("\n\n");
 }

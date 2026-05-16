@@ -39,8 +39,11 @@ function main() {
   assertLinkedInCurrentJobIdDoesNotSelectLeftCard();
   assertLinkedInCompanyPromoExtractionRejected();
   assertLinkedInExactBaePromoAlumniExtractionRejected();
+  assertLinkedInExactBaeCompanyCultureExtractionRejected();
   assertLinkedInPromoCandidateContinuationSelectsValidJobBody();
+  assertLinkedInCultureCandidateContinuationSelectsValidJobBody();
   assertLinkedInOpportunitySentenceStillAccepted();
+  assertLinkedInCultureMentionLaterStillAccepted();
   assertLinkedInCollapsedAndContaminatedFixtures();
   assertLinkedInLongRightPanelBelowViewport();
   assertStructuredDataActiveJobScans();
@@ -94,7 +97,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v9"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v10"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -462,7 +465,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-hybrid-v9");
+  assert.equal(report.helperVersion, "active-job-hybrid-v10");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -510,7 +513,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-hybrid-v9");
+  assert.equal(debug.helperVersion, "active-job-hybrid-v10");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -603,7 +606,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-hybrid-v9");
+  assert.equal(report.helperVersion, "active-job-hybrid-v10");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -728,6 +731,31 @@ function assertLinkedInExactBaePromoAlumniExtractionRejected() {
   assert.equal(extracted.job, undefined);
 }
 
+function assertLinkedInExactBaeCompanyCultureExtractionRejected() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "",
+    company: "",
+    location: "",
+    documentTitle: "LinkedIn Jobs",
+    description: exactBaeCulturePromoText()
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.finalFailureCode, "ACTIVE_LINKEDIN_PANEL_NOT_FOUND");
+  assert.equal(report.rejectedCandidateCount > 0, true);
+  assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
+  assert.equal(report.topRejectedCandidateReasons.includes("linkedin-company-culture-block"), true);
+  assert.equal(report.topRejectedCandidateReasons.includes("weak-job-signals-company-culture"), true);
+  assert.match(report.topRejectedCandidatePreview, /A welcoming workplaceThis is a place/);
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, false);
+  assert.equal(readiness.selectedExtractionPath, "rejected");
+  assert.equal(readiness.topRejectedCandidateReasons.includes("linkedin-company-culture-block"), true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.job, undefined);
+}
+
 function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
   const document = makeLinkedInPromoThenValidDetailDocument({
     promoText: exactBaePromoAlumniText(),
@@ -749,6 +777,27 @@ function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
   assert.equal(extracted.job.description.includes("BAE Systems10001+ employees"), false);
 }
 
+function assertLinkedInCultureCandidateContinuationSelectsValidJobBody() {
+  const document = makeLinkedInPromoThenValidDetailDocument({
+    promoText: exactBaeCulturePromoText(),
+    title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    location: "London Area, United Kingdom",
+    description: validDescription()
+  });
+  const helper = loadHelper(document, "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.rejectedCandidateCount > 0, true);
+  assert.equal(report.topRejectedCandidateReasons.includes("linkedin-company-culture-block"), true);
+  assert.equal(report.extraction.title, "Graduate Operations Analyst");
+  assert.equal(report.extraction.company, "Example Analytics");
+  assert.match(report.extraction.descriptionPreview, /About the role/);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Operations Analyst");
+  assert.equal(extracted.job.description.includes("A welcoming workplaceThis is a place"), false);
+}
+
 function assertLinkedInOpportunitySentenceStillAccepted() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -768,6 +817,27 @@ function assertLinkedInOpportunitySentenceStillAccepted() {
   assert.equal(extracted.job.title, "Graduate Operations Analyst");
   assert.equal(extracted.job.company, "Example Analytics");
   assert.match(extracted.job.description, /opportunity to support/);
+}
+
+function assertLinkedInCultureMentionLaterStillAccepted() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    location: "London, United Kingdom",
+    description: [
+      "About the job",
+      "Responsibilities include preparing weekly dashboards, coordinating stakeholder updates, documenting process changes, and checking data accuracy.",
+      "Requirements include Excel, clear written communication, attention to detail, and comfort working with deadlines.",
+      "The organisation also values inclusive culture and belonging, but this sits inside a full role specification rather than replacing the job advert.",
+      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function."
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4411463110");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Operations Analyst");
+  assert.equal(extracted.job.company, "Example Analytics");
+  assert.match(extracted.job.description, /inclusive culture/);
 }
 
 function assertLinkedInCollapsedAndContaminatedFixtures() {
@@ -1743,6 +1813,16 @@ function exactBaePromoAlumniText() {
     "The company encourages people to navigate through ambiguity, support a team, and bring diverse skills, abilities, and perspectives.",
     "Life at BAE Systems includes community stories, employee networks, company overview details, and general workplace values.",
     "This content describes the employer profile, not the active role responsibilities, requirements, qualifications, skills, duties, or application process.",
+    "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
+  ].join("\n\n");
+}
+
+function exactBaeCulturePromoText() {
+  return [
+    "A welcoming workplaceThis is a place where you\u2019ll be able to make a real difference. You\u2019ll be part of an inclusive culture that values diverse perspectives and helps colleagues feel supported.",
+    "Our people share stories about belonging, curiosity, community, and making work meaningful across the organisation.",
+    "Life at BAE Systems includes employee networks, community stories, social impact, volunteering, and general workplace values.",
+    "This company profile copy describes the employer and culture, not the active advert.",
     "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
   ].join("\n\n");
 }

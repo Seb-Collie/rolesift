@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-hybrid-v9";
+  const HELPER_VERSION = "active-job-hybrid-v10";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -294,7 +294,13 @@
       selectedExtractionPath: extracted.selectedExtractionPath || "",
       rejectedCandidateCount: extracted.rejectedCandidateCount || 0,
       topRejectedCandidateReasons: extracted.topRejectedCandidateReasons || [],
-      topRejectedCandidatePreview: extracted.topRejectedCandidatePreview || ""
+      topRejectedCandidatePreview: extracted.topRejectedCandidatePreview || "",
+      topCandidatePreviews: extracted.topCandidatePreviews || [],
+      topCandidateScores: extracted.topCandidateScores || [],
+      topCandidateTypes: extracted.topCandidateTypes || [],
+      selectedCandidatePositiveReasons: extracted.selectedCandidatePositiveReasons || [],
+      selectedCandidateNegativeReasons: extracted.selectedCandidateNegativeReasons || [],
+      selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || []
     };
 
     if (!extracted.jobDescription) {
@@ -430,7 +436,16 @@
         fallbackSourceType: extracted.fallbackSourceType || "",
         fallbackPositiveReasons: extracted.fallbackPositiveReasons || [],
         fallbackNegativeReasons: extracted.fallbackNegativeReasons || [],
-        fallbackContaminationReasons: extracted.fallbackContaminationReasons || []
+        fallbackContaminationReasons: extracted.fallbackContaminationReasons || [],
+        rejectedCandidateCount: extracted.rejectedCandidateCount || 0,
+        topRejectedCandidateReasons: extracted.topRejectedCandidateReasons || [],
+        topRejectedCandidatePreview: extracted.topRejectedCandidatePreview || "",
+        topCandidatePreviews: extracted.topCandidatePreviews || [],
+        topCandidateScores: extracted.topCandidateScores || [],
+        topCandidateTypes: extracted.topCandidateTypes || [],
+        selectedCandidatePositiveReasons: extracted.selectedCandidatePositiveReasons || [],
+        selectedCandidateNegativeReasons: extracted.selectedCandidateNegativeReasons || [],
+        selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || []
       }
     };
   }
@@ -538,7 +553,13 @@
       fallbackExtractorUsed: false,
       rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
       topRejectedCandidateReasons: containerResult.topRejectedCandidateReasons || [],
-      topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || ""
+      topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || "",
+      topCandidatePreviews: containerResult.topCandidatePreviews || [],
+      topCandidateScores: containerResult.topCandidateScores || [],
+      topCandidateTypes: containerResult.topCandidateTypes || [],
+      selectedCandidatePositiveReasons: containerResult.selectedCandidate?.positiveReasons || [],
+      selectedCandidateNegativeReasons: [],
+      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || []
     };
     if (!container) {
       debugScanner("linkedin-extraction-missing", {
@@ -551,6 +572,9 @@
         rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
         topRejectedCandidateReasons: containerResult.topRejectedCandidateReasons || [],
         topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || "",
+        topCandidatePreviews: containerResult.topCandidatePreviews || [],
+        topCandidateScores: containerResult.topCandidateScores || [],
+        topCandidateTypes: containerResult.topCandidateTypes || [],
         aboutJobFound: linkedInAboutJobExistsInDocument(doc),
         selector: containerResult.path || containerResult.selector || "",
         candidateSourceType: containerResult.candidateSourceType || "",
@@ -676,6 +700,12 @@
       fallbackPositiveReasons: fallback.positiveReasons,
       fallbackNegativeReasons: fallback.negativeReasons,
       fallbackContaminationReasons: fallback.contaminationReasons,
+      topCandidatePreviews: containerResult.topCandidatePreviews || [],
+      topCandidateScores: containerResult.topCandidateScores || [],
+      topCandidateTypes: containerResult.topCandidateTypes || [],
+      selectedCandidatePositiveReasons: containerResult.selectedCandidate?.positiveReasons || [],
+      selectedCandidateNegativeReasons: fallback.negativeReasons || [],
+      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || validation.reasons || [],
       selectedExtractionPath: selectedPath,
       finalFailureLayer: selectedPath === "rejected" ? "content" : "",
       finalFailureCode: selectedPath === "rejected"
@@ -696,7 +726,16 @@
     return buildScanPayloadFromSelectedContainer({
       ...selectedExtraction,
       containerSelector: containerResult.path || containerResult.selector || "",
-      extractionStrategy: selectedExtraction.extractionStrategy
+      extractionStrategy: selectedExtraction.extractionStrategy,
+      rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
+      topRejectedCandidateReasons: containerResult.topRejectedCandidateReasons || [],
+      topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || "",
+      topCandidatePreviews: containerResult.topCandidatePreviews || [],
+      topCandidateScores: containerResult.topCandidateScores || [],
+      topCandidateTypes: containerResult.topCandidateTypes || [],
+      selectedCandidatePositiveReasons: containerResult.selectedCandidate?.positiveReasons || [],
+      selectedCandidateNegativeReasons: fallback.negativeReasons || [],
+      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || validation.reasons || []
     });
   }
 
@@ -908,7 +947,16 @@
       fallbackPositiveReasons: result.fallbackPositiveReasons || [],
       fallbackNegativeReasons: result.fallbackNegativeReasons || [],
       fallbackContaminationReasons: result.fallbackContaminationReasons || [],
-      fallbackConfidenceScore: Number(result.fallbackConfidenceScore || 0)
+      fallbackConfidenceScore: Number(result.fallbackConfidenceScore || 0),
+      rejectedCandidateCount: Number(result.rejectedCandidateCount || 0),
+      topRejectedCandidateReasons: result.topRejectedCandidateReasons || [],
+      topRejectedCandidatePreview: result.topRejectedCandidatePreview || "",
+      topCandidatePreviews: result.topCandidatePreviews || [],
+      topCandidateScores: result.topCandidateScores || [],
+      topCandidateTypes: result.topCandidateTypes || [],
+      selectedCandidatePositiveReasons: result.selectedCandidatePositiveReasons || [],
+      selectedCandidateNegativeReasons: result.selectedCandidateNegativeReasons || [],
+      selectedCandidateRejectionReasons: result.selectedCandidateRejectionReasons || []
     };
   }
 
@@ -1224,6 +1272,9 @@
       rejectedCandidateCount: located.rejectedCandidateCount || 0,
       topRejectedCandidateReasons: located.topRejectedCandidateReasons || [],
       topRejectedCandidatePreview: located.topRejectedCandidatePreview || "",
+      topCandidatePreviews: topLinkedInCandidatePreviews(candidates),
+      topCandidateScores: topLinkedInCandidateScores(candidates),
+      topCandidateTypes: topLinkedInCandidateTypes(candidates),
       documentReadyState: cleanText(doc?.readyState || root.document?.readyState || ""),
       aboutJobFound: linkedInAboutJobExistsInDocument(doc),
       documentContainsAboutJob: linkedInAboutJobExistsInDocument(doc),
@@ -1281,6 +1332,9 @@
         fallbackNegativeReasons: fallback.negativeReasons || [],
         fallbackContaminationReasons: fallback.contaminationReasons || [],
         fallbackConfidenceScore: fallback.confidenceScore || 0,
+        selectedCandidatePositiveReasons: located.selectedCandidate?.positiveReasons || [],
+        selectedCandidateNegativeReasons: fallback.negativeReasons || [],
+        selectedCandidateRejectionReasons: located.selectedCandidate?.rejectionReasons || validation.reasons || [],
         selectedExtractionPath
       }
     };
@@ -1304,6 +1358,9 @@
       rejectedCandidateCount: report.rejectedCandidateCount,
       topRejectedCandidateReasons: report.topRejectedCandidateReasons,
       topRejectedCandidatePreview: report.topRejectedCandidatePreview,
+      topCandidatePreviews: report.topCandidatePreviews,
+      topCandidateScores: report.topCandidateScores,
+      topCandidateTypes: report.topCandidateTypes,
       documentReadyState: report.documentReadyState,
       documentContainsAboutJob: report.documentContainsAboutJob,
       documentContainsJobDescription: report.documentContainsJobDescription,
@@ -1318,6 +1375,9 @@
       selectedCandidatePath: report.selectedCandidatePath,
       selectedCandidateReason: report.selectedContainerReason,
       selectedCandidateType: report.selectedCandidateType,
+      selectedCandidatePositiveReasons: report.extraction.selectedCandidatePositiveReasons,
+      selectedCandidateNegativeReasons: report.extraction.selectedCandidateNegativeReasons,
+      selectedCandidateRejectionReasons: report.extraction.selectedCandidateRejectionReasons,
       selectedCandidateTag: report.selectedCandidate?.tag || "",
       selectedCandidateClassName: report.selectedCandidate?.className || "",
       selectedCandidateTextLength: report.selectedCandidate?.textLength || 0,
@@ -1413,7 +1473,7 @@
 
   function linkedInRejectedReasonFromReasons(reasons = [], warnings = []) {
     const combined = [...(Array.isArray(reasons) ? reasons : []), ...(Array.isArray(warnings) ? warnings : [])].join(" ");
-    if (/company_promo_or_recommended_content|company-promo|recommended|similar-jobs|left-list|job-card|company-promo-start/i.test(combined)) {
+    if (/company_promo_or_recommended_content|company-promo|company-culture|welcoming-workplace|recommended|similar-jobs|left-list|job-card|company-promo-start/i.test(combined)) {
       return "company_promo_or_recommended_content";
     }
     return "";
@@ -1547,7 +1607,10 @@
         debugCandidates: summarizeLinkedInCandidates(candidates),
         rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
         topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
-        topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates)
+        topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
+        topCandidatePreviews: topLinkedInCandidatePreviews(candidates),
+        topCandidateScores: topLinkedInCandidateScores(candidates),
+        topCandidateTypes: topLinkedInCandidateTypes(candidates)
       };
     }
     return {
@@ -1563,17 +1626,47 @@
       debugCandidates: summarizeLinkedInCandidates(candidates),
       rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
       topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
-      topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates)
+      topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
+      topCandidatePreviews: topLinkedInCandidatePreviews(candidates),
+      topCandidateScores: topLinkedInCandidateScores(candidates),
+      topCandidateTypes: topLinkedInCandidateTypes(candidates)
     };
   }
 
-  function topLinkedInRejectedCandidateReasons(candidates = []) {
+  function topLinkedInCandidatePreviews(candidates = []) {
     return candidates
+      .slice()
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((candidate) => cleanText(candidate.text || "").slice(0, 150));
+  }
+
+  function topLinkedInCandidateScores(candidates = []) {
+    return candidates
+      .slice()
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((candidate) => Math.round(candidate.score || 0));
+  }
+
+  function topLinkedInCandidateTypes(candidates = []) {
+    return candidates
+      .slice()
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((candidate) => candidate.candidateSourceType || linkedInCandidateSourceType(candidate.node, candidate.selector, candidate.text || ""));
+  }
+
+  function topLinkedInRejectedCandidateReasons(candidates = []) {
+    const reasons = candidates
       .filter((candidate) => candidate.rejected)
       .sort((a, b) => b.score - a.score)
       .flatMap((candidate) => candidate.rejectionReasons || candidate.reasons || [])
-      .filter(Boolean)
-      .slice(0, 8);
+      .filter(Boolean);
+    const unique = [...new Set(reasons)];
+    const priority = unique.filter((reason) => /company_promo_or_recommended_content|company-culture|welcoming-workplace|weak-job-signals-company-culture|employee-count|alumni|recommended|similar|left-list/i.test(reason));
+    const rest = unique.filter((reason) => !priority.includes(reason));
+    return [...priority, ...rest].slice(0, 12);
   }
 
   function topLinkedInRejectedCandidatePreview(candidates = []) {
@@ -2339,12 +2432,14 @@
 
   function linkedInCompanyPromoStartAnalysis(text = "", metadata = {}) {
     const firstText = cleanText(text).slice(0, 600);
+    const openingText = firstText.slice(0, 360);
     const title = cleanText(metadata.jobTitle || metadata.title || "");
     const company = cleanText(metadata.companyName || metadata.company || "");
     const weakIdentity = !title || !company || /^unknown (?:role|company)$/i.test(title) || /^unknown (?:role|company)$/i.test(company);
     const reasons = [];
     let score = 0;
     if (!firstText) return { contaminated: false, score: 0, reasons };
+    const roleSignals = linkedInRoleSpecSignalCount(firstText);
     if (/\bthe opportunity for challenge and innovation\b/i.test(firstText)) {
       score += 5;
       reasons.push("company-promo-opportunity-copy");
@@ -2361,11 +2456,20 @@
       score += 4;
       reasons.push("company-alumni-marker");
     }
-    if (/\ba welcoming workplace\b/i.test(firstText) || /\bthis is a place\b/i.test(firstText)) {
-      score += 3;
+    const cultureOpeningPatterns = [
+      /\ba welcoming workplace\b/i,
+      /\bwelcoming workplace\b/i,
+      /\bthis is a place where you(?:'|\u2019)?ll be able to make a real difference\b/i,
+      /\bthis is a place\b/i,
+      /\binclusive cult(?:ure)?\b/i
+    ];
+    const cultureOpeningHits = cultureOpeningPatterns.filter((pattern) => pattern.test(openingText)).length;
+    if (cultureOpeningHits > 0) {
+      score += cultureOpeningHits >= 2 ? 5 : 4;
+      reasons.push("linkedin-company-culture-block");
       reasons.push("welcoming-workplace-company-copy");
     }
-    if (/\b(?:life at|about us|company overview)\b/i.test(firstText)) {
+    if (/\b(?:life at|working at|about us|company overview|our culture|our people|belonging|diversity and inclusion)\b/i.test(openingText)) {
       score += 3;
       reasons.push("company-profile-section-marker");
     }
@@ -2373,7 +2477,10 @@
       score += 2;
       reasons.push("company-profile-metadata-near-start");
     }
-    const roleSignals = linkedInRoleSpecSignalCount(firstText);
+    if (weakIdentity && cultureOpeningHits > 0 && roleSignals < 2) {
+      score += 2;
+      reasons.push("weak-job-signals-company-culture");
+    }
     if (roleSignals >= 2 && !weakIdentity) score = Math.max(0, score - 4);
     return {
       contaminated: score >= (weakIdentity ? 4 : 7),
@@ -3038,6 +3145,9 @@
       if (
         reasons.has("company_promo_or_recommended_content") ||
         reasons.has("company-promo-opportunity-copy") ||
+        reasons.has("linkedin-company-culture-block") ||
+        reasons.has("weak-job-signals-company-culture") ||
+        reasons.has("welcoming-workplace-company-copy") ||
         reasons.has("employee-count-near-start") ||
         reasons.has("recommended-or-similar-jobs-marker")
       ) {

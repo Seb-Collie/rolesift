@@ -2072,18 +2072,22 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
 function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetadata = {}) {
   const clean = cleanText(jobDescription);
   const firstText = clean.slice(0, 600);
+  const openingText = firstText.slice(0, 360);
   const title = cleanText(jobMetadata.title || "");
   const company = cleanText(jobMetadata.company || "");
+  const titleMissing = !title || /^unknown role$/i.test(title);
+  const companyMissing = !company || /^unknown company$/i.test(company);
+  const weakIdentity = titleMissing || companyMissing;
   const reasons = [];
   let score = 0;
 
   if (!clean) return { contaminated: false, score: 0, reasons };
-  if (!title && !company) {
+  if (titleMissing && companyMissing) {
     score += 3;
     reasons.push("missing-title-and-company");
-  } else if (!title || !company) {
+  } else if (titleMissing || companyMissing) {
     score += 1;
-    reasons.push(!title ? "missing-title" : "missing-company");
+    reasons.push(titleMissing ? "missing-title" : "missing-company");
   }
   if (/\bthe opportunity for challenge and innovation\b/i.test(firstText)) {
     score += 5;
@@ -2101,15 +2105,25 @@ function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetad
     score += 4;
     reasons.push("company-alumni-marker");
   }
-  if (/\ba welcoming workplace\b/i.test(firstText) || /\bthis is a place\b/i.test(firstText)) {
-    score += 3;
+  const roleSignals = linkedInRoleSpecSignalCount(clean);
+  const cultureOpeningPatterns = [
+    /\ba welcoming workplace\b/i,
+    /\bwelcoming workplace\b/i,
+    /\bthis is a place where you(?:'|\u2019)?ll be able to make a real difference\b/i,
+    /\bthis is a place\b/i,
+    /\binclusive cult(?:ure)?\b/i
+  ];
+  const cultureOpeningHits = cultureOpeningPatterns.filter((pattern) => pattern.test(openingText)).length;
+  if (cultureOpeningHits > 0) {
+    score += cultureOpeningHits >= 2 ? 5 : 4;
+    reasons.push("linkedin-company-culture-block");
     reasons.push("welcoming-workplace-company-copy");
   }
   if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(clean)) {
     score += 5;
     reasons.push("recommended-or-similar-jobs-marker");
   }
-  if (/\b(?:life at|about us|company overview)\b/i.test(firstText)) {
+  if (/\b(?:life at|working at|about us|company overview|our culture|our people|belonging|diversity and inclusion)\b/i.test(openingText)) {
     score += 3;
     reasons.push("company-profile-section-marker");
   }
@@ -2118,9 +2132,12 @@ function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetad
     reasons.push("company-profile-metadata-near-start");
   }
 
-  const strongRoleSignals = linkedInRoleSpecSignalCount(clean);
-  if (strongRoleSignals >= 2 && title && company) score = Math.max(0, score - 4);
-  if (strongRoleSignals >= 3) score = Math.max(0, score - 2);
+  if (weakIdentity && cultureOpeningHits > 0 && roleSignals < 2) {
+    score += 2;
+    reasons.push("weak-job-signals-company-culture");
+  }
+  if (roleSignals >= 2 && !weakIdentity) score = Math.max(0, score - 4);
+  if (roleSignals >= 3) score = Math.max(0, score - 2);
   return {
     contaminated: score >= 5,
     score,
