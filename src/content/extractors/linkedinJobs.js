@@ -9,12 +9,12 @@
       });
     }
 
-    const text = window.RoleSiftShared.getVisibleText(document.body);
-    if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job|Apply/i.test(text)) {
+    const pageTextForDetection = window.RoleSiftShared.getVisibleText(document.body);
+    if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job|Apply/i.test(pageTextForDetection)) {
       return null;
     }
 
-    const listingShell = looksLikeLinkedInListingShell(text);
+    const listingShell = looksLikeLinkedInListingShell(pageTextForDetection);
     const title = firstUsefulTitle([
       readFirstText([
         ".jobs-unified-top-card__job-title h1",
@@ -24,10 +24,23 @@
         ".jobs-details__main-content h1",
         ".jobs-search__job-details h1"
       ]),
-      metadataTitleFromPage(),
-      parseLine(text, 0)
+      metadataTitleFromPage()
     ]);
     if (!title && listingShell) return null;
+
+    const description = readRichestText([
+      ".jobs-search__job-details--container",
+      ".jobs-search__job-details",
+      ".jobs-details",
+      ".jobs-details__main-content",
+      ".jobs-description-content__text",
+      ".jobs-description__content",
+      ".jobs-box__html-content",
+      "#job-details",
+      ".jobs-description",
+      ".jobs-details__main-content"
+    ]);
+    if (description.length < 120) return null;
 
     const company = firstUsefulCompany([
       readFirstText([
@@ -37,7 +50,7 @@
         ".jobs-details-top-card__company-url",
         "a[href*='/company/']"
       ]),
-      parseCompany(text, title)
+      parseCompany(description, title)
     ]);
 
     const locationText =
@@ -45,22 +58,8 @@
         ".job-details-jobs-unified-top-card__primary-description-container",
         ".jobs-unified-top-card__bullet",
         ".jobs-unified-top-card__workplace-type"
-      ]) || parseLocation(text);
-
-    const description =
-      readRichestText([
-        ".jobs-search__job-details--container",
-        ".jobs-search__job-details",
-        ".jobs-details",
-        ".jobs-details__main-content",
-        ".jobs-description-content__text",
-        ".jobs-description__content",
-        ".jobs-box__html-content",
-        "#job-details",
-        ".jobs-description",
-        ".jobs-details__main-content"
-      ]) || text;
-    const rawText = mergeText(description, text);
+      ]) || parseLocation(description);
+    const rawText = mergeText(description, locationText);
 
     const salaryRange = window.RoleSiftShared.extractSalary(rawText);
 
@@ -134,10 +133,6 @@
 
   function mergeText(...values) {
     return window.RoleSiftShared.cleanText(values.filter(Boolean).join("\n\n"));
-  }
-
-  function parseLine(text, index) {
-    return window.RoleSiftShared.cleanText(String(text || "").split("\n")[index] || "");
   }
 
   function parseCompany(text, title = "") {

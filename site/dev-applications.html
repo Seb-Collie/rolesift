@@ -6,10 +6,8 @@
     <title>[DEV] Applications Preview</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
-  <body class="dashboard-page" data-auth-required>
+  <body class="dashboard-page">
     <script>
-      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
-
       const DEV_APPS_KEY = "rolesift_dev_applications";
       function getDevApps() {
         try { return JSON.parse(localStorage.getItem(DEV_APPS_KEY) || "null"); } catch { return null; }

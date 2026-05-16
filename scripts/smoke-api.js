@@ -471,9 +471,8 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: "smoke-repeat-scan-result" });
       global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
           openAiCalls.push({ url: String(url || ""), body: String(options?.body || "") });
@@ -486,6 +485,8 @@ async function run() {
             })
           };
         }
+        const persistenceResponse = persistenceFetch(url, options);
+        if (persistenceResponse) return persistenceResponse;
         return originalFetch(url, options);
       };
 
@@ -536,6 +537,9 @@ async function run() {
       if (harness.recordCalls.length !== 1) {
         throw new Error(`Expected one finalization for the original request, received ${harness.recordCalls.length}.`);
       }
+      if (harness.recordCalls[0]?.[2] !== "smoke-repeat-scan-result-1") {
+        throw new Error(`Expected credit finalization to link to stored scan id, received ${harness.recordCalls[0]?.[2]}.`);
+      }
       if (harness.refundCalls.length !== 0) {
         throw new Error(`Duplicate or mismatched reservations must not refund the original reservation, received ${harness.refundCalls.length}.`);
       }
@@ -582,9 +586,8 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: "smoke-same-work-scan-result" });
 
       global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
@@ -598,6 +601,8 @@ async function run() {
             })
           };
         }
+        const persistenceResponse = persistenceFetch(url, options);
+        if (persistenceResponse) return persistenceResponse;
         return originalFetch(url, options);
       };
 
@@ -631,6 +636,9 @@ async function run() {
           recordCalls: harness.recordCalls.length,
           refundCalls: harness.refundCalls.length
         })}`);
+      }
+      if (harness.recordCalls[0]?.[2] !== "smoke-same-work-scan-result-1") {
+        throw new Error(`Expected successful duplicate-protected scan to finalize with stored scan id, received ${harness.recordCalls[0]?.[2]}.`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -868,11 +876,10 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: "smoke-cost-scan-result" });
 
-      global.fetch = async (url) => {
+      global.fetch = async (url, options = {}) => {
         if (String(url || "").includes("api.openai.com")) {
           openAiCalls.push(String(url || ""));
           return {
@@ -884,6 +891,8 @@ async function run() {
             })
           };
         }
+        const persistenceResponse = persistenceFetch(url, options);
+        if (persistenceResponse) return persistenceResponse;
         return originalFetch(url);
       };
 
@@ -915,6 +924,9 @@ async function run() {
             recordedCost: harness.recordCalls[index]?.[4],
             expectedCost: item.expectedCost
           })}`);
+        }
+        if (harness.recordCalls[index]?.[2] !== `smoke-cost-scan-result-${index + 1}`) {
+          throw new Error(`Expected ${item.scanType} credit finalization to use the stored scan id, received ${harness.recordCalls[index]?.[2]}.`);
         }
       }
       if (openAiCalls.length !== cases.length) {
@@ -996,6 +1008,9 @@ async function run() {
       if (response.json?.cache_stored !== true || response.json?.scan_result_id !== "smoke-structured-scan-result") {
         throw new Error(`Expected structured scan to be stored, received ${JSON.stringify(response.json)}`);
       }
+      if (harness.recordCalls.length !== 1 || harness.recordCalls[0]?.[2] !== "smoke-structured-scan-result") {
+        throw new Error(`Expected credit finalization to link to stored structured scan id, received ${JSON.stringify(harness.recordCalls)}.`);
+      }
       if (insertBodies.length !== 1) {
         throw new Error(`Expected exactly one scan_results insert, received ${insertBodies.length}.`);
       }
@@ -1048,6 +1063,217 @@ async function run() {
     }
   });
 
+  await test("POST /api/analyze-job refunds reservation and fails when fresh scan storage fails", async () => {
+    const harness = loadAnalyzeJobWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let openAiCalls = 0;
+    let insertAttempts = 0;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      setSmokeSupabasePersistenceEnv();
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("api.openai.com")) {
+          openAiCalls += 1;
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
+            })
+          };
+        }
+        if (requestUrl.includes("/rest/v1/scan_results?")) {
+          return fetchResponse(200, []);
+        }
+        if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
+          insertAttempts += 1;
+          return fetchResponse(500, { message: "simulated scan_results insert failure" });
+        }
+        throw new Error(`Unexpected storage-failure request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-storage-failure-refund",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 503);
+      expectError(response, "SCAN_RESULT_STORAGE_FAILED");
+      if (response.json?.ok !== false || response.json?.result || response.json?.cache_stored === true) {
+        throw new Error(`Storage failure must not return a successful scan payload: ${JSON.stringify(response.json)}.`);
+      }
+      if (openAiCalls !== 1 || insertAttempts !== 1 || harness.reserveCalls.length !== 1 || harness.refundCalls.length !== 1 || harness.recordCalls.length !== 0) {
+        throw new Error(`Storage failure should refund exactly one owned reservation without finalizing credits: ${JSON.stringify({
+          openAiCalls,
+          insertAttempts,
+          reserveCalls: harness.reserveCalls.length,
+          refundCalls: harness.refundCalls.length,
+          recordCalls: harness.recordCalls.length
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job finalizes duplicate scan-result retry with existing saved row", async () => {
+    const harness = loadAnalyzeJobWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let cacheLookups = 0;
+    let insertAttempts = 0;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      setSmokeSupabasePersistenceEnv();
+
+      global.fetch = async (url, options = {}) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("api.openai.com")) {
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
+            })
+          };
+        }
+        if (requestUrl.includes("/rest/v1/scan_results?")) {
+          cacheLookups += 1;
+          return fetchResponse(200, cacheLookups === 1 ? [] : [{
+            id: "smoke-existing-duplicate-scan-result",
+            result_json: {
+              overallScore: 78,
+              overallVerdict: "apply",
+              confidence: "high",
+              summary: "Existing saved scan result from a duplicate insert race."
+            },
+            credits_charged: 2,
+            created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 60_000).toISOString()
+          }]);
+        }
+        if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
+          insertAttempts += 1;
+          return fetchResponse(409, { message: "duplicate scan_results row" });
+        }
+        throw new Error(`Unexpected duplicate-storage request: ${requestUrl} ${options.method || "GET"}`);
+      };
+
+      const response = await harness.postAnalyze({
+        request_id: "smoke-duplicate-storage-retry",
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 200);
+      if (response.json?.scan_result_id !== "smoke-existing-duplicate-scan-result" || response.json?.cache_stored !== true) {
+        throw new Error(`Duplicate scan-result retry should return the existing scan id: ${JSON.stringify(response.json)}.`);
+      }
+      if (cacheLookups !== 2 || insertAttempts !== 1 || harness.recordCalls.length !== 1 || harness.recordCalls[0]?.[2] !== "smoke-existing-duplicate-scan-result" || harness.refundCalls.length !== 0) {
+        throw new Error(`Duplicate scan-result retry should finalize existing scan without refund: ${JSON.stringify({
+          cacheLookups,
+          insertAttempts,
+          recordCalls: harness.recordCalls,
+          refundCalls: harness.refundCalls.length
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/analyze-job does not refund finalized reservation after response-stage error", async () => {
+    const harness = loadAnalyzeJobWithMockAuth();
+    const env = preserveEnv([
+      "ROLESIFT_USE_OPENAI",
+      "ROLE" + "CHECK_USE_OPENAI",
+      "OPENAI_API_KEY",
+      "OPENAI_MODEL",
+      "OPENAI_MODEL_QUICK",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    try {
+      process.env.ROLESIFT_USE_OPENAI = "true";
+      delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+      process.env.OPENAI_API_KEY = "smoke-openai-key";
+      process.env.OPENAI_MODEL = "gpt-smoke";
+      process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: "smoke-post-finalization-scan-result" });
+
+      global.fetch = async (url, options = {}) => {
+        if (String(url || "").includes("api.openai.com")) {
+          return {
+            ok: true,
+            json: async () => ({
+              output_text: JSON.stringify(validStructuredScanAnalysis({
+                recommended_action: "apply_after_tailoring"
+              }))
+            })
+          };
+        }
+        const persistenceResponse = persistenceFetch(url, options);
+        if (persistenceResponse) return persistenceResponse;
+        return originalFetch(url, options);
+      };
+
+      const response = await harness.postAnalyzeWithResponseOptions({
+        request_id: "smoke-post-finalization-response-error",
+        scan_type: "quick",
+        job_text: validJobText()
+      }, { throwOnceOnStatusCode: 200 });
+
+      expectStatus(response, 500);
+      if (harness.recordCalls.length !== 1 || harness.recordCalls[0]?.[2] !== "smoke-post-finalization-scan-result-1") {
+        throw new Error(`Expected reservation to finalize with stored scan id before response failure: ${JSON.stringify(harness.recordCalls)}.`);
+      }
+      if (harness.refundCalls.length !== 0) {
+        throw new Error(`Finalized reservation must not be refunded by response-stage errors, received ${harness.refundCalls.length}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("POST /api/analyze-job reserves invite access allowance before AI and records success once", async () => {
     let betaReservedBeforeAi = false;
     const harness = loadAnalyzeJobWithMockAuth({
@@ -1087,11 +1313,10 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: "smoke-private-beta-scan-result" });
 
-      global.fetch = async (url) => {
+      global.fetch = async (url, options = {}) => {
         if (String(url || "").includes("api.openai.com")) {
           if (!betaReservedBeforeAi) throw new Error("AI was called before invite access reservation.");
           openAiCalls.push(String(url || ""));
@@ -1104,7 +1329,9 @@ async function run() {
             })
           };
         }
-        return originalFetch(url);
+        const persistenceResponse = persistenceFetch(url, options);
+        if (persistenceResponse) return persistenceResponse;
+        return originalFetch(url, options);
       };
 
       const cases = [
@@ -1143,6 +1370,9 @@ async function run() {
             reservedCost: harness.reserveCalls[index]?.[3],
             recordedCost: harness.recordCalls[index]?.[4]
           })}.`);
+        }
+        if (harness.recordCalls[index]?.[2] !== `smoke-private-beta-scan-result-${index + 1}`) {
+          throw new Error(`Expected invite access ${item.scanType} finalization to link to stored scan id, received ${harness.recordCalls[index]?.[2]}.`);
         }
       });
     } finally {
@@ -2579,6 +2809,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     creditDebits,
     reservationMismatches,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
+    postAnalyzeWithResponseOptions: (body, responseOptions = {}) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body, {}, responseOptions),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);
       restoreRequireCache(supabaseDbPath, originalSupabaseDb);
@@ -2892,7 +3123,7 @@ function loadCheckoutWithMockAuth(options = {}) {
   };
 }
 
-function invokePostHandler(handler, url, body, requestHeaders = {}) {
+function invokePostHandler(handler, url, body, requestHeaders = {}, responseOptions = {}) {
   return new Promise((resolve, reject) => {
     const req = Readable.from([Buffer.from(JSON.stringify(body || {}))]);
     req.method = "POST";
@@ -2906,6 +3137,7 @@ function invokePostHandler(handler, url, body, requestHeaders = {}) {
 
     const chunks = [];
     const headers = {};
+    let simulatedWriteHeadErrorThrown = false;
     const res = {
       statusCode: 200,
       headersSent: false,
@@ -2916,6 +3148,13 @@ function invokePostHandler(handler, url, body, requestHeaders = {}) {
         return headers[String(name).toLowerCase()];
       },
       writeHead(statusCode, nextHeaders = {}) {
+        if (
+          responseOptions.throwOnceOnStatusCode === statusCode &&
+          !simulatedWriteHeadErrorThrown
+        ) {
+          simulatedWriteHeadErrorThrown = true;
+          throw new Error(`simulated response write failure for ${statusCode}`);
+        }
         this.statusCode = statusCode;
         this.headersSent = true;
         Object.entries(nextHeaders).forEach(([name, value]) => this.setHeader(name, value));
@@ -3129,6 +3368,33 @@ function fetchResponse(status, data) {
     status,
     headers: { get: () => null },
     text: async () => data === null || data === undefined ? "" : JSON.stringify(data)
+  };
+}
+
+function setSmokeSupabasePersistenceEnv() {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+}
+
+function createScanPersistenceFetchMock(config = {}) {
+  const idPrefix = config.idPrefix || "smoke-scan-result";
+  const cachedRows = Array.isArray(config.cachedRows) ? config.cachedRows : [];
+  let insertCount = 0;
+  return (url, options = {}) => {
+    const requestUrl = String(url || "");
+    if (requestUrl.includes("/rest/v1/scan_results?")) {
+      return fetchResponse(200, cachedRows);
+    }
+    if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
+      if (options.headers?.Authorization !== "Bearer smoke-service-role-key" || options.headers?.apikey !== "smoke-service-role-key") {
+        throw new Error("Fresh scan persistence must use the service-role Supabase token.");
+      }
+      insertCount += 1;
+      const body = JSON.parse(String(options.body || "{}"));
+      return fetchResponse(201, [{ id: `${idPrefix}-${insertCount}`, ...body }]);
+    }
+    return null;
   };
 }
 

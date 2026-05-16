@@ -11,24 +11,93 @@ const Shared = require("../src/lib/shared");
 const repoRoot = path.resolve(__dirname, "..");
 const sourcePath = path.join(repoRoot, "src", "content", "currentJobScan.js");
 const source = fs.readFileSync(sourcePath, "utf8");
+const popupJs = fs.readFileSync(path.join(repoRoot, "src", "popup", "popup.js"), "utf8");
+const popupHtml = fs.readFileSync(path.join(repoRoot, "src", "popup", "popup.html"), "utf8");
+const publicManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.json"), "utf8"));
+const privateManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.private-test.json"), "utf8"));
 
 main();
 
 function main() {
   assertNoPageAutomation();
+  assertRestrictedNoiseSelectorsPresent();
   assertReadinessAndExtractionStates();
+  assertLinkedInCollectionActiveDetailScans();
+  assertLinkedInTwoPaneRightPanelOnly();
+  assertLinkedInBroadParentNarrowsToRightPanel();
+  assertLinkedInSeparateHeaderAndDescriptionContainers();
+  assertLinkedInUnfamiliarAboutAnchorExtraction();
+  assertLinkedInMissingHeaderStillScansCleanDescription();
+  assertLinkedInHeaderWithoutDescriptionFailsSpecifically();
+  assertLinkedInDiagnosticsAvailable();
+  assertRuntimeScannerDebugPanelAvailable();
+  assertLinkedInClearDescriptionWithoutAboutLabel();
+  assertLinkedInCurrentJobIdDoesNotSelectLeftCard();
+  assertLinkedInCollapsedAndContaminatedFixtures();
+  assertLinkedInLongRightPanelBelowViewport();
+  assertStructuredDataActiveJobScans();
+  assertReadableDomTextCanBeBelowViewport();
+  assertPopupCopyMatchesSafeScanMode();
+  assertSidePanelTabContextCanBeResolved();
   assertNotificationChromeIsNotUsedAsTitle();
   assertReadinessMessageDoesNotExtract();
   console.log("PASS safe current-job scan checks");
 }
 
+function assertSidePanelTabContextCanBeResolved() {
+  for (const manifest of [publicManifest, privateManifest]) {
+    assert.equal((manifest.permissions || []).includes("tabs"), true, "side panel build needs tabs metadata permission to classify the active tab URL");
+    assert.equal((manifest.permissions || []).includes("activeTab"), true, "side panel build should prefer activeTab for user-initiated active-job scans");
+  }
+  assert.match(popupJs, /policy\.scanMode !== RoleSiftDomainPolicy\.SCAN_MODES\.approvedDirect\) \{\s*return safeCurrentJobFallbackContext\(tab, policy\);/, "restricted tabs should use URL-only sidebar context before the user scans");
+  assert.doesNotMatch(popupJs, /safeReadinessTimer = setTimeout/, "restricted tabs should not poll opened job text before the user scans");
+}
+
+function assertPopupCopyMatchesSafeScanMode() {
+  const popupSource = `${popupHtml}\n${popupJs}`;
+  const oldDirectScanCopy = ["direct page", "scanning"].join(" ");
+  const oldManualLabel = ["Manual", "mode"].join(" ");
+  const oldPasteLabel = ["Paste job description", "instead"].join(" ");
+  const staleVersion = ["v0", "1", "8"].join(".");
+  assert.equal(popupSource.includes(oldDirectScanCopy), false, "popup should not describe restricted sites as unsupported direct scans");
+  assert.equal(popupSource.includes(oldManualLabel), false, "popup should not show the old paste-mode label");
+  assert.equal(popupSource.includes(oldPasteLabel), false, "popup should use opened job description text wording");
+  assert.equal(popupSource.includes(staleVersion), false, "popup should not hardcode a stale footer version");
+  assert.match(popupSource, /opened job description text/i, "popup should mention opened job description text");
+  assert.match(popupSource, /active job posting/i, "popup should mention active job posting text");
+  assert.match(popupSource, /Scan this job/, "primary restricted-site CTA should scan the active job posting");
+  assert.equal(popupSource.includes("manualPasteButton"), false, "side panel should not render a second pasted-job scan button");
+  assert.equal(popupSource.includes("manual-paste-cta"), false, "side panel should only use one primary scan CTA");
+  assert.match(popupSource, /emptyManualScanButton/, "no-job sidebar state should offer a small manual scan option");
+  assert.match(popupSource, /function openManualScanFallback/, "manual scan option should open the full manual fallback system");
+  assert.match(popupSource, /SAFE_SCAN_PERMISSION_RATIONALE/, "sidebar should show a clear permission rationale before requesting host access");
+  assert.match(popupSource, /tryExtractActiveJobWithTemporaryAccess\(tab\.id\)[\s\S]*shouldRequestOptionalHostAccessAfterExtractionFailure\(extracted\)[\s\S]*ensureOptionalSafeScanHostAccess\(targetUrl\)/, "safe scan should try activeTab extraction before requesting optional host access");
+  assert.match(popupSource, /chrome\.permissions\.request/, "safe current-job scan should use user-granted optional host access instead of always-on restricted host permissions");
+  assert.match(popupSource, /chrome\.permissions\.contains/, "safe current-job scan should avoid prompting when a user has already granted access");
+  assert.equal(popupSource.includes("https://*.linkedin.com/*"), false, "popup should not request wildcard LinkedIn host access at runtime");
+  assert.match(popupSource, /We do not read messages, profiles, feeds, or store raw page text\./, "permission rationale should state sensitive areas and raw-text storage limits");
+  assert.match(popupSource, /const showManualFallback = manualMode;/, "paste fields should only show after explicit manual fallback mode");
+  assert.match(popupSource, /showManualFallbackToggle = safeCurrentJobMode && !currentTabContext\?\.scanCurrentJobAvailable/, "manual paste should be a fallback toggle when direct safe scan is unavailable");
+  assert.match(popupSource, /manualFallbackActive\) return true;[\s\S]*descriptionState === "collapsed_detected"\) return false/, "collapsed descriptions should only enter paste mode after the manual fallback is pressed");
+  assert.match(popupSource, /scanCurrentJobAvailable\) return false/, "opened active job text should take precedence over paste fallback");
+  assert.match(popupSource, /Scan this job/, "safe scan should be the standard restricted-site CTA");
+  assert.doesNotMatch(popupSource, /!\s*currentJobAvailable/, "safe scan CTA should not be disabled by stale readiness");
+  assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
+  assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V3/, "sidebar should use a versioned readiness message so stale injected helpers cannot answer");
+  assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3/, "sidebar should use a versioned extraction message so stale injected helpers cannot answer");
+  assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
+  assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
+}
+
 function assertNotificationChromeIsNotUsedAsTitle() {
-  const helper = loadHelper(makeDocument({
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
     description: validDescription(),
-    title: "0 notifications",
+    title: "Graduate Product Analyst",
     company: "Example Analytics",
-    documentTitle: "Graduate Product Analyst - LinkedIn"
-  }));
+    location: "Manchester, United Kingdom",
+    documentTitle: "0 notifications | LinkedIn"
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.title, "Graduate Product Analyst");
   assert.equal(readiness.company, "Example Analytics");
@@ -42,6 +111,13 @@ function assertNoPageAutomation() {
   assert.equal(source.includes(".click("), false, "safe current-job helper must not activate page controls");
   assert.equal(/scroll(?:To|By|IntoView)?\s*\(/.test(source), false, "safe current-job helper must not scroll the page");
   assert.equal(/location\.(?:assign|replace|href\s*=)/.test(source), false, "safe current-job helper must not navigate");
+}
+
+function assertRestrictedNoiseSelectorsPresent() {
+  ["comment", "message", "recruiter", "profile", "recommend", "similar", "advert"].forEach((token) => {
+    assert.match(source, new RegExp(`\\[class\\*='${token}' i\\]`), `${token} side sections should be removed before text extraction`);
+    assert.match(source, new RegExp(`\\[id\\*='${token}' i\\]`), `${token} side sections should be removed before text extraction`);
+  });
 }
 
 function assertReadinessAndExtractionStates() {
@@ -63,7 +139,7 @@ function assertReadinessAndExtractionStates() {
   assert.equal(extracted.job.description.includes("<html"), false);
 
   const collapsed = loadHelper(makeDocument({
-    description: validDescription(),
+    description: "About the role\nShort preview of the responsibilities. Read more to view the full advert.",
     title: "Graduate Product Analyst",
     company: "Example Analytics",
     expansionButton: fakeElement({ text: "Read more", attrs: { "aria-expanded": "false" } })
@@ -71,7 +147,58 @@ function assertReadinessAndExtractionStates() {
   const collapsedReadiness = collapsed.getCurrentJobReadiness();
   assert.equal(collapsedReadiness.descriptionState, "collapsed_detected");
   assert.equal(collapsedReadiness.canScanCurrentJob, false);
-  assert.equal(collapsed.extractCurrentJobForScan().ok, false);
+  assert.match(collapsedReadiness.warning, /Open the full job description|LinkedIn job text|About the job/i);
+  const collapsedExtract = collapsed.extractCurrentJobForScan();
+  assert.equal(collapsedExtract.ok, false);
+  assert.match(collapsedExtract.error, /Open the full job description|LinkedIn job text|About the job/i);
+
+  const expandedWithControl = loadHelper(makeDocument({
+    description: validDescription(),
+    title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    expansionButton: fakeElement({ text: "Read more", attrs: { "aria-expanded": "false" } })
+  }));
+  const expandedWithControlReadiness = expandedWithControl.getCurrentJobReadiness();
+  assert.equal(expandedWithControlReadiness.descriptionState, "expanded_likely");
+  assert.equal(expandedWithControlReadiness.canScanCurrentJob, true);
+
+  const partialWithControl = loadHelper(makeDocument({
+    description: [
+      "About the job",
+      "Overview:",
+      "This associate role supports client research requests, coordinates expert calls, manages priorities, and communicates updates to clients.",
+      "The team works in a hybrid full-time environment and needs strong organisation, curiosity, and clear written communication."
+    ].join("\n\n"),
+    title: "Associate, Client Service",
+    company: "Guidepoint London",
+    expansionButton: fakeElement({ text: "Read more", attrs: { "aria-expanded": "false" } }),
+    jobCards: 6
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4399223954&discover=recommended");
+  const partialWithControlReadiness = partialWithControl.getCurrentJobReadiness();
+  assert.equal(partialWithControlReadiness.descriptionState, "collapsed_detected");
+  assert.equal(partialWithControlReadiness.scanQuality, "partial_or_uncertain");
+  assert.equal(partialWithControlReadiness.canScanCurrentJob, false);
+  assert.match(partialWithControlReadiness.warning, /opened LinkedIn job description/);
+  const partialExtract = partialWithControl.extractCurrentJobForScan();
+  assert.equal(partialExtract.ok, false);
+  assert.equal(partialExtract.code, "LOW_CONFIDENCE_EXTRACTION");
+
+  const linkedinProse = loadHelper(makeDocument({
+    description: [
+      "About the job",
+      "Overview:",
+      "The Client Service team connects Guidepoint's clients with subject-matter experts to make better business decisions. They take the time to understand each client's specific research needs and deliver experts close to the topic, often within hours.",
+      "Play a vital role in Guidepoint's success.",
+      "As an Associate on the Client Service team, you will support research projects, coordinate conversations, manage competing priorities, and communicate clearly with clients and internal teams.",
+      "This full-time hybrid position is suited to someone organised, curious, and comfortable working quickly with stakeholders across different industries."
+    ].join("\n\n"),
+    title: "Associate, Client Service",
+    company: "Guidepoint London",
+    jobCards: 6
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4399223954&discover=recommended");
+  const linkedinProseReadiness = linkedinProse.getCurrentJobReadiness();
+  assert.equal(linkedinProseReadiness.descriptionState, "expanded_likely");
+  assert.equal(linkedinProseReadiness.canScanCurrentJob, true);
 
   const unknown = loadHelper(makeDocument({
     description: "Short role teaser. Read the full advert for more.",
@@ -81,6 +208,7 @@ function assertReadinessAndExtractionStates() {
   const unknownReadiness = unknown.getCurrentJobReadiness();
   assert.equal(unknownReadiness.descriptionState, "unknown");
   assert.equal(unknownReadiness.canScanCurrentJob, false);
+  assert.match(unknownReadiness.warning, /Open the full job description|LinkedIn job description|About the job/i);
 
   const listing = loadHelper(makeDocument({
     description: Array.from({ length: 8 }, (_, index) => `Graduate Analyst ${index + 1}\nLondon\nApply`).join("\n"),
@@ -93,41 +221,485 @@ function assertReadinessAndExtractionStates() {
   assert.equal(listingReadiness.canScanCurrentJob, false);
 }
 
-function assertReadinessMessageDoesNotExtract() {
-  const readinessBranch = extractBranchBody("ROLESIFT_GET_CURRENT_JOB_READINESS");
-  assert.match(readinessBranch, /sendResponse\(getCurrentJobReadiness\(\)\)/, "readiness message should only call readiness detection");
-  assert.doesNotMatch(readinessBranch, /extractCurrentJobForScan/, "readiness message must not perform scan extraction");
+function assertLinkedInCollectionActiveDetailScans() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Graduate Sales Development Representative",
+    company: "This Is Prime",
+    location: "Central London | Hybrid Working",
+    description: [
+      "About the job",
+      "Graduate Sales Development Representative",
+      "Salary: GBP34,000 first year OTE GBP40,000-GBP50,000",
+      "Location: Central London | Hybrid Working",
+      validDescription()
+    ].join("\n")
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4415077371&discover=recommended");
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.descriptionState, "expanded_likely");
+  assert.equal(readiness.canScanCurrentJob, true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.match(extracted.job.description, /^About the job/);
+  assert.equal(extracted.job.description.includes("Top job picks for you"), false);
+
+  const overviewHelper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Associate, Client Service",
+    company: "Guidepoint London",
+    location: "London, England, United Kingdom (Hybrid)",
+    description: [
+      "Role overview",
+      "The Client Service team connects Guidepoint's clients with subject-matter experts so they can make better business decisions.",
+      "Associates coordinate conversations, manage priorities, support research requests, and communicate updates across internal teams.",
+      "This service role suits someone organised, curious, and comfortable moving quickly between client questions."
+    ].join("\n")
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4399223954&discover=recommended");
+  const overviewReadiness = overviewHelper.getCurrentJobReadiness();
+  assert.equal(overviewReadiness.canScanCurrentJob, true);
+  assert.equal(overviewReadiness.scanQuality, "expanded_current_job");
+  assert.equal(overviewReadiness.warning, "");
+  const overviewExtracted = overviewHelper.extractCurrentJobForScan();
+  assert.equal(overviewExtracted.ok, true);
+  assert.equal(overviewExtracted.job.descriptionState, "expanded_likely");
+  assert.equal(overviewExtracted.job.scanQuality, "expanded_current_job");
+  assert.match(overviewExtracted.job.description, /^Role overview/);
+  assert.equal(overviewExtracted.job.description.includes("Top job picks for you"), false);
+
+  const recommendationShellHelper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Entry Level SDR (HF1332962)",
+    company: "Flourish",
+    location: "London Area, United Kingdom",
+    description: [
+      "Entry Level SDR (HF1332962)",
+      "Flourish",
+      "London Area, United Kingdom",
+      "GBP30,000-GBP35,000 + Uncapped Commission",
+      "No Experience Needed | Full Training Included",
+      "What You'll Be Doing",
+      "Reaching out to potential customers by phone, email and LinkedIn. Figuring out what they need and qualifying opportunities. Booking meetings for the sales team.",
+      "What They're Looking For",
+      "Strong communicator. Positive energy and willingness to learn. Resilient, motivated and target-driven."
+    ].join("\n")
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
+  const recommendationExtracted = recommendationShellHelper.extractCurrentJobForScan();
+  assert.equal(recommendationExtracted.ok, true);
+  assert.match(recommendationExtracted.job.description, /What You'll Be Doing|Entry Level SDR/);
+  assert.equal(recommendationExtracted.job.description.includes("Top job picks for you"), false);
+  assert.equal(recommendationExtracted.job.description.includes("436 results"), false);
+
+  const feedHeadingHelper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Entry Level SDR (HF1332962)",
+    company: "Flourish",
+    location: "London Area, United Kingdom",
+    documentTitle: "LinkedIn Jobs",
+    description: [
+      "Entry Level SDR (HF1332962)",
+      "Flourish",
+      "London Area, United Kingdom",
+      "GBP30,000-GBP35,000 + Uncapped Commission",
+      "No Experience Needed | Full Training Included",
+      "What You'll Be Doing",
+      "Reaching out to potential customers by phone, email and LinkedIn. Figuring out what they need and qualifying opportunities. Booking meetings for the sales team.",
+      "What They're Looking For",
+      "Strong communicator. Positive energy and willingness to learn. Resilient, motivated and target-driven."
+    ].join("\n")
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
+  const feedHeadingExtracted = feedHeadingHelper.extractCurrentJobForScan();
+  assert.equal(feedHeadingExtracted.ok, true);
+  assert.equal(feedHeadingExtracted.job.title, "Entry Level SDR (HF1332962)");
+  assert.equal(feedHeadingExtracted.job.company, "Flourish");
+  assert.match(feedHeadingExtracted.job.location, /London/);
+  assert.equal(feedHeadingExtracted.job.description.startsWith("Top job picks for you"), false);
+  assert.equal(feedHeadingExtracted.job.description.includes("436 results"), false);
+
+  const selectorOnlyFeedHelper = loadHelper(makeDocument({
+    description: [
+      "Top job picks for you",
+      "436 results",
+      "Sales & Business Development Graduate",
+      "Mercer",
+      "London, England, United Kingdom (Hybrid)",
+      "Viewed Promoted Easy Apply",
+      "Entry Level SDR (HF1332962)",
+      "Flourish",
+      "London, United Kingdom (On-site)",
+      "Actively reviewing applicants Easy Apply",
+      "Associate, Client Service",
+      "Guidepoint London",
+      "London, England, United Kingdom (Hybrid)",
+      "Viewed Promoted Easy Apply",
+      "Sales Trainee, Intern",
+      "Tencent Cloud",
+      "London, United Kingdom (On-site)",
+      "Promoted Easy Apply"
+    ].join("\n"),
+    title: "Top job picks for you",
+    company: "Jobs",
+    documentTitle: "LinkedIn Jobs",
+    descriptionSelector: ".jobs-details",
+    jobCards: 6
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
+  const selectorOnlyReadiness = selectorOnlyFeedHelper.getCurrentJobReadiness();
+  assert.equal(selectorOnlyReadiness.canScanCurrentJob, false);
+  const selectorOnlyExtracted = selectorOnlyFeedHelper.extractCurrentJobForScan();
+  assert.equal(selectorOnlyExtracted.ok, false);
 }
 
-function extractBranchBody(messageType) {
-  const marker = `message.type === "${messageType}"`;
-  const start = source.indexOf(marker);
-  assert.notEqual(start, -1, `${messageType} handler should exist`);
-  const branchOpen = source.indexOf("{", start);
-  assert.notEqual(branchOpen, -1, `${messageType} handler should have a block`);
-  let depth = 0;
-  for (let index = branchOpen; index < source.length; index += 1) {
-    const char = source[index];
-    if (char === "{") depth += 1;
-    if (char === "}") {
-      depth -= 1;
-      if (depth === 0) return source.slice(branchOpen + 1, index);
-    }
+function assertLinkedInTwoPaneRightPanelOnly() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription()
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.location, /London Area/);
+  assert.match(extracted.job.description, /^About the job/);
+  for (const forbidden of ["Staffr", "Guidepoint London", "Tencent Cloud", "Mo\u00ebt Hennessy", "Top job picks for you", "Based on your profile"]) {
+    assert.equal(extracted.job.description.includes(forbidden), false, `LinkedIn active description should not include ${forbidden}`);
   }
-  assert.fail(`${messageType} handler block should close`);
 }
 
-function loadHelper(document) {
+function assertLinkedInBroadParentNarrowsToRightPanel() {
+  const document = makeLinkedInTwoPaneDocument({
+    leftText: `${linkedInLeftListText()}\n${linkedInLeftListText()}\n${linkedInLeftListText()}`,
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription(),
+    directRightSelectors: false
+  });
+  const url = "https://www.linkedin.com/jobs/search/?currentJobId=12345";
+  const helper = loadHelper(document, url);
+  const located = helper.findLinkedInJobPostingContainer(document, url);
+  assert.equal(Boolean(located.container), true);
+  assert.equal((located.container.root || located.container).id, "active-job-details");
+  assert.doesNotMatch(located.path || located.selector || "", /^main$/);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /^About the job/);
+  for (const forbidden of ["Staffr", "Guidepoint London", "Tencent Cloud", "Mo\u00ebt Hennessy", "Viewed", "Promoted"]) {
+    assert.equal(extracted.job.description.includes(forbidden), false, `Broad parent narrowing should exclude ${forbidden}`);
+  }
+}
+
+function assertLinkedInSeparateHeaderAndDescriptionContainers() {
+  const document = makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription(),
+    separateHeaderDescription: true,
+    directRightSelectors: false
+  });
+  const helper = loadHelper(document, "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /^About the job/);
+  assert.equal(extracted.job.description.includes("Top job picks for you"), false);
+}
+
+function assertLinkedInUnfamiliarAboutAnchorExtraction() {
+  const url = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345";
+  const document = makeLinkedInUnfamiliarAboutAnchorDocument({
+    leftText: `${linkedInLeftListText()}\n${linkedInLeftListText()}`,
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription()
+  });
+  const helper = loadHelper(document, url);
+  const debug = helper.debugLinkedInExtraction(document, url);
+  assert.equal(debug.contentScriptLoaded, true);
+  assert.equal(debug.provider, "linkedin");
+  assert.equal(debug.aboutJobFound, true);
+  assert.equal(debug.candidateCount > 0, true);
+  assert.equal(debug.selectedContainerFound, true);
+  assert.equal(debug.extraction.descriptionLength > 500, true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /^About the job/);
+  assert.equal(extracted.job.description.includes("Top job picks for you"), false);
+}
+
+function assertLinkedInMissingHeaderStillScansCleanDescription() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "",
+    company: "",
+    location: "",
+    description: decagonSdrDescription()
+  }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Unknown role");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /^About the job/);
+}
+
+function assertLinkedInHeaderWithoutDescriptionFailsSpecifically() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: "Apply\nSave\nHybrid\nFull-time"
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, false);
+  assert.match(readiness.warning, /job header|LinkedIn job description|About the job/i);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /job header|LinkedIn job description|About the job/i);
+}
+
+function assertLinkedInDiagnosticsAvailable() {
+  assert.match(source, /function debugLinkedInExtraction/, "safe helper should expose a LinkedIn extraction diagnostic function");
+  assert.match(source, /__ROLESIFT_DEBUG_LINKEDIN_EXTRACTION/, "safe helper should install a developer debug command");
+  assert.match(source, /ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V1/, "safe helper should expose a diagnostic message type");
+  assert.match(source, /RoleSift LinkedIn extraction debug/, "diagnostics should use the required debug group label");
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription()
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.contentScriptLoaded, true);
+  assert.equal(report.helperVersion, "active-job-standard-v3");
+  assert.equal(report.provider, "linkedin");
+  assert.equal(report.currentJobId, "12345");
+  assert.equal(report.aboutJobFound, true);
+  assert.equal(report.documentContainsAboutJob, true);
+  assert.equal(report.extractorFunctionCalled, true);
+  assert.equal(report.selectedContainerFound, true);
+  assert.match(report.selectedCandidatePath, /jobs-search__job-details|jobs-details|job-details/i);
+  assert.equal(report.extraction.title, "Sales Development Representative (SDR)");
+  assert.equal(report.extraction.company, "Decagon");
+  assert.equal(report.extraction.descriptionLength > 500, true);
+  assert.ok(Array.isArray(report.candidates));
+  assert.equal(report.candidates.some((candidate) => candidate.shortPreview && candidate.shortPreview.length > 120), false);
+}
+
+function assertRuntimeScannerDebugPanelAvailable() {
+  const popupSource = `${popupHtml}\n${popupJs}`;
+  assert.match(popupSource, /id="scannerDebugPanel"/, "popup should include a dev-only scanner debug panel");
+  assert.match(popupSource, /id="scannerDebugToggle"/, "Chrome sidebar popup should include a visible scanner debug flag button");
+  assert.match(popupSource, /toggleScannerDebugMode/, "debug flag button should toggle localStorage from the sidebar popup");
+  assert.match(popupSource, /Scanner debug: on/, "debug flag button should show enabled state");
+  assert.match(popupSource, /Scanner debug: off/, "debug flag button should show disabled state");
+  assert.match(popupSource, /localStorage\.getItem\("rolesift_debug_scanner"\) === "1"/, "scanner debug panel should be gated by the localStorage debug flag");
+  assert.match(popupSource, /__ROLESIFT_SCANNER_DEBUG_STATE__/, "popup should publish central scanner debug state for runtime inspection");
+  assert.match(popupSource, /RoleSift scanner debug/, "debug panel and logs should use the expected label");
+  assert.match(popupSource, /scannerBuildMarker/, "debug panel should expose a build marker");
+  assert.match(popupSource, /descriptionPreview[\s\S]*slice\(0, 120\)/, "debug previews should be capped to 120 characters");
+  assert.equal(popupHtml.includes("scannerDebugPanel\" class=\"scanner-debug-panel\""), true, "debug panel should be hidden by default in HTML");
+  assert.match(source, /__ROLESIFT_SCANNER_DEBUG_STATE__/, "content helper should publish scanner debug state when debug mode is enabled");
+}
+
+function assertLinkedInClearDescriptionWithoutAboutLabel() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: `${linkedInLeftListText()}\n${linkedInLeftListText()}`,
+    title: "Customer Success Associate",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: [
+      "Responsibilities",
+      "You will support customers, coordinate implementation plans, communicate product updates, and work with engineering teams to resolve issues.",
+      "Requirements",
+      "The role needs strong written communication, curiosity, organisation, customer empathy, and the ability to learn technical product concepts quickly.",
+      "Qualifications",
+      "Graduate candidates with internship, support, operations, or sales experience are welcome. Benefits include coaching, hybrid working, and progression."
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Customer Success Associate");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /^Responsibilities/);
+  assert.equal(extracted.job.description.includes("Staffr"), false);
+}
+
+function assertLinkedInCurrentJobIdDoesNotSelectLeftCard() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: decagonSdrDescription(),
+    activeJobId: "12345",
+    leftCurrentJobCard: true,
+    directRightSelectors: true
+  }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.company, "Decagon");
+  assert.equal(extracted.job.description.includes("Guidepoint London"), false);
+}
+
+function assertLinkedInCollapsedAndContaminatedFixtures() {
+  const collapsed = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: "About the job\nShort preview of the Decagon sales role. Read more to view the full advert.",
+    collapsed: true
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const collapsedReadiness = collapsed.getCurrentJobReadiness();
+  assert.equal(collapsedReadiness.canScanCurrentJob, false);
+  assert.equal(collapsedReadiness.descriptionState, "collapsed_detected");
+
+  const contaminated = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Top job picks for you",
+    company: "Jobs",
+    location: "",
+    description: linkedInLeftListText(),
+    includeRightPanel: false
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const contaminatedReadiness = contaminated.getCurrentJobReadiness();
+  assert.equal(contaminatedReadiness.canScanCurrentJob, false);
+  const contaminatedExtract = contaminated.extractCurrentJobForScan();
+  assert.equal(contaminatedExtract.ok, false);
+}
+
+function assertLinkedInLongRightPanelBelowViewport() {
+  const bottomMarker = "This final below-viewport paragraph explains the Decagon outbound qualification workflow and onboarding support.";
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description: `${decagonSdrDescription()}\n\n${Array.from({ length: 18 }, (_, index) => `Additional active job paragraph ${index + 1}: you will prospect customers, qualify opportunities, partner with account executives, and learn technical product messaging.`).join("\n\n")}\n\n${bottomMarker}`,
+    descriptionInnerText: ""
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.match(extracted.job.description, new RegExp(bottomMarker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+}
+
+function assertStructuredDataActiveJobScans() {
+  const helper = loadHelper(makeDocument({
+    description: "Graduate Product Analyst",
+    title: "Graduate Product Analyst",
+    company: "",
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Graduate Product Analyst",
+      hiringOrganization: { "@type": "Organization", name: "Example Analytics" },
+      jobLocation: {
+        "@type": "Place",
+        address: {
+          addressLocality: "Manchester",
+          addressCountry: "United Kingdom"
+        }
+      },
+      description: [
+        "<p>About the role</p>",
+        "<p>You will analyse product usage, build weekly insight reports, and communicate findings to stakeholders.</p>",
+        "<p>Responsibilities include dashboard maintenance, customer research, and experiment reporting.</p>",
+        "<p>Requirements include analytical thinking, clear written communication, Excel, and willingness to learn SQL.</p>",
+        "<p>Benefits include mentoring, hybrid working, pension, and a graduate development programme.</p>"
+      ].join("")
+    }]
+  }), "https://boards.greenhouse.io/example/jobs/123");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Product Analyst");
+  assert.equal(extracted.job.company, "Example Analytics");
+  assert.match(extracted.job.location, /Manchester/);
+  assert.match(extracted.job.description, /willingness to learn SQL/);
+  assert.equal(extracted.job.scanQuality, "expanded_current_job");
+}
+
+function assertReadableDomTextCanBeBelowViewport() {
+  const helper = loadHelper(makeDocument({
+    description: validDescription(),
+    descriptionInnerText: "",
+    title: "Graduate Product Analyst",
+    company: "Example Analytics"
+  }));
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.match(extracted.job.description, /Responsibilities include dashboard maintenance/);
+
+  const linkedinDetailsHelper = loadHelper(makeDocument({
+    description: [
+      "About the job",
+      "Entry Level SDR - London",
+      "Ready to start a career in sales? Our client is looking for ambitious outgoing people to join their London SDR team.",
+      "What You'll Be Doing",
+      "Reaching out to potential customers by phone and email. Booking meetings for the sales team. Learning real sales skills.",
+      "What They're Looking For",
+      "Strong communicator. Positive energy and willingness to learn. Resilient, motivated and target-driven."
+    ].join("\n"),
+    title: "Entry Level SDR",
+    company: "Flourish",
+    descriptionSelector: ".jobs-details",
+    jobCards: 6
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
+  const linkedinDetailsReadiness = linkedinDetailsHelper.getCurrentJobReadiness();
+  assert.equal(linkedinDetailsReadiness.canScanCurrentJob, true);
+
+  const noisyCloneHelper = loadHelper(makeDocument({
+    description: [
+      "About the job",
+      "Entry Level SDR - London",
+      "Ready to start a career in sales? This active job posting includes customer outreach, booking meetings, communication, and training.",
+      "The role is full-time in London with salary and commission, and it is aimed at motivated entry-level candidates."
+    ].join("\n"),
+    cloneText: "",
+    cloneInnerText: "",
+    title: "Entry Level SDR",
+    company: "Flourish",
+    descriptionSelector: ".jobs-description__container"
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
+  const noisyCloneExtract = noisyCloneHelper.extractCurrentJobForScan();
+  assert.equal(noisyCloneExtract.ok, true);
+  assert.match(noisyCloneExtract.job.description, /^About the job/);
+}
+
+function assertReadinessMessageDoesNotExtract() {
+  assert.match(source, /"ROLESIFT_GET_CURRENT_JOB_READINESS"/, "legacy readiness message should still be supported");
+  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V3"/, "versioned readiness message should be supported");
+  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3"/, "versioned extraction message should be supported");
+  const handleStart = source.indexOf("function handleMessage");
+  assert.notEqual(handleStart, -1, "message handler should exist");
+  const handleSource = source.slice(handleStart, source.indexOf("try {", handleStart));
+  assert.match(handleSource, /READINESS_MESSAGE_TYPES\.has\(message\.type\)[\s\S]*sendResponse\(getCurrentJobReadiness\(\)\)/, "readiness messages should only call readiness detection");
+  assert.match(handleSource, /EXTRACTION_MESSAGE_TYPES\.has\(message\.type\)[\s\S]*sendResponse\(extractCurrentJobForScan\(\)\)/, "extraction messages should call extraction only on explicit scan");
+}
+
+function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
   const listeners = [];
+  const parsedUrl = new URL(url);
   const context = {
     console,
     window: {
       document,
       location: {
-        href: "https://www.linkedin.com/jobs/view/123",
-        pathname: "/jobs/view/123",
-        search: ""
+        href: url,
+        pathname: parsedUrl.pathname,
+        search: parsedUrl.search
       },
+      innerWidth: 1400,
       RoleSiftDomainPolicy: DomainPolicy,
       RoleSiftJobMetadata: Metadata,
       RoleSiftShared: Shared,
@@ -149,49 +721,416 @@ function loadHelper(document) {
   return context.window.RoleSiftCurrentJobScan;
 }
 
-function makeDocument({ description, title, company, documentTitle = title, expansionButton = null, jobCards = 0 }) {
+function makeDocument({ description, descriptionInnerText = description, title, company, documentTitle = title, expansionButton = null, jobCards = 0, descriptionSelector = "#job-details", cloneText = description, cloneInnerText = descriptionInnerText, jsonLdPostings = [], selectorMap = {}, bodyText = description }) {
+  const cards = Array.from({ length: jobCards }, () => fakeElement({
+    text: "Graduate Analyst\nExample Company\nLondon\nViewed Promoted Easy Apply",
+    attrs: { class: "job-card-container" }
+  }));
   const descriptionNode = fakeElement({
     text: description,
-    children: expansionButton ? [expansionButton] : []
+    innerText: descriptionInnerText,
+    cloneText,
+    cloneInnerText,
+    attrs: { class: "jobs-search__job-details--container jobs-details", id: descriptionSelector === "#job-details" ? "job-details" : "" },
+    children: expansionButton ? [expansionButton] : [],
+    jobCards,
+    selectorMap: {}
   });
   const titleNode = fakeElement({ text: title });
   const companyNode = fakeElement({ text: company });
-  const cards = Array.from({ length: jobCards }, () => fakeElement({ text: "Graduate Analyst\nApply" }));
+  const scripts = jsonLdPostings.map((posting) => fakeElement({ text: JSON.stringify(posting) }));
+  const defaultSelectorMap = {
+    [descriptionSelector]: [descriptionNode],
+    "#job-details": [descriptionNode],
+    ".jobs-search__job-details--container": [descriptionNode],
+    ".jobs-search__job-details": [descriptionNode],
+    ".jobs-search__right-rail": [descriptionNode],
+    ".jobs-details__main-content": [descriptionNode],
+    ".jobs-details": [descriptionNode],
+    ".job-view-layout": [descriptionNode],
+    "main": [descriptionNode],
+    "[role='main']": [descriptionNode],
+    "section": [descriptionNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode],
+    ".jobs-unified-top-card__job-title h1": [titleNode],
+    ".job-details-jobs-unified-top-card__job-title": [titleNode],
+    ".jobs-unified-top-card__job-title": [titleNode],
+    ".jobs-details-top-card__job-title": [titleNode],
+    ".jobs-unified-top-card__company-name a": [companyNode],
+    ".job-details-jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-details-top-card__company-url": [companyNode],
+    "a[href*='/company/']": [companyNode],
+    "script[type='application/ld+json']": scripts
+  };
+  Object.assign(descriptionNode.selectorMap, defaultSelectorMap, selectorMap);
+  const documentSelectorMap = { ...defaultSelectorMap, ...selectorMap };
   return {
     title: documentTitle,
+    body: fakeElement({ text: bodyText }),
+    createElement() {
+      return {
+        innerHTML: "",
+        get textContent() {
+          return this.innerHTML.replace(/<[^>]+>/g, " ");
+        }
+      };
+    },
     querySelector(selector) {
-      if (selector === "h1") return titleNode;
-      if (selector.includes("company")) return companyNode;
-      return null;
+      return firstSelected(selector, documentSelectorMap) || null;
     },
     querySelectorAll(selector) {
-      if (selector === "#job-details") return [descriptionNode];
       if (selector.includes("job-card") || selector.includes("jobCard") || selector.includes("job-list") || selector.includes("results")) return cards;
-      if (selector === "h1") return [titleNode];
-      if (selector.includes("company")) return [companyNode];
-      return [];
+      return selectedNodes(selector, documentSelectorMap);
     }
   };
 }
 
-function fakeElement({ text = "", attrs = {}, children = [] } = {}) {
+function makeLinkedInTwoPaneDocument({
+  leftText,
+  title,
+  company,
+  location,
+  description,
+  descriptionInnerText = description,
+  documentTitle = title,
+  collapsed = false,
+  includeRightPanel = true,
+  directRightSelectors = true,
+  separateHeaderDescription = false,
+  activeJobId = "",
+  leftCurrentJobCard = false
+}) {
+  const expansionButton = collapsed ? fakeElement({ text: "Read more", attrs: { "aria-expanded": "false", tag: "button" } }) : null;
+  const titleNode = fakeElement({ text: title });
+  const companyNode = fakeElement({ text: company });
+  const locationNode = fakeElement({ text: location });
+  const descriptionNode = fakeElement({
+    text: description,
+    innerText: descriptionInnerText,
+    cloneText: description,
+    cloneInnerText: descriptionInnerText,
+    attrs: { id: "job-details", class: "jobs-description-content__text" },
+    children: expansionButton ? [expansionButton] : []
+  });
+  const rightPanelText = [title, company, location, description].filter(Boolean).join("\n");
+  const rightPanelMap = {
+    "#job-details": [descriptionNode],
+    ".jobs-description-content__text": [descriptionNode],
+    ".jobs-description__content": [descriptionNode],
+    ".jobs-box__html-content": [descriptionNode],
+    ".jobs-description": [descriptionNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode],
+    ".jobs-unified-top-card__job-title h1": [titleNode],
+    ".job-details-jobs-unified-top-card__job-title": [titleNode],
+    ".jobs-unified-top-card__job-title": [titleNode],
+    ".jobs-details-top-card__job-title": [titleNode],
+    ".jobs-unified-top-card__company-name a": [companyNode],
+    ".job-details-jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-details-top-card__company-url": [companyNode],
+    "a[href*='/company/']": [companyNode],
+    ".jobs-unified-top-card__bullet": [locationNode],
+    ".job-details-jobs-unified-top-card__primary-description-container": [locationNode],
+    "[data-testid*='location' i]": [locationNode],
+    "[class*='location' i]": [locationNode]
+  };
+  const headerNode = fakeElement({
+    text: [title, company, location, "Apply", "Save"].filter(Boolean).join("\n"),
+    attrs: { class: "job-details-jobs-unified-top-card jobs-unified-top-card", tag: "section", "data-job-id": activeJobId },
+    selectorMap: rightPanelMap,
+    rect: { left: 650, top: 0, width: 700, height: 280 }
+  });
+  const rightPanelChildren = separateHeaderDescription ? [headerNode, descriptionNode] : [];
+  const rightPanel = fakeElement({
+    text: rightPanelText,
+    innerText: descriptionInnerText ? rightPanelText : "",
+    cloneText: rightPanelText,
+    cloneInnerText: descriptionInnerText ? rightPanelText : "",
+    attrs: { class: "jobs-search__job-details--container jobs-details__main-content", id: "active-job-details", "data-job-id": activeJobId },
+    children: [...rightPanelChildren, ...(expansionButton ? [expansionButton] : [])],
+    selectorMap: separateHeaderDescription
+      ? {
+          ".job-details-jobs-unified-top-card": [headerNode],
+          ".jobs-unified-top-card": [headerNode],
+          ".job-details-jobs-unified-top-card__container": [headerNode],
+          "#job-details": [descriptionNode],
+          ".jobs-description-content__text": [descriptionNode],
+          ".jobs-description-content": [descriptionNode],
+          ".jobs-description": [descriptionNode],
+          ".jobs-box__html-content": [descriptionNode],
+          "section": [headerNode, descriptionNode]
+        }
+      : rightPanelMap,
+    rect: { left: 650, top: 0, width: 700, height: 1200 }
+  });
+  const leftCards = Array.from({ length: 6 }, (_, index) => fakeElement({
+    text: index === 0 && leftCurrentJobCard
+      ? `Sales Development Representative (SDR)\nGuidepoint London\nLondon\nViewed Promoted Easy Apply`
+      : `Recommended job ${index + 1}\nExample Employer ${index + 1}\nLondon\nViewed Promoted Easy Apply`,
+    attrs: { class: "job-card-container", "data-job-id": index === 0 && leftCurrentJobCard ? activeJobId : String(index + 1) }
+  }));
+  const leftPanel = fakeElement({
+    text: leftText,
+    attrs: { class: "jobs-search-results-list scaffold-layout__list" },
+    jobCards: 6,
+    children: leftCards,
+    rect: { left: 0, top: 0, width: 420, height: 1200 }
+  });
+  const mainText = [leftText, rightPanelText].filter(Boolean).join("\n");
+  const rightNodes = includeRightPanel ? [rightPanel] : [];
+  const documentRightNodes = directRightSelectors ? rightNodes : [];
+  const mainNode = fakeElement({
+    text: mainText,
+    attrs: { class: "scaffold-layout jobs-search-two-pane", tag: "main" },
+    children: [leftPanel, ...rightNodes],
+    selectorMap: {
+      ...rightPanelMap,
+      ".jobs-search-results-list": [leftPanel],
+      ".scaffold-layout__list": [leftPanel],
+      ".jobs-search__job-details--container": rightNodes,
+      ".jobs-search__job-details": rightNodes,
+      ".jobs-details__main-content": rightNodes,
+      ".jobs-details": rightNodes,
+      ".job-view-layout": rightNodes,
+      ".job-details-jobs-unified-top-card": separateHeaderDescription ? [headerNode] : rightNodes,
+      ".jobs-unified-top-card": separateHeaderDescription ? [headerNode] : rightNodes,
+      "#job-details": separateHeaderDescription ? [descriptionNode] : rightNodes,
+      ".jobs-description-content__text": separateHeaderDescription ? [descriptionNode] : rightNodes,
+      ".jobs-description": separateHeaderDescription ? [descriptionNode] : rightNodes,
+      "[class*='jobs-search__job-details' i]": rightNodes,
+      "[class*='jobs-details' i]": rightNodes,
+      "[class*='job-view-layout' i]": rightNodes,
+      "h1": includeRightPanel ? [titleNode] : [],
+      "[role='heading']": includeRightPanel ? [titleNode] : []
+    },
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 1350, height: 1200 }
+  });
+  const selectorMap = {
+    ".jobs-search__job-details--container": documentRightNodes,
+    ".jobs-search__job-details": documentRightNodes,
+    ".jobs-search__right-rail": documentRightNodes,
+    ".jobs-details__main-content": documentRightNodes,
+    ".jobs-details": documentRightNodes,
+    ".job-view-layout": documentRightNodes,
+    "[class*='jobs-search__job-details' i]": documentRightNodes,
+    "[class*='jobs-details' i]": documentRightNodes,
+    "[class*='job-view-layout' i]": documentRightNodes,
+    "main [class*='jobs-details' i]": documentRightNodes,
+    "main [class*='job-detail' i]": documentRightNodes,
+    ".jobs-search-results-list": [leftPanel],
+    ".jobs-search-results-list__list": [leftPanel],
+    ".jobs-search-results__list": [leftPanel],
+    ".scaffold-layout__list": [leftPanel],
+    ".jobs-search-two-pane__results": [leftPanel],
+    "[class*='jobs-search-results' i]": [leftPanel],
+    "[class*='scaffold-layout__list' i]": [leftPanel],
+    "[class*='jobs-search-two-pane__results' i]": [leftPanel],
+    "[class*='job-card-container' i]": leftCards,
+    "main": [mainNode],
+    "[role='main']": documentRightNodes,
+    "section": documentRightNodes,
+    "h1": includeRightPanel ? [titleNode] : [],
+    "[role='heading']": includeRightPanel ? [titleNode] : []
+  };
+  return makeDocument({
+    description: includeRightPanel ? rightPanelText : leftText,
+    descriptionInnerText: includeRightPanel ? (descriptionInnerText ? rightPanelText : "") : leftText,
+    title,
+    company,
+    documentTitle,
+    jobCards: 6,
+    selectorMap,
+    bodyText: mainText
+  });
+}
+
+function makeLinkedInUnfamiliarAboutAnchorDocument({ leftText, title, company, location, description }) {
+  const titleNode = fakeElement({ text: title });
+  const companyNode = fakeElement({ text: company });
+  const locationNode = fakeElement({ text: location });
+  const descriptionNode = fakeElement({
+    text: description,
+    attrs: { class: "ember-view narrative-copy", tag: "div" },
+    rect: { left: 700, top: 380, width: 620, height: 900 }
+  });
+  const rightPanel = fakeElement({
+    text: [title, company, location, "Apply", "Save", description].filter(Boolean).join("\n"),
+    attrs: { class: "ember-view selected-posting-pane", id: "selected-posting", tag: "section" },
+    children: [descriptionNode],
+    selectorMap: {
+      "h1": [titleNode],
+      "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-details-top-card__company-url": [companyNode],
+      "a[href*='/company/']": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      ".job-details-jobs-unified-top-card__primary-description-container": [locationNode],
+      "[class*='location' i]": [locationNode],
+      "div": [descriptionNode]
+    },
+    rect: { left: 650, top: 0, width: 700, height: 1200 }
+  });
+  const leftPanel = fakeElement({
+    text: leftText,
+    attrs: { class: "jobs-search-results-list scaffold-layout__list" },
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 420, height: 1200 }
+  });
+  const mainNode = fakeElement({
+    text: [leftText, rightPanel.textContent].join("\n"),
+    attrs: { class: "scaffold-layout jobs-search-two-pane", tag: "main" },
+    children: [leftPanel, rightPanel],
+    selectorMap: {
+      "section": [rightPanel],
+      "div": [leftPanel, rightPanel, descriptionNode],
+      "h1": [titleNode],
+      "[role='heading']": [titleNode]
+    },
+    rect: { left: 0, top: 0, width: 1350, height: 1200 }
+  });
+  return makeDocument({
+    description: rightPanel.textContent,
+    title,
+    company,
+    documentTitle: "LinkedIn Jobs",
+    selectorMap: {
+      "#job-details": [],
+      ".jobs-search__job-details--container": [],
+      ".jobs-search__job-details": [],
+      ".jobs-search__right-rail": [],
+      ".jobs-details__main-content": [],
+      ".jobs-details": [],
+      ".job-view-layout": [],
+      ".jobs-description-content__text": [],
+      ".jobs-description": [],
+      ".jobs-search-results-list": [leftPanel],
+      ".scaffold-layout__list": [leftPanel],
+      "[class*='jobs-search-results' i]": [leftPanel],
+      "[class*='scaffold-layout__list' i]": [leftPanel],
+      "main": [mainNode],
+      "section": [rightPanel],
+      "div": [leftPanel, rightPanel, descriptionNode],
+      "h1": [titleNode],
+      "[role='heading']": [titleNode]
+    },
+    bodyText: mainNode.textContent
+  });
+}
+
+function fakeElement({ text = "", innerText = text, cloneText = text, cloneInnerText = innerText, attrs = {}, children = [], selectorMap = {}, jobCards = 0, rect = null } = {}) {
+  const cardNodes = Array.from({ length: jobCards }, (_, index) => fakeElement({
+    text: `Job card ${index + 1}\nEmployer ${index + 1}\nViewed Promoted Easy Apply`,
+    attrs: { class: "job-card-container", "data-job-id": String(index + 1) }
+  }));
   return {
     nodeType: 1,
     hidden: false,
-    innerText: text,
+    id: attrs.id || "",
+    className: attrs.class || "",
+    tagName: String(attrs.tag || "div").toUpperCase(),
+    nodeName: String(attrs.tag || "div").toUpperCase(),
+    selectorMap,
+    innerText,
     textContent: text,
     getAttribute(name) {
       return attrs[name] || "";
     },
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
     querySelectorAll(selector) {
-      if (selector.includes("button") || selector.includes("[role='button']") || selector.includes("a")) return children;
+      const mapped = selectedNodes(selector, selectorMap);
+      if (mapped.length) return mapped;
+      if (selector.includes("button") || selector.includes("[role='button']") || selector.includes("a")) {
+        return children.filter((child) =>
+          child.getAttribute?.("aria-expanded") ||
+          child.getAttribute?.("role") === "button" ||
+          String(child.tagName || "").toLowerCase() === "button"
+        );
+      }
+      if (selector.includes("section") || selector.includes("article") || selector.includes("div") || selector.includes("description")) {
+        return children.filter((child) => !child.getAttribute?.("aria-expanded") && child.getAttribute?.("role") !== "button");
+      }
+      if (selector.includes("job-card") || selector.includes("jobCard") || selector.includes("job-list") || selector.includes("data-job-id")) return cardNodes;
       return [];
     },
+    getBoundingClientRect() {
+      return rect || { left: 650, top: 0, width: 640, height: 1000 };
+    },
     cloneNode() {
-      return fakeElement({ text, attrs, children });
+      return fakeElement({ text: cloneText, innerText: cloneInnerText, cloneText, cloneInnerText, attrs, children, selectorMap, jobCards, rect });
     },
     remove() {}
   };
+}
+
+function firstSelected(selector, selectorMap) {
+  return selectedNodes(selector, selectorMap)[0] || null;
+}
+
+function selectedNodes(selector, selectorMap = {}) {
+  const results = [];
+  const seen = new Set();
+  for (const [key, nodes] of Object.entries(selectorMap)) {
+    if (!selectorMatches(selector, key)) continue;
+    const list = Array.isArray(nodes) ? nodes : [nodes].filter(Boolean);
+    for (const node of list) {
+      if (!node || seen.has(node)) continue;
+      seen.add(node);
+      results.push(node);
+    }
+  }
+  return results;
+}
+
+function selectorMatches(selector = "", key = "") {
+  if (!selector || !key) return false;
+  if (selector === key) return true;
+  const parts = selector.split(",").map((part) => part.trim());
+  if (parts.includes(key)) return true;
+  if (key.includes("*=") || key.includes("[") || key.includes(" ")) return selector.includes(key);
+  return parts.some((part) => part === key || part.includes(key));
+}
+
+function linkedInLeftListText() {
+  return [
+    "Top job picks for you",
+    "Based on your profile, preferences, and activity like applies, searches, and saves",
+    "439 results",
+    "Staffr",
+    "London Area, United Kingdom (On-site)",
+    "Viewed Promoted Easy Apply",
+    "Associate, Client Service",
+    "Guidepoint London",
+    "London, England, United Kingdom (Hybrid)",
+    "Viewed Promoted Easy Apply",
+    "Sales Trainee, Intern",
+    "Tencent Cloud",
+    "London, United Kingdom (On-site)",
+    "Promoted Easy Apply",
+    "Marketing Graduate",
+    "Mo\u00ebt Hennessy",
+    "London, United Kingdom",
+    "Viewed Promoted Easy Apply"
+  ].join("\n");
+}
+
+function decagonSdrDescription() {
+  return [
+    "About the job",
+    "About Decagon",
+    "Decagon is building customer support technology for modern enterprises and works with fast-growing teams that need clear, reliable product support.",
+    "As a Sales Development Representative, you will research target accounts, contact potential customers, qualify opportunities, and work closely with account executives.",
+    "Responsibilities include outbound prospecting, writing thoughtful emails, booking meetings, learning the product story, and updating customer relationship records accurately.",
+    "Requirements include strong communication, curiosity, resilience, organisation, and an interest in software, artificial intelligence, and customer operations.",
+    "Benefits include structured onboarding, coaching from senior sales leaders, progression opportunities, hybrid working, and a collaborative team environment."
+  ].join("\n\n");
 }
 
 function validDescription() {

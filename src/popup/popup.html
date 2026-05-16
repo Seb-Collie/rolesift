@@ -80,6 +80,7 @@
         <h2>Open a job listing to scan</h2>
         <p>RoleSift works best on graduate schemes, internships, and entry-level roles.</p>
         <div class="link-row">
+          <button id="emptyManualScanButton" type="button">Manual scan</button>
           <button id="emptyDashboardButton" type="button">Open dashboard</button>
           <button id="emptyProfileButton" type="button">Edit profile</button>
         </div>
@@ -89,8 +90,8 @@
       <section id="scanPanel" hidden>
         <section id="privateScanNotice" class="private-scan-notice" hidden>
           <span class="eyebrow">Private scan mode</span>
-          <h2>Scan current job</h2>
-          <p>Open the full job description on the job site first, then scan the current job. RoleSift will only analyse the current job description and will not add this listing to a shared job database.</p>
+          <h2>Scan opened job description</h2>
+          <p>RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.</p>
           <p id="privateScanStatus" class="private-scan-status">Checking whether the full description is open...</p>
         </section>
 
@@ -102,8 +103,8 @@
 
         <section id="manualScanFields" class="manual-scan" hidden>
           <div class="manual-note">
-            <strong>Paste job description instead</strong>
-            <p>Paste the job description below if RoleSift cannot confirm the full description is open on this page.</p>
+            <strong>Paste opened job description text</strong>
+            <p>Paste the opened job description text below if RoleSift cannot confirm the full description is open on this page.</p>
           </div>
           <label for="manualJobText">Job description</label>
           <textarea id="manualJobText" rows="8" placeholder="Paste the role description, responsibilities, requirements, salary, location, and application notes."></textarea>
@@ -138,9 +139,9 @@
         </div>
 
         <button id="scanButton" class="primary-cta" type="button">Scan this job</button>
-        <button id="manualFallbackToggle" class="secondary-cta" type="button" hidden>Paste job description instead</button>
-        <button id="manualPasteButton" class="primary-cta manual-paste-cta" type="button" hidden>Scan pasted job</button>
+        <button id="manualFallbackToggle" class="secondary-cta" type="button" hidden>Manual scan</button>
         <section id="manualResultPanel" class="manual-result" aria-live="polite" hidden></section>
+        <section id="scannerDebugPanel" class="scanner-debug-panel" aria-live="polite" hidden></section>
         <div class="link-row">
           <button id="openPanel" type="button">Open overlay</button>
           <button id="dashboardButton" type="button">Open dashboard</button>
@@ -152,9 +153,11 @@
       <p id="authStatus" class="status" hidden></p>
       <p id="status" class="status" aria-live="polite"></p>
       <p class="trust-line">Decision aid, not a hiring guarantee.</p>
-      <p class="version-line">v0.1.8</p>
+      <p id="versionLine" class="version-line">v0.1.14</p>
+      <button id="scannerDebugToggle" class="scanner-debug-toggle" type="button" aria-pressed="false">Scanner debug: off</button>
     </main>
 
+    <script src="../lib/buildInfo.js"></script>
     <script src="../lib/domainPolicy.js"></script>
     <script src="../lib/shared.js"></script>
     <script src="popup.js"></script>

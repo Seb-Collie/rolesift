@@ -5,7 +5,7 @@ const examples = [
     verdict: "High Potential",
     score: 84,
     tone: "fit",
-    summary: "Looks worth a closer look based on the visible job information and saved profile signals.",
+    summary: "Looks worth a closer look based on the active job posting text and saved profile signals.",
     blocker: "SQL is requested but not clearly evidenced yet.",
     timeSaved: "Worth 30-45 minutes if the SQL gap can be addressed",
     nextAction: "Prioritise, then tailor around reporting, retail, and project evidence.",

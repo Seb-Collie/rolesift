@@ -16,7 +16,6 @@
   </head>
   <body class="dashboard-page">
     <script>
-  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
   const _origFetch = window.fetch;
   window.fetch = function (url, opts) {
     const u = String(url);

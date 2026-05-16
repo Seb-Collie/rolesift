@@ -946,7 +946,6 @@
       "applications.html",
       "settings.html",
       "setup.html",
-      "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
@@ -2023,26 +2022,38 @@
 
   function rootSiteRoutes() {
     const dev = currentFileName().startsWith("dev-");
-    return {
+    const routes = {
       home: "/site/index.html",
       features: "/site/features.html",
       trust: "/site/trust-security.html",
       preview: "/preview/index.html",
-      pricing: dev ? "/site/dev-pricing.html" : "/site/pricing.html",
+      pricing: "/site/pricing.html",
       download: "/site/download-extension.html",
-      dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
-      scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
-      applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
+      dashboard: "/site/dashboard.html",
+      scanHistory: "/dashboard/scans",
+      applications: "/dashboard/applications",
       developer: "/site/developer-dashboard.html",
-      settings: dev ? "/site/dev-settings.html" : "/settings",
-      setup: dev ? "/site/dev-setup.html" : "/site/setup.html",
-      feedback: dev ? "/site/dev-feedback.html" : "/site/feedback.html",
+      settings: "/settings",
+      setup: "/site/setup.html",
+      feedback: "/site/feedback.html",
       options: "/src/options/options.html",
-      extensionOptions: dev ? "/site/dev-extension-options.html" : "/site/extension-options.html",
+      extensionOptions: "/site/extension-options.html",
       contact: "/site/contact-support.html",
       privacy: "/site/privacy-policy.html",
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
+    };
+    if (!dev) return routes;
+    return {
+      ...routes,
+      pricing: "/site/dev-pricing.html",
+      dashboard: "/site/dev-dashboard.html",
+      scanHistory: "/site/dev-scan-history.html",
+      applications: "/site/dev-applications.html",
+      settings: "/site/dev-settings.html",
+      setup: "/site/dev-setup.html",
+      feedback: "/site/dev-feedback.html",
+      extensionOptions: "/site/dev-extension-options.html"
     };
   }
 
@@ -5319,7 +5330,7 @@
     }
     return `
       <tr class="scan-history-expanded-row" data-scan-expanded-row>
-        <td colspan="8">
+        <td colspan="9">
           <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
             ${content}
           </div>

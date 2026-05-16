@@ -100,6 +100,17 @@ function validateManifest(manifest) {
     manifest.side_panel?.default_path
   ].filter(Boolean);
   for (const htmlPath of htmlPaths) validateHtmlAssetReferences(htmlPath);
+
+  const optionalHosts = manifest.optional_host_permissions || [];
+  if (!optionalHosts.includes("https://www.linkedin.com/*") || !optionalHosts.includes("https://jobs.linkedin.com/*")) {
+    fail("manifest.json", "Missing exact optional LinkedIn job host access for user-initiated active-job scans");
+  }
+  if (optionalHosts.includes("https://*.linkedin.com/*")) {
+    fail("manifest.json", "LinkedIn wildcard host access is broader than needed for user-initiated scans");
+  }
+  if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com/i.test(pattern))) {
+    fail("manifest.json", "LinkedIn must not be listed in always-on host_permissions");
+  }
 }
 
 function validateDynamicScriptFiles() {
@@ -133,6 +144,52 @@ function validateSafeScanPackageGuards() {
     const content = fs.readFileSync(filePath, "utf8");
     if (FORBIDDEN_PAGE_AUTOMATION_PATTERN.test(content)) {
       fail(relativePath, "Packaged content scripts must not click buttons or scroll pages automatically");
+    }
+  }
+
+  const popupPath = path.join(extensionDir, "src", "popup", "popup.js");
+  const popupSource = readTextIfExists(popupPath);
+  if (popupSource) {
+    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V3")) {
+      fail("src/popup/popup.js", "Packaged sidebar must use the versioned active-job readiness message");
+    }
+    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3")) {
+      fail("src/popup/popup.js", "Packaged sidebar must use the versioned active-job extraction message");
+    }
+    if (popupSource.includes('title: "Full description needed"')) {
+      fail("src/popup/popup.js", "Packaged sidebar still contains duplicated full-description failure copy");
+    }
+    if (!popupSource.includes("__ROLESIFT_SCANNER_DEBUG_STATE__")) {
+      fail("src/popup/popup.js", "Packaged sidebar is missing the scanner debug state hook");
+    }
+  }
+
+  const popupHtmlPath = path.join(extensionDir, "src", "popup", "popup.html");
+  const popupHtml = readTextIfExists(popupHtmlPath);
+  if (popupHtml && !popupHtml.includes("scannerDebugPanel")) {
+    fail("src/popup/popup.html", "Packaged sidebar is missing the dev-only scanner debug panel");
+  }
+  if (popupHtml && !popupHtml.includes("scannerDebugToggle")) {
+    fail("src/popup/popup.html", "Packaged sidebar is missing the scanner debug flag button");
+  }
+
+  const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
+  const buildInfoSource = readTextIfExists(buildInfoPath);
+  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v1")) {
+    fail("src/lib/buildInfo.js", "Packaged extension is missing the scanner build marker");
+  }
+
+  const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
+  const currentJobScanSource = readTextIfExists(currentJobScanPath);
+  if (currentJobScanSource) {
+    if (!currentJobScanSource.includes("active-job-standard-v3")) {
+      fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
+    }
+    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V3")) {
+      fail("src/content/currentJobScan.js", "Packaged active-job helper must support the versioned readiness message");
+    }
+    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3")) {
+      fail("src/content/currentJobScan.js", "Packaged active-job helper must support the versioned extraction message");
     }
   }
 }

@@ -656,6 +656,14 @@ function createBackgroundSandbox(options = {}) {
     for (const scriptPath of scriptPaths) {
       if (scriptPath.endsWith("domainPolicy.js")) {
         vm.runInContext(domainPolicySource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("buildInfo.js")) {
+        sandbox.self.RoleSiftBuildInfo = {
+          packageName: "rolesift-extension",
+          packageVersion: "0.1.14",
+          buildName: "test",
+          buildId: "message-boundary-test",
+          popupBundleVersion: "popup-debug-v1"
+        };
       } else if (scriptPath.endsWith("jobMetadata.js")) {
         vm.runInContext(jobMetadataSource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("messageSecurity.js")) {

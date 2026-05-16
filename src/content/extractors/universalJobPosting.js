@@ -72,6 +72,14 @@
     "[id*='similar' i]",
     "[class*='related' i]",
     "[id*='related' i]",
+    "[class*='comment' i]",
+    "[id*='comment' i]",
+    "[class*='message' i]",
+    "[id*='message' i]",
+    "[class*='recruiter' i]",
+    "[id*='recruiter' i]",
+    "[class*='profile' i]",
+    "[id*='profile' i]",
     "[class*='social' i]",
     "[class*='share' i]",
     "[data-rolesift-host='true']",
@@ -319,18 +327,6 @@
         });
       });
     });
-
-    if (document.body && !seen.has(document.body)) {
-      const bodyText = textFromNode(document.body);
-      if (bodyText) {
-        candidates.push({
-          node: document.body,
-          selector: "body",
-          priority: 1,
-          text: bodyText
-        });
-      }
-    }
 
     return candidates;
   }

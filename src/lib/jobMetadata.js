@@ -8,6 +8,9 @@
     "notifications",
     "jobs",
     "job",
+    "linkedin jobs",
+    "top job picks",
+    "top job picks for you",
     "jobs & opportunities",
     "jobs and opportunities",
     "jobs opportunities",
@@ -35,7 +38,13 @@
     "unknown role",
     "untitled role",
     "untitled scan",
-    "pasted job description"
+    "pasted job description",
+    "about the role",
+    "about the job",
+    "role overview",
+    "overview",
+    "job description",
+    "job details"
   ]);
 
   const BAD_COMPANY_EXACT = new Set([
@@ -58,10 +67,11 @@
     /^\d+\s+notifications?$/i,
     /^\d+\s+(?:jobs|roles|vacancies|results)\s+found$/i,
     /^(?:jobs?|roles?|vacancies|opportunities)\s*(?:&|and)\s*(?:opportunities|roles|jobs)$/i,
-    /^(?:job alerts?|recommended jobs|similar jobs|people also viewed|new jobs for you)$/i,
+    /^(?:job alerts?|recommended jobs|similar jobs|people also viewed|new jobs for you|top job picks(?: for you)?|based on your profile)$/i,
     /^(?:sort by|filter by|save|saved|share|apply|apply now|easy apply)$/i,
     /^(?:sign in|join now|try premium|premium|promoted|advertisement)$/i,
-    /\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|job description)\b/i
+    /^(?:about the role|about the job|role overview|overview|job description|job details)$/i,
+    /\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|about the job|job description)\b/i
   ];
 
   const COMPANY_NOISE_PATTERNS = [

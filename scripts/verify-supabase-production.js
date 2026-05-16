@@ -42,6 +42,15 @@ const REQUIRED_TABLES = [
     ]
   },
   {
+    name: "scan_events",
+    migration: "20260516100000_create_scan_events.sql",
+    columns: [
+      "id", "user_id", "scan_id", "request_id", "event_type",
+      "provider", "source_domain", "scan_level", "status",
+      "error_code", "metadata", "event_at", "created_at"
+    ]
+  },
+  {
     name: "scan_results",
     migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql, 20260514110000_private_scan_history_metadata.sql",
     columns: [
@@ -171,6 +180,7 @@ const ANON_BLOCKED_TABLES = [
   "profiles",
   "job_fit_profiles",
   "scan_credit_events",
+  "scan_events",
   "scan_results",
   "applications",
   "stripe_webhook_events",
@@ -466,6 +476,25 @@ const EXPECTED_CONSTRAINTS = [
     ]
   },
   {
+    table: "scan_events",
+    name: "scan_events_text_length_check",
+    migration: "20260516100000_create_scan_events.sql",
+    snippets: [
+      "request_id",
+      "source_domain",
+      "error_code"
+    ]
+  },
+  {
+    table: "scan_events",
+    name: "scan_events_metadata_safe_shape_check",
+    migration: "20260516100000_create_scan_events.sql",
+    snippets: [
+      "rolesift_jsonb_has_forbidden_scan_event_key(metadata)",
+      "rolesift_jsonb_has_oversized_string_value(metadata, 120)"
+    ]
+  },
+  {
     table: "job_fit_profiles",
     name: "job_fit_profiles_profile_json_no_raw_cv_keys",
     migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
@@ -603,6 +632,12 @@ const EXPECTED_PRIVACY_FUNCTIONS = [
     definitionSnippets: ["raw_cv_text", "raw_job_description"]
   },
   {
+    name: "rolesift_jsonb_has_forbidden_scan_event_key",
+    arg: "payload jsonb",
+    migration: "20260516100000_create_scan_events.sql",
+    definitionSnippets: ["provider_payload", "model_response"]
+  },
+  {
     name: "rolesift_jsonb_has_oversized_string_value",
     arg: "payload jsonb, max_string_length integer",
     migration: "20260511130000_enforce_job_scan_and_profile_privacy.sql",
@@ -687,6 +722,7 @@ const SENSITIVE_PROFILE_COLUMNS = new Set([
 
 const PROTECTED_WRITE_TABLES = new Set([
   "scan_credit_events",
+  "scan_events",
   "applications",
   "subscriptions",
   "stripe_webhook_events",

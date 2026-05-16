@@ -60,8 +60,7 @@
     const rawText = mergeText(
       metaContent("description"),
       metaContent("og:description"),
-      readRichestText(config.selectors.description),
-      visibleText
+      readRichestText(config.selectors.description)
     );
     if (rawText.length < 220) return null;
 
@@ -238,7 +237,7 @@
     const warnings = [];
     if (!title) warnings.push("Job title could not be confidently isolated.");
     if (!company) warnings.push("Company name could not be confidently isolated.");
-    if (description.length < 700) warnings.push("Visible job description looks short; selected text fallback may be more accurate.");
+    if (description.length < 700) warnings.push("Opened job description text looks short; selected active job posting text may be more accurate.");
     if (!requirementsText) warnings.push("Requirements section was not clearly labelled.");
     if (!deadline) warnings.push("Application deadline was not clearly visible.");
     return warnings;

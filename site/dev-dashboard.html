@@ -6,10 +6,9 @@
     <title>[DEV] Dashboard Preview</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
-  <body class="dashboard-page" data-auth-required>
+  <body class="dashboard-page">
     <script>
-      // ── Dev mock: bypass Supabase auth ──────────────────────────────────
-      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+      // ── Dev mock: provide local preview data without touching auth state ──
 
       const _origFetch = window.fetch;
       window.fetch = function (url, opts) {
@@ -20,11 +19,18 @@
             ok: true, history_available: true, scans: [], insights: {}
           }), { headers: { "Content-Type": "application/json" } }));
         }
+        if (u.includes("/api/admin/validation-summary")) {
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: false,
+            error: "NOT_AUTHORISED",
+            message: "Dev preview user is not an admin."
+          }), { status: 403, headers: { "Content-Type": "application/json" } }));
+        }
         if (u.includes("/api/dashboard-summary")) {
           return Promise.resolve(new Response(JSON.stringify({
             ok: true,
             user: { display_name: "Dev Student" },
-            account: { plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] },
+            account: { plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credit_allowance: 100, allowed_scan_types: ["quick","full","deep"] },
             metrics: { total_scans: 12, applications_prioritised: 3 },
             recent_scans: [{ overall_score: 82 }, { overall_score: 61 }, { overall_score: 74 }],
             job_fit_profile: { target_role: "Finance Analyst", target_industry: "Finance" },
@@ -39,9 +45,9 @@
             ok: true,
             applications_available: true,
             applications: [
-              { id: "app-1", scan_result_id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", status: "applied", created_at: "2025-11-14T10:00:00Z", notes: "" },
-              { id: "app-2", scan_result_id: null, job_title: "Marketing Executive", company: "Unilever", status: "interview", created_at: "2025-09-05T09:00:00Z", notes: "Phone screen booked" },
-              { id: "app-3", scan_result_id: null, job_title: "Software Engineer", company: "Google", status: "rejected", created_at: "2024-06-20T14:00:00Z", notes: "" }
+              { id: "app-1", scan_result_id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", current_stage: "applied", status: "active", created_at: "2025-11-14T10:00:00Z", notes: "" },
+              { id: "app-2", scan_result_id: null, job_title: "Marketing Executive", company: "Unilever", current_stage: "interview_1", status: "active", created_at: "2025-09-05T09:00:00Z", notes: "Phone screen booked" },
+              { id: "app-3", scan_result_id: null, job_title: "Software Engineer", company: "Google", current_stage: "rejected", status: "rejected", created_at: "2024-06-20T14:00:00Z", notes: "" }
             ]
           }), { headers: { "Content-Type": "application/json" } }));
         }

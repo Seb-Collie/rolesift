@@ -5,6 +5,7 @@ const { generateExtensionIcons } = require("./generate-extension-icons");
 const rootDir = path.resolve(__dirname, "..");
 const outputDir = path.join(rootDir, "dist", "rolesift-private-test");
 const productionAppUrl = "https://rolesift.com";
+const packageJson = require(path.join(rootDir, "package.json"));
 const legacyBuildSlug = "role" + "check";
 const legacyOutputPaths = [
   path.join(rootDir, "dist", `${legacyBuildSlug}-private-test`),
@@ -40,6 +41,7 @@ async function main() {
 
   copySiteAssets();
   rewritePackagedOptionsLinks();
+  writePackagedBuildInfo();
 
   console.log(`RoleSift private-test extension copied to ${path.relative(rootDir, outputDir)}`);
   console.log("Load that folder with chrome://extensions -> Load unpacked for private QA.");
@@ -62,6 +64,28 @@ function rewritePackagedOptionsLinks() {
     `href="${productionAppUrl}/site/index.html"`
   );
   fs.writeFileSync(optionsPath, html);
+}
+
+function writePackagedBuildInfo() {
+  const buildTimestamp = new Date().toISOString();
+  const buildId = `private-${buildTimestamp.replace(/[^0-9TZ]/g, "").slice(0, 15)}`;
+  const buildInfoPath = path.join(outputDir, "src", "lib", "buildInfo.js");
+  const source = `(function (root) {
+  root.RoleSiftBuildInfo = ${JSON.stringify({
+    packageName: packageJson.name || "rolesift-extension",
+    packageVersion: packageJson.version || "",
+    buildName: "private-test",
+    buildId,
+    buildTimestamp,
+    popupBundleVersion: "popup-debug-v1"
+  }, null, 2)};
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = root.RoleSiftBuildInfo;
+  }
+})(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : globalThis);
+`;
+  fs.writeFileSync(buildInfoPath, source);
 }
 
 function copyRecursive(source, destination) {

@@ -7,12 +7,14 @@
     }
 
     const safeRequestId = sanitizeRequestId(requestId);
+    const scannerDebugEnabled = isScannerDebugRequest(job);
     const payload = buildAnalysisPayload(job, profile, scanType, safeRequestId);
     const response = await fetch(`${backendUrl}/api/analyze-job`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         ...(safeRequestId ? { "X-RoleSift-Request-Id": safeRequestId } : {}),
+        ...(scannerDebugEnabled ? { "X-RoleSift-Debug-Scanner": "1" } : {}),
         ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {})
       },
       body: JSON.stringify(payload)
@@ -42,7 +44,8 @@
         upgradeFromScanType: data.upgrade?.from_scan_type || "",
         upgradeCreditDiscount: Number(data.upgrade?.credit_discount ?? 0),
         nominalCredits: Number(data.upgrade?.target_tier_cost ?? result.roleSiftMeta?.nominalCredits ?? legacyMeta?.nominalCredits ?? 0),
-        debugTiming: data.debugTiming && typeof data.debugTiming === "object" ? data.debugTiming : null
+        debugTiming: data.debugTiming && typeof data.debugTiming === "object" ? data.debugTiming : null,
+        scannerDebug: data.debugScanner && typeof data.debugScanner === "object" ? data.debugScanner : null
       };
     }
     return result;
@@ -201,22 +204,6 @@
   }
 
   function buildAnalysisPayload(job = {}, profile = {}, scanType = "full", requestId = "") {
-    const jobDescription = root.RoleSiftShared.jobTextFromJob
-      ? root.RoleSiftShared.jobTextFromJob(job)
-      : root.RoleSiftShared.cleanText(job.description || job.descriptionText || job.rawText || job.rawExtractedText || [
-        job.title,
-        job.jobTitle,
-        job.company,
-        job.companyName,
-        job.location,
-        job.salaryRange,
-        job.salary,
-        job.contractType,
-        job.jobType,
-        job.remoteSignal,
-        Array.isArray(job.requiredSkills) ? job.requiredSkills.join(", ") : "",
-        Array.isArray(job.benefits) ? job.benefits.join(", ") : ""
-      ].filter(Boolean).join("\n"));
     const sourceUrl = root.RoleSiftShared.cleanText(job.sourceUrl || job.applicationUrl || "");
     const sourcePolicy = root.RoleSiftDomainPolicy?.getScanModeForUrl
       ? root.RoleSiftDomainPolicy.getScanModeForUrl(sourceUrl)
@@ -235,6 +222,8 @@
     const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
     ));
+    const jobDescription = canonicalJobDescriptionFromJob(job);
+    validateClientJobDescription(jobDescription, { sourceMode, scanQuality, extractionMethod });
     const metadata = root.RoleSiftJobMetadata?.sanitizeJobMetadata
       ? root.RoleSiftJobMetadata.sanitizeJobMetadata(job)
       : {
@@ -245,6 +234,7 @@
     const companyName = metadata.company || "";
     const payload = {
       job_text: jobDescription,
+      jobDescription,
       cv_text: "",
       job_fit_profile: null,
       scan_type: scanType,
@@ -289,7 +279,153 @@
     };
     const safeRequestId = sanitizeRequestId(requestId);
     if (safeRequestId) payload.request_id = safeRequestId;
+    if (job.cacheBypass === true || job.forceFreshScan === true) {
+      payload.cache_bypass = true;
+      payload.cache_bypass_reason = root.RoleSiftShared.cleanText(job.cacheBypassReason || "cached_missing_job_details").slice(0, 80);
+    }
+    if (isScannerDebugRequest(job)) {
+      payload.debug_scanner = true;
+      payload.debug_build_marker = scannerDebugBuildMarker(job);
+    }
+    debugAnalysisPayload("frontend-request-payload", {
+      payloadKeys: Object.keys(payload).sort(),
+      jobTitle,
+      companyName,
+      jobDescription,
+      scanType,
+      sourceUrl,
+      provider: job.provider || payload.jobMetadata.sourceSite || payload.source_domain || ""
+    });
     return payload;
+  }
+
+  function isScannerDebugRequest(job = {}) {
+    try {
+      if (job?.debugScanner === true || job?.debugScanner?.enabled === true) return true;
+      return root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function scannerDebugBuildMarker(job = {}) {
+    const build = job?.debugScanner?.build && typeof job.debugScanner.build === "object"
+      ? job.debugScanner.build
+      : root.RoleSiftBuildInfo || {};
+    return {
+      packageName: root.RoleSiftShared.cleanText(build.packageName || "rolesift-extension").slice(0, 80),
+      packageVersion: root.RoleSiftShared.cleanText(build.packageVersion || "").slice(0, 40),
+      buildName: root.RoleSiftShared.cleanText(build.buildName || "").slice(0, 80),
+      buildId: root.RoleSiftShared.cleanText(build.buildId || "").slice(0, 80),
+      buildTimestamp: root.RoleSiftShared.cleanText(build.buildTimestamp || "").slice(0, 80),
+      popupBundleVersion: root.RoleSiftShared.cleanText(build.popupBundleVersion || "").slice(0, 80),
+      loadedExtensionUrl: root.RoleSiftShared.cleanText(build.loadedExtensionUrl || "").slice(0, 140)
+    };
+  }
+
+  function canonicalJobDescriptionFromJob(job = {}) {
+    const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
+    const candidates = [
+      safeJob.jobDescription,
+      safeJob.job_description,
+      safeJob.description,
+      safeJob.descriptionText,
+      safeJob.rawText,
+      safeJob.rawExtractedText,
+      safeJob.scanText,
+      safeJob.extractedText,
+      safeJob.postingText,
+      safeJob.jobText,
+      safeJob.text
+    ].map(root.RoleSiftShared.cleanText).filter(Boolean);
+    const best = candidates.sort((a, b) => b.length - a.length)[0] || "";
+    if (!best && root.RoleSiftShared.jobTextFromJob) {
+      const prepared = root.RoleSiftShared.jobTextFromJob(safeJob);
+      return stripPreparedJobTextHeaders(prepared);
+    }
+    return best;
+  }
+
+  function stripPreparedJobTextHeaders(value = "") {
+    const text = root.RoleSiftShared.cleanText(value);
+    const match = text.match(/\bJob description:\s*([\s\S]+)$/i);
+    return root.RoleSiftShared.cleanText(match ? match[1] : text);
+  }
+
+  function validateClientJobDescription(jobDescription = "", metadata = {}) {
+    const reason = invalidClientJobDescriptionReason(jobDescription, metadata);
+    if (!reason) return;
+    const error = apiClientError(
+      "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.",
+      400,
+      reason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT",
+      { validationReason: reason }
+    );
+    throw error;
+  }
+
+  function invalidClientJobDescriptionReason(jobDescription = "", metadata = {}) {
+    const text = root.RoleSiftShared.cleanText(jobDescription);
+    const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
+    const isManual = sourceMode === "manual_paste";
+    const minChars = isManual ? 120 : 500;
+    if (placeholderJobTextPattern().test(text)) return "placeholder_text";
+    if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
+    if (looksLikeRepeatedJobCards(text)) return "listing_contamination";
+    if (text.length < minChars) return "too_short";
+    const sectionSignals = [
+      /responsibilit|what you(?:'|\u2019)?ll do|duties/i,
+      /requirement|qualification|skills?|experience|person specification/i,
+      /salary|benefits?|compensation|location|remote|hybrid|on-site|onsite|full-time|part-time/i,
+      /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
+      /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
+    ].filter((pattern) => pattern.test(text)).length;
+    if (!isManual && sectionSignals < 2) return "weak_job_signals";
+    if (isManual && sectionSignals < 1) return "weak_job_signals";
+    return "";
+  }
+
+  function placeholderJobTextPattern() {
+    return /\b(?:job posting details were not visible|job details were not visible|no job description found|unable to detect job description|couldn(?:'|\u2019)?t detect (?:the )?job description|open the full job description|open the active job posting text|rolesift could not|paste the job description manually|scan opened job description|decision aid, not a hiring guarantee)\b/i;
+  }
+
+  function linkedInListContaminationPattern() {
+    return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|\d{2,}\s+results)\b/i;
+  }
+
+  function looksLikeRepeatedJobCards(text = "") {
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    const applyCount = (cleanValue.match(/\b(?:Apply|Easy Apply)\b/gi) || []).length;
+    const viewedPromotedCount = (cleanValue.match(/\b(?:Viewed|Promoted)\b/gi) || []).length;
+    const titleLikeCount = cleanValue.split(/\n+/).filter((line) =>
+      line.length >= 8 &&
+      line.length <= 120 &&
+      /engineer|developer|analyst|consultant|assistant|associate|manager|designer|intern|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice|representative|sales|client service/i.test(line)
+    ).length;
+    return (applyCount >= 5 || viewedPromotedCount >= 5) && titleLikeCount >= 4;
+  }
+
+  function debugAnalysisPayload(stage, details = {}) {
+    try {
+      const enabled = root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";
+      if (!enabled || !root.console?.debug) return;
+      const description = root.RoleSiftShared.cleanText(details.jobDescription || "");
+      root.console.debug("[RoleSift scanner payload]", {
+        stage,
+        payloadKeys: Array.isArray(details.payloadKeys) ? details.payloadKeys : [],
+        jobTitle: details.jobTitle || "",
+        companyName: details.companyName || "",
+        jobDescriptionLength: description.length,
+        jobDescriptionPreview: description.slice(0, 120),
+        scanDepth: details.scanType || "",
+        sourceUrl: details.sourceUrl || "",
+        provider: details.provider || "",
+        validationResult: details.validationResult || "",
+        apiCallAttempted: true
+      });
+    } catch {
+      // Debugging must never affect scan behaviour.
+    }
   }
 
   function sanitizeSourceMode(value) {

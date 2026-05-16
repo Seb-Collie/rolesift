@@ -18,6 +18,7 @@ function run() {
   testApplicationPaths();
   testApplicationPatch();
   testManualApplicationRow();
+  testApplicationRowFromScan();
   testDashboardAssets();
   testMigration();
   console.log("Applications dashboard checks passed.");
@@ -139,6 +140,48 @@ function testManualApplicationRow() {
     () => __test.applicationRowFromManual({ job_title: "0 notifications" }, "11111111-1111-4111-8111-111111111111"),
     /job title/
   );
+}
+
+function testApplicationRowFromScan() {
+  const row = __test.applicationRowFromScan({
+    id: "33333333-3333-4333-8333-333333333333",
+    job_title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    source_domain: "www.linkedin.com",
+    recommendation: "apply_after_tailoring",
+    result_json: {
+      scores: { overall: 82 },
+      jobMetadata: {
+        title: "Wrong fallback should not replace stored title",
+        company: "Wrong fallback should not replace stored company"
+      }
+    }
+  }, "11111111-1111-4111-8111-111111111111");
+  assert.equal(row.user_id, "11111111-1111-4111-8111-111111111111");
+  assert.equal(row.scan_result_id, "33333333-3333-4333-8333-333333333333");
+  assert.equal(row.job_title, "Graduate Product Analyst");
+  assert.equal(row.company, "Example Analytics");
+  assert.equal(row.source_url, "https://www.linkedin.com/jobs/view/123");
+  assert.equal(row.source_domain, "linkedin.com");
+  assert.equal(row.score, 82);
+  assert.equal(row.current_stage, "applied");
+  assert.equal(row.status, "active");
+
+  const fallbackRow = __test.applicationRowFromScan({
+    id: "33333333-3333-4333-8333-333333333333",
+    job_title: "0 notifications",
+    company: "Notifications",
+    source_url: "https://jobs.example.com/role",
+    result_json: {
+      jobMetadata: {
+        title: "Graduate Operations Analyst",
+        company: "ExampleCloud Ltd"
+      }
+    }
+  }, "11111111-1111-4111-8111-111111111111");
+  assert.equal(fallbackRow.job_title, "Graduate Operations Analyst");
+  assert.equal(fallbackRow.company, "ExampleCloud Ltd");
 }
 
 function testDashboardAssets() {

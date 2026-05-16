@@ -21,6 +21,7 @@ function main() {
   assertSourceModeCannotUpgradeRestrictedDomains();
   assertSubdomainHandlingIsSafe();
   assertManifestsDoNotAutoInjectRestrictedDomains();
+  assertManifestsUseOptionalRestrictedHostAccessOnly();
 
   console.log("PASS domain policy checks");
 }
@@ -115,5 +116,16 @@ function assertManifestsDoNotAutoInjectRestrictedDomains() {
       const policy = DomainPolicy.getScanModeForDomain(host);
       assert.notEqual(policy.scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan, `${manifestName} must not request/inject restricted domain ${pattern}`);
     }
+  });
+}
+
+function assertManifestsUseOptionalRestrictedHostAccessOnly() {
+  ["manifest.json", "manifest.private-test.json"].forEach((manifestName) => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", manifestName), "utf8"));
+    const optionalHosts = manifest.optional_host_permissions || [];
+    assert.equal(optionalHosts.includes("https://www.linkedin.com/*"), true, `${manifestName} should request the main LinkedIn job host only as optional user-granted access`);
+    assert.equal(optionalHosts.includes("https://jobs.linkedin.com/*"), true, `${manifestName} should request LinkedIn jobs host only as optional user-granted access`);
+    assert.equal(optionalHosts.includes("https://*.linkedin.com/*"), false, `${manifestName} must not request wildcard LinkedIn host access`);
+    assert.equal((manifest.host_permissions || []).some((pattern) => /linkedin\.com/i.test(pattern)), false, `${manifestName} must not include LinkedIn in always-on host_permissions`);
   });
 }

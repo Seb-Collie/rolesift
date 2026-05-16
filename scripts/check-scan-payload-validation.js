@@ -1,26 +1,123 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const { validateAnalysisPayload } = require("../api/analyze-job");
+const { buildScanEventPayload } = require("../api/scan-events");
+const DomainPolicy = require("../src/lib/domainPolicy");
+const Metadata = require("../src/lib/jobMetadata");
+const Shared = require("../src/lib/shared");
 
 main();
 
 function main() {
+  assertFrontendLinkedInPayloadPreservesDescription();
+  assertFrontendDebugPayloadUsesCanonicalDescription();
+  assertFrontendPlaceholderPayloadRejected();
   assertValidJobAccepted();
   assertTooShortRejectedBeforeModel();
+  assertAutoCurrentJobTooShortRejectedBeforeModel();
+  assertPlaceholderRejectedBeforeModel();
   assertNonJobRejectedBeforeModel();
   assertListingRejectedBeforeModel();
+  assertFieldNameMismatchNormalisesToCanonicalDescription();
   assertLongPayloadRejectedBeforeModel();
   assertManualSourceMetadataAccepted();
+  assertManualPasteCanonicalPayloadAccepted();
+  assertManualPasteDebugPayloadUsesCanonicalShape();
   assertManualUnknownSourceMetadataAccepted();
   assertExpandedRestrictedCurrentJobAccepted();
   assertApprovedDirectSourceAccepted();
   assertRestrictedDirectSourceRejected();
   assertApprovedDirectRequiresTrustedUrl();
-  assertCollapsedRestrictedCurrentJobRejected();
+  assertPartialRestrictedCurrentJobRejected();
+  assertPartialCurrentJobListingStillRejected();
+  assertCurrentJobRecommendationsFeedRejected();
   assertLegacyRestrictedSourceWithoutModeRejected();
+  assertPromptUsesValidatedJobDescription();
+  assertBackendDebugRoundTripIsGated();
+  assertExtensionLocalCacheUsesCanonicalDescriptionHash();
+  assertBadBackendCachedScanCanBeBypassed();
+  assertRawJobTextIsNotPersisted();
+  assertScanEventsKeepOnlySafeMetadata();
 
   console.log("PASS scan payload validation checks");
+}
+
+function assertFrontendLinkedInPayloadPreservesDescription() {
+  const client = loadApiClient();
+  const description = validLinkedInJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    location: "London Area, United Kingdom",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin"
+  }, { backendUrl: "https://rolesift.com" }, "quick", "payload-test");
+  assert.equal(payload.job_text, description);
+  assert.equal(payload.jobDescription, description);
+  assert.equal(payload.jobMetadata.title, "Sales Development Representative (SDR)");
+  assert.equal(payload.jobMetadata.company, "Decagon");
+  const input = validateAnalysisPayload(payload);
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.title, "Sales Development Representative (SDR)");
+  assert.equal(input.jobMetadata.company, "Decagon");
+}
+
+function assertFrontendDebugPayloadUsesCanonicalDescription() {
+  const client = loadApiClient({ debug: true });
+  const description = validLinkedInJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/view/123",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    debugScanner: {
+      enabled: true,
+      build: {
+        packageName: "rolesift-extension",
+        packageVersion: "0.1.14",
+        buildName: "private-test",
+        buildId: "debug-test",
+        popupBundleVersion: "popup-debug-v1"
+      }
+    }
+  }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
+  assert.equal(payload.debug_scanner, true);
+  assert.equal(payload.debug_build_marker.buildId, "debug-test");
+  assert.equal(payload.jobDescription, description);
+  assert.equal(validateAnalysisPayload(payload).jobDescription, description);
+}
+
+function assertFrontendPlaceholderPayloadRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: repeated("Job posting details were not visible. Open the full job description.", 8),
+    sourceUrl: "https://www.linkedin.com/jobs/view/123",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
 }
 
 function assertManualSourceMetadataAccepted() {
@@ -28,6 +125,8 @@ function assertManualSourceMetadataAccepted() {
     scan_type: "quick",
     source_mode: "manual_paste",
     source_url: "https://www.linkedin.com/jobs/view/123",
+    job_title: "Graduate Product Analyst",
+    company: "Example Analytics",
     job_text: validJobText()
   });
   assert.equal(input.sourceMode, "manual_paste");
@@ -37,6 +136,48 @@ function assertManualSourceMetadataAccepted() {
   assert.equal(input.descriptionState, "manual_paste");
   assert.equal(input.scanQuality, "manual_paste");
   assert.equal(input.extractionMethod, "manual_paste");
+  assert.equal(input.jobMetadata.title, "Graduate Product Analyst");
+  assert.equal(input.jobMetadata.company, "Example Analytics");
+}
+
+function assertManualPasteCanonicalPayloadAccepted() {
+  const client = loadApiClient();
+  const description = validJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/view/123",
+    sourceMode: "manual_paste",
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste"
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.job_text, description);
+  assert.equal(payload.source_mode, "manual_paste");
+  assert.equal(validateAnalysisPayload(payload).jobDescription, description);
+}
+
+function assertManualPasteDebugPayloadUsesCanonicalShape() {
+  const client = loadApiClient({ debug: true });
+  const description = validJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    description,
+    rawText: description,
+    sourceUrl: "https://example.com/jobs/123",
+    sourceMode: "manual_paste",
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
+    debugScanner: { enabled: true, build: { buildId: "manual-debug" } }
+  }, { backendUrl: "https://rolesift.com" }, "full");
+  assert.equal(payload.debug_scanner, true);
+  assert.equal(payload.source_mode, "manual_paste");
+  assert.equal(payload.job_text, description);
+  assert.equal(validateAnalysisPayload(payload).debugScanner, true);
 }
 
 function assertManualUnknownSourceMetadataAccepted() {
@@ -104,7 +245,7 @@ function assertApprovedDirectRequiresTrustedUrl() {
   }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
 }
 
-function assertCollapsedRestrictedCurrentJobRejected() {
+function assertPartialRestrictedCurrentJobRejected() {
   assertRejectsPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
@@ -112,8 +253,45 @@ function assertCollapsedRestrictedCurrentJobRejected() {
     description_state: "collapsed_detected",
     scan_quality: "partial_or_uncertain",
     extraction_method: "user_initiated_expanded_dom",
-    job_text: validJobText()
+    job_text: partialCurrentJobText()
   }, "SCAN_SOURCE_METADATA_INVALID", 400);
+}
+
+function assertPartialCurrentJobListingStillRejected() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=123",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_text: Array.from({ length: 12 }, (_, index) => `Graduate Analyst ${index + 1}\nLondon\nApply`).join("\n")
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertCurrentJobRecommendationsFeedRejected() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_text: [
+      "Top job picks for you",
+      "436 results",
+      "Sales & Business Development Graduate",
+      "Mercer",
+      "London, England, United Kingdom (Hybrid)",
+      "Entry Level SDR (HF1332962)",
+      "Flourish",
+      "London, United Kingdom (On-site)",
+      "Associate, Client Service",
+      "Guidepoint London",
+      "Sales Trainee, Intern",
+      "Tencent Cloud"
+    ].join("\n")
+  }, "JOB_LISTING_PAGE", 400);
 }
 
 function assertLegacyRestrictedSourceWithoutModeRejected() {
@@ -122,6 +300,123 @@ function assertLegacyRestrictedSourceWithoutModeRejected() {
     source_url: "https://www.linkedin.com/jobs/view/123",
     job_text: validJobText()
   }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
+}
+
+function assertRawJobTextIsNotPersisted() {
+  const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  const storeStart = source.indexOf("async function storeScanResult");
+  assert.notEqual(storeStart, -1, "storeScanResult should exist");
+  const storeEnd = source.indexOf("async function saveScanHistory", storeStart);
+  assert.notEqual(storeEnd, -1, "storeScanResult source slice should be bounded");
+  const storeSource = source.slice(storeStart, storeEnd);
+  assert.match(storeSource, /job_description_hash:/, "scan history should keep a job text hash for cache matching");
+  [
+    "job_text:",
+    "jobDescription:",
+    "job_description:",
+    "descriptionText:",
+    "rawText:",
+    "rawExtractedText:",
+    "page_html:",
+    "html:"
+  ].forEach((field) => {
+    assert.equal(storeSource.includes(field), false, `scan history must not persist raw field ${field}`);
+  });
+}
+
+function assertScanEventsKeepOnlySafeMetadata() {
+  const payload = buildScanEventPayload({
+    userId: "00000000-0000-4000-8000-000000000001",
+    scanId: "00000000-0000-4000-8000-000000000002",
+    requestId: "scan_request_safe",
+    eventType: "payload_validated",
+    provider: "openai",
+    sourceDomain: "https://www.linkedin.com/jobs/view/123",
+    scanType: "full_cv",
+    metadata: {
+      jobChars: 1234,
+      cvChars: 0,
+      sourceMode: "manual_paste",
+      model: "gpt-smoke",
+      statusCode: 200,
+      jobText: "RAW JOB DESCRIPTION MUST NOT PERSIST",
+      cvText: "RAW CV MUST NOT PERSIST",
+      profileJson: { name: "Private Person" },
+      prompt: "MODEL PROMPT MUST NOT PERSIST",
+      response: "MODEL RESPONSE MUST NOT PERSIST",
+      sourceUrl: "https://www.linkedin.com/jobs/view/123"
+    }
+  });
+  assert.equal(payload.event_type, "payload_validated");
+  assert.equal(payload.scan_level, "full");
+  assert.equal(payload.source_domain, "www.linkedin.com");
+  assert.deepEqual(Object.keys(payload.metadata).sort(), ["cvChars", "jobChars", "model", "sourceMode", "statusCode"]);
+  const serialized = JSON.stringify(payload);
+  assert.doesNotMatch(serialized, /RAW JOB DESCRIPTION|RAW CV|MODEL PROMPT|MODEL RESPONSE|Private Person|sourceUrl/);
+}
+
+function assertPromptUsesValidatedJobDescription() {
+  const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  assert.match(source, /function buildProviderPrompt\(input\)[\s\S]*invalidJobDescriptionReason\(promptInput\.jobDescription,\s*promptInput\)/, "final prompt build should re-check the validated job description");
+  assert.match(source, /jobDescription:\s*promptInput\.jobDescription/, "model prompt should use the canonical validated jobDescription field");
+  assert.doesNotMatch(source, /jobDescription:\s*['"`]Job posting details were not visible/, "prompt must not insert a placeholder as jobDescription");
+  assert.match(source, /debugScanPayloadStage\("final-model-input"/, "backend should expose development-only final model input diagnostics");
+  assert.match(source, /debugScanPayloadStage\("saved-scan-history"/, "backend should expose development-only scan-history diagnostics");
+}
+
+function assertBackendDebugRoundTripIsGated() {
+  const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  const clientSource = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "apiClient.js"), "utf8");
+  assert.match(clientSource, /"X-RoleSift-Debug-Scanner": "1"/, "frontend should send an explicit scanner debug header only in debug mode");
+  assert.match(source, /function shouldIncludeScannerDebug\(req\)[\s\S]*NODE_ENV === "production"[\s\S]*x-rolesift-debug-scanner/, "backend scanner debug must be explicit and disabled in production");
+  assert.match(source, /debugScanner: scannerDebug/, "backend responses should include scanner debug only through the gated debug payload");
+  assert.match(source, /recordScannerDebugStage\(req, timing, "backend"/, "backend should record received payload diagnostics");
+  assert.match(source, /recordScannerDebugStage\(\{ headers: \{ "x-rolesift-debug-scanner": input\.debugScanner/, "model stage should only record when the explicit debug flag reached validation");
+  assert.match(source, /rawJobDescriptionPersisted:\s*false/, "persistence diagnostics should state raw job text is not stored");
+}
+
+function assertExtensionLocalCacheUsesCanonicalDescriptionHash() {
+  const backgroundSource = fs.readFileSync(path.join(__dirname, "..", "src", "background", "index.js"), "utf8");
+  const popupSource = fs.readFileSync(path.join(__dirname, "..", "src", "popup", "popup.js"), "utf8");
+  assert.match(backgroundSource, /const LOCAL_SCAN_CACHE_VERSION = "description-hash-v1"/, "extension scan cache should carry a description-aware version");
+  assert.match(backgroundSource, /computeLocalScanCacheJobHash\(job,\s*scanJobDescription\)/, "extension scan cache key should use canonical scan job description");
+  assert.match(backgroundSource, /jobDescriptionHash = scanDescriptionHash\(scanJobDescription\)/, "extension scan cache should derive a canonical description hash");
+  assert.match(backgroundSource, /isRecentCachedScan\(cached,\s*normalizedScanType,\s*cacheMatch\)/, "local cache hits should require matching description hash metadata");
+  assert.match(backgroundSource, /jobDescriptionHash,\s*\n\s*cachedAt:/, "local cache entries should store only a hash of the job description, not raw text");
+  assert.match(backgroundSource, /backendCallAttempted:\s*usesBackend && !isSameScanCached/, "scanner debug should not claim a backend call when a local cache hit skipped the backend");
+  assert.match(popupSource, /\["Local cache",\s*boolDebug\(background\.localCacheHit\)\]/, "sidebar debug panel should show when local cache skipped backend/model stages");
+  assert.match(popupSource, /\["Backend call",\s*boolDebug\(background\.backendCallAttempted\)\]/, "sidebar debug panel should show whether backend was actually called");
+}
+
+function assertBadBackendCachedScanCanBeBypassed() {
+  const client = loadApiClient();
+  const description = validLinkedInJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Sales Development Representative (SDR)",
+    company: "Decagon",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    cacheBypass: true,
+    cacheBypassReason: "cached_missing_job_details"
+  }, { backendUrl: "https://rolesift.com" }, "quick", "cache-bypass-test");
+  assert.equal(payload.cache_bypass, true);
+  assert.equal(validateAnalysisPayload(payload).cacheBypass, true);
+
+  const backgroundSource = fs.readFileSync(path.join(__dirname, "..", "src", "background", "index.js"), "utf8");
+  const backendSource = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  const popupSource = fs.readFileSync(path.join(__dirname, "..", "src", "popup", "popup.js"), "utf8");
+  assert.match(backgroundSource, /firstMeta\.cached && cachedScanLooksLikeMissingJobDetails\(firstResult\)[\s\S]*cacheBypass:\s*true/, "extension should retry once with backend cache bypass when a cached result is visibly missing job details");
+  assert.match(backgroundSource, /CACHED_SCAN_STALE_JOB_TEXT/, "extension should block stale cached missing-detail scans if the backend cannot refresh them");
+  assert.match(backendSource, /if \(input\.cacheBypass\)[\s\S]*cacheBypass:\s*true[\s\S]*else \{[\s\S]*findCachedScanResult/, "backend should skip scan-result cache lookup when cache_bypass is explicit");
+  assert.match(popupSource, /\["Backend cache",\s*boolDebug\(background\.backendCacheHit\)\]/, "debug panel should expose backend cache hits");
+  assert.match(popupSource, /\["Retry bypass",\s*boolDebug\(background\.cacheBypassRetried\)\]/, "debug panel should expose cache-bypass retries");
+  assert.match(popupSource, /\["Backend debug",\s*boolDebug\(background\.backendDebugReturned \|\| backend\.routeHit\)\]/, "debug panel should show when backend debug was unavailable rather than implying zero backend text");
 }
 
 function assertValidJobAccepted() {
@@ -150,6 +445,34 @@ function assertTooShortRejectedBeforeModel() {
   }, "NO_JOB_TEXT", 400);
 }
 
+function assertAutoCurrentJobTooShortRejectedBeforeModel() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_text: partialCurrentJobText()
+  }, "NO_JOB_TEXT", 400);
+}
+
+function assertPlaceholderRejectedBeforeModel() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/123",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_text: [
+      "Job posting details were not visible.",
+      "No job description found.",
+      repeated("Open the full job description before scanning.", 20)
+    ].join("\n")
+  }, "NO_JOB_TEXT", 400);
+}
+
 function assertNonJobRejectedBeforeModel() {
   assertRejectsPayload({
     scan_type: "quick",
@@ -173,6 +496,17 @@ function assertListingRejectedBeforeModel() {
       listings
     ].join("\n")
   }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertFieldNameMismatchNormalisesToCanonicalDescription() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "manual_paste",
+    source_url: "https://careers.example.com/jobs/graduate-analyst",
+    extractedText: validJobText(),
+    job_text: "Apply now"
+  });
+  assert.equal(input.jobDescription, validJobText());
 }
 
 function assertLongPayloadRejectedBeforeModel() {
@@ -202,6 +536,30 @@ function repeated(value, count) {
   return Array.from({ length: count }, () => value).join("\n");
 }
 
+function loadApiClient(options = {}) {
+  const source = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "apiClient.js"), "utf8");
+  const context = {
+    console,
+    window: {
+      RoleSiftShared: Shared,
+      RoleSiftDomainPolicy: DomainPolicy,
+      RoleSiftJobMetadata: Metadata,
+      RoleSiftBuildInfo: {
+        packageName: "rolesift-extension",
+        packageVersion: "0.1.14",
+        buildName: "test",
+        buildId: "test-build",
+        popupBundleVersion: "popup-debug-v1"
+      },
+      localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
+    },
+    self: {}
+  };
+  context.globalThis = context.window;
+  vm.runInNewContext(source, context, { filename: "src/lib/apiClient.js" });
+  return context.window.RoleSiftApiClient;
+}
+
 function validJobText() {
   return [
     "Graduate Product Analyst",
@@ -213,5 +571,26 @@ function validJobText() {
     "Requirements include analytical thinking, clear written communication, Excel, and willingness to learn SQL.",
     "Benefits include mentoring, hybrid working, pension, and a graduate development programme.",
     "Apply by 30 June 2026."
+  ].join("\n");
+}
+
+function validLinkedInJobText() {
+  return [
+    "About the job",
+    "About Decagon",
+    "Decagon is building customer support technology for modern enterprises and works with fast-growing teams that need clear, reliable product support.",
+    "As a Sales Development Representative, you will research target accounts, contact potential customers, qualify opportunities, and work closely with account executives.",
+    "Responsibilities include outbound prospecting, writing thoughtful emails, booking meetings, learning the product story, and updating customer relationship records accurately.",
+    "Requirements include strong communication, curiosity, resilience, organisation, and an interest in software, artificial intelligence, and customer operations.",
+    "Benefits include structured onboarding, coaching from senior sales leaders, progression opportunities, hybrid working, and a collaborative team environment."
+  ].join("\n\n");
+}
+
+function partialCurrentJobText() {
+  return [
+    "Role overview",
+    "The Client Service team connects Guidepoint's clients with subject-matter experts so they can make better business decisions.",
+    "Associates coordinate conversations, manage priorities, support research requests, and communicate updates across internal teams.",
+    "This service role suits someone organised, curious, and comfortable moving quickly between client questions."
   ].join("\n");
 }

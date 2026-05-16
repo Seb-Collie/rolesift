@@ -14,6 +14,7 @@
   "permissions": [
     "storage",
     "identity",
+    "tabs",
     "activeTab",
     "contextMenus",
     "scripting",
@@ -23,6 +24,31 @@
     "https://rolesift.com/*",
     "https://www.rolesift.com/*",
     "https://*.rolesift.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://linkedin.com/*",
+    "https://www.linkedin.com/*",
+    "https://jobs.linkedin.com/*",
+    "https://indeed.com/*",
+    "https://*.indeed.com/*",
+    "https://glassdoor.com/*",
+    "https://*.glassdoor.com/*",
+    "https://reed.co.uk/*",
+    "https://*.reed.co.uk/*",
+    "https://totaljobs.com/*",
+    "https://*.totaljobs.com/*",
+    "https://milkround.com/*",
+    "https://*.milkround.com/*",
+    "https://gradcracker.com/*",
+    "https://*.gradcracker.com/*",
+    "https://brightnetwork.co.uk/*",
+    "https://*.brightnetwork.co.uk/*",
+    "https://targetjobs.co.uk/*",
+    "https://*.targetjobs.co.uk/*",
+    "https://groupgti.com/*",
+    "https://*.groupgti.com/*",
+    "https://prospects.ac.uk/*",
+    "https://*.prospects.ac.uk/*"
   ],
   "web_accessible_resources": [
     {

@@ -616,8 +616,6 @@
         });
       });
     });
-    const bodyText = readBodyTextWithoutRoleSift();
-    if (bodyText) candidates.push({ text: bodyText, selector: "body", priority: 1 });
     const preparedCandidates = candidates
       .map((candidate) => {
         const prepared = Shared.prepareJobAdvertBody
@@ -646,10 +644,6 @@
     if (/similar jobs|recommended jobs|people also viewed|cookies|advertisement/.test(lower)) score -= 35;
     if (candidate.selector === "body" && String(candidate.text || "").length > 60_000) score -= 30;
     return score;
-  }
-
-  function readBodyTextWithoutRoleSift() {
-    return readCleanPageFallbackText(document.body);
   }
 
   function readCleanPageFallbackText(node) {
@@ -689,6 +683,14 @@
       "[id*='similar' i]",
       "[class*='related' i]",
       "[id*='related' i]",
+      "[class*='comment' i]",
+      "[id*='comment' i]",
+      "[class*='message' i]",
+      "[id*='message' i]",
+      "[class*='recruiter' i]",
+      "[id*='recruiter' i]",
+      "[class*='profile' i]",
+      "[id*='profile' i]",
       "[class*='social' i]",
       "[class*='share' i]",
       `#${HOST_ID}`,
@@ -2315,7 +2317,7 @@
       notes.applicationAdvice ||
       notes.seniorityAssessment ||
       result.summary ||
-      "RoleSift compared the saved structured profile with the visible job information.";
+      "RoleSift compared the saved structured profile with the active job posting text.";
     return `
       <div class="rc-mini-card rc-profile-vs-job-card">
         ${renderSectionHeading("Profile vs job", "profileVsJob")}

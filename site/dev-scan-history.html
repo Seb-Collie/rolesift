@@ -6,10 +6,8 @@
     <title>[DEV] Scan History Preview</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
-  <body class="dashboard-page" data-auth-required>
+  <body class="dashboard-page">
     <script>
-      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
-
       const DEV_APPS_KEY = "rolesift_dev_applications";
       const DEV_SCANS = [
         { id: "1", created_at: "2025-11-14T10:00:00Z", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", overall_score: 82, recommendation: "apply", scan_depth: "full", source_domain: "linkedin.com", source_url: "https://linkedin.com/jobs/1", scan_quality: "full" },

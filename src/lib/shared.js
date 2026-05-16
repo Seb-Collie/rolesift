@@ -648,7 +648,7 @@
       })
       : null;
     const topReasons = unique([
-      scores.cvFit >= 70 ? "CV evidence appears aligned with visible role requirements." : "CV fit needs proof or bridging before applying.",
+      scores.cvFit >= 70 ? "CV evidence appears aligned with the active job posting requirements." : "CV fit needs proof or bridging before applying.",
       scores.salaryRealism >= 70 ? "Salary signal is usable for application triage." : "Salary or compensation clarity is weak.",
       flags[0]?.title || positives[0] || "Role quality needs a closer read."
     ]).slice(0, 3);
@@ -947,7 +947,7 @@
       effortRecommendation: {
         level: effortLevel,
         recommended_time_investment: effortLevel === "High" ? "35-50 minutes if this is a priority role." : effortLevel === "Low" ? "5-10 minutes only if a key blocker changes." : "15-30 minutes to clarify the main uncertainty first.",
-        reasoning: "Effort recommendation balances visible fit, risk, clarity, and likely competitiveness."
+        reasoning: "Effort recommendation balances active job posting fit, risk, clarity, and likely competitiveness."
       },
       applicationRoi: {
         score: roiScore,
@@ -960,7 +960,7 @@
           /startup|scaleup|fast-paced/i.test(`${job.title} ${job.description} ${job.rawText}`) ? "startup-like" : "structured",
           job.remoteSignal === "remote" ? "remote" : job.remoteSignal === "hybrid" ? "hybrid" : ""
         ]).filter(Boolean).slice(0, 6),
-        summary: "Role style is inferred from the listing tone and visible requirements, not external company research."
+        summary: "Role style is inferred from the active job posting tone and requirements, not external company research."
       },
       whatToEmphasise: context.cvEmphasis
     };
@@ -1292,7 +1292,7 @@
     const fallback = [];
 
     if (verdict === "apply") {
-      if (Number(scores.cvFit) >= 70) fallback.push("Your profile appears to match the visible role requirements.");
+      if (Number(scores.cvFit) >= 70) fallback.push("Your profile appears to match the active job posting requirements.");
       if (Number(scores.scamRisk) >= 75) fallback.push("The listing does not show obvious scam or unsafe contact signals.");
       if (Number(scores.roleExpectationClarity) >= 70) fallback.push("The role expectations are clear enough to tailor a focused application.");
     } else if (verdict === "skip") {
@@ -1454,7 +1454,7 @@
     return {
       apply: [
         "The fit signal is strong enough to justify prioritising this role.",
-        "The visible listing quality looks clear enough to tailor against.",
+        "The active job posting text looks clear enough to tailor against.",
         "No single blocker outweighs the likely value of applying."
       ],
       maybe: [
@@ -1463,7 +1463,7 @@
         "A short recruiter question may save a full application."
       ],
       skip: [
-        "The likely application effort is higher than the visible fit.",
+        "The likely application effort is higher than the active job posting fit.",
         "The scan found fit, clarity, or risk signals that reduce application value.",
         "Only revisit this role if new information improves the case."
       ]
@@ -1517,7 +1517,7 @@
 
     if (factor === "skills") {
       if (matchedSkills.length && missingSkills.length) return `Your profile evidences ${humanList(matchedSkills, 3)}, while the role also asks for ${humanList(missingSkills, 3)}.`;
-      if (matchedSkills.length) return `Your profile shows ${humanList(matchedSkills, 3)}, which supports visible role requirements.`;
+      if (matchedSkills.length) return `Your profile shows ${humanList(matchedSkills, 3)}, which supports the active job posting requirements.`;
       if (missingSkills.length) return `The role asks for ${humanList(missingSkills, 3)}, but those skills are not clearly evidenced in the saved profile.`;
       return `Your saved profile shows ${humanList(profileSignals.skills, 3, "limited visible skills")}; the listing shows ${humanList(jobSignals.skills, 3, "no clear skill list")}.`;
     }
@@ -1540,7 +1540,7 @@
     }
     if (factor === "effort") {
       if (missingSkills.length) return `A tailored application would need to address gaps such as ${humanList(missingSkills, 2)} before this looks efficient.`;
-      return "Application effort depends on whether the saved evidence can be tied to the listing's most visible requirements.";
+      return "Application effort depends on whether the saved evidence can be tied to the active job posting's most important requirements.";
     }
     if (factor === "competitiveness") {
       if (jobSignals.seniority || jobSignals.experience.length) return `Competitiveness is driven by visible expectations like ${humanList([jobSignals.seniority, ...jobSignals.experience].filter(Boolean), 2)} against your saved profile evidence.`;

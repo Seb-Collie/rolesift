@@ -1,18 +1,21 @@
-importScripts("../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
+importScripts("../lib/buildInfo.js", "../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
 
 const DomainPolicy = self.RoleSiftDomainPolicy;
 const Shared = self.RoleSiftShared;
 const ApiClient = self.RoleSiftApiClient;
 const Auth = self.RoleSiftSupabaseAuth;
 const MessageSecurity = self.RoleSiftMessageSecurity;
+const BuildInfo = self.RoleSiftBuildInfo || {};
 
 const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const LOCAL_SCAN_CACHE_VERSION = "description-hash-v1";
 const MIN_SCAN_JOB_TEXT_CHARS = 120;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
 const contentScriptTabIds = new Set();
+let lastActiveWebTab = { tabId: 0, windowId: 0, url: "", updatedAt: 0 };
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
   "src/lib/jobMetadata.js",
@@ -24,7 +27,6 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/content/extractors/genericSelection.js",
   "src/content/index.js"
 ];
-
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
   credits: "rolesift_credits",
@@ -41,6 +43,7 @@ const LEGACY_STORAGE_KEYS = {
 
 setTrustedStorageAccessLevel().catch(() => {});
 configureSidePanel().catch(() => {});
+trackActiveWebTabs();
 
 chrome.runtime.onInstalled.addListener(() => {
   migrateStoredBackendUrl().catch(() => {});
@@ -91,12 +94,62 @@ async function configureSidePanel() {
 }
 
 async function openManualScanSurface(tab = {}) {
+  rememberActiveWebTab(tab);
   if (!chrome.sidePanel?.open) return;
   const options = {};
   if (tab.windowId) options.windowId = tab.windowId;
   else if (tab.id) options.tabId = tab.id;
   if (!options.windowId && !options.tabId) return;
   await chrome.sidePanel.open(options);
+}
+
+function trackActiveWebTabs() {
+  chrome.tabs?.onActivated?.addListener?.((activeInfo) => {
+    chrome.tabs.get(activeInfo.tabId).then(rememberActiveWebTab).catch(() => {});
+  });
+  chrome.tabs?.onUpdated?.addListener?.((tabId, changeInfo, tab) => {
+    if (changeInfo.url || tab?.active) rememberActiveWebTab(tab || { id: tabId, url: changeInfo.url || "" });
+  });
+  chrome.windows?.onFocusChanged?.addListener?.((windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    chrome.tabs.query({ active: true, windowId }).then((tabs) => rememberActiveWebTab(tabs?.[0])).catch(() => {});
+  });
+  chrome.action?.onClicked?.addListener?.((tab) => {
+    rememberActiveWebTab(tab);
+  });
+  getActiveWebTabContext().catch(() => {});
+}
+
+function rememberActiveWebTab(tab = {}) {
+  const url = sanitizeReturnUrl(tab.url || tab.pendingUrl || "");
+  if (!tab?.id || !url) return;
+  lastActiveWebTab = {
+    tabId: Number(tab.id || 0),
+    windowId: Number(tab.windowId || 0),
+    url,
+    updatedAt: Date.now()
+  };
+}
+
+async function getActiveWebTabContext() {
+  const queries = [
+    { active: true, currentWindow: true },
+    { active: true, lastFocusedWindow: true },
+    { active: true }
+  ];
+  for (const query of queries) {
+    try {
+      const tabs = await chrome.tabs.query(query);
+      const tab = (tabs || []).find((candidate) => sanitizeReturnUrl(candidate?.url || candidate?.pendingUrl || ""));
+      if (tab) {
+        rememberActiveWebTab(tab);
+        return { ok: true, tabId: Number(tab.id || 0), windowId: Number(tab.windowId || 0), url: sanitizeReturnUrl(tab.url || tab.pendingUrl || "") };
+      }
+    } catch {
+      // Try the next query shape.
+    }
+  }
+  return { ok: true, ...lastActiveWebTab };
 }
 
 function canUseDirectScanForUrl(url = "") {
@@ -218,6 +271,10 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "GET_CREDITS") {
     return { ok: true, credits: await getCredits() };
+  }
+
+  if (message.type === "GET_ACTIVE_TAB_CONTEXT") {
+    return getActiveWebTabContext();
   }
 
   if (message.type === "RESET_LOCAL_DATA") {
@@ -1101,8 +1158,9 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
   const timing = { startedAt: scanStartedAt };
   const scanRequestId = sanitizeTimingRequestId(requestId) || createScanRequestId();
   const normalizedScanType = normalizeScanType(scanType);
+  const scannerDebugEnabled = isScannerDebugJob(job);
   if (!job) {
-    return {
+    const response = {
       ok: false,
       error: "No job provided",
       elapsedMs: elapsedSince(scanStartedAt),
@@ -1116,11 +1174,46 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
         startedAt: scanStartedAt
       })
     };
+    if (scannerDebugEnabled) response.scannerDebug = buildScannerDebugPayload({}, normalizedScanType, "NO_JOB", { backendCallAttempted: false });
+    return response;
   }
 
-  const scanJobText = Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : Shared.cleanText(job.description || job.rawText || "");
+  const scanJobDescription = canonicalScanJobDescription(job);
+  const invalidJobDescriptionReason = invalidScanJobDescriptionReason(scanJobDescription, job);
+  if (invalidJobDescriptionReason) {
+    const response = {
+      ok: false,
+      code: invalidJobDescriptionReason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT",
+      error: jobTextReadFailureMessage(),
+      helpText: "Try pasting the job description manually.",
+      credits: await getCredits(),
+      cost: 0,
+      elapsedMs: elapsedSince(scanStartedAt),
+      timing: scanTimingPayload(timing, null, {
+        requestId: scanRequestId,
+        scanType: normalizedScanType,
+        usesBackend: false,
+        job,
+        profile: profileOverride,
+        cacheHit: false,
+        cacheStored: null,
+        statusCode: 0,
+        startedAt: scanStartedAt
+      })
+    };
+    if (scannerDebugEnabled) {
+      response.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, invalidJobDescriptionReason, {
+        backendCallAttempted: false,
+        returnedErrorCode: response.code,
+        cost: 0
+      });
+    }
+    return response;
+  }
+
+  const scanJobText = Shared.jobTextFromJob ? Shared.jobTextFromJob(job) : scanJobDescription;
   if (scanJobText.length < MIN_SCAN_JOB_TEXT_CHARS) {
-    return {
+    const response = {
       ok: false,
       code: "NO_JOB_TEXT",
       error: jobTextReadFailureMessage(),
@@ -1140,6 +1233,14 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
         startedAt: scanStartedAt
       })
     };
+    if (scannerDebugEnabled) {
+      response.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, "too_short", {
+        backendCallAttempted: false,
+        returnedErrorCode: "NO_JOB_TEXT",
+        cost: 0
+      });
+    }
+    return response;
   }
 
   const [storedProfile, credits, cache] = await Promise.all([
@@ -1148,12 +1249,18 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     timedBackgroundStage(timing, "cacheLookupMs", () => getCache())
   ]);
   const profile = { ...storedProfile, ...(profileOverride || {}) };
-  const jobHash = Shared.computeJobHash(job);
+  const jobDescriptionHash = scanDescriptionHash(scanJobDescription);
+  const cacheMatch = {
+    cacheVersion: LOCAL_SCAN_CACHE_VERSION,
+    jobDescriptionHash,
+    requireDescriptionHash: true
+  };
+  const jobHash = computeLocalScanCacheJobHash(job, scanJobDescription);
   const cacheKey = `${jobHash}:${normalizedScanType}`;
   const cached = cache[cacheKey];
   const usesBackend = Boolean(profile.backendUrl);
-  const isSameScanCached = isRecentCachedScan(cached, normalizedScanType);
-  const cost = scanCostForCachedJob(cache, jobHash, normalizedScanType, isSameScanCached);
+  const isSameScanCached = isRecentCachedScan(cached, normalizedScanType, cacheMatch);
+  const cost = scanCostForCachedJob(cache, jobHash, normalizedScanType, isSameScanCached, cacheMatch);
 
   if (!usesBackend && credits.remaining < cost) {
     return {
@@ -1176,6 +1283,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
   }
 
   let result;
+  let backendCacheBypassRetried = false;
   if (isSameScanCached) {
     result = cached.result;
   } else {
@@ -1206,9 +1314,21 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     try {
       // The backend now fetches the trusted compact profile summary for scans.
       // Avoid copying full structured CV/profile data into extension scan payloads.
-      result = await timedBackgroundStage(timing, "apiRequestMs", () => ApiClient.analyzeJob(job, profile, normalizedScanType, accessToken, scanRequestId));
+      result = await timedBackgroundStage(timing, "apiRequestMs", async () => {
+        const firstResult = await ApiClient.analyzeJob(job, profile, normalizedScanType, accessToken, scanRequestId);
+        const firstMeta = firstResult?.roleSiftMeta || firstResult?.["role" + "CheckMeta"] || {};
+        if (usesBackend && firstMeta.cached && cachedScanLooksLikeMissingJobDetails(firstResult)) {
+          backendCacheBypassRetried = true;
+          return ApiClient.analyzeJob({
+            ...job,
+            cacheBypass: true,
+            cacheBypassReason: "cached_missing_job_details"
+          }, profile, normalizedScanType, accessToken, scanRequestId);
+        }
+        return firstResult;
+      });
     } catch (error) {
-      return {
+      const failure = {
         ...analysisFailureResponse(error, credits, cost),
         elapsedMs: elapsedSince(scanStartedAt),
         timing: scanTimingPayload(timing, error?.details?.debugTiming || null, {
@@ -1223,11 +1343,53 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
           startedAt: scanStartedAt
         })
       };
+      if (scannerDebugEnabled) {
+        failure.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, failure.code || error.code || "ANALYSIS_API_FAILED", {
+          backendCallAttempted: usesBackend,
+          returnedErrorCode: failure.code || error.code || "",
+          cost,
+          serverDebug: error?.details?.debugScanner || null
+        });
+      }
+      return failure;
     }
   }
   const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
   const backendCached = Boolean(serverMeta.cached || (usesBackend && isSameScanCached));
   const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
+  if (usesBackend && backendCached && cachedScanLooksLikeMissingJobDetails(result)) {
+    const response = {
+      ok: false,
+      code: "CACHED_SCAN_STALE_JOB_TEXT",
+      error: "RoleSift found an old cached scan that did not contain usable job details. Try again, or paste the job description manually.",
+      helpText: "The current page text was captured, but the backend returned a stale cached result.",
+      credits,
+      cost: 0,
+      elapsedMs: elapsedSince(scanStartedAt),
+      timing: scanTimingPayload(timing, result?.roleSiftMeta?.debugTiming || null, {
+        requestId: scanRequestId,
+        scanType: normalizedScanType,
+        usesBackend,
+        job,
+        profile,
+        cacheHit: true,
+        cacheStored: null,
+        startedAt: scanStartedAt
+      })
+    };
+    if (scannerDebugEnabled) {
+      response.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, "cached_stale_job_text", {
+        backendCallAttempted: true,
+        backendCacheHit: true,
+        cacheBypassRetried: backendCacheBypassRetried,
+        backendDebugReturned: Boolean(serverMeta.scannerDebug),
+        returnedErrorCode: response.code,
+        cost: 0,
+        serverDebug: serverMeta.scannerDebug || null
+      });
+    }
+    return response;
+  }
   let refreshedAccountState = null;
   if (usesBackend) {
     refreshedAccountState = await timedBackgroundStage(timing, "accountRefreshMs", () =>
@@ -1252,6 +1414,8 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
       result,
       scanType: normalizedScanType,
       sourceUrl: job.sourceUrl || job.applicationUrl,
+      cacheVersion: LOCAL_SCAN_CACHE_VERSION,
+      jobDescriptionHash,
       cachedAt: Date.now()
     }
   };
@@ -1271,7 +1435,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     startedAt: scanStartedAt
   });
 
-  return {
+  const response = {
     ok: true,
     result,
     credits: nextCredits,
@@ -1285,6 +1449,20 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     elapsedMs: elapsedSince(scanStartedAt),
     timing: responseTiming
   };
+  if (scannerDebugEnabled) {
+    response.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, "accepted", {
+      backendCallAttempted: usesBackend && !isSameScanCached,
+      localCacheHit: isSameScanCached,
+      backendCacheHit: usesBackend ? backendCached : false,
+      cacheBypassRetried: backendCacheBypassRetried,
+      backendDebugReturned: Boolean(serverMeta.scannerDebug),
+      cacheVersion: LOCAL_SCAN_CACHE_VERSION,
+      returnedErrorCode: "",
+      cost: usesBackend ? backendCreditsCharged : cost,
+      serverDebug: serverMeta.scannerDebug || null
+    });
+  }
+  return response;
 }
 
 async function timedBackgroundStage(timing, key, action) {
@@ -1411,7 +1589,180 @@ function scanInputCounts(job = {}, profile = {}) {
 }
 
 function jobTextReadFailureMessage() {
-  return "We could not extract enough job details from this page. Try opening the full job advert.";
+  return "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.";
+}
+
+function isScannerDebugJob(job = {}) {
+  return job?.debugScanner === true || job?.debugScanner?.enabled === true;
+}
+
+function buildScannerDebugPayload(job = {}, scanType = "full", validationResult = "", extras = {}) {
+  const description = canonicalScanJobDescription(job);
+  const sourceUrl = Shared.cleanText(job.sourceUrl || job.applicationUrl || "");
+  const sourceMode = Shared.cleanText(job.sourceMode || job.source_mode || "");
+  const placeholderDetected = placeholderJobTextPattern().test(description);
+  const contaminationDetected = linkedInListContaminationPattern().test(description) || looksLikeRepeatedJobCards(description);
+  const background = {
+    scanJobMessageReceived: true,
+    buildMarker: {
+      packageName: Shared.cleanText(BuildInfo.packageName || "rolesift-extension"),
+      packageVersion: Shared.cleanText(BuildInfo.packageVersion || ""),
+      buildName: Shared.cleanText(BuildInfo.buildName || ""),
+      buildId: Shared.cleanText(BuildInfo.buildId || ""),
+      buildTimestamp: Shared.cleanText(BuildInfo.buildTimestamp || ""),
+      popupBundleVersion: Shared.cleanText(job?.debugScanner?.build?.popupBundleVersion || BuildInfo.popupBundleVersion || "")
+    },
+    canonicalDescriptionLength: description.length,
+    canonicalDescriptionPreview: description.slice(0, 120),
+    backgroundValidationResult: validationResult || "accepted",
+    scanDepth: normalizeScanType(scanType),
+    sourceUrl,
+    sourceMode,
+    jobTitle: Shared.cleanText(job.title || job.jobTitle || ""),
+    companyName: Shared.cleanText(job.company || job.companyName || ""),
+    placeholderDetected,
+    contaminationDetected,
+    localCacheHit: Boolean(extras.localCacheHit),
+    backendCacheHit: Boolean(extras.backendCacheHit),
+    cacheBypassRetried: Boolean(extras.cacheBypassRetried),
+    backendDebugReturned: Boolean(extras.backendDebugReturned),
+    cacheVersion: Shared.cleanText(extras.cacheVersion || ""),
+    backendCallAttempted: Boolean(extras.backendCallAttempted),
+    returnedErrorCode: Shared.cleanText(extras.returnedErrorCode || ""),
+    cost: Number(extras.cost || 0)
+  };
+  const serverDebug = extras.serverDebug && typeof extras.serverDebug === "object" && !Array.isArray(extras.serverDebug)
+    ? extras.serverDebug
+    : {};
+  return {
+    background,
+    backend: sanitizeServerScannerDebugStage(serverDebug.backend),
+    model: sanitizeServerScannerDebugStage(serverDebug.model),
+    persistence: sanitizeServerScannerDebugStage(serverDebug.persistence)
+  };
+}
+
+function sanitizeServerScannerDebugStage(stage = null) {
+  if (!stage || typeof stage !== "object" || Array.isArray(stage)) return null;
+  const next = {};
+  for (const [key, value] of Object.entries(stage)) {
+    if (/preview/i.test(key)) next[key] = Shared.cleanText(value).slice(0, 120);
+    else if (Array.isArray(value)) next[key] = value.map((item) => Shared.cleanText(item).slice(0, 120)).filter(Boolean).slice(0, 20);
+    else if (typeof value === "boolean") next[key] = value;
+    else if (typeof value === "number") next[key] = Number.isFinite(value) ? value : 0;
+    else next[key] = Shared.cleanText(value).slice(0, 240);
+  }
+  return next;
+}
+
+function canonicalScanJobDescription(job = {}) {
+  const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
+  const candidates = [
+    safeJob.jobDescription,
+    safeJob.job_description,
+    safeJob.description,
+    safeJob.descriptionText,
+    safeJob.rawText,
+    safeJob.rawExtractedText,
+    safeJob.scanText,
+    safeJob.extractedText,
+    safeJob.postingText,
+    safeJob.jobText,
+    safeJob.text
+  ].map(Shared.cleanText).filter(Boolean);
+  const best = candidates.sort((a, b) => b.length - a.length)[0] || "";
+  if (best) return best;
+  const prepared = Shared.jobTextFromJob ? Shared.jobTextFromJob(safeJob) : "";
+  const match = prepared.match(/\bJob description:\s*([\s\S]+)$/i);
+  return Shared.cleanText(match ? match[1] : prepared);
+}
+
+function computeLocalScanCacheJobHash(job = {}, description = "") {
+  const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
+  const sourceUrl = Shared.cleanText(safeJob.sourceUrl || safeJob.applicationUrl || "");
+  const sourceKey = sourceCacheKey(sourceUrl);
+  const input = [
+    LOCAL_SCAN_CACHE_VERSION,
+    sourceKey,
+    Shared.cleanText(safeJob.sourceMode || safeJob.source_mode || ""),
+    Shared.cleanText(safeJob.title || safeJob.jobTitle || ""),
+    Shared.cleanText(safeJob.company || safeJob.companyName || ""),
+    Shared.cleanText(safeJob.location || ""),
+    scanDescriptionHash(description || canonicalScanJobDescription(safeJob))
+  ].join("|").toLowerCase();
+  return `scan_${stableLocalHash(input)}`;
+}
+
+function sourceCacheKey(sourceUrl = "") {
+  const cleanUrl = Shared.cleanText(sourceUrl);
+  if (!cleanUrl) return "";
+  try {
+    const url = new URL(cleanUrl);
+    const currentJobId = Shared.cleanText(url.searchParams.get("currentJobId") || url.searchParams.get("current_job_id") || "");
+    const jobPath = currentJobId ? `?currentJobId=${currentJobId}` : "";
+    return `${url.hostname.toLowerCase()}${url.pathname}${jobPath}`;
+  } catch {
+    return cleanUrl.toLowerCase();
+  }
+}
+
+function scanDescriptionHash(description = "") {
+  return stableLocalHash(Shared.cleanText(description).toLowerCase());
+}
+
+function stableLocalHash(value = "") {
+  const input = String(value || "");
+  let hashA = 5381;
+  let hashB = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    hashA = ((hashA << 5) + hashA) ^ code;
+    hashA |= 0;
+    hashB = ((hashB << 5) - hashB) + code;
+    hashB |= 0;
+  }
+  return `${Math.abs(hashA).toString(36)}_${Math.abs(hashB).toString(36)}`;
+}
+
+function invalidScanJobDescriptionReason(description = "", job = {}) {
+  const text = Shared.cleanText(description);
+  const sourceMode = String(job.sourceMode || job.source_mode || "").toLowerCase();
+  const isManual = sourceMode === "manual_paste";
+  const minChars = isManual ? MIN_SCAN_JOB_TEXT_CHARS : 500;
+  if (placeholderJobTextPattern().test(text)) return "placeholder_text";
+  if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
+  if (looksLikeRepeatedJobCards(text)) return "listing_contamination";
+  if (text.length < minChars) return "too_short";
+  const sectionSignals = [
+    /responsibilit|what you(?:'|\u2019)?ll do|duties/i,
+    /requirement|qualification|skills?|experience|person specification/i,
+    /salary|benefits?|compensation|location|remote|hybrid|on-site|onsite|full-time|part-time/i,
+    /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
+    /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
+  ].filter((pattern) => pattern.test(text)).length;
+  if (!isManual && sectionSignals < 2) return "weak_job_signals";
+  if (isManual && sectionSignals < 1) return "weak_job_signals";
+  return "";
+}
+
+function placeholderJobTextPattern() {
+  return /\b(?:job posting details were not visible|job details were not visible|no job description found|unable to detect job description|couldn(?:'|\u2019)?t detect (?:the )?job description|open the full job description|open the active job posting text|rolesift could not|paste the job description manually|scan opened job description|decision aid, not a hiring guarantee)\b/i;
+}
+
+function linkedInListContaminationPattern() {
+  return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|\d{2,}\s+results)\b/i;
+}
+
+function looksLikeRepeatedJobCards(text = "") {
+  const cleanValue = Shared.cleanText(text);
+  const applyCount = (cleanValue.match(/\b(?:Apply|Easy Apply)\b/gi) || []).length;
+  const viewedPromotedCount = (cleanValue.match(/\b(?:Viewed|Promoted)\b/gi) || []).length;
+  const titleLikeCount = cleanValue.split(/\n+/).filter((line) =>
+    line.length >= 8 &&
+    line.length <= 120 &&
+    /engineer|developer|analyst|consultant|assistant|associate|manager|designer|intern|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice|representative|sales|client service/i.test(line)
+  ).length;
+  return (applyCount >= 5 || viewedPromotedCount >= 5) && titleLikeCount >= 4;
 }
 
 function safeTimingObject(value) {
@@ -1426,7 +1777,7 @@ function sanitizeTimingRequestId(value) {
   return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
 }
 
-function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached) {
+function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached, cacheMatch = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (isSameScanCached) return Shared.RESCAN_COST;
 
@@ -1434,7 +1785,7 @@ function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached) {
   const previousCost = ["quick", "full"]
     .filter((candidateType) => candidateType !== normalizedScanType)
     .filter((candidateType) => (Shared.SCAN_COSTS[candidateType] || 0) < targetCost)
-    .filter((candidateType) => isRecentCachedScan(cache[`${jobHash}:${candidateType}`], candidateType))
+    .filter((candidateType) => isRecentCachedScan(cache[`${jobHash}:${candidateType}`], candidateType, cacheMatch))
     .reduce((highest, candidateType) => Math.max(highest, Shared.SCAN_COSTS[candidateType] || 0), 0);
 
   return Math.max(0, targetCost - previousCost);
@@ -1727,10 +2078,32 @@ async function getStoredValue(key, fallback) {
   return fallback;
 }
 
-function isRecentCachedScan(cached, scanType) {
+function isRecentCachedScan(cached, scanType, expected = {}) {
   if (!cached || cached.scanType !== scanType) return false;
+  const expectedDescriptionHash = Shared.cleanText(expected.jobDescriptionHash || "");
+  if (expectedDescriptionHash) {
+    const cachedDescriptionHash = Shared.cleanText(cached.jobDescriptionHash || "");
+    if (!cachedDescriptionHash && expected.requireDescriptionHash) return false;
+    if (cachedDescriptionHash && cachedDescriptionHash !== expectedDescriptionHash) return false;
+  }
+  const expectedCacheVersion = Shared.cleanText(expected.cacheVersion || "");
+  if (expectedCacheVersion) {
+    const cachedCacheVersion = Shared.cleanText(cached.cacheVersion || "");
+    if (!cachedCacheVersion && expected.requireDescriptionHash) return false;
+    if (cachedCacheVersion && cachedCacheVersion !== expectedCacheVersion) return false;
+  }
+  if (cachedScanLooksLikeMissingJobDetails(cached.result)) return false;
   const cachedAt = Number(cached.cachedAt || 0);
   return Number.isFinite(cachedAt) && cachedAt > 0 && Date.now() - cachedAt < SCAN_CACHE_WINDOW_MS;
+}
+
+function cachedScanLooksLikeMissingJobDetails(result = {}) {
+  try {
+    const text = JSON.stringify(result || {}).slice(0, 12_000);
+    return /\b(?:job posting details were not visible|job details were not visible|job description (?:was )?not visible|listing (?:lacks|does not include) enough|not visible enough for a confident comparison|no specific job title or responsibilities are visible|no salary, contract type, or start date is visible|no clear education or experience requirements are visible|listing appears to be a recommendations feed)\b/i.test(text);
+  } catch {
+    return false;
+  }
 }
 
 async function maybeResetWeeklyCredits(credits) {
