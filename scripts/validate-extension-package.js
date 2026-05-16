@@ -182,7 +182,7 @@ function validateSafeScanPackageGuards() {
   const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
   const currentJobScanSource = readTextIfExists(currentJobScanPath);
   if (currentJobScanSource) {
-    if (!currentJobScanSource.includes("active-job-standard-v3")) {
+    if (!currentJobScanSource.includes("active-job-standard-v4")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
     }
     if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V3")) {

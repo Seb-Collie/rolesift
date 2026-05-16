@@ -27,7 +27,9 @@ function main() {
   assertLinkedInBroadParentNarrowsToRightPanel();
   assertLinkedInSeparateHeaderAndDescriptionContainers();
   assertLinkedInUnfamiliarAboutAnchorExtraction();
-  assertLinkedInMissingHeaderStillScansCleanDescription();
+  assertLinkedInMissingHeaderRejected();
+  assertLinkedInHashedVisibleDetailPanelScans();
+  assertLinkedInHiddenStalePanelIgnored();
   assertLinkedInHeaderWithoutDescriptionFailsSpecifically();
   assertLinkedInDiagnosticsAvailable();
   assertRuntimeScannerDebugPanelAvailable();
@@ -438,7 +440,7 @@ function assertLinkedInUnfamiliarAboutAnchorExtraction() {
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
-function assertLinkedInMissingHeaderStillScansCleanDescription() {
+function assertLinkedInMissingHeaderRejected() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
     title: "",
@@ -447,10 +449,59 @@ function assertLinkedInMissingHeaderStillScansCleanDescription() {
     description: decagonSdrDescription()
   }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
   const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /job header|LinkedIn job description|About the job|job-list content/i);
+}
+
+function assertLinkedInHashedVisibleDetailPanelScans() {
+  const url = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930&discover=recommended";
+  const document = makeLinkedInHashedDetailDocument({
+    leftText: `${linkedInLeftListText()}\n${linkedInLeftListText()}`,
+    title: "Client Operations Associate",
+    company: "Example Advisory",
+    location: "London Area, United Kingdom",
+    description: readableLinkedInCurrentJobWithoutHeadingsText(),
+    activeJobId: "4410613930"
+  });
+  const helper = loadHelper(document, url);
+  const debug = helper.debugLinkedInExtraction(document, url);
+  assert.equal(debug.helperVersion, "active-job-standard-v4");
+  assert.equal(debug.routeType, "jobs-collections-recommended");
+  assert.equal(debug.selectedContainerFound, true);
+  assert.equal(debug.extraction.title, "Client Operations Associate");
+  assert.equal(debug.extraction.company, "Example Advisory");
+  assert.equal(debug.extraction.descriptionLength > 500, true);
+  assert.equal(debug.extraction.descriptionPreview.includes("Top job picks for you"), false);
+  const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
-  assert.equal(extracted.job.title, "Unknown role");
-  assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /^About the job/);
+  assert.equal(extracted.job.title, "Client Operations Associate");
+  assert.equal(extracted.job.company, "Example Advisory");
+  assert.match(extracted.job.description, /support daily client operations/);
+  assert.equal(extracted.job.description.includes("Top job picks for you"), false);
+}
+
+function assertLinkedInHiddenStalePanelIgnored() {
+  const helper = loadHelper(makeLinkedInHashedDetailDocument({
+    leftText: linkedInLeftListText(),
+    title: "Visible Product Analyst",
+    company: "Visible Analytics",
+    location: "London Area, United Kingdom",
+    description: readableLinkedInCurrentJobWithoutHeadingsText(),
+    activeJobId: "4410613930",
+    hiddenStalePanel: {
+      title: "Stale Sales Representative",
+      company: "Hidden Corp",
+      location: "Manchester, United Kingdom",
+      description: decagonSdrDescription(),
+      activeJobId: "1111111111"
+    }
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930&discover=recommended");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Visible Product Analyst");
+  assert.equal(extracted.job.company, "Visible Analytics");
+  assert.equal(extracted.job.description.includes("Hidden Corp"), false);
+  assert.equal(extracted.job.description.includes("Stale Sales Representative"), false);
 }
 
 function assertLinkedInHeaderWithoutDescriptionFailsSpecifically() {
@@ -483,7 +534,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-standard-v3");
+  assert.equal(report.helperVersion, "active-job-standard-v4");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -510,6 +561,8 @@ function assertRuntimeScannerDebugPanelAvailable() {
   assert.match(popupSource, /RoleSift scanner debug/, "debug panel and logs should use the expected label");
   assert.match(popupSource, /scannerBuildMarker/, "debug panel should expose a build marker");
   assert.match(popupSource, /descriptionPreview[\s\S]*slice\(0, 120\)/, "debug previews should be capped to 120 characters");
+  assert.match(popupSource, /\["Route type",\s*content\.routeType/, "debug panel should expose the LinkedIn route type");
+  assert.match(popupSource, /\["Candidate type",\s*content\.selectedCandidateType/, "debug panel should expose the winning LinkedIn candidate type");
   assert.equal(popupHtml.includes("scannerDebugPanel\" class=\"scanner-debug-panel\""), true, "debug panel should be hidden by default in HTML");
   assert.match(source, /__ROLESIFT_SCANNER_DEBUG_STATE__/, "content helper should publish scanner debug state when debug mode is enabled");
 }
@@ -1067,18 +1120,132 @@ function makeLinkedInUnfamiliarAboutAnchorDocument({ leftText, title, company, l
   });
 }
 
+function makeLinkedInHashedDetailDocument({
+  leftText,
+  title,
+  company,
+  location,
+  description,
+  activeJobId = "",
+  hiddenStalePanel = null
+}) {
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h1" } });
+  const headerText = [title, company, location, "Apply", "Save"].filter(Boolean).join("\n");
+  const headerNode = fakeElement({
+    text: headerText,
+    attrs: { class: "_2ab1c _9ef03", tag: "section", "data-job-id": activeJobId },
+    selectorMap: { "h1": [titleNode], "[role='heading']": [titleNode] },
+    rect: { left: 650, top: 20, width: 700, height: 220 }
+  });
+  const descriptionNode = fakeElement({
+    text: description,
+    attrs: { class: "_905c4fe2 _81f0ce2b _4904c7ef _3d7860a2", tag: "div" },
+    rect: { left: 650, top: 300, width: 700, height: 900 }
+  });
+  const rightPanelText = [headerText, description].filter(Boolean).join("\n");
+  const rightPanel = fakeElement({
+    text: rightPanelText,
+    attrs: { class: "_visibleLinkedInPane _currentJob", tag: "section", "data-job-id": activeJobId },
+    children: [headerNode, descriptionNode],
+    selectorMap: {
+      "h1": [titleNode],
+      "[role='heading']": [titleNode],
+      "section": [headerNode],
+      "div": [headerNode, descriptionNode]
+    },
+    rect: { left: 650, top: 0, width: 700, height: 1200 }
+  });
+  const hiddenPanel = hiddenStalePanel ? fakeElement({
+    text: [
+      hiddenStalePanel.title,
+      hiddenStalePanel.company,
+      hiddenStalePanel.location,
+      hiddenStalePanel.description
+    ].filter(Boolean).join("\n"),
+    attrs: {
+      class: "jobs-details__main-content jobs-search__job-details--container",
+      tag: "section",
+      style: "display: none",
+      "data-job-id": hiddenStalePanel.activeJobId || ""
+    },
+    rect: { left: 650, top: 0, width: 700, height: 1200 }
+  }) : null;
+  const leftCards = Array.from({ length: 6 }, (_, index) => fakeElement({
+    text: `Recommended job ${index + 1}\nExample Employer ${index + 1}\nLondon\nViewed Promoted Easy Apply`,
+    attrs: { class: "job-card-container", "data-job-id": String(index + 1) }
+  }));
+  const leftPanel = fakeElement({
+    text: leftText,
+    attrs: { class: "jobs-search-results-list scaffold-layout__list" },
+    children: leftCards,
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 420, height: 1200 }
+  });
+  const mainChildren = [leftPanel, hiddenPanel, rightPanel].filter(Boolean);
+  const mainNode = fakeElement({
+    text: [leftText, hiddenPanel?.textContent || "", rightPanelText].filter(Boolean).join("\n"),
+    attrs: { class: "scaffold-layout jobs-search-two-pane", tag: "main" },
+    children: mainChildren,
+    selectorMap: {
+      ".jobs-search-results-list": [leftPanel],
+      ".scaffold-layout__list": [leftPanel],
+      ".jobs-details__main-content": hiddenPanel ? [hiddenPanel] : [],
+      ".jobs-search__job-details--container": hiddenPanel ? [hiddenPanel] : [],
+      "section": [headerNode, rightPanel, ...(hiddenPanel ? [hiddenPanel] : [])],
+      "div": [leftPanel, rightPanel, headerNode, descriptionNode],
+      "h1": [titleNode],
+      "[role='heading']": [titleNode]
+    },
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 1350, height: 1200 }
+  });
+  const selectorMap = {
+    ".jobs-search-results-list": [leftPanel],
+    ".jobs-search-results-list__list": [leftPanel],
+    ".jobs-search-results__list": [leftPanel],
+    ".scaffold-layout__list": [leftPanel],
+    ".jobs-search-two-pane__results": [leftPanel],
+    "[class*='jobs-search-results' i]": [leftPanel],
+    "[class*='scaffold-layout__list' i]": [leftPanel],
+    "[class*='jobs-search-two-pane__results' i]": [leftPanel],
+    "[class*='job-card-container' i]": leftCards,
+    ".jobs-details__main-content": hiddenPanel ? [hiddenPanel] : [],
+    ".jobs-search__job-details--container": hiddenPanel ? [hiddenPanel] : [],
+    "[class*='jobs-details' i]": hiddenPanel ? [hiddenPanel] : [],
+    "main": [mainNode],
+    "[role='main']": [mainNode],
+    "section": [headerNode, rightPanel, ...(hiddenPanel ? [hiddenPanel] : [])],
+    "div": [leftPanel, rightPanel, headerNode, descriptionNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode]
+  };
+  return {
+    title: "LinkedIn Jobs",
+    body: fakeElement({ text: mainNode.textContent }),
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    }
+  };
+}
+
 function fakeElement({ text = "", innerText = text, cloneText = text, cloneInnerText = innerText, attrs = {}, children = [], selectorMap = {}, jobCards = 0, rect = null } = {}) {
   const cardNodes = Array.from({ length: jobCards }, (_, index) => fakeElement({
     text: `Job card ${index + 1}\nEmployer ${index + 1}\nViewed Promoted Easy Apply`,
     attrs: { class: "job-card-container", "data-job-id": String(index + 1) }
   }));
-  return {
+  const element = {
     nodeType: 1,
-    hidden: false,
+    hidden: Boolean(attrs.hidden),
     id: attrs.id || "",
     className: attrs.class || "",
     tagName: String(attrs.tag || "div").toUpperCase(),
     nodeName: String(attrs.tag || "div").toUpperCase(),
+    parentElement: null,
+    parentNode: null,
+    children,
     selectorMap,
     innerText,
     textContent: text,
@@ -1112,6 +1279,12 @@ function fakeElement({ text = "", innerText = text, cloneText = text, cloneInner
     },
     remove() {}
   };
+  [...children, ...cardNodes].forEach((child) => {
+    if (!child) return;
+    child.parentElement = element;
+    child.parentNode = element;
+  });
+  return element;
 }
 
 function firstSelected(selector, selectorMap) {
@@ -1186,6 +1359,17 @@ function badLinkedInCompanyPromoText() {
     "Similar jobs",
     "People also viewed"
   ].join("\n");
+}
+
+function readableLinkedInCurrentJobWithoutHeadingsText() {
+  return [
+    "You will support daily client operations and research customer questions across several live workflows.",
+    "The work involves preparing notes, tracking follow-up actions, improving internal documents, and communicating progress clearly to colleagues.",
+    "You will manage small pieces of work from request through completion, keep records accurate, and help identify where processes can be clearer.",
+    "This suits someone organised, curious, comfortable with ambiguity, and willing to learn how advisory projects move from initial question to useful output.",
+    "The hiring manager is looking for careful judgement, written clarity, good spreadsheet habits, and the confidence to ask sensible questions when priorities change.",
+    "Over time the person will support more complex research requests, prepare client-ready summaries, and coordinate handovers between analysts and senior stakeholders."
+  ].join("\n\n");
 }
 
 function validDescription() {

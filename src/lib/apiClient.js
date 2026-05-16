@@ -398,7 +398,16 @@
       title: metadata.title,
       company: metadata.company
     });
-    return analysis.contaminated ? "company_promo_or_recommended_content" : "";
+    if (analysis.contaminated) return "company_promo_or_recommended_content";
+    const genericValidationShouldClassify =
+      placeholderJobTextPattern().test(text) ||
+      linkedInListContaminationPattern().test(text) ||
+      looksLikeRepeatedJobCards(text) ||
+      text.length < 500;
+    if (!genericValidationShouldClassify && !root.RoleSiftShared.cleanText(metadata.title || "") && !root.RoleSiftShared.cleanText(metadata.company || "")) {
+      return "missing_active_job_identity";
+    }
+    return "";
   }
 
   function linkedInPromoOrRecommendedContentAnalysis(text = "", metadata = {}) {

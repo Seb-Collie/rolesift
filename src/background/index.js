@@ -1625,7 +1625,7 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
     companyName: Shared.cleanText(job.company || job.companyName || ""),
     placeholderDetected,
     contaminationDetected,
-    linkedInExtractionRejectedReason: validationResult === "company_promo_or_recommended_content" ? "company_promo_or_recommended_content" : "",
+    linkedInExtractionRejectedReason: ["company_promo_or_recommended_content", "missing_active_job_identity"].includes(validationResult) ? validationResult : "",
     contaminationScore: linkedInContamination.score || 0,
     contaminationReasons: linkedInContamination.reasons || [],
     localCacheHit: Boolean(extras.localCacheHit),
@@ -1757,7 +1757,16 @@ function invalidScanJobDescriptionReason(description = "", job = {}) {
 function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
   if (!isLinkedInCurrentJobScan(job)) return "";
   const analysis = linkedInPromoOrRecommendedContentAnalysis(text, job);
-  return analysis.contaminated ? "company_promo_or_recommended_content" : "";
+  if (analysis.contaminated) return "company_promo_or_recommended_content";
+  const genericValidationShouldClassify =
+    placeholderJobTextPattern().test(text) ||
+    linkedInListContaminationPattern().test(text) ||
+    looksLikeRepeatedJobCards(text) ||
+    Shared.cleanText(text).length < 500;
+  if (!genericValidationShouldClassify && !Shared.cleanText(job.title || job.jobTitle || job.job_title || "") && !Shared.cleanText(job.company || job.companyName || job.company_name || "")) {
+    return "missing_active_job_identity";
+  }
+  return "";
 }
 
 function isLinkedInCurrentJobScan(job = {}) {

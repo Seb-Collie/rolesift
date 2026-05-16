@@ -2013,7 +2013,15 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   if (sourceMetadata.sourceMode !== DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) return "";
   if (!isLinkedInSource(sourceMetadata)) return "";
   const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
-  return analysis.contaminated ? "company_promo_or_recommended_content" : "";
+  if (analysis.contaminated) return "company_promo_or_recommended_content";
+  const clean = cleanText(jobDescription);
+  const genericValidationShouldClassify =
+    placeholderJobTextPattern().test(clean) ||
+    linkedInListContaminationPattern().test(clean) ||
+    looksLikeRepeatedJobCards(clean) ||
+    clean.length < MIN_AUTO_JOB_DESCRIPTION_CHARS;
+  if (!genericValidationShouldClassify && !cleanText(jobMetadata.title || "") && !cleanText(jobMetadata.company || "")) return "missing_active_job_identity";
+  return "";
 }
 
 function isLinkedInSource(sourceMetadata = {}) {

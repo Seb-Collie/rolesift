@@ -38,6 +38,7 @@ function main() {
   assertCurrentJobRecommendationsFeedRejected();
   assertLinkedInCompanyPromoCurrentJobRejected();
   assertLinkedInRecommendedCardCurrentJobRejected();
+  assertLinkedInMissingIdentityRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
   assertLegacyRestrictedSourceWithoutModeRejected();
@@ -357,6 +358,20 @@ function assertLinkedInRecommendedCardCurrentJobRejected() {
       "London Promoted Easy Apply"
     ].join("\n")
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInMissingIdentityRejected() {
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/4410613930",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "",
+    company: "",
+    job_text: validLinkedInJobText()
+  }, "NO_JOB_TEXT", 400, "missing_active_job_identity");
 }
 
 function assertValidLinkedInOpportunitySentenceAccepted() {
