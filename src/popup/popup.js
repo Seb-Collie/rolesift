@@ -52,11 +52,11 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v6";
-const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V5";
-const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5";
-const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V3";
-const POPUP_BUNDLE_VERSION = "popup-debug-v3";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v7";
+const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
+const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
+const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
+const POPUP_BUNDLE_VERSION = "popup-debug-v4";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -221,12 +221,14 @@ function sanitizeScannerDebugDetails(details = {}) {
   const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
   const next = {};
   for (const [key, value] of Object.entries(source)) {
-    if (/descriptionPreview|preview/i.test(key)) {
+    if (Array.isArray(value)) {
+      next[key] = value.map((item) => cleanDebugValue(item, 120)).filter(Boolean).slice(0, 20);
+    } else if (/descriptionPreview|preview/i.test(key)) {
       next[key] = cleanDebugValue(value, 120);
     } else if (/descriptionLength|TextLength|RawLength|CleanedLength|Score|candidateContainerCount|candidateCount|cost|statusCode/i.test(key)) {
       next[key] = Number(value || 0);
     } else if (/keys|warnings|Reasons|rejectionReasons|contaminationReasons/i.test(key)) {
-      next[key] = Array.isArray(value) ? value.map((item) => cleanDebugValue(item, 120)).filter(Boolean).slice(0, 20) : [];
+      next[key] = [];
     } else if (typeof value === "boolean") {
       next[key] = value;
     } else if (typeof value === "number") {
@@ -298,6 +300,12 @@ function renderScannerDebugPanel() {
     ["Build marker", buildLabel],
     ["Popup/helper", `${build.popupBundleVersion || POPUP_BUNDLE_VERSION}${build.helperVersion ? ` / ${build.helperVersion}` : ""}`],
     ["Extension URL", build.loadedExtensionUrl || ""],
+    ["Final layer", content.finalFailureLayer || background.finalValidationLayer || backend.finalValidationLayer || ""],
+    ["Final code", content.finalFailureCode || background.returnedErrorCode || backend.errorCode || ""],
+    ["Final reason", content.finalFailureReason || frontend.error || backend.validationReason || ""],
+    ["Content status", content.contentExtractorStatus || ""],
+    ["Background status", background.backgroundValidationResult || ""],
+    ["API status", frontend.frontendValidationResult || ""],
     ["Content loaded", boolDebug(content.contentScriptLoaded)],
     ["Provider", content.providerDetected || frontend.provider || ""],
     ["Current URL", debugUrlSummary(currentUrl)],
@@ -305,6 +313,17 @@ function renderScannerDebugPanel() {
     ["LinkedIn job id", content.currentJobId || ""],
     ["Active DOM id", content.activeDomJobId || ""],
     ["Candidates", content.candidateContainerCount || content.candidateCount || 0],
+    ["Candidate lengths", (content.candidateTextLengths || []).join(", ")],
+    ["Active panel", boolDebug(content.activePanelFound || content.selectedCandidateFound)],
+    ["Active reason", content.activePanelReason || content.selectedCandidateReason || ""],
+    ["Active chars", content.activePanelTextLength || content.selectedCandidateTextLength || 0],
+    ["Active preview", content.activePanelPreview || content.selectedCandidatePreview || ""],
+    ["Title found", boolDebug(content.titleFound)],
+    ["Title value", content.titleValue || ""],
+    ["Title source", content.titleSource || ""],
+    ["Company found", boolDebug(content.companyFound)],
+    ["Company value", content.companyValue || ""],
+    ["Company source", content.companySource || ""],
     ["Selected container", content.selectedCandidatePath || content.selectedContainerPath || ""],
     ["Candidate type", content.selectedCandidateType || ""],
     ["Candidate tag", content.selectedCandidateTag || ""],
@@ -319,6 +338,10 @@ function renderScannerDebugPanel() {
     ["Body score", content.descriptionPositiveScore || 0],
     ["Body positive", (content.descriptionPositiveReasons || []).join(", ")],
     ["Body rejected", (content.descriptionRejectionReasons || []).join(", ")],
+    ["Body candidates", content.descriptionCandidateCount || 0],
+    ["Body lengths", (content.descriptionCandidateTextLengths || []).join(", ")],
+    ["Description found", boolDebug(content.descriptionFound)],
+    ["Collapsed", boolDebug(content.collapsedDescriptionDetected || content.showMoreDetected)],
     ["Extractor chars", content.descriptionLength || 0],
     ["Frontend chars", frontend.jobDescriptionLength || frontend.descriptionLength || 0],
     ["Background chars", background.canonicalDescriptionLength || 0],
@@ -336,8 +359,12 @@ function renderScannerDebugPanel() {
     ["Contamination", boolDebug(content.contaminationDetected || frontend.contaminationDetected || background.contaminationDetected || backend.contaminationDetected)]
   ];
   scannerDebugPanel.hidden = false;
+  const debugJson = scannerDebugJson();
   scannerDebugPanel.innerHTML = `
-    <h2>RoleSift scanner debug</h2>
+    <div class="scanner-debug-heading">
+      <h2>RoleSift scanner debug</h2>
+      <button type="button" class="scanner-debug-copy" data-scanner-debug-action="copy-json">Copy debug JSON</button>
+    </div>
     <div class="scanner-debug-grid">
       ${rows.map(([label, value]) => `
         <div class="scanner-debug-row">
@@ -346,7 +373,16 @@ function renderScannerDebugPanel() {
         </div>
       `).join("")}
     </div>
+    <textarea class="scanner-debug-json" readonly aria-label="Scanner debug JSON">${escapeHtml(debugJson)}</textarea>
   `;
+}
+
+function scannerDebugJson() {
+  try {
+    return JSON.stringify(scannerDebugState || {}, null, 2);
+  } catch {
+    return "{}";
+  }
 }
 
 function renderScannerDebugToggle() {
@@ -373,8 +409,27 @@ function toggleScannerDebugMode() {
   renderScannerDebugToggle();
 }
 
+async function copyScannerDebugJson() {
+  const json = scannerDebugJson();
+  try {
+    await navigator.clipboard?.writeText(json);
+    recordScannerDebugStage("frontend", { debugJsonCopied: true });
+  } catch {
+    const textarea = scannerDebugPanel?.querySelector(".scanner-debug-json");
+    try {
+      textarea?.select?.();
+      document.execCommand?.("copy");
+      recordScannerDebugStage("frontend", { debugJsonCopied: true, debugJsonCopyFallback: true });
+    } catch {
+      recordScannerDebugStage("frontend", { debugJsonCopied: false });
+    }
+  }
+  renderScannerDebugPanel();
+}
+
 function latestDebugResult(stages = {}) {
   const values = [
+    stages.content?.finalFailureCode,
     stages.background?.returnedErrorCode,
     stages.backend?.validationResult,
     stages.frontend?.frontendValidationResult,
@@ -415,6 +470,11 @@ function recordContentDebugReport(report = {}) {
     documentContainsJobDescription: Boolean(report.documentContainsJobDescription),
     extractorFunctionCalled: Boolean(report.extractorFunctionCalled ?? true),
     candidateContainerCount: Number(report.candidateCount || 0),
+    candidateTextLengths: report.candidateTextLengths || [],
+    activePanelFound: Boolean(report.activePanelFound || report.selectedContainerFound),
+    activePanelReason: report.activePanelReason || report.selectedContainerReason || "",
+    activePanelTextLength: Number(report.activePanelTextLength || report.selectedCandidate?.textLength || 0),
+    activePanelPreview: report.activePanelPreview || report.selectedCandidate?.preview || "",
     selectedCandidateFound: Boolean(report.selectedContainerFound),
     selectedCandidatePath: report.selectedCandidatePath || report.selectedContainerPath || "",
     selectedCandidateReason: report.selectedContainerReason || "",
@@ -424,7 +484,11 @@ function recordContentDebugReport(report = {}) {
     selectedCandidateTextLength: Number(report.selectedCandidate?.textLength || 0),
     selectedCandidatePreview: report.selectedCandidate?.preview || "",
     titleFound: Boolean(extraction.title),
+    titleValue: extraction.title || "",
+    titleSource: extraction.title ? "active-panel-header" : "",
     companyFound: Boolean(extraction.company),
+    companyValue: extraction.company || "",
+    companySource: extraction.company ? "active-panel-header" : "",
     locationFound: Boolean(extraction.location),
     descriptionLength: Number(extraction.descriptionLength || 0),
     descriptionPreview: extraction.descriptionPreview || "",
@@ -436,11 +500,20 @@ function recordContentDebugReport(report = {}) {
     descriptionPositiveScore: Number(extraction.descriptionPositiveScore || 0),
     descriptionPositiveReasons: extraction.descriptionPositiveReasons || [],
     descriptionRejectionReasons: extraction.descriptionRejectionReasons || [],
+    descriptionCandidateCount: Number(extraction.descriptionCandidateCount || 0),
+    descriptionCandidateTextLengths: extraction.descriptionCandidateTextLengths || [],
+    descriptionFound: Boolean(extraction.descriptionFound || Number(extraction.descriptionLength || 0) >= 120),
+    collapsedDescriptionDetected: Boolean(extraction.showMoreDetected),
+    showMoreDetected: Boolean(extraction.showMoreDetected),
     confidence: extraction.confidence || "",
     warnings: report.warnings || extraction.warnings || [],
     rejectionReasons: extraction.rejectionReasons || [],
     contaminationReasons: extraction.contaminationReasons || [],
-    contaminationDetected: Boolean((extraction.contaminationReasons || []).length)
+    contaminationDetected: Boolean((extraction.contaminationReasons || []).length),
+    finalFailureLayer: report.finalFailureLayer || "",
+    finalFailureCode: report.finalFailureCode || "",
+    finalFailureReason: report.finalFailureReason || "",
+    contentExtractorStatus: report.finalFailureCode ? "blocked" : "accepted"
   });
 }
 
@@ -499,6 +572,10 @@ function bindPopupControls() {
     openManualScanFallback();
   });
   scannerDebugToggle?.addEventListener("click", toggleScannerDebugMode);
+  scannerDebugPanel?.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-scanner-debug-action]")?.dataset?.scannerDebugAction || "";
+    if (action === "copy-json") copyScannerDebugJson();
+  });
   emptyManualScanButton?.addEventListener("click", openManualScanFallback);
   loginButton.addEventListener("click", openLoginPage);
   logoutButton?.addEventListener("click", logoutFromPopup);
@@ -1489,6 +1566,10 @@ async function startCurrentJobScan(scanType) {
       confidence: extracted?.readiness?.confidence || "",
       rejectionReasons: extracted?.readiness?.confidenceReasons || [],
       contaminationReasons: extracted?.readiness?.warnings || [],
+      finalFailureLayer: "content",
+      finalFailureCode: extracted?.code || "",
+      finalFailureReason: message,
+      contentExtractorStatus: "blocked",
       finalPayloadKeys: [],
       apiCallAttempted: false,
       error: message

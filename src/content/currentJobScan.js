@@ -4,20 +4,23 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-body-v6";
+  const HELPER_VERSION = "active-job-body-v7";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
+    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V5",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V4",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V3"
   ]);
   const EXTRACTION_MESSAGE_TYPES = new Set([
     "ROLESIFT_EXTRACT_CURRENT_JOB_FOR_SCAN",
+    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6",
     "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5",
     "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V4",
     "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3"
   ]);
   const DEBUG_MESSAGE_TYPES = new Set([
+    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4",
     "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V3",
     "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V2",
     "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V1"
@@ -521,6 +524,9 @@
         confidence: "low",
         reasons: containerResult.reasons || [],
         warnings: containerResult.rejectionReasons || [],
+        finalFailureLayer: "content",
+        finalFailureCode: "ACTIVE_LINKEDIN_PANEL_NOT_FOUND",
+        finalFailureReason: [...new Set([...(containerResult.reasons || []), ...(containerResult.rejectionReasons || [])])].join(", "),
         candidates: containerResult.debugCandidates || []
       });
       return fallback;
@@ -564,6 +570,11 @@
       descriptionPositiveScore: extractedFromContainer.descriptionPositiveScore || 0,
       descriptionPositiveReasons: extractedFromContainer.descriptionPositiveReasons || [],
       descriptionRejectionReasons: extractedFromContainer.descriptionRejectionReasons || [],
+      descriptionCandidateCount: extractedFromContainer.descriptionCandidateCount || 0,
+      descriptionCandidateTextLengths: extractedFromContainer.descriptionCandidateTextLengths || [],
+      finalFailureLayer: validation.ok && scored.confidence !== "low" ? "" : "content",
+      finalFailureCode: validation.ok ? (scored.confidence === "low" ? "LOW_CONFIDENCE_EXTRACTION" : "") : "LINKEDIN_EXTRACTION_VALIDATION_FAILED",
+      finalFailureReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
       confidence: scored.confidence,
       reasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
       warnings: [...new Set([...(containerResult.rejectionReasons || []), ...scored.warnings, ...validation.warnings])],
@@ -604,6 +615,8 @@
       descriptionPositiveScore: Math.round(body.score || 0),
       descriptionPositiveReasons: body.positiveReasons || [],
       descriptionRejectionReasons: body.rejectionReasons || [],
+      descriptionCandidateCount: body.candidateCount || 0,
+      descriptionCandidateTextLengths: body.candidateTextLengths || [],
       collapsedControlDetected: Boolean(
         findCollapsedExpansionControl(region.root) ||
         findCollapsedExpansionControl(region.descriptionNode) ||
@@ -902,8 +915,8 @@
     const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
     const next = {};
     for (const [key, value] of Object.entries(source)) {
-      if (/preview/i.test(key)) next[key] = cleanText(value).slice(0, 120);
-      else if (Array.isArray(value)) next[key] = value.map((item) => cleanText(item).slice(0, 120)).filter(Boolean).slice(0, 20);
+      if (/preview/i.test(key)) next[key] = cleanText(value).slice(0, 150);
+      else if (Array.isArray(value)) next[key] = value.map((item) => cleanText(item).slice(0, 150)).filter(Boolean).slice(0, 20);
       else if (typeof value === "boolean") next[key] = value;
       else if (typeof value === "number") next[key] = Number.isFinite(value) ? value : 0;
       else next[key] = cleanText(value).slice(0, 240);
@@ -948,6 +961,7 @@
           contaminationReasons: validation.reasons
         })
       : { confidence: "low", confidenceReasons: located.reasons || [], warnings: located.rejectionReasons || [] };
+    const failureStatus = linkedInDebugFailureStatus({ located, extracted, validation, scored });
     const report = {
       contentScriptLoaded: true,
       helperVersion: HELPER_VERSION,
@@ -962,9 +976,18 @@
       documentContainsJobDescription: documentContainsJobDescriptionAnchor(doc),
       extractorFunctionCalled: true,
       candidateCount: candidates.length,
+      candidateTextLengths: candidates
+        .slice()
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8)
+        .map((candidate) => cleanText(candidate.text || "").length),
       candidates: detailedLinkedInCandidateSummaries(candidates),
       selectedCandidateIndex,
       selectedContainerFound: Boolean(located.container),
+      activePanelFound: Boolean(located.container),
+      activePanelReason: (located.reasons || []).join(", ") || "",
+      activePanelTextLength: located.selectedCandidate?.textLength || 0,
+      activePanelPreview: located.selectedCandidate?.preview || "",
       selectedCandidatePath: located.path || located.selector || "",
       selectedContainerPath: located.path || located.selector || "",
       selectedContainerReason: (located.reasons || []).join(", ") || "",
@@ -984,6 +1007,10 @@
         descriptionPositiveScore: extracted.descriptionPositiveScore || 0,
         descriptionPositiveReasons: extracted.descriptionPositiveReasons || [],
         descriptionRejectionReasons: extracted.descriptionRejectionReasons || [],
+        descriptionCandidateCount: extracted.descriptionCandidateCount || 0,
+        descriptionCandidateTextLengths: extracted.descriptionCandidateTextLengths || [],
+        descriptionFound: cleanText(extracted.jobDescription || "").length >= MIN_EXTRACTED_JOB_CHARS,
+        showMoreDetected: Boolean(extracted.collapsedControlDetected),
         confidence: scored.confidence,
         rejectionReasons: [...new Set([...(located.rejectionReasons || []), ...(validation.reasons || [])])],
         contaminationReasons: [...new Set([...(validation.reasons || []), ...(validation.warnings || [])])],
@@ -991,6 +1018,9 @@
         linkedInExtractionRejectedReason: linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings)
       }
     };
+    report.finalFailureLayer = failureStatus.finalFailureLayer;
+    report.finalFailureCode = failureStatus.finalFailureCode;
+    report.finalFailureReason = failureStatus.finalFailureReason;
     if (report.aboutJobFound && !report.selectedContainerFound) {
       report.selectedContainerReason = cleanText([
         report.selectedContainerReason,
@@ -1010,7 +1040,12 @@
       documentContainsJobDescription: report.documentContainsJobDescription,
       extractorFunctionCalled: true,
       candidateContainerCount: report.candidateCount,
+      candidateTextLengths: report.candidateTextLengths,
       selectedCandidateFound: report.selectedContainerFound,
+      activePanelFound: report.activePanelFound,
+      activePanelReason: report.activePanelReason,
+      activePanelTextLength: report.activePanelTextLength,
+      activePanelPreview: report.activePanelPreview,
       selectedCandidatePath: report.selectedCandidatePath,
       selectedCandidateReason: report.selectedContainerReason,
       selectedCandidateType: report.selectedCandidateType,
@@ -1019,7 +1054,11 @@
       selectedCandidateTextLength: report.selectedCandidate?.textLength || 0,
       selectedCandidatePreview: report.selectedCandidate?.preview || "",
       titleFound: Boolean(report.extraction.title),
+      titleValue: report.extraction.title || "",
+      titleSource: report.extraction.title ? "active-panel-header" : "",
       companyFound: Boolean(report.extraction.company),
+      companyValue: report.extraction.company || "",
+      companySource: report.extraction.company ? "active-panel-header" : "",
       locationFound: Boolean(report.extraction.location),
       descriptionLength: report.extraction.descriptionLength,
       descriptionPreview: report.extraction.descriptionPreview,
@@ -1031,14 +1070,55 @@
       descriptionPositiveScore: report.extraction.descriptionPositiveScore,
       descriptionPositiveReasons: report.extraction.descriptionPositiveReasons,
       descriptionRejectionReasons: report.extraction.descriptionRejectionReasons,
+      descriptionCandidateCount: report.extraction.descriptionCandidateCount,
+      descriptionCandidateTextLengths: report.extraction.descriptionCandidateTextLengths,
+      descriptionFound: report.extraction.descriptionFound,
+      collapsedDescriptionDetected: report.extraction.showMoreDetected,
+      showMoreDetected: report.extraction.showMoreDetected,
       confidence: report.extraction.confidence,
       rejectionReasons: report.extraction.rejectionReasons,
       contaminationReasons: report.extraction.contaminationReasons,
       contaminationScore: report.extraction.contaminationScore,
       linkedInExtractionRejectedReason: report.extraction.linkedInExtractionRejectedReason,
-      contaminationDetected: Boolean(report.extraction.contaminationReasons?.length)
+      contaminationDetected: Boolean(report.extraction.contaminationReasons?.length),
+      finalFailureLayer: report.finalFailureLayer,
+      finalFailureCode: report.finalFailureCode,
+      finalFailureReason: report.finalFailureReason,
+      contentExtractorStatus: report.finalFailureCode ? "blocked" : "accepted"
     });
     return report;
+  }
+
+  function linkedInDebugFailureStatus({ located = {}, extracted = {}, validation = {}, scored = {} } = {}) {
+    if (!located.container) {
+      return {
+        finalFailureLayer: "content",
+        finalFailureCode: "ACTIVE_LINKEDIN_PANEL_NOT_FOUND",
+        finalFailureReason: [...new Set([...(located.reasons || []), ...(located.rejectionReasons || [])])].join(", ")
+      };
+    }
+    if (!validation.ok) {
+      return {
+        finalFailureLayer: "content",
+        finalFailureCode: "LINKEDIN_EXTRACTION_VALIDATION_FAILED",
+        finalFailureReason: [...new Set([...(validation.reasons || []), ...(validation.warnings || [])])].join(", ")
+      };
+    }
+    if (scored.confidence === "low") {
+      return {
+        finalFailureLayer: "content",
+        finalFailureCode: "LOW_CONFIDENCE_EXTRACTION",
+        finalFailureReason: [...new Set([...(scored.confidenceReasons || []), ...(scored.warnings || [])])].join(", ")
+      };
+    }
+    if (!cleanText(extracted.jobDescription || "")) {
+      return {
+        finalFailureLayer: "content",
+        finalFailureCode: "DESCRIPTION_MISSING",
+        finalFailureReason: "description-empty"
+      };
+    }
+    return { finalFailureLayer: "", finalFailureCode: "", finalFailureReason: "" };
   }
 
   function documentContainsJobDescriptionAnchor(doc = root.document) {
@@ -1143,7 +1223,7 @@
     const viable = candidates
       .filter((candidate) => !candidate.rejected)
       .filter((candidate) => candidate.score >= 125)
-      .filter((candidate) => hasMeaningfulLinkedInDescription(candidate.text))
+      .filter(hasViableLinkedInPanelDescription)
       .filter((candidate) => !(candidate.reasons || []).includes("broad-structural-container"))
       .filter((candidate) => !isLinkedInRootLikeContainer(candidate.node, candidate.selector));
 
@@ -1254,6 +1334,16 @@
     return candidates;
   }
 
+  function hasViableLinkedInPanelDescription(candidate = {}) {
+    const text = cleanText(candidate.text || "");
+    if (hasMeaningfulLinkedInDescription(text)) return true;
+    const header = extractLinkedInHeaderFieldsFromText(text);
+    if (!header.jobTitle || !header.companyName) return false;
+    const body = findLinkedInDescriptionCandidate(candidate.node, header, { originalCandidateNode: candidate.node });
+    if (!body?.text || body.rejected) return false;
+    return hasLinkedInPanelBoundReadableDescription(body.text, header);
+  }
+
   function scoreLinkedInActiveContainer(node, text = "", selector = "", index = 0) {
     return scoreLinkedInContainer({ node, text, selector, index, depth: 0, path: selector });
   }
@@ -1271,6 +1361,14 @@
     const headerEvidence = hasLinkedInHeaderEvidence(node, cleanValue);
     const associatedHeaderEvidence = headerEvidence || Boolean(findLinkedInAssociatedHeaderNode(node, root.document, findLinkedInDescriptionNode(node) || node));
     const titleCompanyHeaderEvidence = Boolean(headerFields.jobTitle && headerFields.companyName);
+    const descriptionCandidate = titleCompanyHeaderEvidence
+      ? findLinkedInDescriptionCandidate(node, headerFields, { originalCandidateNode: node })
+      : emptyLinkedInDescriptionCandidate("missing-title-company-for-body-score");
+    const panelBoundDescription = Boolean(
+      descriptionCandidate?.text &&
+      !descriptionCandidate.rejected &&
+      hasLinkedInPanelBoundReadableDescription(descriptionCandidate.text, headerFields)
+    );
     let score = Math.min(cleanValue.length, 8_000) / 100;
     score += Math.max(0, LINKEDIN_LOCATOR_CANDIDATE_SELECTORS.length - index) * 2;
 
@@ -1336,6 +1434,13 @@
       score += 45;
       reasons.push("meaningful-description-section");
     }
+    if (panelBoundDescription) {
+      score += 82;
+      reasons.push("panel-bound-description-candidate");
+    } else if (descriptionCandidate?.text && descriptionCandidate.score >= 70 && !descriptionCandidate.rejected) {
+      score += 36;
+      reasons.push("description-body-candidate");
+    }
     if (candidate.currentJobId && !broadStructural && !LINKEDIN_LIST_SELECTOR_PATTERN.test(selector) && linkedInCandidateMatchesCurrentJobId(node, cleanValue, candidate.currentJobId)) {
       score += 42;
       reasons.push("current-job-id-match");
@@ -1348,7 +1453,7 @@
       score -= 420;
       reasons.push(...rejection.reasons);
     }
-    if (!hasMeaningfulLinkedInDescription(cleanValue)) {
+    if (!hasMeaningfulLinkedInDescription(cleanValue) && !panelBoundDescription) {
       score -= 120;
       reasons.push("missing-meaningful-description");
     }
@@ -1618,7 +1723,15 @@
         return b.text.length - a.text.length;
       });
 
-    return accepted[0] || candidates.sort((a, b) => b.score - a.score)[0] || emptyLinkedInDescriptionCandidate("no-description-candidate");
+    const sortedCandidates = candidates.sort((a, b) => b.score - a.score);
+    const selected = accepted[0] || sortedCandidates[0] || emptyLinkedInDescriptionCandidate("no-description-candidate");
+    return {
+      ...selected,
+      candidateCount: candidates.length,
+      candidateTextLengths: sortedCandidates
+        .slice(0, 8)
+        .map((candidate) => cleanText(candidate.text || candidate.rawText || "").length)
+    };
   }
 
   function emptyLinkedInDescriptionCandidate(reason = "") {
@@ -1633,7 +1746,9 @@
       score: 0,
       rejected: true,
       positiveReasons: [],
-      rejectionReasons: reason ? [reason] : []
+      rejectionReasons: reason ? [reason] : [],
+      candidateCount: 0,
+      candidateTextLengths: []
     };
   }
 
@@ -2201,7 +2316,9 @@
       rawLength: cleanText(rawText).length,
       score: candidate.score || 0,
       positiveReasons: candidate.positiveReasons || [],
-      rejectionReasons: candidate.rejectionReasons || []
+      rejectionReasons: candidate.rejectionReasons || [],
+      candidateCount: candidate.candidateCount || 0,
+      candidateTextLengths: candidate.candidateTextLengths || []
     };
   }
 
@@ -2605,7 +2722,10 @@
         reasons.has("missing-active-job-title") ||
         reasons.has("missing-active-job-company") ||
         reasons.has("missing-meaningful-description") ||
-        reasons.has("description-too-short")
+        reasons.has("description-too-short") ||
+        reasons.has("description-below-backend-minimum") ||
+        reasons.has("collapsed-description") ||
+        reasons.has("open-full-description")
       ) {
         return LINKEDIN_HEADER_NO_DESCRIPTION_MESSAGE;
       }

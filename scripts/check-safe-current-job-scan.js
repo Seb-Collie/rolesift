@@ -27,6 +27,7 @@ function main() {
   assertLinkedInBroadParentNarrowsToRightPanel();
   assertLinkedInSeparateHeaderAndDescriptionContainers();
   assertLinkedInUnfamiliarAboutAnchorExtraction();
+  assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans();
   assertLinkedInMissingHeaderRejected();
   assertLinkedInHashedVisibleDetailPanelScans();
   assertLinkedInHeaderCandidateUsesGenericSiblingBody();
@@ -89,9 +90,9 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /Scan this job/, "safe scan should be the standard restricted-site CTA");
   assert.doesNotMatch(popupSource, /!\s*currentJobAvailable/, "safe scan CTA should not be disabled by stale readiness");
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
-  assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V5/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
-  assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v6"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
+  assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v7"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -449,6 +450,31 @@ function assertLinkedInUnfamiliarAboutAnchorExtraction() {
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
+function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
+  const url = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930&discover=recommended";
+  const helper = loadHelper(makeLinkedInUnfamiliarAboutAnchorDocument({
+    leftText: linkedInLeftListText(),
+    title: "Operations Coordinator",
+    company: "Example Advisory",
+    location: "London Area, United Kingdom",
+    description: panelBoundReadableTextWithoutTidySignals()
+  }), url);
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.helperVersion, "active-job-body-v7");
+  assert.equal(report.selectedContainerFound, true);
+  assert.equal(report.finalFailureCode, "");
+  assert.equal(report.extraction.title, "Operations Coordinator");
+  assert.equal(report.extraction.company, "Example Advisory");
+  assert.equal(report.extraction.descriptionPositiveReasons.includes("panel-bound-readable-prose"), true);
+  assert.equal(report.extraction.descriptionLength >= 500, true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Operations Coordinator");
+  assert.equal(extracted.job.company, "Example Advisory");
+  assert.match(extracted.job.description, /manage weekly onboarding plans/);
+  assert.equal(extracted.job.description.includes("Top job picks for you"), false);
+}
+
 function assertLinkedInMissingHeaderRejected() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -474,7 +500,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-body-v6");
+  assert.equal(debug.helperVersion, "active-job-body-v7");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -556,7 +582,7 @@ function assertLinkedInHeaderWithoutDescriptionFailsSpecifically() {
 function assertLinkedInDiagnosticsAvailable() {
   assert.match(source, /function debugLinkedInExtraction/, "safe helper should expose a LinkedIn extraction diagnostic function");
   assert.match(source, /__ROLESIFT_DEBUG_LINKEDIN_EXTRACTION/, "safe helper should install a developer debug command");
-  assert.match(source, /ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V3/, "safe helper should expose the latest diagnostic message type");
+  assert.match(source, /ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4/, "safe helper should expose the latest diagnostic message type");
   assert.match(source, /RoleSift LinkedIn extraction debug/, "diagnostics should use the required debug group label");
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -567,7 +593,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-body-v6");
+  assert.equal(report.helperVersion, "active-job-body-v7");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -596,6 +622,9 @@ function assertRuntimeScannerDebugPanelAvailable() {
   assert.match(popupSource, /descriptionPreview[\s\S]*slice\(0, 120\)/, "frontend payload debug previews should be capped");
   assert.match(popupSource, /Body source/, "debug panel should expose the selected LinkedIn body source");
   assert.match(popupSource, /Body positive/, "debug panel should expose LinkedIn body scoring reasons");
+  assert.match(popupSource, /Copy debug JSON/, "debug panel should provide copyable JSON for failed live scans");
+  assert.match(popupSource, /scanner-debug-json/, "debug panel should render the full debug JSON payload");
+  assert.match(popupSource, /finalFailureCode/, "debug panel should expose the exact final failure code");
   assert.match(popupSource, /\["Route type",\s*content\.routeType/, "debug panel should expose the LinkedIn route type");
   assert.match(popupSource, /\["Candidate type",\s*content\.selectedCandidateType/, "debug panel should expose the winning LinkedIn candidate type");
   assert.equal(popupHtml.includes("scannerDebugPanel\" class=\"scanner-debug-panel\""), true, "debug panel should be hidden by default in HTML");
@@ -863,8 +892,9 @@ function assertReadableDomTextCanBeBelowViewport() {
 
 function assertReadinessMessageDoesNotExtract() {
   assert.match(source, /"ROLESIFT_GET_CURRENT_JOB_READINESS"/, "legacy readiness message should still be supported");
-  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V5"/, "latest versioned readiness message should be supported");
-  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5"/, "latest versioned extraction message should be supported");
+  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V6"/, "latest versioned readiness message should be supported");
+  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6"/, "latest versioned extraction message should be supported");
+  assert.match(source, /"ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4"/, "latest versioned debug message should be supported");
   assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V4"/, "legacy v4 readiness message should still be supported");
   assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V4"/, "legacy v4 extraction message should still be supported");
   assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V3"/, "legacy v3 readiness message should still be supported");
@@ -1573,6 +1603,17 @@ function readableLinkedInCurrentJobWithoutHeadingsText() {
     "This suits someone organised, curious, comfortable with ambiguity, and willing to learn how advisory projects move from initial question to useful output.",
     "The hiring manager is looking for careful judgement, written clarity, good spreadsheet habits, and the confidence to ask sensible questions when priorities change.",
     "Over time the person will support more complex research requests, prepare client-ready summaries, and coordinate handovers between analysts and senior stakeholders."
+  ].join("\n\n");
+}
+
+function panelBoundReadableTextWithoutTidySignals() {
+  return [
+    "You will manage weekly onboarding plans for new accounts and keep each handover moving from request to completion with clear notes.",
+    "You will manage shared trackers, check that required documents are ready, and keep the next action visible for colleagues who rely on the same workflow.",
+    "You will manage competing requests with calm judgement, ask clear questions when priorities change, and keep written updates concise enough for busy readers.",
+    "You will manage small improvements to templates and records so recurring tasks become easier to repeat and easier for another person to pick up.",
+    "You will manage routine reporting packs, compare details carefully before sending updates, and make sure each completed item has a useful audit trail.",
+    "You will manage your own queue while learning how the wider operation works, building confidence with practical administration and careful decision making."
   ].join("\n\n");
 }
 
