@@ -39,6 +39,7 @@ function main() {
   assertLinkedInCompanyPromoCurrentJobRejected();
   assertLinkedInRecommendedCardCurrentJobRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
+  assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
   assertLegacyRestrictedSourceWithoutModeRejected();
   assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
@@ -382,6 +383,41 @@ function assertValidLinkedInOpportunitySentenceAccepted() {
   assert.equal(input.jobMetadata.company, "Example Analytics");
 }
 
+function assertReadableLinkedInCurrentJobWithoutHeadingsAccepted() {
+  const description = readableLinkedInCurrentJobWithoutHeadingsText();
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Client Operations Associate",
+    company: "Example Advisory",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom"
+  }, {
+    backendUrl: "https://rolesift.com",
+    jobFitProfile: { summary: "Operations graduate with client support experience." }
+  }, "quick");
+  assert.equal(payload.job_text, description);
+
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "Client Operations Associate",
+    company: "Example Advisory",
+    job_text: description
+  });
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.title, "Client Operations Associate");
+}
+
 function assertLegacyRestrictedSourceWithoutModeRejected() {
   assertRejectsPayload({
     scan_type: "quick",
@@ -482,8 +518,13 @@ function assertExtensionLocalCacheUsesCanonicalDescriptionHash() {
   assert.match(backgroundSource, /isRecentCachedScan\(cached,\s*normalizedScanType,\s*cacheMatch\)/, "local cache hits should require matching description hash metadata");
   assert.match(backgroundSource, /jobDescriptionHash,\s*\n\s*cachedAt:/, "local cache entries should store only a hash of the job description, not raw text");
   assert.match(backgroundSource, /backendCallAttempted:\s*usesBackend && !isSameScanCached/, "scanner debug should not claim a backend call when a local cache hit skipped the backend");
+  assert.match(backgroundSource, /function looksLikeReadableCurrentJobScanText/, "background validation should recognise readable current-job detail text before blocking weak heading structure");
+  assert.match(backgroundSource, /invalidScanJobDescriptionReason[\s\S]*looksLikeReadableCurrentJobScanText/, "background validation should use readable current-job detection");
+  assert.match(backgroundSource, /invalidLinkedInCurrentJobPayloadReason/, "background validation should reject contaminated LinkedIn current-job payloads before backend calls");
+  assert.match(backgroundSource, /company_promo_or_recommended_content/, "background diagnostics should expose the LinkedIn promo/recommended-content rejection reason");
   assert.match(popupSource, /\["Local cache",\s*boolDebug\(background\.localCacheHit\)\]/, "sidebar debug panel should show when local cache skipped backend/model stages");
   assert.match(popupSource, /\["Backend call",\s*boolDebug\(background\.backendCallAttempted\)\]/, "sidebar debug panel should show whether backend was actually called");
+  assert.match(popupSource, /if \(!response\?\.ok\)[\s\S]*recordResponseScannerDebug\(response\)/, "current-job failures should preserve background scanner debug details instead of replacing them with zeros");
 }
 
 function assertBadBackendCachedScanCanBeBypassed() {
@@ -696,6 +737,17 @@ function validLinkedInJobText() {
     "Responsibilities include outbound prospecting, writing thoughtful emails, booking meetings, learning the product story, and updating customer relationship records accurately.",
     "Requirements include strong communication, curiosity, resilience, organisation, and an interest in software, artificial intelligence, and customer operations.",
     "Benefits include structured onboarding, coaching from senior sales leaders, progression opportunities, hybrid working, and a collaborative team environment."
+  ].join("\n\n");
+}
+
+function readableLinkedInCurrentJobWithoutHeadingsText() {
+  return [
+    "You will support daily client operations and research customer questions across several live workflows.",
+    "The work involves preparing notes, tracking follow-up actions, improving internal documents, and communicating progress clearly to colleagues.",
+    "You will manage small pieces of work from request through completion, keep records accurate, and help identify where processes can be clearer.",
+    "This suits someone organised, curious, comfortable with ambiguity, and willing to learn how advisory projects move from initial question to useful output.",
+    "The hiring manager is looking for careful judgement, written clarity, good spreadsheet habits, and the confidence to ask sensible questions when priorities change.",
+    "Over time the person will support more complex research requests, prepare client-ready summaries, and coordinate handovers between analysts and senior stakeholders."
   ].join("\n\n");
 }
 

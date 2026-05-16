@@ -370,6 +370,7 @@
     const isManual = sourceMode === "manual_paste";
     const minChars = isManual ? 120 : 500;
     const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, metadata);
+    const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, metadata);
     if (linkedInReason) return linkedInReason;
     if (placeholderJobTextPattern().test(text)) return "placeholder_text";
     if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
@@ -382,7 +383,7 @@
       /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
       /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
     ].filter((pattern) => pattern.test(text)).length;
-    if (!isManual && sectionSignals < 2) return "weak_job_signals";
+    if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
     if (isManual && sectionSignals < 1) return "weak_job_signals";
     return "";
   }
@@ -473,12 +474,63 @@
     ].filter((pattern) => pattern.test(text)).length;
   }
 
+  function looksLikeReadableCurrentJobScanText(text = "", metadata = {}) {
+    const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
+    const extractionMethod = root.RoleSiftShared.cleanText(metadata.extractionMethod || "").toLowerCase();
+    const scanQuality = root.RoleSiftShared.cleanText(metadata.scanQuality || "").toLowerCase();
+    if (sourceMode !== "user_initiated_expanded_current_job_scan") return false;
+    if (extractionMethod !== "user_initiated_expanded_dom") return false;
+    if (scanQuality === "manual_paste") return false;
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    if (cleanValue.length < 120) return false;
+    const lines = cleanValue
+      .split(/\n+/)
+      .map(root.RoleSiftShared.cleanText)
+      .filter(Boolean);
+    const sentenceCount = (cleanValue.match(/[.!?](?:\s|$)/g) || []).length;
+    const longLineCount = lines.filter((line) => line.length >= 80).length;
+    const titleLikeLines = lines.filter((line) =>
+      line.length >= 10 &&
+      line.length <= 110 &&
+      /engineer|developer|analyst|consultant|assistant|associate|manager|designer|intern|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice/i.test(line) &&
+      !/responsibilit|requirement|qualification|benefit|about the role|about the job|role overview|job description/i.test(line)
+    ).length;
+    const shortLineRatio = lines.filter((line) => line.length <= 120).length / Math.max(1, lines.length);
+    if (titleLikeLines >= 6 && shortLineRatio > 0.72 && longLineCount < 2) return false;
+    if (looksLikeRecommendationsFeedWithoutActiveDetail(cleanValue, { titleLikeLines, longLineCount })) return false;
+    const currentJobSignals = [
+      /about (?:the )?(?:role|job|team|company)|role overview|job description|overview/i,
+      /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i,
+      /connects?|deliver(?:s|ing)?|manage(?:s|d|ing)?|support(?:s|ed|ing)?|coordinate(?:s|d|ing)?|communicat(?:e|es|ed|ing|ion)|research/i,
+      /salary|benefits?|compensation|location|remote|hybrid|on-site|onsite|full-time|part-time|permanent|contract/i,
+      /apply|application|deadline|closing date/i
+    ].filter((pattern) => pattern.test(cleanValue)).length;
+    return currentJobSignals >= 1 && (sentenceCount >= 2 || longLineCount >= 1 || cleanValue.length >= 220);
+  }
+
+  function looksLikeRecommendationsFeedWithoutActiveDetail(text = "", stats = {}) {
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    if (!cleanValue) return false;
+    const titleLikeLines = Number(stats.titleLikeLines || 0);
+    const longLineCount = Number(stats.longLineCount || 0);
+    const recommendationMarkers = [
+      /top job picks for you/i,
+      /recommended jobs/i,
+      /similar jobs/i,
+      /people also viewed/i,
+      /jobs you may be interested in/i,
+      /based on your profile/i,
+      /\b\d{2,}\s+results\b/i
+    ].filter((pattern) => pattern.test(cleanValue)).length;
+    return recommendationMarkers >= 1 && titleLikeLines >= 4 && longLineCount < 2;
+  }
+
   function placeholderJobTextPattern() {
     return /\b(?:job posting details were not visible|job details were not visible|no job description found|unable to detect job description|couldn(?:'|\u2019)?t detect (?:the )?job description|open the full job description|open the active job posting text|rolesift could not|paste the job description manually|scan opened job description|decision aid, not a hiring guarantee)\b/i;
   }
 
   function linkedInListContaminationPattern() {
-    return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|\d{2,}\s+results)\b/i;
+    return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|recommended jobs|similar jobs|people also viewed|jobs you may be interested in|\d{2,}\s+results)\b/i;
   }
 
   function looksLikeRepeatedJobCards(text = "") {

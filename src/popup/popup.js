@@ -1551,6 +1551,7 @@ async function startCurrentJobScan(scanType) {
   if (!response?.ok) {
     const message = response?.error || "Could not scan the active job posting.";
     const payloadQualityError = ["NO_JOB_TEXT", "JOB_LISTING_PAGE", "JOB_TEXT_INVALID", "CACHED_SCAN_STALE_JOB_TEXT"].includes(String(response.code || ""));
+    recordResponseScannerDebug(response);
     statusEl.textContent = message;
     renderPopupState();
     renderManualResult({
@@ -1559,13 +1560,6 @@ async function startCurrentJobScan(scanType) {
       message,
       helpText: response?.helpText || "",
       fallbackActions: payloadQualityError
-    });
-    recordScannerDebugStage("background", {
-      returnedErrorCode: response?.code || "SCAN_FAILED",
-      backgroundValidationResult: response?.code || "",
-      backendCallAttempted: Boolean(response?.backendScan),
-      cost: Number(response?.cost || 0),
-      apiCallAttempted: true
     });
     return;
   }

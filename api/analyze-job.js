@@ -1992,6 +1992,7 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
   const sourceMode = sanitizeSourceMode(sourceMetadata.sourceMode || "");
   const isManual = sourceMode === DomainPolicy.SOURCE_MODES.manualPaste;
   const minimumLength = isManual ? MIN_JOB_DESCRIPTION_CHARS : MIN_AUTO_JOB_DESCRIPTION_CHARS;
+  const readableCurrentJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
   if (placeholderJobTextPattern().test(clean)) return "placeholder_text";
   if (linkedInListContaminationPattern().test(clean)) return "listing_contamination";
   if (looksLikeRepeatedJobCards(clean)) return "listing_contamination";
@@ -2003,7 +2004,7 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
     /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
     /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
   ].filter((pattern) => pattern.test(clean)).length;
-  if (!isManual && sectionSignals < 2) return "weak_job_signals";
+  if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
   if (isManual && sectionSignals < 1) return "weak_job_signals";
   return "";
 }
@@ -2142,7 +2143,7 @@ function placeholderJobTextPattern() {
 }
 
 function linkedInListContaminationPattern() {
-  return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|\d{2,}\s+results)\b/i;
+  return /\b(?:top job picks for you|based on your profile|jobs based on your profile|viewed\s*[·.]?\s*promoted|actively reviewing applicants|company alumni work here|recommended jobs|similar jobs|people also viewed|jobs you may be interested in|\d{2,}\s+results)\b/i;
 }
 
 function looksLikeRepeatedJobCards(text = "") {
