@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-body-v7";
+  const HELPER_VERSION = "active-job-hybrid-v8";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -279,7 +279,19 @@
       confidenceReasons: extracted.confidenceReasons,
       warnings: extracted.warnings,
       descriptionLength: extracted.jobDescription.length,
-      containerSelector: extracted.containerSelector || ""
+      descriptionPreview: cleanText(extracted.jobDescription || "").slice(0, 150),
+      containerSelector: extracted.containerSelector || "",
+      primaryExtractorStatus: extracted.primaryExtractorStatus || (extracted.selectedExtractionPath === "primary_precise" ? "accepted" : ""),
+      primaryExtractorRejectionReason: extracted.primaryExtractorRejectionReason || "",
+      fallbackExtractorStatus: extracted.fallbackExtractorUsed ? "accepted" : (extracted.selectedExtractionPath === "rejected" ? "rejected" : ""),
+      fallbackExtractorUsed: Boolean(extracted.fallbackExtractorUsed),
+      fallbackSourceType: extracted.fallbackSourceType || "",
+      fallbackTextLength: extracted.fallbackTextLength || 0,
+      fallbackPreview: extracted.fallbackPreview || "",
+      fallbackPositiveReasons: extracted.fallbackPositiveReasons || [],
+      fallbackNegativeReasons: extracted.fallbackNegativeReasons || [],
+      fallbackContaminationReasons: extracted.fallbackContaminationReasons || [],
+      selectedExtractionPath: extracted.selectedExtractionPath || ""
     };
 
     if (!extracted.jobDescription) {
@@ -407,7 +419,15 @@
         provider: extracted.provider,
         confidence: extracted.confidence,
         confidenceReasons: extracted.confidenceReasons,
-        warnings: extracted.warnings
+        warnings: extracted.warnings,
+        selectedExtractionPath: extracted.selectedExtractionPath || "",
+        primaryExtractorStatus: extracted.primaryExtractorStatus || "",
+        primaryExtractorRejectionReason: extracted.primaryExtractorRejectionReason || "",
+        fallbackExtractorUsed: Boolean(extracted.fallbackExtractorUsed),
+        fallbackSourceType: extracted.fallbackSourceType || "",
+        fallbackPositiveReasons: extracted.fallbackPositiveReasons || [],
+        fallbackNegativeReasons: extracted.fallbackNegativeReasons || [],
+        fallbackContaminationReasons: extracted.fallbackContaminationReasons || []
       }
     };
   }
@@ -495,7 +515,7 @@
   function extractLinkedInActiveJobPosting(doc = root.document, url = currentUrl()) {
     const containerResult = findLinkedInJobPostingContainer(doc, url);
     const container = containerResult.container || null;
-    const fallback = {
+    const missingContainerFallback = {
       provider: "linkedin",
       sourceUrl: url,
       jobTitle: null,
@@ -529,7 +549,7 @@
         finalFailureReason: [...new Set([...(containerResult.reasons || []), ...(containerResult.rejectionReasons || [])])].join(", "),
         candidates: containerResult.debugCandidates || []
       });
-      return fallback;
+      return missingContainerFallback;
     }
 
     const extractedFromContainer = extractLinkedInJobFromContainer(container, url);
@@ -547,6 +567,63 @@
       contaminated: !validation.ok,
       contaminationReasons: validation.reasons
     });
+    const fallback = evaluateSafeLinkedInLegacyFallback(extractedFromContainer, {
+      containerResult,
+      validation,
+      scored,
+      url
+    });
+    const useFallback = !validation.ok && fallback.accepted;
+    const selectedPath = useFallback
+      ? "safe_legacy_fallback"
+      : validation.ok && scored.confidence !== "low"
+        ? "primary_precise"
+        : "rejected";
+    const selectedExtraction = useFallback
+      ? {
+          ...extractedFromContainer,
+          confidence: fallback.confidence,
+          confidenceReasons: [
+            ...(containerResult.reasons || []),
+            "safe-legacy-fallback",
+            ...fallback.positiveReasons
+          ],
+          warnings: [
+            ...(scored.warnings || []),
+            ...fallback.negativeReasons,
+            ...fallback.contaminationReasons
+          ],
+          extractionStrategy: "linkedin-safe-legacy-fallback",
+          selectedExtractionPath: selectedPath,
+          fallbackExtractorUsed: true,
+          fallbackSourceType: fallback.sourceType,
+          fallbackPositiveReasons: fallback.positiveReasons,
+          fallbackNegativeReasons: fallback.negativeReasons,
+          fallbackContaminationReasons: fallback.contaminationReasons,
+          fallbackTextLength: fallback.textLength,
+          fallbackPreview: fallback.preview,
+          fallbackConfidenceScore: fallback.confidenceScore,
+          primaryExtractorStatus: "rejected",
+          primaryExtractorRejectionReason: validation.reasons.join(", ")
+        }
+      : {
+          ...extractedFromContainer,
+          confidence: scored.confidence,
+          confidenceReasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
+          warnings: [...new Set([...scored.warnings, ...validation.warnings])],
+          extractionStrategy: "linkedin-active-detail",
+          selectedExtractionPath: selectedPath,
+          fallbackExtractorUsed: false,
+          fallbackSourceType: fallback.sourceType,
+          fallbackPositiveReasons: fallback.positiveReasons,
+          fallbackNegativeReasons: fallback.negativeReasons,
+          fallbackContaminationReasons: fallback.contaminationReasons,
+          fallbackTextLength: fallback.textLength,
+          fallbackPreview: fallback.preview,
+          fallbackConfidenceScore: fallback.confidenceScore,
+          primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
+          primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", ")
+        };
     debugScanner("linkedin-extraction", {
       provider: "linkedin",
       strategy: "linkedin-active-detail",
@@ -572,25 +649,37 @@
       descriptionRejectionReasons: extractedFromContainer.descriptionRejectionReasons || [],
       descriptionCandidateCount: extractedFromContainer.descriptionCandidateCount || 0,
       descriptionCandidateTextLengths: extractedFromContainer.descriptionCandidateTextLengths || [],
-      finalFailureLayer: validation.ok && scored.confidence !== "low" ? "" : "content",
-      finalFailureCode: validation.ok ? (scored.confidence === "low" ? "LOW_CONFIDENCE_EXTRACTION" : "") : "LINKEDIN_EXTRACTION_VALIDATION_FAILED",
-      finalFailureReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
-      confidence: scored.confidence,
-      reasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
-      warnings: [...new Set([...(containerResult.rejectionReasons || []), ...scored.warnings, ...validation.warnings])],
-      contaminated: !validation.ok,
-      linkedInExtractionRejectedReason: linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings),
+      primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
+      primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
+      fallbackExtractorStatus: fallback.accepted ? "accepted" : "rejected",
+      fallbackExtractorUsed: useFallback,
+      fallbackSourceType: fallback.sourceType,
+      fallbackTextLength: fallback.textLength,
+      fallbackPreview: fallback.preview,
+      fallbackPositiveReasons: fallback.positiveReasons,
+      fallbackNegativeReasons: fallback.negativeReasons,
+      fallbackContaminationReasons: fallback.contaminationReasons,
+      selectedExtractionPath: selectedPath,
+      finalFailureLayer: selectedPath === "rejected" ? "content" : "",
+      finalFailureCode: selectedPath === "rejected"
+        ? (validation.ok ? "LOW_CONFIDENCE_EXTRACTION" : "LINKEDIN_EXTRACTION_VALIDATION_FAILED")
+        : "",
+      finalFailureReason: selectedPath === "rejected"
+        ? (validation.ok ? scored.confidenceReasons.join(", ") : validation.reasons.join(", "))
+        : "",
+      confidence: selectedExtraction.confidence,
+      reasons: selectedExtraction.confidenceReasons,
+      warnings: [...new Set([...(containerResult.rejectionReasons || []), ...selectedExtraction.warnings])],
+      contaminated: selectedPath === "rejected" && !validation.ok,
+      linkedInExtractionRejectedReason: selectedPath === "rejected" ? linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings) : "",
       contaminationScore: validation.contaminationScore || 0,
       candidates: containerResult.debugCandidates || []
     });
 
     return buildScanPayloadFromSelectedContainer({
-      ...extractedFromContainer,
-      confidence: scored.confidence,
-      confidenceReasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
-      warnings: [...new Set([...scored.warnings, ...validation.warnings])],
+      ...selectedExtraction,
       containerSelector: containerResult.path || containerResult.selector || "",
-      extractionStrategy: "linkedin-active-detail"
+      extractionStrategy: selectedExtraction.extractionStrategy
     });
   }
 
@@ -671,6 +760,108 @@
     };
   }
 
+  function evaluateSafeLinkedInLegacyFallback(result = {}, context = {}) {
+    const description = cleanText(result.jobDescription || "");
+    const positiveReasons = [];
+    const negativeReasons = [];
+    const contaminationReasons = [];
+    let confidenceScore = 0;
+
+    if (!description) negativeReasons.push("fallback-empty-description");
+    if (description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS) {
+      confidenceScore += 3;
+      positiveReasons.push("fallback-expanded-description-length");
+    } else {
+      negativeReasons.push("fallback-description-below-backend-minimum");
+    }
+    if (description.length > 12_000) {
+      confidenceScore -= 3;
+      negativeReasons.push("fallback-too-large-for-single-job");
+    }
+    if (hasMeaningfulLinkedInDescription(description)) {
+      confidenceScore += 2;
+      positiveReasons.push("fallback-meaningful-description");
+    }
+    if (hasLinkedInPanelBoundReadableDescription(description, result)) {
+      confidenceScore += 3;
+      positiveReasons.push("fallback-panel-bound-readable-prose");
+    }
+    if (hasReadableActiveLinkedInJobText(description, { selector: context.containerResult?.selector || result.containerSelector || "" })) {
+      confidenceScore += 2;
+      positiveReasons.push("fallback-readable-active-job-text");
+    }
+    const roleSignals = linkedInRoleSpecSignalCount(description);
+    if (roleSignals >= 2) {
+      confidenceScore += 2;
+      positiveReasons.push("fallback-role-spec-signals");
+    } else if (roleSignals >= 1) {
+      confidenceScore += 1;
+      positiveReasons.push("fallback-light-role-spec-signals");
+    } else {
+      negativeReasons.push("fallback-weak-role-spec-signals");
+    }
+
+    const lines = description.split(/\n+/).map(cleanText).filter(Boolean);
+    const sentenceCount = (description.match(/[.!?](?:\s|$)/g) || []).length;
+    const longLineCount = lines.filter((line) => line.length >= 80).length;
+    if (sentenceCount >= 3 || longLineCount >= 3) {
+      confidenceScore += 2;
+      positiveReasons.push("fallback-coherent-prose");
+    } else {
+      negativeReasons.push("fallback-weak-prose-shape");
+    }
+
+    const titleLikeLines = lines.filter((line) => looksLikeLinkedInActiveTitleLine(line)).length;
+    const shortLineRatio = lines.filter((line) => line.length <= 120).length / Math.max(1, lines.length);
+    if (titleLikeLines >= 6 && shortLineRatio > 0.72 && longLineCount < 2) {
+      negativeReasons.push("fallback-multiple-job-card-lines");
+      contaminationReasons.push("multiple-unrelated-job-titles");
+    }
+
+    const listContamination = validateNoLeftListContamination(result);
+    if (listContamination.contaminated) {
+      negativeReasons.push(...listContamination.reasons.map((reason) => `fallback-${reason}`));
+      contaminationReasons.push(...listContamination.reasons);
+    }
+    const promoContamination = linkedInPromoOrRecommendedContentAnalysis(result);
+    const strongPromoReasons = (promoContamination.reasons || []).filter((reason) => !/^missing-title|^missing-company/.test(reason));
+    if (promoContamination.contaminated && strongPromoReasons.length) {
+      negativeReasons.push(...strongPromoReasons.map((reason) => `fallback-${reason}`));
+      contaminationReasons.push(...strongPromoReasons);
+    }
+    if (LINKEDIN_LIST_CONTAMINATION_PATTERN.test(description)) {
+      negativeReasons.push("fallback-recommended-or-similar-jobs-marker");
+      contaminationReasons.push("recommended-or-similar-jobs-marker");
+    }
+    if (looksLikeLinkedInCompanyPromoStart(description)) {
+      negativeReasons.push("fallback-company-promo-start");
+      contaminationReasons.push("company-promo-start");
+    }
+    if (looksLikeLinkedInLeftListText(description)) {
+      negativeReasons.push("fallback-left-list-text-pattern");
+      contaminationReasons.push("left-list-text-pattern");
+    }
+
+    if (!cleanText(result.jobTitle || "") && !cleanText(result.companyName || "")) {
+      positiveReasons.push("fallback-missing-title-company-tolerated-for-clean-single-job-text");
+    }
+    const accepted = description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS &&
+      confidenceScore >= 6 &&
+      !negativeReasons.some((reason) => /contamination|left-list|recommended|similar|job-card|company-promo|too-large/i.test(reason));
+
+    return {
+      accepted,
+      confidence: confidenceScore >= 9 ? "high" : "medium",
+      confidenceScore,
+      sourceType: "bounded-active-detail-text",
+      textLength: description.length,
+      preview: description.slice(0, 150),
+      positiveReasons: [...new Set(positiveReasons)],
+      negativeReasons: [...new Set(negativeReasons)],
+      contaminationReasons: [...new Set(contaminationReasons)]
+    };
+  }
+
   function buildScanPayloadFromSelectedContainer(result = {}) {
     return {
       provider: "linkedin",
@@ -684,7 +875,18 @@
       warnings: result.warnings || [],
       collapsedControlDetected: Boolean(result.collapsedControlDetected),
       containerSelector: result.containerSelector || "",
-      extractionStrategy: result.extractionStrategy || "linkedin-active-detail"
+      extractionStrategy: result.extractionStrategy || "linkedin-active-detail",
+      selectedExtractionPath: result.selectedExtractionPath || "",
+      primaryExtractorStatus: result.primaryExtractorStatus || "",
+      primaryExtractorRejectionReason: result.primaryExtractorRejectionReason || "",
+      fallbackExtractorUsed: Boolean(result.fallbackExtractorUsed),
+      fallbackSourceType: result.fallbackSourceType || "",
+      fallbackTextLength: Number(result.fallbackTextLength || 0),
+      fallbackPreview: result.fallbackPreview || "",
+      fallbackPositiveReasons: result.fallbackPositiveReasons || [],
+      fallbackNegativeReasons: result.fallbackNegativeReasons || [],
+      fallbackContaminationReasons: result.fallbackContaminationReasons || [],
+      fallbackConfidenceScore: Number(result.fallbackConfidenceScore || 0)
     };
   }
 
@@ -862,6 +1064,20 @@
         locationPresent: Boolean(details.locationPresent),
         descriptionLength: Number(details.descriptionLength || 0),
         descriptionPreview: details.descriptionPreview || "",
+        primaryExtractorStatus: details.primaryExtractorStatus || "",
+        primaryExtractorRejectionReason: details.primaryExtractorRejectionReason || "",
+        fallbackExtractorStatus: details.fallbackExtractorStatus || "",
+        fallbackExtractorUsed: Boolean(details.fallbackExtractorUsed),
+        fallbackSourceType: details.fallbackSourceType || "",
+        fallbackTextLength: Number(details.fallbackTextLength || 0),
+        fallbackPreview: details.fallbackPreview || "",
+        fallbackPositiveReasons: Array.isArray(details.fallbackPositiveReasons) ? details.fallbackPositiveReasons.slice(0, 8) : [],
+        fallbackNegativeReasons: Array.isArray(details.fallbackNegativeReasons) ? details.fallbackNegativeReasons.slice(0, 8) : [],
+        fallbackContaminationReasons: Array.isArray(details.fallbackContaminationReasons) ? details.fallbackContaminationReasons.slice(0, 8) : [],
+        selectedExtractionPath: details.selectedExtractionPath || "",
+        finalFailureLayer: details.finalFailureLayer || "",
+        finalFailureCode: details.finalFailureCode || "",
+        finalFailureReason: details.finalFailureReason || "",
         confidence: details.confidence || "",
         reasons: Array.isArray(details.reasons) ? details.reasons.slice(0, 12) : [],
         warnings: Array.isArray(details.warnings) ? details.warnings.slice(0, 8) : [],
@@ -961,7 +1177,17 @@
           contaminationReasons: validation.reasons
         })
       : { confidence: "low", confidenceReasons: located.reasons || [], warnings: located.rejectionReasons || [] };
-    const failureStatus = linkedInDebugFailureStatus({ located, extracted, validation, scored });
+    const fallback = located.container
+      ? evaluateSafeLinkedInLegacyFallback(extracted, { containerResult: located, validation, scored, url })
+      : { accepted: false, sourceType: "", textLength: 0, preview: "", positiveReasons: [], negativeReasons: located.rejectionReasons || [], contaminationReasons: [], confidenceScore: 0 };
+    const selectedExtractionPath = located.container && validation.ok && scored.confidence !== "low"
+      ? "primary_precise"
+      : located.container && fallback.accepted
+        ? "safe_legacy_fallback"
+        : "rejected";
+    const failureStatus = selectedExtractionPath === "rejected"
+      ? linkedInDebugFailureStatus({ located, extracted, validation, scored })
+      : { finalFailureLayer: "", finalFailureCode: "", finalFailureReason: "" };
     const report = {
       contentScriptLoaded: true,
       helperVersion: HELPER_VERSION,
@@ -1015,7 +1241,19 @@
         rejectionReasons: [...new Set([...(located.rejectionReasons || []), ...(validation.reasons || [])])],
         contaminationReasons: [...new Set([...(validation.reasons || []), ...(validation.warnings || [])])],
         contaminationScore: validation.contaminationScore || 0,
-        linkedInExtractionRejectedReason: linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings)
+        linkedInExtractionRejectedReason: selectedExtractionPath === "rejected" ? linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings) : "",
+        primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
+        primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
+        fallbackExtractorStatus: fallback.accepted ? "accepted" : "rejected",
+        fallbackExtractorUsed: selectedExtractionPath === "safe_legacy_fallback",
+        fallbackSourceType: fallback.sourceType || "",
+        fallbackTextLength: fallback.textLength || 0,
+        fallbackPreview: fallback.preview || "",
+        fallbackPositiveReasons: fallback.positiveReasons || [],
+        fallbackNegativeReasons: fallback.negativeReasons || [],
+        fallbackContaminationReasons: fallback.contaminationReasons || [],
+        fallbackConfidenceScore: fallback.confidenceScore || 0,
+        selectedExtractionPath
       }
     };
     report.finalFailureLayer = failureStatus.finalFailureLayer;
@@ -1075,6 +1313,18 @@
       descriptionFound: report.extraction.descriptionFound,
       collapsedDescriptionDetected: report.extraction.showMoreDetected,
       showMoreDetected: report.extraction.showMoreDetected,
+      primaryExtractorStatus: report.extraction.primaryExtractorStatus,
+      primaryExtractorRejectionReason: report.extraction.primaryExtractorRejectionReason,
+      fallbackExtractorStatus: report.extraction.fallbackExtractorStatus,
+      fallbackExtractorUsed: report.extraction.fallbackExtractorUsed,
+      fallbackSourceType: report.extraction.fallbackSourceType,
+      fallbackTextLength: report.extraction.fallbackTextLength,
+      fallbackPreview: report.extraction.fallbackPreview,
+      fallbackPositiveReasons: report.extraction.fallbackPositiveReasons,
+      fallbackNegativeReasons: report.extraction.fallbackNegativeReasons,
+      fallbackContaminationReasons: report.extraction.fallbackContaminationReasons,
+      fallbackConfidenceScore: report.extraction.fallbackConfidenceScore,
+      selectedExtractionPath: report.extraction.selectedExtractionPath,
       confidence: report.extraction.confidence,
       rejectionReasons: report.extraction.rejectionReasons,
       contaminationReasons: report.extraction.contaminationReasons,

@@ -1759,6 +1759,11 @@ function validateAnalysisPayload(payload) {
     title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
     company: body.company || body.companyName || rawJobMetadata.company || ""
   });
+  const linkedInJobMetadata = {
+    ...rawJobMetadata,
+    title: trustedJobMetadata.title || "",
+    company: trustedJobMetadata.company || ""
+  };
 
   if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
     const error = new Error("scan_type must be one of: quick, full_cv, full, or deep.");
@@ -1766,7 +1771,7 @@ function validateAnalysisPayload(payload) {
     throw error;
   }
 
-  const invalidLinkedInReason = invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata, trustedJobMetadata);
+  const invalidLinkedInReason = invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata, linkedInJobMetadata);
   if (invalidLinkedInReason) {
     debugScanPayloadStage("backend-rejected-linkedin-current-job", {
       receivedKeys: Object.keys(body || {}).sort(),
@@ -1776,7 +1781,7 @@ function validateAnalysisPayload(payload) {
       validationResult: invalidLinkedInReason,
       sourceUrl: sourceMetadata.sourceUrl || ""
     });
-    throw createLinkedInCurrentJobPayloadError(jobDescription, sourceMetadata, trustedJobMetadata, invalidLinkedInReason);
+    throw createLinkedInCurrentJobPayloadError(jobDescription, sourceMetadata, linkedInJobMetadata, invalidLinkedInReason);
   }
 
   const invalidJobReason = invalidJobDescriptionReason(jobDescription, sourceMetadata);
@@ -2020,7 +2025,8 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
     linkedInListContaminationPattern().test(clean) ||
     looksLikeRepeatedJobCards(clean) ||
     clean.length < MIN_AUTO_JOB_DESCRIPTION_CHARS;
-  if (!genericValidationShouldClassify && !cleanText(jobMetadata.title || "") && !cleanText(jobMetadata.company || "")) return "missing_active_job_identity";
+  const readableSingleJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
+  if (!genericValidationShouldClassify && !readableSingleJobText && !cleanText(jobMetadata.title || "") && !cleanText(jobMetadata.company || "")) return "missing_active_job_identity";
   return "";
 }
 
@@ -2051,6 +2057,9 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     sourceUrlPath: sourceUrlPath(sourceMetadata.sourceUrl || ""),
     sourceMode: cleanText(sourceMetadata.sourceMode || ""),
     extractionCandidateType: cleanText(sourceMetadata.extractionMethod || ""),
+    selectedExtractionPath: cleanText(jobMetadata.selectedExtractionPath || ""),
+    fallbackExtractorUsed: Boolean(jobMetadata.fallbackExtractorUsed),
+    fallbackSourceType: cleanText(jobMetadata.fallbackSourceType || ""),
     titlePresent: Boolean(cleanText(jobMetadata.title || "")),
     companyPresent: Boolean(cleanText(jobMetadata.company || "")),
     descriptionLength: text.length,

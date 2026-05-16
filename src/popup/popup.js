@@ -52,11 +52,11 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v7";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v8";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
-const POPUP_BUNDLE_VERSION = "popup-debug-v4";
+const POPUP_BUNDLE_VERSION = "popup-debug-v5";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -304,6 +304,17 @@ function renderScannerDebugPanel() {
     ["Final code", content.finalFailureCode || background.returnedErrorCode || backend.errorCode || ""],
     ["Final reason", content.finalFailureReason || frontend.error || backend.validationReason || ""],
     ["Content status", content.contentExtractorStatus || ""],
+    ["Primary extractor", content.primaryExtractorStatus || ""],
+    ["Primary rejected", content.primaryExtractorRejectionReason || ""],
+    ["Fallback status", content.fallbackExtractorStatus || ""],
+    ["Fallback used", boolDebug(content.fallbackExtractorUsed)],
+    ["Fallback source", content.fallbackSourceType || ""],
+    ["Fallback chars", content.fallbackTextLength || 0],
+    ["Fallback preview", content.fallbackPreview || ""],
+    ["Fallback positive", (content.fallbackPositiveReasons || []).join(", ")],
+    ["Fallback negative", (content.fallbackNegativeReasons || []).join(", ")],
+    ["Fallback contamination", (content.fallbackContaminationReasons || []).join(", ")],
+    ["Selected path", content.selectedExtractionPath || ""],
     ["Background status", background.backgroundValidationResult || ""],
     ["API status", frontend.frontendValidationResult || ""],
     ["Content loaded", boolDebug(content.contentScriptLoaded)],
@@ -505,6 +516,18 @@ function recordContentDebugReport(report = {}) {
     descriptionFound: Boolean(extraction.descriptionFound || Number(extraction.descriptionLength || 0) >= 120),
     collapsedDescriptionDetected: Boolean(extraction.showMoreDetected),
     showMoreDetected: Boolean(extraction.showMoreDetected),
+    primaryExtractorStatus: extraction.primaryExtractorStatus || "",
+    primaryExtractorRejectionReason: extraction.primaryExtractorRejectionReason || "",
+    fallbackExtractorStatus: extraction.fallbackExtractorStatus || "",
+    fallbackExtractorUsed: Boolean(extraction.fallbackExtractorUsed),
+    fallbackSourceType: extraction.fallbackSourceType || "",
+    fallbackTextLength: Number(extraction.fallbackTextLength || 0),
+    fallbackPreview: extraction.fallbackPreview || "",
+    fallbackPositiveReasons: extraction.fallbackPositiveReasons || [],
+    fallbackNegativeReasons: extraction.fallbackNegativeReasons || [],
+    fallbackContaminationReasons: extraction.fallbackContaminationReasons || [],
+    fallbackConfidenceScore: Number(extraction.fallbackConfidenceScore || 0),
+    selectedExtractionPath: extraction.selectedExtractionPath || "",
     confidence: extraction.confidence || "",
     warnings: report.warnings || extraction.warnings || [],
     rejectionReasons: extraction.rejectionReasons || [],
@@ -514,6 +537,42 @@ function recordContentDebugReport(report = {}) {
     finalFailureCode: report.finalFailureCode || "",
     finalFailureReason: report.finalFailureReason || "",
     contentExtractorStatus: report.finalFailureCode ? "blocked" : "accepted"
+  });
+}
+
+function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "", message = "") {
+  const readiness = extracted?.readiness || {};
+  recordScannerDebugStage("content", {
+    contentScriptLoaded: String(extracted?.code || "") !== "ACTIVE_TAB_ACCESS_FAILED",
+    helperVersion: extracted?.helperVersion || readiness.helperVersion || "",
+    currentUrl: readiness.sourceUrl || targetUrl || "",
+    providerDetected: readiness.provider || readiness.sourceDomain || "",
+    extractorFunctionCalled: Boolean(extracted),
+    titleFound: Boolean(readiness.title || readiness.jobTitle),
+    titleValue: readiness.title || readiness.jobTitle || "",
+    companyFound: Boolean(readiness.company || readiness.companyName),
+    companyValue: readiness.company || readiness.companyName || "",
+    locationFound: Boolean(readiness.location),
+    descriptionLength: Number(readiness.descriptionLength || 0),
+    descriptionPreview: readiness.descriptionPreview || "",
+    confidence: readiness.confidence || "",
+    rejectionReasons: readiness.confidenceReasons || [],
+    contaminationReasons: readiness.warnings || [],
+    primaryExtractorStatus: readiness.primaryExtractorStatus || "",
+    primaryExtractorRejectionReason: readiness.primaryExtractorRejectionReason || "",
+    fallbackExtractorStatus: readiness.fallbackExtractorStatus || "",
+    fallbackExtractorUsed: Boolean(readiness.fallbackExtractorUsed),
+    fallbackSourceType: readiness.fallbackSourceType || "",
+    fallbackTextLength: Number(readiness.fallbackTextLength || 0),
+    fallbackPreview: readiness.fallbackPreview || "",
+    fallbackPositiveReasons: readiness.fallbackPositiveReasons || [],
+    fallbackNegativeReasons: readiness.fallbackNegativeReasons || [],
+    fallbackContaminationReasons: readiness.fallbackContaminationReasons || [],
+    selectedExtractionPath: readiness.selectedExtractionPath || "rejected",
+    finalFailureLayer: "content",
+    finalFailureCode: extracted?.code || "",
+    finalFailureReason: message || extracted?.error || "",
+    contentExtractorStatus: "blocked"
   });
 }
 
@@ -1559,6 +1618,7 @@ async function startCurrentJobScan(scanType) {
   if (!extracted?.ok || !extracted.job) {
     const message = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const linkedInActiveJobMessage = /opened LinkedIn job description|LinkedIn job-list content|LinkedIn job text|job header/i.test(message);
+    recordContentDebugFromBlockedExtraction(extracted, targetUrl, message);
     debugPopupScanner("extraction-blocked", {
       contentScriptLoaded: String(extracted?.code || "") !== "ACTIVE_TAB_ACCESS_FAILED",
       extractorFunctionCalled: Boolean(extracted),

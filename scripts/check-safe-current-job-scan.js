@@ -28,7 +28,7 @@ function main() {
   assertLinkedInSeparateHeaderAndDescriptionContainers();
   assertLinkedInUnfamiliarAboutAnchorExtraction();
   assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans();
-  assertLinkedInMissingHeaderRejected();
+  assertLinkedInSafeLegacyFallbackAcceptsMissingHeader();
   assertLinkedInHashedVisibleDetailPanelScans();
   assertLinkedInHeaderCandidateUsesGenericSiblingBody();
   assertLinkedInHiddenStalePanelIgnored();
@@ -92,7 +92,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-body-v7"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v8"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -460,7 +460,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-body-v7");
+  assert.equal(report.helperVersion, "active-job-hybrid-v8");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -475,7 +475,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
-function assertLinkedInMissingHeaderRejected() {
+function assertLinkedInSafeLegacyFallbackAcceptsMissingHeader() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
     title: "",
@@ -483,9 +483,17 @@ function assertLinkedInMissingHeaderRejected() {
     location: "",
     description: decagonSdrDescription()
   }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.extraction.primaryExtractorStatus, "rejected");
+  assert.equal(report.extraction.fallbackExtractorStatus, "accepted");
+  assert.equal(report.extraction.selectedExtractionPath, "safe_legacy_fallback");
   const extracted = helper.extractCurrentJobForScan();
-  assert.equal(extracted.ok, false);
-  assert.match(extracted.error, /job header|LinkedIn job description|About the job|job-list content/i);
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.selectedExtractionPath, "safe_legacy_fallback");
+  assert.equal(extracted.job.fallbackExtractorUsed, true);
+  assert.equal(extracted.job.title, "Unknown role");
+  assert.equal(extracted.job.company, "Decagon");
+  assert.match(extracted.job.description, /Sales Development Representative/);
 }
 
 function assertLinkedInHashedVisibleDetailPanelScans() {
@@ -500,7 +508,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-body-v7");
+  assert.equal(debug.helperVersion, "active-job-hybrid-v8");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -593,7 +601,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-body-v7");
+  assert.equal(report.helperVersion, "active-job-hybrid-v8");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);

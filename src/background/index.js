@@ -1765,7 +1765,8 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
     linkedInListContaminationPattern().test(text) ||
     looksLikeRepeatedJobCards(text) ||
     Shared.cleanText(text).length < 500;
-  if (!genericValidationShouldClassify && !Shared.cleanText(job.title || job.jobTitle || job.job_title || "") && !Shared.cleanText(job.company || job.companyName || job.company_name || "")) {
+  const readableSingleJobText = looksLikeReadableCurrentJobScanText(text, job);
+  if (!genericValidationShouldClassify && !readableSingleJobText && !Shared.cleanText(job.title || job.jobTitle || job.job_title || "") && !Shared.cleanText(job.company || job.companyName || job.company_name || "")) {
     return "missing_active_job_identity";
   }
   return "";

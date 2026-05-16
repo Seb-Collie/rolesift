@@ -38,7 +38,7 @@ function main() {
   assertCurrentJobRecommendationsFeedRejected();
   assertLinkedInCompanyPromoCurrentJobRejected();
   assertLinkedInRecommendedCardCurrentJobRejected();
-  assertLinkedInMissingIdentityRejected();
+  assertReadableLinkedInMissingIdentityCurrentJobAccepted();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
   assertLegacyRestrictedSourceWithoutModeRejected();
@@ -103,7 +103,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.14",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v4"
+        popupBundleVersion: "popup-debug-v5"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -360,8 +360,28 @@ function assertLinkedInRecommendedCardCurrentJobRejected() {
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
 }
 
-function assertLinkedInMissingIdentityRejected() {
-  assertRejectsPayloadWithReason({
+function assertReadableLinkedInMissingIdentityCurrentJobAccepted() {
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "",
+    company: "",
+    description: validLinkedInJobText(),
+    rawText: validLinkedInJobText(),
+    sourceUrl: "https://www.linkedin.com/jobs/view/4410613930",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true,
+    fallbackSourceType: "bounded-active-detail-text"
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.job_text, validLinkedInJobText());
+  assert.equal(payload.jobMetadata.selectedExtractionPath, "safe_legacy_fallback");
+  assert.equal(payload.jobMetadata.fallbackExtractorUsed, true);
+
+  const input = validateAnalysisPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/view/4410613930",
@@ -371,7 +391,10 @@ function assertLinkedInMissingIdentityRejected() {
     job_title: "",
     company: "",
     job_text: validLinkedInJobText()
-  }, "NO_JOB_TEXT", 400, "missing_active_job_identity");
+  });
+  assert.equal(input.jobDescription, validLinkedInJobText());
+  assert.equal(input.jobMetadata.title, "");
+  assert.equal(input.jobMetadata.company, "");
 }
 
 function assertValidLinkedInOpportunitySentenceAccepted() {
@@ -718,7 +741,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.14",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v4"
+        popupBundleVersion: "popup-debug-v5"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },

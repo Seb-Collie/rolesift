@@ -262,7 +262,10 @@
         eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
         descriptionState,
         scanQuality,
-        extractionMethod
+        extractionMethod,
+        selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
+        fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
+        fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || "")
       },
       preferences: {
         targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
@@ -404,7 +407,8 @@
       linkedInListContaminationPattern().test(text) ||
       looksLikeRepeatedJobCards(text) ||
       text.length < 500;
-    if (!genericValidationShouldClassify && !root.RoleSiftShared.cleanText(metadata.title || "") && !root.RoleSiftShared.cleanText(metadata.company || "")) {
+    const readableSingleJobText = looksLikeReadableCurrentJobScanText(text, metadata);
+    if (!genericValidationShouldClassify && !readableSingleJobText && !root.RoleSiftShared.cleanText(metadata.title || "") && !root.RoleSiftShared.cleanText(metadata.company || "")) {
       return "missing_active_job_identity";
     }
     return "";
