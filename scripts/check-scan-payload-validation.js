@@ -16,6 +16,7 @@ function main() {
   assertFrontendLinkedInPayloadPreservesDescription();
   assertFrontendDebugPayloadUsesCanonicalDescription();
   assertFrontendPlaceholderPayloadRejected();
+  assertFrontendLinkedInPromoPayloadRejected();
   assertValidJobAccepted();
   assertTooShortRejectedBeforeModel();
   assertAutoCurrentJobTooShortRejectedBeforeModel();
@@ -35,7 +36,11 @@ function main() {
   assertPartialRestrictedCurrentJobRejected();
   assertPartialCurrentJobListingStillRejected();
   assertCurrentJobRecommendationsFeedRejected();
+  assertLinkedInCompanyPromoCurrentJobRejected();
+  assertLinkedInRecommendedCardCurrentJobRejected();
+  assertValidLinkedInOpportunitySentenceAccepted();
   assertLegacyRestrictedSourceWithoutModeRejected();
+  assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
   assertBackendDebugRoundTripIsGated();
   assertExtensionLocalCacheUsesCanonicalDescriptionHash();
@@ -117,6 +122,24 @@ function assertFrontendPlaceholderPayloadRejected() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+}
+
+function assertFrontendLinkedInPromoPayloadRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "",
+    company: "",
+    description: badLinkedInCompanyPromoText(),
+    rawText: badLinkedInCompanyPromoText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4413906714&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin"
   }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
 }
 
@@ -291,7 +314,72 @@ function assertCurrentJobRecommendationsFeedRejected() {
       "Sales Trainee, Intern",
       "Tencent Cloud"
     ].join("\n")
-  }, "JOB_LISTING_PAGE", 400);
+  }, "NO_JOB_TEXT", 400);
+}
+
+function assertLinkedInCompanyPromoCurrentJobRejected() {
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4413906714&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "",
+    company: "",
+    job_text: badLinkedInCompanyPromoText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInRecommendedCardCurrentJobRejected() {
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/search/?currentJobId=4413906714",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "",
+    company: "",
+    job_text: [
+      "Recommended jobs",
+      "People also viewed",
+      "Graduate Business Analyst",
+      "Mercer",
+      "London Viewed Promoted Easy Apply",
+      "Associate, Client Service",
+      "Guidepoint London",
+      "London Viewed Promoted Easy Apply",
+      "Similar jobs",
+      "Sales Trainee, Intern",
+      "Tencent Cloud",
+      "London Promoted Easy Apply"
+    ].join("\n")
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertValidLinkedInOpportunitySentenceAccepted() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/4413906714",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    job_text: [
+      "About the job",
+      "This is an opportunity to support a growing operations team while learning how client reporting, process improvement, and data quality work in practice.",
+      "Responsibilities include preparing weekly dashboards, coordinating stakeholder updates, documenting process changes, and checking data accuracy.",
+      "Requirements include Excel, clear written communication, attention to detail, and comfort working with deadlines.",
+      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function.",
+      "Employment type: Full-time",
+      "Seniority level: Entry level"
+    ].join("\n\n")
+  });
+  assert.equal(input.jobMetadata.title, "Graduate Operations Analyst");
+  assert.equal(input.jobMetadata.company, "Example Analytics");
 }
 
 function assertLegacyRestrictedSourceWithoutModeRejected() {
@@ -373,6 +461,16 @@ function assertBackendDebugRoundTripIsGated() {
   assert.match(source, /recordScannerDebugStage\(req, timing, "backend"/, "backend should record received payload diagnostics");
   assert.match(source, /recordScannerDebugStage\(\{ headers: \{ "x-rolesift-debug-scanner": input\.debugScanner/, "model stage should only record when the explicit debug flag reached validation");
   assert.match(source, /rawJobDescriptionPersisted:\s*false/, "persistence diagnostics should state raw job text is not stored");
+}
+
+function assertLinkedInValidationRunsBeforeCreditReservation() {
+  const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  const validationIndex = source.indexOf("validateAnalysisPayload(payload)");
+  const creditIndex = source.indexOf("reserveScanCredits(user.id");
+  assert.notEqual(source.indexOf("invalidLinkedInCurrentJobPayloadReason"), -1, "backend should validate LinkedIn current-job contamination");
+  assert.notEqual(validationIndex, -1, "backend should validate payloads before running scans");
+  assert.notEqual(creditIndex, -1, "backend should reserve credits only after validation");
+  assert.equal(validationIndex < creditIndex, true, "payload validation should run before credit reservation");
 }
 
 function assertExtensionLocalCacheUsesCanonicalDescriptionHash() {
@@ -532,6 +630,21 @@ function assertRejectsPayload(payload, code, statusCode) {
   throw new Error(`Expected payload to be rejected with ${code || statusCode}`);
 }
 
+function assertRejectsPayloadWithReason(payload, code, statusCode, validationReason) {
+  try {
+    validateAnalysisPayload(payload);
+  } catch (error) {
+    assert.equal(error.statusCode, statusCode);
+    assert.equal(error.code, code);
+    assert.equal(error.validationReason, validationReason);
+    assert.equal(error.linkedInExtractionRejectedReason, validationReason);
+    assert.equal(Array.isArray(error.linkedInContaminationReasons), true);
+    assert.equal(error.linkedInContaminationReasons.length > 0, true);
+    return;
+  }
+  throw new Error(`Expected payload to be rejected with ${validationReason}`);
+}
+
 function repeated(value, count) {
   return Array.from({ length: count }, () => value).join("\n");
 }
@@ -584,6 +697,17 @@ function validLinkedInJobText() {
     "Requirements include strong communication, curiosity, resilience, organisation, and an interest in software, artificial intelligence, and customer operations.",
     "Benefits include structured onboarding, coaching from senior sales leaders, progression opportunities, hybrid working, and a collaborative team environment."
   ].join("\n\n");
+}
+
+function badLinkedInCompanyPromoText() {
+  return [
+    "the opportunity for challenge and innovation?BAE Systems10001+ employees · London Area, United Kingdom40 company alumni work here",
+    "A welcoming workplace. This is a place where inclusive culture helps people make a real difference.",
+    "The company encourages people to navigate through ambiguity, support the team, and bring diverse skills, abilities, and perspectives.",
+    "Recommended jobs",
+    "Similar jobs",
+    "People also viewed"
+  ].join("\n");
 }
 
 function partialCurrentJobText() {

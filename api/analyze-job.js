@@ -470,6 +470,9 @@ async function handleAnalyzeJob(req, res) {
       jobDescriptionPreview: fallbackDescription.slice(0, 120),
       placeholderDetected: placeholderJobTextPattern().test(fallbackDescription),
       validationResult: error.validationReason || payload.error || "",
+      linkedInExtractionRejectedReason: error.linkedInExtractionRejectedReason || "",
+      contaminationScore: Number(error.linkedInContaminationScore || 0),
+      contaminationReasons: Array.isArray(error.linkedInContaminationReasons) ? error.linkedInContaminationReasons : [],
       creditValidationReached: Boolean(creditReservation || creditReservationFinalized),
       modelCallAttempted: Boolean(timing?.meta?.modelCallAttempted)
     });
@@ -591,7 +594,10 @@ async function recordScanFailure(req, timing, userId, error, payload, status) {
       cacheStageMs: timing?.stages?.cacheLookupMs,
       openAiMs: timing?.stages?.openAiMs,
       parseMs: timing?.stages?.parseMs,
-      creditRecordMs: timing?.stages?.creditRecordMs
+      creditRecordMs: timing?.stages?.creditRecordMs,
+      linkedInExtractionRejectedReason: error.linkedInExtractionRejectedReason || "",
+      linkedInContaminationScore: Number(error.linkedInContaminationScore || 0),
+      linkedInContaminationReasons: Array.isArray(error.linkedInContaminationReasons) ? error.linkedInContaminationReasons.slice(0, 8) : []
     }
   });
 }
@@ -1747,11 +1753,30 @@ function validateAnalysisPayload(payload) {
     ? ""
     : cleanText(body.cv_text ?? body.cvText ?? body.profile?.cvText ?? "");
   const sourceMetadata = validateAnalysisSourceMetadata(body);
+  const rawJobMetadata = sanitizeRecord(body.jobMetadata || {});
+  const trustedJobMetadata = sanitizeJobMetadata({
+    ...rawJobMetadata,
+    title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
+    company: body.company || body.companyName || rawJobMetadata.company || ""
+  });
 
   if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
     const error = new Error("scan_type must be one of: quick, full_cv, full, or deep.");
     error.statusCode = 400;
     throw error;
+  }
+
+  const invalidLinkedInReason = invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata, trustedJobMetadata);
+  if (invalidLinkedInReason) {
+    debugScanPayloadStage("backend-rejected-linkedin-current-job", {
+      receivedKeys: Object.keys(body || {}).sort(),
+      jobTitle: trustedJobMetadata.title || "",
+      companyName: trustedJobMetadata.company || "",
+      jobDescription,
+      validationResult: invalidLinkedInReason,
+      sourceUrl: sourceMetadata.sourceUrl || ""
+    });
+    throw createLinkedInCurrentJobPayloadError(jobDescription, sourceMetadata, trustedJobMetadata, invalidLinkedInReason);
   }
 
   const invalidJobReason = invalidJobDescriptionReason(jobDescription, sourceMetadata);
@@ -1791,13 +1816,6 @@ function validateAnalysisPayload(payload) {
     error.code = "CV_PROCESSING_CONSENT_REQUIRED";
     throw error;
   }
-
-  const rawJobMetadata = sanitizeRecord(body.jobMetadata || {});
-  const trustedJobMetadata = sanitizeJobMetadata({
-    ...rawJobMetadata,
-    title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
-    company: body.company || body.companyName || rawJobMetadata.company || ""
-  });
 
   return {
     requestId,
@@ -1988,6 +2006,135 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
   if (!isManual && sectionSignals < 2) return "weak_job_signals";
   if (isManual && sectionSignals < 1) return "weak_job_signals";
   return "";
+}
+
+function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata = {}, jobMetadata = {}) {
+  if (sourceMetadata.sourceMode !== DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) return "";
+  if (!isLinkedInSource(sourceMetadata)) return "";
+  const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
+  return analysis.contaminated ? "company_promo_or_recommended_content" : "";
+}
+
+function isLinkedInSource(sourceMetadata = {}) {
+  return /(?:^|\.)linkedin\.com$/i.test(cleanText(sourceMetadata.sourceDomain || "")) ||
+    /linkedin\.com/i.test(cleanText(sourceMetadata.sourceUrl || ""));
+}
+
+function createLinkedInCurrentJobPayloadError(jobDescription = "", sourceMetadata = {}, jobMetadata = {}, reason = "company_promo_or_recommended_content") {
+  const diagnostic = linkedInCurrentJobRejectionDiagnostic(jobDescription, sourceMetadata, jobMetadata);
+  const error = new Error("Could not detect a valid job posting from the page. Open the full job description and try again.");
+  error.statusCode = 400;
+  error.code = "NO_JOB_TEXT";
+  error.validationReason = reason;
+  error.linkedInExtractionRejectedReason = reason;
+  error.linkedInContaminationScore = diagnostic.contaminationScore;
+  error.linkedInContaminationReasons = diagnostic.contaminationReasons;
+  error.linkedInExtractionDiagnostic = diagnostic;
+  console.warn("RoleSift LinkedIn current-job extraction rejected", diagnostic);
+  return error;
+}
+
+function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetadata = {}, jobMetadata = {}) {
+  const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
+  const text = cleanText(jobDescription);
+  return {
+    rejectedBy: "backend",
+    sourceUrlPath: sourceUrlPath(sourceMetadata.sourceUrl || ""),
+    sourceMode: cleanText(sourceMetadata.sourceMode || ""),
+    extractionCandidateType: cleanText(sourceMetadata.extractionMethod || ""),
+    titlePresent: Boolean(cleanText(jobMetadata.title || "")),
+    companyPresent: Boolean(cleanText(jobMetadata.company || "")),
+    descriptionLength: text.length,
+    descriptionPreview: text.slice(0, 150),
+    contaminationScore: analysis.score,
+    contaminationReasons: analysis.reasons
+  };
+}
+
+function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetadata = {}) {
+  const clean = cleanText(jobDescription);
+  const firstText = clean.slice(0, 600);
+  const title = cleanText(jobMetadata.title || "");
+  const company = cleanText(jobMetadata.company || "");
+  const reasons = [];
+  let score = 0;
+
+  if (!clean) return { contaminated: false, score: 0, reasons };
+  if (!title && !company) {
+    score += 3;
+    reasons.push("missing-title-and-company");
+  } else if (!title || !company) {
+    score += 1;
+    reasons.push(!title ? "missing-title" : "missing-company");
+  }
+  if (/\bthe opportunity for challenge and innovation\b/i.test(firstText)) {
+    score += 5;
+    reasons.push("company-promo-opportunity-copy");
+  }
+  if (/\b\d[\d,]*(?:\+| plus)?\s+employees\b/i.test(firstText)) {
+    score += 4;
+    reasons.push("employee-count-near-start");
+  }
+  if (/\b\d[\d,.]*\s+followers\b/i.test(firstText)) {
+    score += 4;
+    reasons.push("follower-count-near-start");
+  }
+  if (/\b(?:company alumni work here|company alumni|alumni work here)\b/i.test(firstText)) {
+    score += 4;
+    reasons.push("company-alumni-marker");
+  }
+  if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(clean)) {
+    score += 5;
+    reasons.push("recommended-or-similar-jobs-marker");
+  }
+  if (/\b(?:life at|about us|company overview)\b/i.test(firstText)) {
+    score += 3;
+    reasons.push("company-profile-section-marker");
+  }
+  if (/\bcompany\b/i.test(firstText) && /\b(?:employees|followers|alumni)\b/i.test(firstText)) {
+    score += 2;
+    reasons.push("company-profile-metadata-near-start");
+  }
+
+  const strongRoleSignals = linkedInRoleSpecSignalCount(clean);
+  if (strongRoleSignals >= 2 && title && company) score = Math.max(0, score - 4);
+  if (strongRoleSignals >= 3) score = Math.max(0, score - 2);
+  return {
+    contaminated: score >= 5,
+    score,
+    reasons: [...new Set(reasons)]
+  };
+}
+
+function linkedInRoleSpecSignalCount(text = "") {
+  return [
+    /\babout the job\b/i,
+    /\babout the role\b/i,
+    /\brole overview\b/i,
+    /\bjob description\b/i,
+    /\bresponsibilit/i,
+    /\bwhat you(?:'|\u2019)?ll do\b/i,
+    /\bwhat you will do\b/i,
+    /\brequirements?\b/i,
+    /\bqualifications?\b/i,
+    /\bminimum qualifications?\b/i,
+    /\bpreferred qualifications?\b/i,
+    /\bskills?\b/i,
+    /\bexperience\b/i,
+    /\bseniority level\b/i,
+    /\bemployment type\b/i,
+    /\bjob function\b/i,
+    /\bindustries\b/i
+  ].filter((pattern) => pattern.test(text)).length;
+}
+
+function sourceUrlPath(url = "") {
+  try {
+    const parsed = new URL(cleanText(url));
+    return cleanText(`${parsed.pathname}${parsed.search ? parsed.search.slice(0, 120) : ""}`);
+  } catch {
+    return "";
+  }
 }
 
 function placeholderJobTextPattern() {

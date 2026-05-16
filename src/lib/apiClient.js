@@ -222,8 +222,6 @@
     const extractionMethod = sanitizeExtractionMethod(job.extractionMethod || job.extraction_method || (
       sourceMode === "manual_paste" ? "manual_paste" : sourceMode === "approved_direct_scan" ? "approved_direct_source" : "user_initiated_expanded_dom"
     ));
-    const jobDescription = canonicalJobDescriptionFromJob(job);
-    validateClientJobDescription(jobDescription, { sourceMode, scanQuality, extractionMethod });
     const metadata = root.RoleSiftJobMetadata?.sanitizeJobMetadata
       ? root.RoleSiftJobMetadata.sanitizeJobMetadata(job)
       : {
@@ -232,6 +230,8 @@
         };
     const jobTitle = metadata.title || "";
     const companyName = metadata.company || "";
+    const jobDescription = canonicalJobDescriptionFromJob(job);
+    validateClientJobDescription(jobDescription, { sourceMode, scanQuality, extractionMethod, sourceUrl, sourceDomain, title: jobTitle, company: companyName });
     const payload = {
       job_text: jobDescription,
       jobDescription,
@@ -369,6 +369,8 @@
     const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
     const isManual = sourceMode === "manual_paste";
     const minChars = isManual ? 120 : 500;
+    const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, metadata);
+    if (linkedInReason) return linkedInReason;
     if (placeholderJobTextPattern().test(text)) return "placeholder_text";
     if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
     if (looksLikeRepeatedJobCards(text)) return "listing_contamination";
@@ -383,6 +385,92 @@
     if (!isManual && sectionSignals < 2) return "weak_job_signals";
     if (isManual && sectionSignals < 1) return "weak_job_signals";
     return "";
+  }
+
+  function invalidLinkedInCurrentJobPayloadReason(text = "", metadata = {}) {
+    const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
+    if (sourceMode !== "user_initiated_expanded_current_job_scan") return "";
+    const sourceUrl = root.RoleSiftShared.cleanText(metadata.sourceUrl || "");
+    const sourceDomain = root.RoleSiftShared.cleanText(metadata.sourceDomain || "");
+    if (!/linkedin\.com/i.test(`${sourceUrl} ${sourceDomain}`)) return "";
+    const analysis = linkedInPromoOrRecommendedContentAnalysis(text, {
+      title: metadata.title,
+      company: metadata.company
+    });
+    return analysis.contaminated ? "company_promo_or_recommended_content" : "";
+  }
+
+  function linkedInPromoOrRecommendedContentAnalysis(text = "", metadata = {}) {
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    const firstText = cleanValue.slice(0, 600);
+    const title = root.RoleSiftShared.cleanText(metadata.title || "");
+    const company = root.RoleSiftShared.cleanText(metadata.company || "");
+    const reasons = [];
+    let score = 0;
+
+    if (!cleanValue) return { contaminated: false, score: 0, reasons };
+    if (!title && !company) {
+      score += 3;
+      reasons.push("missing-title-and-company");
+    } else if (!title || !company) {
+      score += 1;
+      reasons.push(!title ? "missing-title" : "missing-company");
+    }
+    if (/\bthe opportunity for challenge and innovation\b/i.test(firstText)) {
+      score += 5;
+      reasons.push("company-promo-opportunity-copy");
+    }
+    if (/\b\d[\d,]*(?:\+| plus)?\s+employees\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("employee-count-near-start");
+    }
+    if (/\b\d[\d,.]*\s+followers\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("follower-count-near-start");
+    }
+    if (/\b(?:company alumni work here|company alumni|alumni work here)\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("company-alumni-marker");
+    }
+    if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(cleanValue)) {
+      score += 5;
+      reasons.push("recommended-or-similar-jobs-marker");
+    }
+    if (/\b(?:life at|about us|company overview)\b/i.test(firstText)) {
+      score += 3;
+      reasons.push("company-profile-section-marker");
+    }
+    if (/\bcompany\b/i.test(firstText) && /\b(?:employees|followers|alumni)\b/i.test(firstText)) {
+      score += 2;
+      reasons.push("company-profile-metadata-near-start");
+    }
+
+    const strongRoleSignals = linkedInRoleSpecSignalCount(cleanValue);
+    if (strongRoleSignals >= 2 && title && company) score = Math.max(0, score - 4);
+    if (strongRoleSignals >= 3) score = Math.max(0, score - 2);
+    return { contaminated: score >= 5, score, reasons };
+  }
+
+  function linkedInRoleSpecSignalCount(text = "") {
+    return [
+      /\babout the job\b/i,
+      /\babout the role\b/i,
+      /\brole overview\b/i,
+      /\bjob description\b/i,
+      /\bresponsibilit/i,
+      /\bwhat you(?:'|\u2019)?ll do\b/i,
+      /\bwhat you will do\b/i,
+      /\brequirements?\b/i,
+      /\bqualifications?\b/i,
+      /\bminimum qualifications?\b/i,
+      /\bpreferred qualifications?\b/i,
+      /\bskills?\b/i,
+      /\bexperience\b/i,
+      /\bseniority level\b/i,
+      /\bemployment type\b/i,
+      /\bjob function\b/i,
+      /\bindustries\b/i
+    ].filter((pattern) => pattern.test(text)).length;
   }
 
   function placeholderJobTextPattern() {

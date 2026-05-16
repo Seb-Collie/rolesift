@@ -33,6 +33,8 @@ function main() {
   assertRuntimeScannerDebugPanelAvailable();
   assertLinkedInClearDescriptionWithoutAboutLabel();
   assertLinkedInCurrentJobIdDoesNotSelectLeftCard();
+  assertLinkedInCompanyPromoExtractionRejected();
+  assertLinkedInOpportunitySentenceStillAccepted();
   assertLinkedInCollapsedAndContaminatedFixtures();
   assertLinkedInLongRightPanelBelowViewport();
   assertStructuredDataActiveJobScans();
@@ -550,6 +552,48 @@ function assertLinkedInCurrentJobIdDoesNotSelectLeftCard() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.company, "Decagon");
   assert.equal(extracted.job.description.includes("Guidepoint London"), false);
+}
+
+function assertLinkedInCompanyPromoExtractionRejected() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "",
+    company: "",
+    location: "",
+    documentTitle: "LinkedIn Jobs",
+    description: badLinkedInCompanyPromoText()
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4413906714&discover=recommended");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.extraction.linkedInExtractionRejectedReason, "company_promo_or_recommended_content");
+  assert.equal(report.extraction.contaminationReasons.includes("company_promo_or_recommended_content"), true);
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, false);
+  assert.match(readiness.warning, /confidently detect the active LinkedIn job posting/);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.code, "LOW_CONFIDENCE_EXTRACTION");
+  assert.match(extracted.error, /confidently detect the active LinkedIn job posting/);
+}
+
+function assertLinkedInOpportunitySentenceStillAccepted() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    location: "London, United Kingdom",
+    description: [
+      "About the job",
+      "This is an opportunity to support a growing operations team while learning how client reporting, process improvement, and data quality work in practice.",
+      "Responsibilities include preparing weekly dashboards, coordinating stakeholder updates, documenting process changes, and checking data accuracy.",
+      "Requirements include Excel, clear written communication, attention to detail, and comfort working with deadlines.",
+      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function."
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4413906714");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Operations Analyst");
+  assert.equal(extracted.job.company, "Example Analytics");
+  assert.match(extracted.job.description, /opportunity to support/);
 }
 
 function assertLinkedInCollapsedAndContaminatedFixtures() {
@@ -1131,6 +1175,17 @@ function decagonSdrDescription() {
     "Requirements include strong communication, curiosity, resilience, organisation, and an interest in software, artificial intelligence, and customer operations.",
     "Benefits include structured onboarding, coaching from senior sales leaders, progression opportunities, hybrid working, and a collaborative team environment."
   ].join("\n\n");
+}
+
+function badLinkedInCompanyPromoText() {
+  return [
+    "the opportunity for challenge and innovation?BAE Systems10001+ employees · London Area, United Kingdom40 company alumni work here",
+    "A welcoming workplace. This is a place where inclusive culture helps people make a real difference.",
+    "The company encourages people to navigate through ambiguity, support the team, and bring diverse skills, abilities, and perspectives.",
+    "Recommended jobs",
+    "Similar jobs",
+    "People also viewed"
+  ].join("\n");
 }
 
 function validDescription() {

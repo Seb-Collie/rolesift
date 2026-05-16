@@ -31,10 +31,11 @@
   const JOB_KEYWORD_PATTERN = /responsibilit|requirement|qualification|skills?|experience|salary|benefit|about (?:the )?(?:role|job)|job description|what you(?:'|\u2019)?ll do|what you will do|deadline|location|hybrid|remote|on-site|onsite|graduate|internship|placement|application/i;
   const LISTING_SIGNAL_PATTERN = /\b(?:jobs found|job alerts?|recommended jobs|similar jobs|people also viewed|new jobs for you|search results|sort by|filter by)\b/i;
   const TITLE_HINT_PATTERN = /engineer|developer|analyst|consultant|associate|assistant|manager|designer|intern|internship|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice|researcher|scientist|accountant|auditor|vacancy|role|representative|sales|sdr|business development|client service|customer service/i;
-  const LINKEDIN_ACTIVE_JOB_ANCHOR_PATTERN = /\b(?:about the job|about the role|role overview|overview|job description|job details|what you(?:'|\u2019)?ll do|what you will do|what you(?:'|\u2019)?ll be doing|what they(?:'|\u2019)?re looking for|why you(?:'|\u2019)?ll love it|responsibilities|requirements|who you are|the opportunity)\b/i;
+  const LINKEDIN_ACTIVE_JOB_ANCHOR_PATTERN = /\b(?:about the job|about the role|role overview|job description|job details|what you(?:'|\u2019)?ll do|what you will do|what you(?:'|\u2019)?ll be doing|what they(?:'|\u2019)?re looking for|why you(?:'|\u2019)?ll love it|responsibilities|requirements|qualifications?|minimum qualifications?|preferred qualifications?|who you are|seniority level|employment type|job function)\b|(?:^|\n)\s*(?:skills?|experience|industries)\s*(?::|\n|$)/i;
   const LINKEDIN_DETAIL_SELECTOR_PATTERN = /(?:job-details|jobs-details|jobs-search__job-details|scaffold-layout__detail|jobdescription|job-description|description)/i;
   const LINKEDIN_LIST_SELECTOR_PATTERN = /(?:jobs-search-results|jobs-search-two-pane__results|scaffold-layout__list|job-card|job-list|results__list|job-card-container)/i;
-  const LINKEDIN_LIST_CONTAMINATION_PATTERN = /\b(?:top job picks for you|based on your profile|jobs based on your profile|recommended jobs|viewed\s*[·.]?\s*promoted|actively reviewing applicants|easy apply\s+save|company alumni work here)\b/i;
+  const LINKEDIN_LIST_CONTAMINATION_PATTERN = /\b(?:top job picks for you|based on your profile|jobs based on your profile|recommended jobs|similar jobs|people also viewed|jobs you may be interested in|viewed\s*[·.]?\s*promoted|actively reviewing applicants|easy apply\s+save|company alumni work here)\b/i;
+  const LINKEDIN_PROMO_FALLBACK_MESSAGE = "Could not confidently detect the active LinkedIn job posting. Please open the job detail panel and try again.";
   const LINKEDIN_ACTIVE_DETAIL_SELECTORS = [
     ".jobs-search__job-details--container",
     ".jobs-search__job-details--wrapper",
@@ -541,10 +542,13 @@
       companyPresent: Boolean(extractedFromContainer.companyName),
       locationPresent: Boolean(extractedFromContainer.location),
       descriptionLength: extractedFromContainer.jobDescription.length,
+      descriptionPreview: extractedFromContainer.jobDescription.slice(0, 150),
       confidence: scored.confidence,
       reasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
       warnings: [...new Set([...(containerResult.rejectionReasons || []), ...scored.warnings, ...validation.warnings])],
       contaminated: !validation.ok,
+      linkedInExtractionRejectedReason: validation.reasons?.includes("company_promo_or_recommended_content") ? "company_promo_or_recommended_content" : "",
+      contaminationScore: validation.contaminationScore || 0,
       candidates: containerResult.debugCandidates || []
     });
 
@@ -588,6 +592,11 @@
       reasons.push(...contamination.reasons);
       warnings.push("left-list-contamination");
     }
+    const promoContamination = linkedInPromoOrRecommendedContentAnalysis(result);
+    if (promoContamination.contaminated) {
+      reasons.push("company_promo_or_recommended_content", ...promoContamination.reasons);
+      warnings.push("company-promo-or-recommended-content");
+    }
     if (description.length < MIN_EXTRACTED_JOB_CHARS) {
       reasons.push("description-too-short");
     }
@@ -601,7 +610,8 @@
     return {
       ok: reasons.length === 0,
       reasons: [...new Set(reasons)],
-      warnings: [...new Set(warnings)]
+      warnings: [...new Set(warnings)],
+      contaminationScore: promoContamination.score || 0
     };
   }
 
@@ -743,10 +753,13 @@
         companyPresent: Boolean(details.companyPresent),
         locationPresent: Boolean(details.locationPresent),
         descriptionLength: Number(details.descriptionLength || 0),
+        descriptionPreview: details.descriptionPreview || "",
         confidence: details.confidence || "",
         reasons: Array.isArray(details.reasons) ? details.reasons.slice(0, 12) : [],
         warnings: Array.isArray(details.warnings) ? details.warnings.slice(0, 8) : [],
         contaminated: Boolean(details.contaminated),
+        linkedInExtractionRejectedReason: details.linkedInExtractionRejectedReason || "",
+        contaminationScore: Number(details.contaminationScore || 0),
         candidates: Array.isArray(details.candidates) ? details.candidates.slice(0, 10) : []
       };
       updateScannerDebugState("content", payload);
@@ -866,7 +879,9 @@
         descriptionPreview: cleanText(extracted.jobDescription || "").slice(0, 120),
         confidence: scored.confidence,
         rejectionReasons: [...new Set([...(located.rejectionReasons || []), ...(validation.reasons || [])])],
-        contaminationReasons: validation.reasons || []
+        contaminationReasons: validation.reasons || [],
+        contaminationScore: validation.contaminationScore || 0,
+        linkedInExtractionRejectedReason: validation.reasons?.includes("company_promo_or_recommended_content") ? "company_promo_or_recommended_content" : ""
       }
     };
     if (report.aboutJobFound && !report.selectedContainerFound) {
@@ -897,6 +912,8 @@
       confidence: report.extraction.confidence,
       rejectionReasons: report.extraction.rejectionReasons,
       contaminationReasons: report.extraction.contaminationReasons,
+      contaminationScore: report.extraction.contaminationScore,
+      linkedInExtractionRejectedReason: report.extraction.linkedInExtractionRejectedReason,
       contaminationDetected: Boolean(report.extraction.contaminationReasons?.length)
     });
     return report;
@@ -993,6 +1010,7 @@
       .filter((candidate) => !candidate.rejected)
       .filter((candidate) => candidate.score >= 125)
       .filter((candidate) => hasMeaningfulLinkedInDescription(candidate.text))
+      .filter((candidate) => !(candidate.reasons || []).includes("broad-structural-container"))
       .filter((candidate) => !isLinkedInRootLikeContainer(candidate.node, candidate.selector));
 
     viable.sort((a, b) => {
@@ -1069,7 +1087,7 @@
           addCandidate(node, selector, selectorIndex + nodeIndex, 0, "");
           walkLinkedInAncestors(node, (ancestor, depth) => {
             addCandidate(ancestor, `ancestor:${selector}`, selectorIndex + nodeIndex + depth, depth, "");
-          });
+          }, 3);
         });
       });
     }
@@ -1152,7 +1170,7 @@
       score += 45;
       reasons.push("meaningful-description-section");
     }
-    if (candidate.currentJobId && linkedInCandidateMatchesCurrentJobId(node, cleanValue, candidate.currentJobId)) {
+    if (candidate.currentJobId && !broadStructural && !LINKEDIN_LIST_SELECTOR_PATTERN.test(selector) && linkedInCandidateMatchesCurrentJobId(node, cleanValue, candidate.currentJobId)) {
       score += 42;
       reasons.push("current-job-id-match");
     }
@@ -1717,6 +1735,94 @@
     };
   }
 
+  function linkedInPromoOrRecommendedContentAnalysis(result = {}) {
+    const text = cleanText([
+      result.jobDescription || "",
+      result.location || ""
+    ].filter(Boolean).join("\n"));
+    const firstText = text.slice(0, 600);
+    const title = cleanText(result.jobTitle || "");
+    const company = cleanText(result.companyName || "");
+    const titleMissing = !title;
+    const companyMissing = !company;
+    const reasons = [];
+    let score = 0;
+
+    if (!text) return { contaminated: false, score: 0, reasons: [] };
+    if (titleMissing && companyMissing) {
+      score += 3;
+      reasons.push("missing-title-and-company");
+    } else if (titleMissing || companyMissing) {
+      score += 1;
+      reasons.push(titleMissing ? "missing-title" : "missing-company");
+    }
+    if (/\bthe opportunity for challenge and innovation\b/i.test(firstText)) {
+      score += 5;
+      reasons.push("company-promo-opportunity-copy");
+    }
+    if (/\b\d[\d,]*(?:\+| plus)?\s+employees\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("employee-count-near-start");
+    }
+    if (/\b\d[\d,.]*\s+followers\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("follower-count-near-start");
+    }
+    if (/\b(?:company alumni work here|company alumni|alumni work here)\b/i.test(firstText)) {
+      score += 4;
+      reasons.push("company-alumni-marker");
+    }
+    if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(text)) {
+      score += 5;
+      reasons.push("recommended-or-similar-jobs-marker");
+    }
+    if (/\b(?:life at|about us|company overview)\b/i.test(firstText)) {
+      score += 3;
+      reasons.push("company-profile-section-marker");
+    }
+    if (/\bcompany\b/i.test(firstText) && /\b(?:employees|followers|alumni)\b/i.test(firstText)) {
+      score += 2;
+      reasons.push("company-profile-metadata-near-start");
+    }
+    if (looksLikeLinkedInLeftListText(text)) {
+      score += 5;
+      reasons.push("recommended-card-list-text");
+    }
+
+    const strongRoleSignals = linkedInRoleSpecSignalCount(text);
+    if (strongRoleSignals >= 2 && title && company) score = Math.max(0, score - 4);
+    if (strongRoleSignals >= 3) score = Math.max(0, score - 2);
+
+    return {
+      contaminated: score >= 5,
+      score,
+      reasons: [...new Set(reasons)]
+    };
+  }
+
+  function linkedInRoleSpecSignalCount(text = "") {
+    const cleanValue = cleanText(text);
+    return [
+      /\babout the job\b/i,
+      /\babout the role\b/i,
+      /\brole overview\b/i,
+      /\bjob description\b/i,
+      /\bresponsibilit/i,
+      /\bwhat you(?:'|\u2019)?ll do\b/i,
+      /\bwhat you will do\b/i,
+      /\brequirements?\b/i,
+      /\bqualifications?\b/i,
+      /\bminimum qualifications?\b/i,
+      /\bpreferred qualifications?\b/i,
+      /\bskills?\b/i,
+      /\bexperience\b/i,
+      /\bseniority level\b/i,
+      /\bemployment type\b/i,
+      /\bjob function\b/i,
+      /\bindustries\b/i
+    ].filter((pattern) => pattern.test(cleanValue)).length;
+  }
+
   function extractJobTitle(doc = root.document, provider = detectProvider(), text = "") {
     const textTitle = inferTitleFromActiveJobText(text);
     const directTitle = usefulJobTitle(TITLE_SELECTORS.map((selector) => readFirstText(doc, [selector])));
@@ -1889,6 +1995,14 @@
       ...(Array.isArray(extracted.warnings) ? extracted.warnings : [])
     ]);
     if (extracted.provider === "linkedin") {
+      if (
+        reasons.has("company_promo_or_recommended_content") ||
+        reasons.has("company-promo-opportunity-copy") ||
+        reasons.has("employee-count-near-start") ||
+        reasons.has("recommended-or-similar-jobs-marker")
+      ) {
+        return LINKEDIN_PROMO_FALLBACK_MESSAGE;
+      }
       if (
         reasons.has("left-list-contamination") ||
         reasons.has("left-list-container") ||
