@@ -38,6 +38,8 @@ function main() {
   assertLinkedInClearDescriptionWithoutAboutLabel();
   assertLinkedInCurrentJobIdDoesNotSelectLeftCard();
   assertLinkedInCompanyPromoExtractionRejected();
+  assertLinkedInExactBaePromoAlumniExtractionRejected();
+  assertLinkedInPromoCandidateContinuationSelectsValidJobBody();
   assertLinkedInOpportunitySentenceStillAccepted();
   assertLinkedInCollapsedAndContaminatedFixtures();
   assertLinkedInLongRightPanelBelowViewport();
@@ -92,7 +94,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v8"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v9"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -460,7 +462,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-hybrid-v8");
+  assert.equal(report.helperVersion, "active-job-hybrid-v9");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -508,7 +510,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-hybrid-v8");
+  assert.equal(debug.helperVersion, "active-job-hybrid-v9");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -601,7 +603,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-hybrid-v8");
+  assert.equal(report.helperVersion, "active-job-hybrid-v9");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -700,6 +702,51 @@ function assertLinkedInCompanyPromoExtractionRejected() {
   assert.equal(extracted.ok, false);
   assert.equal(extracted.code, "LOW_CONFIDENCE_EXTRACTION");
   assert.match(extracted.error, /confidently detect the active LinkedIn job posting/);
+}
+
+function assertLinkedInExactBaePromoAlumniExtractionRejected() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "",
+    company: "",
+    location: "",
+    documentTitle: "LinkedIn Jobs",
+    description: exactBaePromoAlumniText()
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.finalFailureCode, "ACTIVE_LINKEDIN_PANEL_NOT_FOUND");
+  assert.equal(report.rejectedCandidateCount > 0, true);
+  assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
+  assert.equal(report.topRejectedCandidateReasons.includes("employee-count-near-start"), true);
+  assert.equal(report.topRejectedCandidateReasons.includes("company-alumni-marker"), true);
+  assert.match(report.topRejectedCandidatePreview, /BAE Systems10001\+ employees/);
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, false);
+  assert.notEqual(readiness.warning, "");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.job, undefined);
+}
+
+function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
+  const document = makeLinkedInPromoThenValidDetailDocument({
+    promoText: exactBaePromoAlumniText(),
+    title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    location: "London Area, United Kingdom",
+    description: validDescription()
+  });
+  const helper = loadHelper(document, "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.rejectedCandidateCount > 0, true);
+  assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
+  assert.equal(report.extraction.title, "Graduate Operations Analyst");
+  assert.equal(report.extraction.company, "Example Analytics");
+  assert.match(report.extraction.descriptionPreview, /About the role/);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Operations Analyst");
+  assert.equal(extracted.job.description.includes("BAE Systems10001+ employees"), false);
 }
 
 function assertLinkedInOpportunitySentenceStillAccepted() {
@@ -1175,6 +1222,93 @@ function makeLinkedInTwoPaneDocument({
   });
 }
 
+function makeLinkedInPromoThenValidDetailDocument({ promoText, title, company, location, description }) {
+  const promoNode = fakeElement({
+    text: promoText,
+    attrs: { class: "jobs-search__job-details--container jobs-details__main-content", tag: "section" },
+    rect: { left: 650, top: 0, width: 700, height: 900 }
+  });
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h1" } });
+  const companyNode = fakeElement({ text: company });
+  const locationNode = fakeElement({ text: location });
+  const descriptionNode = fakeElement({
+    text: description,
+    attrs: { id: "job-details", class: "jobs-description-content__text", tag: "div" },
+    rect: { left: 650, top: 320, width: 700, height: 900 }
+  });
+  const validPanelText = [title, company, location, description].join("\n");
+  const validPanel = fakeElement({
+    text: validPanelText,
+    attrs: { class: "jobs-search__job-details--container jobs-details__main-content", tag: "section" },
+    children: [titleNode, companyNode, locationNode, descriptionNode],
+    selectorMap: {
+      "h1": [titleNode],
+      "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-details-top-card__company-url": [companyNode],
+      "a[href*='/company/']": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      ".job-details-jobs-unified-top-card__primary-description-container": [locationNode],
+      "[class*='location' i]": [locationNode],
+      "#job-details": [descriptionNode],
+      ".jobs-description-content__text": [descriptionNode],
+      ".jobs-description": [descriptionNode],
+      "div": [descriptionNode]
+    },
+    rect: { left: 650, top: 0, width: 700, height: 1200 }
+  });
+  const leftPanel = fakeElement({
+    text: linkedInLeftListText(),
+    attrs: { class: "jobs-search-results-list scaffold-layout__list" },
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 420, height: 1200 }
+  });
+  const mainNode = fakeElement({
+    text: [linkedInLeftListText(), promoText, validPanelText].join("\n"),
+    attrs: { class: "scaffold-layout jobs-search-two-pane", tag: "main" },
+    children: [leftPanel, promoNode, validPanel],
+    selectorMap: {
+      ".jobs-search-results-list": [leftPanel],
+      ".scaffold-layout__list": [leftPanel],
+      ".jobs-search__job-details--container": [promoNode, validPanel],
+      ".jobs-details__main-content": [promoNode, validPanel],
+      ".jobs-details": [promoNode, validPanel],
+      "section": [promoNode, validPanel],
+      "h1": [titleNode],
+      "[role='heading']": [titleNode]
+    },
+    jobCards: 6,
+    rect: { left: 0, top: 0, width: 1350, height: 1200 }
+  });
+  const selectorMap = {
+    ".jobs-search-results-list": [leftPanel],
+    ".scaffold-layout__list": [leftPanel],
+    "[class*='jobs-search-results' i]": [leftPanel],
+    "[class*='scaffold-layout__list' i]": [leftPanel],
+    ".jobs-search__job-details--container": [promoNode, validPanel],
+    ".jobs-search__job-details": [promoNode, validPanel],
+    ".jobs-search__right-rail": [promoNode, validPanel],
+    ".jobs-details__main-content": [promoNode, validPanel],
+    ".jobs-details": [promoNode, validPanel],
+    "[class*='jobs-details' i]": [promoNode, validPanel],
+    "main": [mainNode],
+    "[role='main']": [mainNode],
+    "section": [promoNode, validPanel],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode]
+  };
+  return makeDocument({
+    description: validPanelText,
+    title,
+    company,
+    documentTitle: "LinkedIn Jobs",
+    selectorMap,
+    bodyText: mainNode.textContent
+  });
+}
+
 function makeLinkedInUnfamiliarAboutAnchorDocument({ leftText, title, company, location, description }) {
   const titleNode = fakeElement({ text: title });
   const companyNode = fakeElement({ text: company });
@@ -1601,6 +1735,16 @@ function badLinkedInCompanyPromoText() {
     "Similar jobs",
     "People also viewed"
   ].join("\n");
+}
+
+function exactBaePromoAlumniText() {
+  return [
+    "BAE Systems10001+ employees · London Area, United Kingdom40 company alumni work hereA welcoming workplaceThis is a place where inclusive culture helps people make a real difference.",
+    "The company encourages people to navigate through ambiguity, support a team, and bring diverse skills, abilities, and perspectives.",
+    "Life at BAE Systems includes community stories, employee networks, company overview details, and general workplace values.",
+    "This content describes the employer profile, not the active role responsibilities, requirements, qualifications, skills, duties, or application process.",
+    "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
+  ].join("\n\n");
 }
 
 function readableLinkedInCurrentJobWithoutHeadingsText() {

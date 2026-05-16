@@ -52,11 +52,11 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v8";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v9";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
-const POPUP_BUNDLE_VERSION = "popup-debug-v5";
+const POPUP_BUNDLE_VERSION = "popup-debug-v6";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -315,6 +315,12 @@ function renderScannerDebugPanel() {
     ["Fallback negative", (content.fallbackNegativeReasons || []).join(", ")],
     ["Fallback contamination", (content.fallbackContaminationReasons || []).join(", ")],
     ["Selected path", content.selectedExtractionPath || ""],
+    ["Rejected candidates", content.rejectedCandidateCount || 0],
+    ["Top rejected reasons", (content.topRejectedCandidateReasons || []).join(", ")],
+    ["Top rejected preview", content.topRejectedCandidatePreview || ""],
+    ["Frontend contamination", boolDebug(frontend.frontendContaminationDetected || content.contaminationDetected)],
+    ["Frontend contam score", frontend.frontendContaminationScore || content.contaminationScore || 0],
+    ["Frontend contam reasons", (frontend.frontendContaminationReasons || content.contaminationReasons || []).join(", ")],
     ["Background status", background.backgroundValidationResult || ""],
     ["API status", frontend.frontendValidationResult || ""],
     ["Content loaded", boolDebug(content.contentScriptLoaded)],
@@ -486,6 +492,9 @@ function recordContentDebugReport(report = {}) {
     activePanelReason: report.activePanelReason || report.selectedContainerReason || "",
     activePanelTextLength: Number(report.activePanelTextLength || report.selectedCandidate?.textLength || 0),
     activePanelPreview: report.activePanelPreview || report.selectedCandidate?.preview || "",
+    rejectedCandidateCount: Number(report.rejectedCandidateCount || 0),
+    topRejectedCandidateReasons: report.topRejectedCandidateReasons || [],
+    topRejectedCandidatePreview: report.topRejectedCandidatePreview || "",
     selectedCandidateFound: Boolean(report.selectedContainerFound),
     selectedCandidatePath: report.selectedCandidatePath || report.selectedContainerPath || "",
     selectedCandidateReason: report.selectedContainerReason || "",
@@ -533,6 +542,9 @@ function recordContentDebugReport(report = {}) {
     rejectionReasons: extraction.rejectionReasons || [],
     contaminationReasons: extraction.contaminationReasons || [],
     contaminationDetected: Boolean((extraction.contaminationReasons || []).length),
+    frontendContaminationDetected: Boolean((extraction.contaminationReasons || []).length),
+    frontendContaminationScore: Number(extraction.contaminationScore || 0),
+    frontendContaminationReasons: extraction.contaminationReasons || [],
     finalFailureLayer: report.finalFailureLayer || "",
     finalFailureCode: report.finalFailureCode || "",
     finalFailureReason: report.finalFailureReason || "",
@@ -555,9 +567,14 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     locationFound: Boolean(readiness.location),
     descriptionLength: Number(readiness.descriptionLength || 0),
     descriptionPreview: readiness.descriptionPreview || "",
+    rejectedCandidateCount: Number(readiness.rejectedCandidateCount || 0),
+    topRejectedCandidateReasons: readiness.topRejectedCandidateReasons || [],
+    topRejectedCandidatePreview: readiness.topRejectedCandidatePreview || "",
     confidence: readiness.confidence || "",
     rejectionReasons: readiness.confidenceReasons || [],
     contaminationReasons: readiness.warnings || [],
+    frontendContaminationDetected: Boolean((readiness.warnings || []).length),
+    frontendContaminationReasons: readiness.warnings || [],
     primaryExtractorStatus: readiness.primaryExtractorStatus || "",
     primaryExtractorRejectionReason: readiness.primaryExtractorRejectionReason || "",
     fallbackExtractorStatus: readiness.fallbackExtractorStatus || "",
@@ -574,6 +591,43 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     finalFailureReason: message || extracted?.error || "",
     contentExtractorStatus: "blocked"
   });
+}
+
+function detectLinkedInFrontendContamination(description = "", job = {}) {
+  const source = `${job.sourceUrl || job.applicationUrl || ""} ${job.sourceDomain || ""}`;
+  const sourceMode = RoleSiftShared.cleanText(job.sourceMode || job.source_mode || "").toLowerCase();
+  if (!/linkedin\.com/i.test(source) || sourceMode !== RoleSiftDomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) {
+    return { detected: false, score: 0, reasons: [] };
+  }
+  const text = RoleSiftShared.cleanText(description || "");
+  const firstText = text.slice(0, 600);
+  const title = RoleSiftShared.cleanText(job.title || job.jobTitle || "");
+  const company = RoleSiftShared.cleanText(job.company || job.companyName || "");
+  const weakIdentity = !title || !company || /^unknown (?:role|company)$/i.test(title) || /^unknown (?:role|company)$/i.test(company);
+  const reasons = [];
+  let score = 0;
+  if (/(?:^|[^\p{L}\p{N}])\d[\d,]*(?:\+| plus)?\s*employees\b/iu.test(firstText) || /\bemployees\s*[·•]/i.test(firstText)) {
+    score += 4;
+    reasons.push("employee-count-near-start");
+  }
+  if (/\bcompany\s+alumni(?:\s+work\s+here)?/i.test(firstText) || /\balumni\s+work\s+here/i.test(firstText)) {
+    score += 4;
+    reasons.push("company-alumni-marker");
+  }
+  if (/\bcompany\b/i.test(firstText) && /\b(?:employees|followers|alumni)\b/i.test(firstText)) {
+    score += 2;
+    reasons.push("company-profile-metadata-near-start");
+  }
+  if (/\ba welcoming workplace\b/i.test(firstText) || /\bthis is a place\b/i.test(firstText)) {
+    score += 3;
+    reasons.push("welcoming-workplace-company-copy");
+  }
+  if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(text)) {
+    score += 5;
+    reasons.push("recommended-or-similar-jobs-marker");
+  }
+  const threshold = weakIdentity ? 4 : 7;
+  return { detected: score >= threshold, score, reasons: [...new Set(reasons)] };
 }
 
 function scannerDebugEnvelope() {
@@ -1618,6 +1672,15 @@ async function startCurrentJobScan(scanType) {
   if (!extracted?.ok || !extracted.job) {
     const message = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const linkedInActiveJobMessage = /opened LinkedIn job description|LinkedIn job-list content|LinkedIn job text|job header/i.test(message);
+    const frontendValidationResult = (extracted?.readiness?.warnings || []).some((reason) => /company_promo|company-promo|employee-count|alumni|company-profile|recommended|similar/i.test(reason))
+      ? "company_promo_or_recommended_content"
+      : extracted?.code || "rejected";
+    recordScannerDebugStage("frontend", {
+      frontendValidationResult,
+      frontendContaminationDetected: frontendValidationResult === "company_promo_or_recommended_content",
+      frontendContaminationReasons: extracted?.readiness?.warnings || [],
+      apiCallAttempted: false
+    });
     recordContentDebugFromBlockedExtraction(extracted, targetUrl, message);
     debugPopupScanner("extraction-blocked", {
       contentScriptLoaded: String(extracted?.code || "") !== "ACTIVE_TAB_ACCESS_FAILED",
@@ -1671,6 +1734,34 @@ async function startCurrentJobScan(scanType) {
     ...(isPopupScannerDebugEnabled() ? { debugScanner: scannerDebugEnvelope() } : {})
   };
   const canonicalDescription = RoleSiftShared.cleanText(job.description || job.rawText || "");
+  const frontendContamination = detectLinkedInFrontendContamination(canonicalDescription, job);
+  if (frontendContamination.detected) {
+    recordScannerDebugStage("frontend", {
+      extractionResponseReceived: true,
+      responseKeys: Object.keys(extracted || {}).sort(),
+      normalisedPayloadKeys: Object.keys(job).sort(),
+      jobTitle: job.title || job.jobTitle || "",
+      companyName: job.company || job.companyName || "",
+      provider: job.provider || sourceDomain,
+      sourceUrl,
+      scanDepth: normalizedScanType,
+      jobDescriptionLength: canonicalDescription.length,
+      jobDescriptionPreview: canonicalDescription.slice(0, 120),
+      frontendValidationResult: "company_promo_or_recommended_content",
+      frontendContaminationDetected: true,
+      frontendContaminationScore: frontendContamination.score,
+      frontendContaminationReasons: frontendContamination.reasons,
+      apiCallAttempted: false
+    });
+    renderManualResult({
+      ok: false,
+      title: "Job description not captured",
+      message: "The detected LinkedIn text looked like company information rather than the active job description.",
+      helpText: "Open the full job description, then try again, or paste it manually.",
+      fallbackActions: true
+    });
+    return;
+  }
   recordScannerDebugStage("frontend", {
     extractionResponseReceived: true,
     responseKeys: Object.keys(extracted || {}).sort(),

@@ -37,6 +37,7 @@ function main() {
   assertPartialCurrentJobListingStillRejected();
   assertCurrentJobRecommendationsFeedRejected();
   assertLinkedInCompanyPromoCurrentJobRejected();
+  assertLinkedInExactBaePromoAlumniCurrentJobRejected();
   assertLinkedInRecommendedCardCurrentJobRejected();
   assertReadableLinkedInMissingIdentityCurrentJobAccepted();
   assertValidLinkedInOpportunitySentenceAccepted();
@@ -103,7 +104,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.14",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v5"
+        popupBundleVersion: "popup-debug-v6"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -330,6 +331,34 @@ function assertLinkedInCompanyPromoCurrentJobRejected() {
     job_title: "",
     company: "",
     job_text: badLinkedInCompanyPromoText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInExactBaePromoAlumniCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: exactBaePromoAlumniText(),
+    rawText: exactBaePromoAlumniText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: exactBaePromoAlumniText()
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
 }
 
@@ -741,7 +770,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.14",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v5"
+        popupBundleVersion: "popup-debug-v6"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -798,6 +827,16 @@ function badLinkedInCompanyPromoText() {
     "Similar jobs",
     "People also viewed"
   ].join("\n");
+}
+
+function exactBaePromoAlumniText() {
+  return [
+    "BAE Systems10001+ employees · London Area, United Kingdom40 company alumni work hereA welcoming workplaceThis is a place where inclusive culture helps people make a real difference.",
+    "The company encourages people to navigate through ambiguity, support a team, and bring diverse skills, abilities, and perspectives.",
+    "Life at BAE Systems includes community stories, employee networks, company overview details, and general workplace values.",
+    "This content describes the employer profile, not the active role responsibilities, requirements, qualifications, skills, duties, or application process.",
+    "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
+  ].join("\n\n");
 }
 
 function partialCurrentJobText() {

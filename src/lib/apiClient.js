@@ -434,17 +434,21 @@
       score += 5;
       reasons.push("company-promo-opportunity-copy");
     }
-    if (/\b\d[\d,]*(?:\+| plus)?\s+employees\b/i.test(firstText)) {
+    if (/(?:^|[^\p{L}\p{N}])\d[\d,]*(?:\+| plus)?\s*employees\b/iu.test(firstText) || /\bemployees\s*[·•]/i.test(firstText)) {
       score += 4;
       reasons.push("employee-count-near-start");
     }
-    if (/\b\d[\d,.]*\s+followers\b/i.test(firstText)) {
+    if (/(?:^|[^\p{L}\p{N}])\d[\d,.]*\s*followers\b/iu.test(firstText)) {
       score += 4;
       reasons.push("follower-count-near-start");
     }
-    if (/\b(?:company alumni work here|company alumni|alumni work here)\b/i.test(firstText)) {
+    if (/\bcompany\s+alumni(?:\s+work\s+here)?/i.test(firstText) || /\balumni\s+work\s+here/i.test(firstText)) {
       score += 4;
       reasons.push("company-alumni-marker");
+    }
+    if (/\ba welcoming workplace\b/i.test(firstText) || /\bthis is a place\b/i.test(firstText)) {
+      score += 3;
+      reasons.push("welcoming-workplace-company-copy");
     }
     if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(cleanValue)) {
       score += 5;
