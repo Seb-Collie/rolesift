@@ -222,6 +222,7 @@
     await renderUserDashboard();
     await renderScanHistoryDashboard();
     await renderApplicationsDashboard();
+    await renderPlansDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
     // Marketing pages should render immediately; account/nav enrichment can finish after paint.
@@ -946,12 +947,13 @@
       "applications.html",
       "settings.html",
       "setup.html",
+      "plans.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
       "dev-settings.html",
-      "dev-pricing.html",
+      "dev-plans.html",
       "dev-setup.html",
       "dev-extension-options.html",
       "dev-feedback.html"
@@ -1024,7 +1026,7 @@
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "Applications", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
       { label: "Profile and CV", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
-      { label: "Pricing / Plans", href: routes.pricing, match: "pricing.html", icon: SIDEBAR_ICONS.pricing },
+      { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
       { label: "Help & Support", href: routes.extensionOptions, match: "extension-options.html", icon: SIDEBAR_ICONS.helpSupport },
       { label: "Feedback", href: routes.feedback, match: "feedback.html", icon: SIDEBAR_ICONS.feedback }
@@ -1958,6 +1960,7 @@
         trust: "../site/trust-security.html",
         preview: "index.html",
         pricing: "../site/pricing.html",
+        plans: "../site/plans.html",
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
@@ -1981,6 +1984,7 @@
         trust: "../../site/trust-security.html",
         preview: "../../preview/index.html",
         pricing: "../../site/pricing.html",
+        plans: "../../site/plans.html",
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
@@ -2003,6 +2007,7 @@
       trust: "trust-security.html",
       preview: "../preview/index.html",
       pricing: "pricing.html",
+      plans: "plans.html",
       download: "download-extension.html",
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
@@ -2028,6 +2033,7 @@
       trust: "/site/trust-security.html",
       preview: "/preview/index.html",
       pricing: "/site/pricing.html",
+      plans: "/site/plans.html",
       download: "/site/download-extension.html",
       dashboard: "/site/dashboard.html",
       scanHistory: "/dashboard/scans",
@@ -2047,6 +2053,7 @@
     return {
       ...routes,
       pricing: "/site/dev-pricing.html",
+      plans: "/site/dev-plans.html",
       dashboard: "/site/dev-dashboard.html",
       scanHistory: "/site/dev-scan-history.html",
       applications: "/site/dev-applications.html",
@@ -4075,7 +4082,7 @@
         <article class="dashboard-card">
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.pricing}</span>Plan and credits</h2>
-            <a class="button secondary light" href="${routes.pricing}">View plans</a>
+            <a class="button secondary light" href="${routes.plans}">View plans</a>
           </div>
           <div class="stack-list">
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
@@ -4217,14 +4224,12 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Applications</span>
-          <h1>Applications</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.applications}</span>Applications</h1>
           <p>Track the roles you have applied to and manage next steps from one compact table.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Application tracker actions">
-          <button class="button primary dark" type="button" data-application-manual-toggle>Add application</button>
-          <a class="button primary dark" href="${routes.scanHistory}">Add from Scan History</a>
-          <a class="button secondary light" href="${routes.dashboard}">Dashboard</a>
+          <a class="button applications-add-scan" href="${routes.scanHistory}">Add from Scan History</a>
+          <button class="button applications-add-manual" type="button" data-application-manual-toggle>Add manually</button>
         </div>
       </section>
 
@@ -4258,16 +4263,26 @@
   }
 
   function renderApplicationsSummary(applications = []) {
-    const active = applications.filter((application) => application.status === "active").length;
-    const interviews = applications.filter((application) => /^interview_/.test(application.current_stage || "")).length;
-    const tests = applications.filter((application) => application.current_stage === "online_tests" || application.current_stage === "assessment_centre").length;
-    const offers = applications.filter((application) => application.current_stage === "offer").length;
+    const n = (v) => v > 0 ? v : "--";
+    const total = applications.length;
+    const active = applications.filter((a) => a.status === "active" || (a.status !== "rejected" && a.status !== "closed" && a.status !== "offer")).length;
+    const tests = applications.filter((a) => a.current_stage === "online_tests" || a.current_stage === "assessment_centre").length;
+    const interviews = applications.filter((a) => /^interview_/.test(a.current_stage || "")).length;
+    const offers = applications.filter((a) => a.current_stage === "offer" || a.status === "offer").length;
+    const rejected = applications.filter((a) => a.status === "rejected" || a.status === "closed" || a.current_stage === "rejected").length;
+    const withScan = applications.filter((a) => a.scan_result_id).length;
+    const sorted = [...applications].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const latest = sorted[0] ? (sorted[0].company || sorted[0].job_title || "--") : "--";
     return `
       <section class="metric-grid applications-overview-stats">
-        ${dashboardMetric(active, "Active applications")}
-        ${dashboardMetric(tests, "Tests or assessment centres")}
-        ${dashboardMetric(interviews, "Interview stages")}
-        ${dashboardMetric(offers, "Offers")}
+        ${dashboardMetric(n(total), "Total applications")}
+        ${dashboardMetric(n(active), "Active applications")}
+        ${dashboardMetric(n(tests), "Tests or assessments")}
+        ${dashboardMetric(n(interviews), "Interview stages")}
+        ${dashboardMetric(n(offers), "Offers")}
+        ${dashboardMetric(n(rejected), "Rejected / Closed")}
+        ${dashboardMetric(n(withScan), "With linked scan")}
+        ${dashboardMetric(latest, "Most recent")}
       </section>
     `;
   }
@@ -4331,6 +4346,13 @@
       const stageSelect = event.target.closest("[data-application-stage]");
       if (stageSelect) {
         await handleApplicationStageChange(stageSelect.dataset.applicationStage, stageSelect.value, stageSelect);
+        return;
+      }
+      const fieldSelect = event.target.closest("[data-application-field]");
+      if (fieldSelect) {
+        fieldSelect.dataset.val = fieldSelect.value;
+        fieldSelect.classList.toggle("app-select-yes", fieldSelect.value === "yes");
+        handleApplicationFieldChange(fieldSelect.dataset.applicationId, fieldSelect.dataset.applicationField, fieldSelect.value);
       }
     });
     root.addEventListener("submit", async (event) => {
@@ -4553,16 +4575,19 @@
         <table class="applications-table">
           <thead>
             <tr>
-              <th scope="col">Applied date</th>
-              <th scope="col">Job title</th>
+              <th scope="col">Date</th>
               <th scope="col">Company</th>
-              <th scope="col">Score</th>
-              <th scope="col">Stage</th>
-              <th scope="col">Next step</th>
-              <th scope="col">Next step date</th>
-              <th scope="col">Deadline</th>
-              <th scope="col">Source</th>
-              <th scope="col">Actions</th>
+              <th scope="col">Job title</th>
+              <th scope="col">Linked scan?</th>
+              <th scope="col">Location</th>
+              <th scope="col">Start date</th>
+              <th scope="col">Job type</th>
+              <th scope="col">Salary</th>
+              <th scope="col">Status</th>
+              <th scope="col">Status date</th>
+              <th scope="col">CV?</th>
+              <th scope="col">Cover letter?</th>
+              <th scope="col">Notes</th>
             </tr>
           </thead>
           <tbody>
@@ -4573,37 +4598,32 @@
     `;
   }
 
-  function renderApplicationsTableRow(application = {}, state = {}) {
+  function renderApplicationsTableRow(application = {}, state = {}, rowNum = "") {
     const id = application.id || "";
     const isOpen = state.selectedApplicationId === id;
     const detailId = applicationDetailDomId(id);
-    const sourceHref = safeHttpHref(application.source_url);
-    const sourceLabel = shortSourceDomain(application.source_domain || application.source_url);
+    const boolCell = (val) => val ? "Yes" : "--";
     return `
       <tr class="${isOpen ? "is-expanded" : ""}" data-application-row="${escapeHtml(id)}" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
-        <td data-label="Applied date"><time datetime="${escapeHtml(application.application_date || "")}">${escapeHtml(formatDate(application.application_date || application.created_at))}</time></td>
+        <td data-label="Date"><time datetime="${escapeHtml(application.application_date || "")}">${escapeHtml(formatDate(application.application_date || application.created_at))}</time></td>
+        <td data-label="Company" title="${escapeHtml(application.company || "")}">${escapeHtml(application.company || "--")}</td>
         <td data-label="Job title" class="applications-title-cell" title="${escapeHtml(application.job_title || "")}">
           <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
-          ${application.scan_result_id ? `<span class="scan-history-mini-badge private">Linked scan</span>` : ""}
         </td>
-        <td data-label="Company" title="${escapeHtml(application.company || "")}">${escapeHtml(application.company || "--")}</td>
-        <td data-label="Score">${applicationScoreMarkup(application.score)}</td>
-        <td data-label="Stage">
+        <td data-label="Linked scan?" class="applications-bool-cell">${application.scan_result_id ? `<span class="app-bool-yes">Yes</span>` : "--"}</td>
+        <td data-label="Location" title="${escapeHtml(application.location || "")}">${escapeHtml(application.location || "--")}</td>
+        <td data-label="Start date">${escapeHtml(application.start_date ? formatDate(application.start_date) : "--")}</td>
+        <td data-label="Job type">${renderAppSelect(id, "job_type", application.job_type || "", APPLICATION_JOB_TYPES)}</td>
+        <td data-label="Salary">${renderAppSelect(id, "salary", application.salary || "", APPLICATION_SALARY_RANGES)}</td>
+        <td data-label="Status">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
-        <td data-label="Next step date">${escapeHtml(formatApplicationDate(application.next_step_date))}</td>
-        <td data-label="Deadline">${escapeHtml(formatApplicationDate(application.deadline))}</td>
-        <td data-label="Source" title="${escapeHtml(application.source_url || application.source_domain || "")}">${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sourceLabel || "Open")}</a>` : escapeHtml(sourceLabel || "--")}</td>
-        <td data-label="Actions">
-          <div class="applications-table-actions">
-            ${application.scan_result_id ? `<button class="scan-history-action" type="button" data-application-view-scan="${escapeHtml(id)}" aria-controls="${escapeHtml(detailId)}">${isOpen && state.selectedApplicationMode === "scan" ? "Close scan" : "View scan"}</button>` : ""}
-            <button class="scan-history-action" type="button" data-application-edit="${escapeHtml(id)}" aria-controls="${escapeHtml(detailId)}">${isOpen && state.selectedApplicationMode === "edit" ? "Close" : "Edit"}</button>
-            <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}">Archive</button>
-          </div>
-        </td>
+        <td data-label="Status date">${escapeHtml(application.status_date ? formatDate(application.status_date) : "--")}</td>
+        <td data-label="CV?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cv", application.has_cv || "")}</td>
+        <td data-label="Cover letter?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cover_letter", application.has_cover_letter || "")}</td>
+        <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
       </tr>
       ${isOpen ? renderApplicationDetailRow(application, state, detailId) : ""}
     `;
@@ -4721,6 +4741,17 @@
     state.selectedApplicationMode = "";
     state.detailLoadingApplicationId = "";
     refreshApplicationsList();
+  }
+
+  function handleApplicationFieldChange(applicationId, field, value) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state || !applicationId || !field) return;
+    const previous = state.applications.find((a) => a.id === applicationId);
+    if (!previous) return;
+    updateApplicationInState({ ...previous, [field]: value || "" });
+    updateApplication(state.token, applicationId, { [field]: value || "" }).catch(() => {
+      updateApplicationInState(previous);
+    });
   }
 
   async function handleApplicationStageChange(applicationId, nextStage, select) {
@@ -4867,6 +4898,19 @@
     `).join("");
   }
 
+  const APPLICATION_JOB_TYPES = ["Spring", "Summer", "Vacation", "Grad", "Off-cycle", "Full Time", "Part Time"];
+  const APPLICATION_SALARY_RANGES = ["<£20k", "£20-25k", "£25-30k", "£30-35k", "£35-40k", "£40-50k", "£50-60k", "£60-75k", "£75-100k", "£100k+"];
+
+  function renderAppSelect(id, field, currentValue, options) {
+    const opts = options.map((o) => `<option value="${escapeHtml(o)}" ${o === currentValue ? "selected" : ""}>${escapeHtml(o)}</option>`).join("");
+    return `<select class="application-stage-select" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option>${opts}</select>`;
+  }
+
+  function renderAppBoolSelect(id, field, currentValue) {
+    const isYes = currentValue === "yes";
+    return `<select class="application-stage-select app-field-select${isYes ? " app-select-yes" : ""}" data-val="${escapeHtml(currentValue || "")}" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option><option value="yes" ${isYes ? "selected" : ""}>Yes</option></select>`;
+  }
+
   function applicationStageLabel(value) {
     const stage = APPLICATION_STAGE_OPTIONS.find((item) => item.value === value);
     return stage?.label || "Applied";
@@ -4904,6 +4948,117 @@
 
   function applicationDetailDomId(applicationId) {
     return `application-detail-${String(applicationId || "application").replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+  }
+
+  async function renderPlansDashboard() {
+    const dashboard = document.getElementById("plansDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    renderDashboardLoadingSkeleton(dashboard, "Loading your plan.", {
+      metricCount: 4,
+      panelCount: 3
+    });
+
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to view your plan.</h1>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to login</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Plans unavailable</span>
+          <h1>No active session found.</h1>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const account = await fetchAccountStatus(token);
+    if (!account?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Plans unavailable</span>
+          <h1>Could not load your plan details.</h1>
+          <p>${escapeHtml(account?.message || "Refresh the page or log in again.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.dashboard}">Back to dashboard</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const planName = account.planDisplayName || account.plan_label || formatPlanName(account.planKey || account.plan);
+    const creditsLabel = typeof account.credits_remaining === "number"
+      ? `${account.credits_remaining} remaining`
+      : "—";
+    const allowanceLabel = typeof account.credits_allowance === "number"
+      ? `${account.credits_allowance} included`
+      : "—";
+    const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
+    const statusMessage = pricingStatusMessage(account);
+
+    renderDashboardSidebarAccountFromAccount(session, account);
+    dashboard.innerHTML = `
+      <section class="dashboard-head">
+        <div>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.pricing}</span>Plans</h1>
+          <p>Your current plan, credit allowance, and scan access.</p>
+        </div>
+      </section>
+
+      <section class="dashboard-cards">
+        <article class="dashboard-card">
+          <div class="dashboard-card-header">
+            <h2>Current plan</h2>
+          </div>
+          <div class="stack-list">
+            <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
+            <div><span>Credits remaining</span><b>${escapeHtml(creditsLabel)}</b></div>
+            <div><span>Allowance</span><b>${escapeHtml(allowanceLabel)}</b></div>
+            <div><span>Included scans</span><b>${escapeHtml(allowedScans)}</b></div>
+            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
+          </div>
+          ${statusMessage ? `<p class="dashboard-plan-status-note">${escapeHtml(statusMessage)}</p>` : ""}
+        </article>
+
+        <article class="dashboard-card">
+          <div class="dashboard-card-header">
+            <h2>Scan depths</h2>
+          </div>
+          <div class="stack-list">
+            <div><span>Quick Check</span><b>2 credits</b></div>
+            <div><span>Profile Match</span><b>5 credits</b></div>
+            <div><span>Application Strategy</span><b>10 credits</b></div>
+          </div>
+          <p class="dashboard-plan-status-note">Credits let you choose scan depth based on role priority. Use fewer credits on uncertain roles; more on priority applications.</p>
+        </article>
+
+        <article class="dashboard-card">
+          <div class="dashboard-card-header">
+            <h2>Full pricing details</h2>
+          </div>
+          <p>View plan allowances, scan depth comparisons, and checkout options on the public pricing page.</p>
+          <div class="hero-actions" style="margin-top:12px">
+            <a class="button primary dark" href="${routes.pricing}">View pricing page</a>
+          </div>
+        </article>
+      </section>
+    `;
   }
 
   async function renderScanHistoryDashboard() {
@@ -4983,7 +5138,7 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <h1>Scan History</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.history}</span>Scan History</h1>
           <p>Review your saved scans. Select a row to open the full saved result below it.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Scan history actions">
@@ -5057,6 +5212,10 @@
               ${filterIcon}
             </button>
             <div class="scan-history-dropdown-panel" data-scan-filter-panel hidden>
+              <div class="scan-dropdown-header">
+                <span>Filter</span>
+                <button class="scan-filter-reset-btn" type="button" data-reset-filter>Reset</button>
+              </div>
               ${years.length > 1 ? `
                 <div class="scan-filter-group">
                   <strong>Year</strong>
@@ -5088,6 +5247,10 @@
               ${sortIcon}
             </button>
             <div class="scan-history-dropdown-panel" data-scan-sort-panel hidden>
+              <div class="scan-dropdown-header">
+                <span>Sort</span>
+                <button class="scan-filter-reset-btn" type="button" data-reset-sort>Reset</button>
+              </div>
               <div class="scan-filter-group">
                 <strong>Sort by</strong>
                 <label class="scan-filter-option"><input type="radio" name="scan-sort-order" data-scan-sort="order" value="date" checked><span>Date</span></label>
@@ -5117,18 +5280,48 @@
       if (sortPanel) { sortPanel.hidden = true; sortToggle?.setAttribute("aria-expanded", "false"); }
     }
 
+    function positionPanel(panel, btn) {
+      const rect = btn.getBoundingClientRect();
+      panel.style.top = (rect.bottom + 6) + "px";
+      panel.style.left = "auto";
+      panel.style.right = (window.innerWidth - rect.right) + "px";
+    }
+
     filterToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const opening = filterPanel.hidden;
       closeAllPanels();
-      if (opening) { filterPanel.hidden = false; filterToggle.setAttribute("aria-expanded", "true"); }
+      if (opening) {
+        filterPanel.hidden = false;
+        filterToggle.setAttribute("aria-expanded", "true");
+        positionPanel(filterPanel, filterToggle);
+      }
     });
 
     sortToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const opening = sortPanel.hidden;
       closeAllPanels();
-      if (opening) { sortPanel.hidden = false; sortToggle.setAttribute("aria-expanded", "true"); }
+      if (opening) {
+        sortPanel.hidden = false;
+        sortToggle.setAttribute("aria-expanded", "true");
+        positionPanel(sortPanel, sortToggle);
+      }
+    });
+
+    filterPanel?.querySelector("[data-reset-filter]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      filterPanel.querySelectorAll("input[type='checkbox']").forEach(cb => { cb.checked = false; });
+      const defaultScore = filterPanel.querySelector("input[type='radio'][value='']");
+      if (defaultScore) { defaultScore.checked = true; }
+      refreshScanHistoryList();
+    });
+
+    sortPanel?.querySelector("[data-reset-sort]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const defaultSort = sortPanel.querySelector("input[type='radio'][value='date']");
+      if (defaultSort) { defaultSort.checked = true; }
+      refreshScanHistoryList();
     });
 
     document.addEventListener("click", closeAllPanels);
@@ -5255,8 +5448,8 @@
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col">Job title</th>
               <th scope="col">Company</th>
+              <th scope="col">Job title</th>
               <th scope="col">Score</th>
               <th scope="col">Recommendation</th>
               <th scope="col">Source</th>
@@ -5281,9 +5474,6 @@
     const isPrivate = scan.restricted_source || scan.private_to_user;
     const isExpanded = state.selectedScanId === scan.id;
     const detailId = scanHistoryDetailDomId(scan.id);
-    const qualityLabel = scan.scan_quality === "partial_or_uncertain"
-      ? "Partial"
-      : scanQualityLabel(scan.scan_quality);
     return `
       <tr class="${isExpanded ? "is-expanded" : ""}" data-scan-row="${escapeHtml(scan.id)}" tabindex="0" aria-expanded="${isExpanded ? "true" : "false"}">
         <td data-label="Date"><time class="scan-history-date" datetime="${escapeHtml(scan.created_at || "")}">${formatScanHistoryDate(scan.created_at)}</time></td>
@@ -6672,8 +6862,8 @@
               <tr>
                 <td>${escapeHtml(formatDate(scan.created_at))}</td>
                 <td>
-                  <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
                   <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))}</span>
+                  <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
                 </td>
                 <td><span class="scan-history-score-pill">${escapeHtml(score)}</span></td>
                 <td><span class="scan-history-recommendation-pill tone-${escapeHtml(tone)}">${escapeHtml(label)}</span></td>

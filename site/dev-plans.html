@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Plans</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page">
+    <script>
+  const _origFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    const u = String(url);
+    if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
+    if (u.includes("account-status") || u.includes("/api/account")) return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false, plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"], subscription_status: "active" }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/scan-history")) return Promise.resolve(new Response(JSON.stringify({ ok: true, history_available: true, scans: [], insights: {} }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/applications")) return Promise.resolve(new Response(JSON.stringify({ ok: true, applications_available: true, applications: [] }), { headers: { "Content-Type": "application/json" } }));
+    if (u.includes("/api/dashboard-summary")) return Promise.resolve(new Response(JSON.stringify({ ok: true, user: { display_name: "Dev Student" }, account: { plan: "pro", planKey: "pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] }, metrics: {}, recent_scans: [], suggested_next_actions: [] }), { headers: { "Content-Type": "application/json" } }));
+    return _origFetch.apply(this, arguments);
+  };
+</script>
+<script src="/site/supabase-client.js"></script>
+<script>
+  window.RoleSiftAuth = Object.assign(window.RoleSiftAuth || {}, {
+    getUser: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    getAccessToken: () => Promise.resolve("dev-mock-token"),
+    requireAuth: () => Promise.resolve({ id: "dev-user", email: "dev@rolesift.com" }),
+    onAuthStateChange: (cb) => {
+      setTimeout(() => cb("SIGNED_IN", { user: { id: "dev-user", email: "dev@rolesift.com" } }), 0);
+      return { data: { subscription: { unsubscribe: () => {} } } };
+    }
+  });
+</script>
+<script src="/site/page-guard.js"></script>
+    <main id="plansDashboard" class="dashboard-shell plans-shell"></main>
+    <script src="/site/app.js"></script>
+  </body>
+</html>
