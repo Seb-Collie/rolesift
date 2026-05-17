@@ -6,8 +6,10 @@
     <title>[DEV] Scan History Preview</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
-  <body class="dashboard-page">
+  <body class="dashboard-page" data-auth-required>
     <script>
+      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
+
       const DEV_APPS_KEY = "rolesift_dev_applications";
       const DEV_SCANS = [
         { id: "1", created_at: "2025-11-14T10:00:00Z", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", overall_score: 82, recommendation: "apply", scan_depth: "full", source_domain: "linkedin.com", source_url: "https://linkedin.com/jobs/1", scan_quality: "full" },
@@ -34,6 +36,20 @@
         if (u.includes("supabase-config")) return _origFetch.apply(this, arguments);
 
         if (u.includes("/api/scan-history")) {
+          const idParam = new URL(u, location.origin).searchParams.get("id");
+          if (idParam) {
+            const base = DEV_SCANS.find(s => s.id === idParam);
+            if (!base) return Promise.resolve(new Response(JSON.stringify({ ok: false, message: "Scan not found." }), { status: 404, headers: { "Content-Type": "application/json" } }));
+            const DEV_FULL_RESULTS = {
+              "1": { decision_verdict: "strong_match", description_state: "complete", extraction_method: "structured", result_summary: "Strong match for this Finance Graduate Scheme. Your Economics background and analytical profile align well with Goldman Sachs' requirements.", full_scan_result: { overall_assessment: { score: 82, verdict: "Strong match — recommend applying", confidence: "high" }, matched_skills: ["Financial modelling", "Excel & data analysis", "Stakeholder communication", "Economics degree (2:1+)", "Attention to detail"], missing_skills: ["Bloomberg Terminal experience", "Python/VBA scripting"], red_flags: [], tailoring_suggestions: ["Quantify academic achievements with specific grades or rankings", "Highlight any internship or work experience in finance", "Reference Goldman Sachs' graduate scheme specifically in your cover letter"], role_requirements: { experience_level: "Graduate / Entry-level", degree_required: "2:1 or above in Economics, Finance, or related", location: "London", start_date: "September 2026" } } },
+              "2": { decision_verdict: "moderate_match", description_state: "partial", extraction_method: "text_parse", result_summary: "Moderate match — the role is achievable but your profile needs some tailoring to emphasise marketing-specific experience.", full_scan_result: { overall_assessment: { score: 61, verdict: "Apply after tailoring", confidence: "medium" }, matched_skills: ["Analytical thinking", "Written communication", "Degree-level education"], missing_skills: ["Campaign management experience", "CRM tools (Salesforce, HubSpot)", "Consumer insights / market research"], red_flags: ["No direct marketing work experience mentioned"], tailoring_suggestions: ["Lead with any marketing projects or societies", "Mention consumer-facing roles even if part-time", "Frame Economics degree around market analysis"], role_requirements: { experience_level: "Graduate / 1–2 years", degree_required: "Any discipline", location: "London / Hybrid" } } },
+              "3": { decision_verdict: "weak_match", description_state: "complete", extraction_method: "structured", result_summary: "Weak match — this Software Engineer role requires technical skills that are not reflected in the current profile.", full_scan_result: { overall_assessment: { score: 38, verdict: "Skip — significant gaps present", confidence: "high" }, matched_skills: ["Problem-solving mindset", "Degree-level numeracy"], missing_skills: ["Python / Java / Go proficiency", "Systems design experience", "API development", "Unit testing / TDD", "Version control (Git)"], red_flags: ["No programming languages listed in profile", "No software engineering projects or internships", "Role requires 2+ years SWE experience"], tailoring_suggestions: ["Complete a short Python or web dev course before applying to tech roles", "Build 1–2 portfolio projects to demonstrate practical coding ability", "Consider junior or graduate developer roles with lower requirements"], role_requirements: { experience_level: "Mid-level (2+ years)", degree_required: "CS or Engineering preferred", location: "London" } } },
+              "4": { decision_verdict: "good_match", description_state: "complete", extraction_method: "structured", result_summary: "Good match for this Data Analyst role at KPMG. Strong quantitative background and analytical skills are well-aligned.", full_scan_result: { overall_assessment: { score: 74, verdict: "Good match — recommend applying", confidence: "high" }, matched_skills: ["Data analysis & Excel", "Economics / quantitative background", "Report writing", "Structured problem-solving", "Stakeholder presentation"], missing_skills: ["SQL proficiency", "Power BI or Tableau", "Audit or consulting context"], red_flags: [], tailoring_suggestions: ["Highlight any data-heavy coursework or dissertation", "Mention Excel modelling in detail", "Reference KPMG's consulting environment in your cover letter"], role_requirements: { experience_level: "Graduate / Entry-level", degree_required: "Numerate degree (2:1+)", location: "London", start_date: "September 2026" } } },
+              "5": { decision_verdict: "moderate_match", description_state: "partial", extraction_method: "text_parse", result_summary: "Moderate match for this Deloitte Business Analyst Graduate role. Core consulting skills present but more business context needed.", full_scan_result: { overall_assessment: { score: 55, verdict: "Apply after tailoring — strengthen business analysis angle", confidence: "medium" }, matched_skills: ["Analytical mindset", "Written and verbal communication", "Economics degree"], missing_skills: ["Process mapping experience", "Requirements gathering", "Agile / project management exposure"], red_flags: ["No consulting or business analysis internship mentioned"], tailoring_suggestions: ["Emphasise any group projects involving process improvement", "Reference Deloitte's industry focus areas (tech, finance, public sector)", "Include any relevant case competition or consulting society experience"], role_requirements: { experience_level: "Graduate", degree_required: "Any discipline (2:1+)", location: "London / Hybrid" } } }
+            };
+            const extra = DEV_FULL_RESULTS[idParam] || { decision_verdict: base.recommendation, description_state: "partial", extraction_method: "text_parse", result_summary: "Dev mock scan — no detailed result available.", full_scan_result: {} };
+            return Promise.resolve(new Response(JSON.stringify({ ok: true, scan: { ...base, ...extra } }), { headers: { "Content-Type": "application/json" } }));
+          }
           return Promise.resolve(new Response(JSON.stringify({
             ok: true,
             history_available: true,
@@ -60,6 +76,11 @@
             apps.unshift(newApp);
             saveDevApps(apps);
             return Promise.resolve(new Response(JSON.stringify({ ok: true, application: newApp }), { headers: { "Content-Type": "application/json" } }));
+          }
+          if ((opts?.method || "GET").toUpperCase() === "DELETE" || u.match(/\/api\/applications\/[^/]+$/)) {
+            const id = u.split("/").pop();
+            saveDevApps((getDevApps() || []).filter(a => a.id !== id));
+            return Promise.resolve(new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } }));
           }
           return Promise.resolve(new Response(JSON.stringify({
             ok: true,

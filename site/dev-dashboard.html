@@ -6,9 +6,10 @@
     <title>[DEV] Dashboard Preview</title>
     <link rel="stylesheet" href="/site/site.css">
   </head>
-  <body class="dashboard-page">
+  <body class="dashboard-page" data-auth-required>
     <script>
-      // ── Dev mock: provide local preview data without touching auth state ──
+      // ── Dev mock: bypass Supabase auth ──────────────────────────────────
+      localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
 
       const _origFetch = window.fetch;
       window.fetch = function (url, opts) {
@@ -19,20 +20,18 @@
             ok: true, history_available: true, scans: [], insights: {}
           }), { headers: { "Content-Type": "application/json" } }));
         }
-        if (u.includes("/api/admin/validation-summary")) {
-          return Promise.resolve(new Response(JSON.stringify({
-            ok: false,
-            error: "NOT_AUTHORISED",
-            message: "Dev preview user is not an admin."
-          }), { status: 403, headers: { "Content-Type": "application/json" } }));
-        }
         if (u.includes("/api/dashboard-summary")) {
           return Promise.resolve(new Response(JSON.stringify({
             ok: true,
+            history_available: true,
             user: { display_name: "Dev Student" },
-            account: { plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credit_allowance: 100, allowed_scan_types: ["quick","full","deep"] },
+            account: { plan: "pro", planKey: "pro", plan_label: "Pro", planDisplayName: "Pro Plan", credits_remaining: 47, credits_allowance: 100, allowed_scan_types: ["quick","full","deep"] },
             metrics: { total_scans: 12, applications_prioritised: 3 },
-            recent_scans: [{ overall_score: 82 }, { overall_score: 61 }, { overall_score: 74 }],
+            recent_scans: [
+              { id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", scan_type: "full_cv", overall_score: 82, decision_verdict: "strong_match", created_at: "2025-11-14T10:00:00Z" },
+              { id: "scan-2", job_title: "Marketing Executive", company: "Unilever", scan_type: "quick", overall_score: 61, decision_verdict: "moderate_match", created_at: "2025-10-20T14:30:00Z" },
+              { id: "scan-3", job_title: "Software Engineer", company: "Google", scan_type: "deep", overall_score: 74, decision_verdict: "good_match", created_at: "2025-09-05T09:00:00Z" }
+            ],
             job_fit_profile: { target_role: "Finance Analyst", target_industry: "Finance" },
             profile: { target_role: "Finance Analyst", target_industry: "Finance", degree_subject: "Economics", graduation_year: "2025" },
             suggested_next_actions: [],
@@ -45,9 +44,9 @@
             ok: true,
             applications_available: true,
             applications: [
-              { id: "app-1", scan_result_id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", current_stage: "applied", status: "active", created_at: "2025-11-14T10:00:00Z", notes: "" },
-              { id: "app-2", scan_result_id: null, job_title: "Marketing Executive", company: "Unilever", current_stage: "interview_1", status: "active", created_at: "2025-09-05T09:00:00Z", notes: "Phone screen booked" },
-              { id: "app-3", scan_result_id: null, job_title: "Software Engineer", company: "Google", current_stage: "rejected", status: "rejected", created_at: "2024-06-20T14:00:00Z", notes: "" }
+              { id: "app-1", scan_result_id: "scan-1", job_title: "Finance Graduate Scheme", company: "Goldman Sachs", status: "applied", current_stage: "applied", status_date: "2025-11-14T10:00:00Z", created_at: "2025-11-14T10:00:00Z", notes: "" },
+              { id: "app-2", scan_result_id: null, job_title: "Marketing Executive", company: "Unilever", status: "interview", current_stage: "interview_1", status_date: "2025-10-10T09:00:00Z", created_at: "2025-09-05T09:00:00Z", notes: "Phone screen booked" },
+              { id: "app-3", scan_result_id: null, job_title: "Software Engineer", company: "Google", status: "rejected", current_stage: "rejected", status_date: "2024-07-01T14:00:00Z", created_at: "2024-06-20T14:00:00Z", notes: "" }
             ]
           }), { headers: { "Content-Type": "application/json" } }));
         }

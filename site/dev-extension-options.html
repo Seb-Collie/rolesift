@@ -15,6 +15,7 @@
   </head>
   <body class="dashboard-page">
     <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
   const _origFetch = window.fetch;
   window.fetch = function (url, opts) {
     const u = String(url);
@@ -77,7 +78,6 @@
       <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
     </footer>
 
-    <script src="/site/supabase-client.js"></script>
     <script src="/site/app.js"></script>
   </body>
 </html>

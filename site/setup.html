@@ -34,7 +34,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -57,14 +57,6 @@
 
       <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile...</p>
 
-      <section class="setup-card extension-install-card" aria-labelledby="extensionInstallHeading">
-        <div>
-          <span class="eyebrow">Chrome extension</span>
-          <h2 id="extensionInstallHeading">Install the Chrome extension</h2>
-          <p>Available for Google Chrome. Use RoleSift directly on supported job sites like LinkedIn to scan listings before you spend time applying.</p>
-        </div>
-        <a class="button primary dark" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
-      </section>
 
       <section class="setup-card" data-setup-step="1">
         <h1>Basic profile details</h1>
@@ -140,7 +132,7 @@
             <h2>This PDF could not be read clearly</h2>
             <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
           </div>
-          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for best accuracy</span>
+          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy</span>
             <textarea data-profile-field="cvText" rows="8" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
           </label>
           <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
@@ -165,7 +157,7 @@
         <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
           <h2>Review extracted CV details</h2>
           <p>We extracted factual details from your CV/profile text. Review and edit them before continuing. Job search preferences come next.</p>
-          <p class="dashboard-note">Some CV facts may be incomplete or inaccurate. Add preferences such as target roles, locations, and work style in the next step.</p>
+          <p class="cv-facts-note">Some CV facts may be incomplete or inaccurate, adjust accordingly.</p>
           <div id="jobFitProfileWarnings" class="status-line"></div>
           <div class="setup-grid">
             <label class="input-label">Education level
@@ -266,7 +258,7 @@
             </label>
           </div>
           <label class="input-label">Start date notes
-            <textarea data-job-pref-field="start_date_notes" rows="3" maxlength="500" placeholder="Available after exams in June&#10;Can start part-time before September&#10;Need to give notice at current job"></textarea>
+            <textarea data-job-pref-field="start_date_notes" rows="3" maxlength="500" placeholder="e.g. Available after exams in June"></textarea>
           </label>
         </section>
         <fieldset class="preference-card-group" aria-describedby="rolePreferenceHelp">
@@ -308,6 +300,16 @@
               <span class="preference-toggle-check" aria-hidden="true"></span>
               <span class="preference-toggle-text">On-site</span>
             </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-style="full_time">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Full time</span>
+            </label>
+            <label class="preference-toggle-card">
+              <input class="preference-toggle-input" type="checkbox" data-job-pref-style="part_time">
+              <span class="preference-toggle-check" aria-hidden="true"></span>
+              <span class="preference-toggle-text">Part time</span>
+            </label>
           </div>
         </fieldset>
         <label class="input-label">Anything else RoleSift should consider?
@@ -344,26 +346,24 @@
       </section>
 
       <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
-        <span class="status-pill success">Profile ready</span>
-        <h1>Profile setup complete</h1>
+        <div class="setup-complete-header">
+          <h1 class="setup-step-title">Profile setup complete</h1>
+          <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
+        </div>
         <p>Your job-fit profile has been saved. RoleSift can now compare roles against your CV details and job search preferences.</p>
         <div class="feature-grid compact-grid">
-          <article>
-            <strong>Next: set up the Chrome extension</strong>
-            <p>RoleSift currently supports Google Chrome. Install the extension from the Chrome Web Store, log in to RoleSift, open a job page, then choose Quick Check, Profile Match, or Application Strategy.</p>
-          </article>
           <article>
             <strong>What gets used in scans</strong>
             <p>Profile Match and Application Strategy use your saved structured job-fit profile, not the original CV text or uploaded file.</p>
           </article>
+          <article>
+            <strong>Next: Set up the Chrome extension</strong>
+            <p>RoleSift currently supports Google Chrome. Install the extension from the Chrome Web Store, log in to RoleSift, open a job page, then choose Quick Check, Profile Match, or Application Strategy.</p>
+          </article>
         </div>
         <div class="setup-actions">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
           <a class="button secondary" href="download-extension.html">Read setup guide</a>
-          <a class="button secondary" href="dashboard.html">Go to dashboard</a>
-          <a class="button secondary" href="dashboard.html">Scan a job</a>
-          <button class="button secondary" type="button" data-start-cv-replace>Update CV</button>
-          <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
+          <a class="button primary setup-dashboard-btn" href="dashboard.html">Dashboard</a>
         </div>
       </section>
     </main>

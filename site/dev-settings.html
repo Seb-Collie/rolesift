@@ -13,8 +13,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
   </head>
-  <body class="dashboard-page">
+  <body class="dashboard-page" data-auth-required>
     <script>
+  localStorage.setItem("rolesift_dev_session", JSON.stringify({ role: "developer" }));
   const _origFetch = window.fetch;
   window.fetch = function (url, opts) {
     const u = String(url);
@@ -50,7 +51,7 @@
           <h1>Settings</h1>
           <p>Manage the profile, CV, job preferences, billing, and privacy controls attached to your signed-in RoleSift account.</p>
         </div>
-        <a class="button secondary light" href="/site/setup.html">Profile and CV</a>
+        <a class="button secondary light" href="/site/setup.html">Profile</a>
       </section>
 
       <section class="metric-grid compact" id="settingsAccountState">
@@ -187,8 +188,6 @@
       </section>
     </main>
 
-    <script src="/site/supabase-client.js"></script>
-    <script src="/site/page-guard.js"></script>
     <script src="/site/app.js"></script>
   </body>
 </html>
