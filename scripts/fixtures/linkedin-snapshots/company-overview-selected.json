@@ -1,0 +1,36 @@
+{
+  "name": "company overview incorrectly selected",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "company-overview-1",
+        "candidateType": "active-detail-panel",
+        "moduleClassification": "company_overview",
+        "visible": true,
+        "textLength": 740,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 0,
+        "structuralJobBodyScore": 1,
+        "first150Chars": "Why choose ExampleCorp We are a global organisation with a proud history, shared values, inclusive culture and world-class teams..."
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": true,
+      "activePanelCandidateId": "company-overview-1"
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "",
+      "selectedCompany": "",
+      "selectedBodyLength": 740,
+      "roleSpecSignalScore": 0,
+      "structuralJobBodyScore": 1,
+      "employerOverviewScore": 7
+    }
+  },
+  "expected": {
+    "ok": false,
+    "backendCallAllowed": false,
+    "rejectionReasonIncludes": "moduleClassification|roleSpecSignalScore|structuralJobBodyScore"
+  }
+}

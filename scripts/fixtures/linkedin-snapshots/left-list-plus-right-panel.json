@@ -1,0 +1,47 @@
+{
+  "name": "left list plus right active panel",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "left-list-1",
+        "candidateType": "list-or-card",
+        "moduleClassification": "left_job_list",
+        "visible": true,
+        "textLength": 2200,
+        "jobLinkCount": 14,
+        "roleSpecSignalScore": 1,
+        "structuralJobBodyScore": 0,
+        "first150Chars": "Recommended jobs Analyst Example Ltd Viewed Promoted Easy Apply"
+      },
+      {
+        "candidateId": "right-panel-1",
+        "candidateType": "active-detail-panel",
+        "moduleClassification": "job_body",
+        "visible": true,
+        "textLength": 2600,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 7,
+        "structuralJobBodyScore": 4,
+        "first150Chars": "About the role You will manage client discovery, qualify leads, maintain CRM hygiene, and work with marketing on campaign follow-up..."
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": true,
+      "activePanelCandidateId": "right-panel-1"
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "Sales Development Representative",
+      "selectedCompany": "ExampleCorp",
+      "selectedBodyLength": 2600,
+      "roleSpecSignalScore": 7,
+      "structuralJobBodyScore": 4,
+      "employerOverviewScore": 0
+    }
+  },
+  "expected": {
+    "ok": true,
+    "backendCallAllowed": true,
+    "selectedCandidateId": "right-panel-1"
+  }
+}

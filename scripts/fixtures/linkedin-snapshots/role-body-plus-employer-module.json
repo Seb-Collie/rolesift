@@ -1,0 +1,47 @@
+{
+  "name": "role body plus employer overview module",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "employer-module-1",
+        "candidateType": "generic-visible-candidate",
+        "moduleClassification": "employer_brand",
+        "visible": true,
+        "textLength": 950,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 0,
+        "structuralJobBodyScore": 1,
+        "first150Chars": "A welcoming workplace. This is a place where you can make a difference and belong."
+      },
+      {
+        "candidateId": "job-body-1",
+        "candidateType": "active-detail-description",
+        "moduleClassification": "job_body",
+        "visible": true,
+        "textLength": 2100,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 8,
+        "structuralJobBodyScore": 5,
+        "first150Chars": "Responsibilities include qualifying prospects, booking meetings, maintaining Salesforce records, and partnering with account executives..."
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": true,
+      "activePanelCandidateId": "job-body-1"
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "Business Development Associate",
+      "selectedCompany": "ExampleCorp",
+      "selectedBodyLength": 2100,
+      "roleSpecSignalScore": 8,
+      "structuralJobBodyScore": 5,
+      "employerOverviewScore": 0
+    }
+  },
+  "expected": {
+    "ok": true,
+    "backendCallAllowed": true,
+    "selectedCandidateId": "job-body-1"
+  }
+}

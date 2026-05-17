@@ -659,10 +659,10 @@ function createBackgroundSandbox(options = {}) {
       } else if (scriptPath.endsWith("buildInfo.js")) {
         sandbox.self.RoleSiftBuildInfo = {
           packageName: "rolesift-extension",
-          packageVersion: "0.1.14",
+          packageVersion: "0.1.15",
           buildName: "test",
           buildId: "message-boundary-test",
-          popupBundleVersion: "popup-debug-v11"
+          popupBundleVersion: "popup-debug-v12"
         };
       } else if (scriptPath.endsWith("jobMetadata.js")) {
         vm.runInContext(jobMetadataSource, context, { filename: scriptPath });

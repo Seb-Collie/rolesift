@@ -114,10 +114,10 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
       enabled: true,
       build: {
         packageName: "rolesift-extension",
-        packageVersion: "0.1.14",
+        packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v11"
+        popupBundleVersion: "popup-debug-v12"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -1138,10 +1138,10 @@ function loadApiClient(options = {}) {
       RoleSiftJobMetadata: Metadata,
       RoleSiftBuildInfo: {
         packageName: "rolesift-extension",
-        packageVersion: "0.1.14",
+        packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v11"
+        popupBundleVersion: "popup-debug-v12"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },

@@ -1,0 +1,36 @@
+{
+  "name": "active right-side job detail panel",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "active-panel-1",
+        "candidateType": "active-detail-panel",
+        "moduleClassification": "active_job_panel",
+        "visible": true,
+        "textLength": 3200,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 8,
+        "structuralJobBodyScore": 4,
+        "first150Chars": "Associate GTM Engineer Sales Development Representative Converted London About the role You will qualify inbound leads and build outbound sequences..."
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": true,
+      "activePanelCandidateId": "active-panel-1"
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "Associate GTM Engineer, Sales Development Representative",
+      "selectedCompany": "Converted",
+      "selectedBodyLength": 3200,
+      "roleSpecSignalScore": 8,
+      "structuralJobBodyScore": 4,
+      "employerOverviewScore": 0
+    }
+  },
+  "expected": {
+    "ok": true,
+    "backendCallAllowed": true,
+    "selectedCandidateId": "active-panel-1"
+  }
+}

@@ -106,7 +106,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v1"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v2"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -200,7 +200,7 @@ function assertReadinessAndExtractionStates() {
   assert.equal(partialWithControlReadiness.descriptionState, "collapsed_detected");
   assert.equal(partialWithControlReadiness.scanQuality, "partial_or_uncertain");
   assert.equal(partialWithControlReadiness.canScanCurrentJob, false);
-  assert.match(partialWithControlReadiness.warning, /opened LinkedIn job description/);
+  assert.match(partialWithControlReadiness.warning, /opened LinkedIn job description|safely isolate the active posting/);
   const partialExtract = partialWithControl.extractCurrentJobForScan();
   assert.equal(partialExtract.ok, false);
   assert.equal(partialExtract.code, "LOW_CONFIDENCE_EXTRACTION");
@@ -474,7 +474,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-resolver-v1");
+  assert.equal(report.helperVersion, "active-job-resolver-v2");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -524,7 +524,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-resolver-v1");
+  assert.equal(debug.helperVersion, "active-job-resolver-v2");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -617,7 +617,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-resolver-v1");
+  assert.equal(report.helperVersion, "active-job-resolver-v2");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -655,6 +655,10 @@ function assertRuntimeScannerDebugPanelAvailable() {
   assert.match(popupSource, /Body source/, "debug panel should expose the selected LinkedIn body source");
   assert.match(popupSource, /Body positive/, "debug panel should expose LinkedIn body scoring reasons");
   assert.match(popupSource, /Copy debug JSON/, "debug panel should provide copyable JSON for failed live scans");
+  assert.match(popupSource, /Copy LinkedIn extraction snapshot/, "debug panel should provide copyable safe LinkedIn extraction snapshots");
+  assert.match(source, /ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1/, "content helper should support the snapshot debug message");
+  assert.match(source, /createLinkedInExtractionSnapshot/, "content helper should build safe LinkedIn extraction snapshots");
+  assert.match(source, /replayLinkedInExtractionSnapshot/, "content helper should expose snapshot replay logic");
   assert.match(popupSource, /scanner-debug-json/, "debug panel should render the full debug JSON payload");
   assert.match(popupSource, /finalFailureCode/, "debug panel should expose the exact final failure code");
   assert.match(popupSource, /\["Route type",\s*content\.routeType/, "debug panel should expose the LinkedIn route type");

@@ -1,0 +1,36 @@
+{
+  "name": "unknown title company but strong bounded single role body",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "strong-body-1",
+        "candidateType": "active-detail-description",
+        "moduleClassification": "job_body",
+        "visible": true,
+        "textLength": 2800,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 9,
+        "structuralJobBodyScore": 4,
+        "first150Chars": "You will support customers through onboarding, manage stakeholder requests, document requirements, analyse usage data, and improve internal processes..."
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": true,
+      "activePanelCandidateId": "strong-body-1"
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "",
+      "selectedCompany": "",
+      "selectedBodyLength": 2800,
+      "roleSpecSignalScore": 9,
+      "structuralJobBodyScore": 4,
+      "employerOverviewScore": 0
+    }
+  },
+  "expected": {
+    "ok": true,
+    "backendCallAllowed": true,
+    "selectedCandidateId": "strong-body-1"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "recommended list only",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "candidateContainers": [
+      {
+        "candidateId": "left-list-1",
+        "candidateType": "list-or-card",
+        "moduleClassification": "left_job_list",
+        "visible": true,
+        "textLength": 1800,
+        "jobLinkCount": 12,
+        "roleSpecSignalScore": 1,
+        "structuralJobBodyScore": 0,
+        "first150Chars": "Recommended jobs Analyst Example Ltd Viewed Promoted Easy Apply Associate Example Two Viewed Promoted Easy Apply"
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": false,
+      "activePanelCandidateId": ""
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "",
+      "selectedCompany": "",
+      "selectedBodyLength": 0,
+      "roleSpecSignalScore": 0,
+      "structuralJobBodyScore": 0,
+      "employerOverviewScore": 0
+    }
+  },
+  "expected": {
+    "ok": false,
+    "backendCallAllowed": false,
+    "rejectionReasonIncludes": "moduleClassification|jobLinkCount"
+  }
+}

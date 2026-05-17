@@ -574,6 +574,14 @@ button:focus-visible {
   line-height: 1.2;
 }
 
+.scanner-debug-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
 .scanner-debug-copy {
   flex: 0 0 auto;
   border: 1px solid #c7d2fe;

@@ -52,11 +52,12 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v1";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v2";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
-const POPUP_BUNDLE_VERSION = "popup-debug-v11";
+const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
+const POPUP_BUNDLE_VERSION = "popup-debug-v12";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -421,7 +422,10 @@ function renderScannerDebugPanel() {
   scannerDebugPanel.innerHTML = `
     <div class="scanner-debug-heading">
       <h2>RoleSift scanner debug</h2>
-      <button type="button" class="scanner-debug-copy" data-scanner-debug-action="copy-json">Copy debug JSON</button>
+      <div class="scanner-debug-actions">
+        <button type="button" class="scanner-debug-copy" data-scanner-debug-action="copy-linkedin-snapshot">Copy LinkedIn extraction snapshot</button>
+        <button type="button" class="scanner-debug-copy" data-scanner-debug-action="copy-json">Copy debug JSON</button>
+      </div>
     </div>
     <div class="scanner-debug-grid">
       ${rows.map(([label, value]) => `
@@ -481,6 +485,46 @@ async function copyScannerDebugJson() {
     } catch {
       recordScannerDebugStage("frontend", { debugJsonCopied: false });
     }
+  }
+  renderScannerDebugPanel();
+}
+
+async function copyLinkedInExtractionSnapshot() {
+  let snapshot = null;
+  try {
+    const tab = await getActiveWebTab();
+    if (!tab?.id) throw new Error("No active web tab found.");
+    await ensureSafeCurrentJobScript(tab.id);
+    const response = await promiseWithTimeout(
+      chrome.tabs.sendMessage(tab.id, {
+        type: SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE,
+        devDebug: true,
+        build: scannerBuildMarker()
+      }),
+      3500,
+      null
+    );
+    if (!response?.ok || !response.snapshot) {
+      throw new Error(response?.error || "LinkedIn extraction snapshot was not available.");
+    }
+    snapshot = {
+      ...response.snapshot,
+      build: {
+        ...(response.snapshot.build || {}),
+        ...scannerBuildMarker()
+      }
+    };
+    await navigator.clipboard?.writeText(JSON.stringify(snapshot, null, 2));
+    recordScannerDebugStage("frontend", {
+      linkedInSnapshotCopied: true,
+      linkedInSnapshotCandidateCount: Number(snapshot.candidateContainers?.length || 0),
+      linkedInSnapshotActivePanelFound: Boolean(snapshot.activePanelResolution?.activePanelFound)
+    });
+  } catch (error) {
+    recordScannerDebugStage("frontend", {
+      linkedInSnapshotCopied: false,
+      linkedInSnapshotCopyError: error?.message || "Could not copy LinkedIn extraction snapshot."
+    });
   }
   renderScannerDebugPanel();
 }
@@ -848,6 +892,7 @@ function bindPopupControls() {
   scannerDebugPanel?.addEventListener("click", (event) => {
     const action = event.target.closest("[data-scanner-debug-action]")?.dataset?.scannerDebugAction || "";
     if (action === "copy-json") copyScannerDebugJson();
+    if (action === "copy-linkedin-snapshot") copyLinkedInExtractionSnapshot();
   });
   emptyManualScanButton?.addEventListener("click", openManualScanFallback);
   loginButton.addEventListener("click", openLoginPage);
