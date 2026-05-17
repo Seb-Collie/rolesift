@@ -27,6 +27,11 @@ function main() {
   assertLongPayloadRejectedBeforeModel();
   assertManualSourceMetadataAccepted();
   assertManualPasteCanonicalPayloadAccepted();
+  assertManualPasteLinkedInRecommendedUrlAccepted();
+  assertManualPasteLinkedInSearchUrlAccepted();
+  assertManualPasteLinkedInEmployerOverviewRejectedByText();
+  assertManualPasteLinkedInListingTextRejectedByText();
+  assertManualPasteScanInputModeSourceAssertions();
   assertManualPasteDebugPayloadUsesCanonicalShape();
   assertManualUnknownSourceMetadataAccepted();
   assertExpandedRestrictedCurrentJobAccepted();
@@ -45,6 +50,7 @@ function main() {
   assertLinkedInGenericCompanyPurposeCurrentJobRejected();
   assertLinkedInGenericCompanyCultureCurrentJobRejected();
   assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted();
+  assertLinkedInSafeLegacyFallbackDisabledForAutoCurrentJob();
   assertLinkedInRecommendedCardCurrentJobRejected();
   assertReadableLinkedInMissingIdentityCurrentJobAccepted();
   assertValidLinkedInOpportunitySentenceAccepted();
@@ -111,7 +117,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.14",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v9"
+        popupBundleVersion: "popup-debug-v11"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -190,6 +196,111 @@ function assertManualPasteCanonicalPayloadAccepted() {
   assert.equal(payload.job_text, description);
   assert.equal(payload.source_mode, "manual_paste");
   assert.equal(validateAnalysisPayload(payload).jobDescription, description);
+}
+
+function assertManualPasteLinkedInRecommendedUrlAccepted() {
+  const client = loadApiClient();
+  const description = validConvertedManualPasteText();
+  assert.equal(description.length > 3000, true);
+  const payload = client.buildAnalysisPayload({
+    title: "Associate GTM Engineer, Sales Development Representative",
+    company: "Converted",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411665188&discover=recommended&discoveryOrigin=JOBS_HOME_JYMBII",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
+    extractorId: "manual-paste",
+    provider: "manual_paste"
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.scan_input_mode, "manual_paste");
+  assert.equal(payload.source_mode, "manual_paste");
+  assert.equal(payload.job_text, description);
+  const input = validateAnalysisPayload(payload);
+  assert.equal(input.scanInputMode, "manual_paste");
+  assert.equal(input.sourceMode, "manual_paste");
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.title, "Associate GTM Engineer, Sales Development Representative");
+  assert.equal(input.jobMetadata.company, "Converted");
+}
+
+function assertManualPasteLinkedInSearchUrlAccepted() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    source_url: "https://www.linkedin.com/jobs/search/?keywords=sdr&location=London",
+    description_state: "manual_paste",
+    scan_quality: "manual_paste",
+    extraction_method: "manual_paste",
+    provider: "manual_paste",
+    job_title: "Associate GTM Engineer, Sales Development Representative",
+    company: "Converted",
+    job_text: validConvertedManualPasteText()
+  });
+  assert.equal(input.scanInputMode, "manual_paste");
+  assert.equal(input.sourceUrl.includes("/jobs/search/"), true);
+  assert.equal(input.jobMetadata.company, "Converted");
+}
+
+function assertManualPasteLinkedInEmployerOverviewRejectedByText() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: genericEmployerOverviewText(),
+    rawText: genericEmployerOverviewText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411665188",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste",
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
+    provider: "manual_paste"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411665188",
+    description_state: "manual_paste",
+    scan_quality: "manual_paste",
+    extraction_method: "manual_paste",
+    provider: "manual_paste",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: genericEmployerOverviewText()
+  }, "NO_JOB_TEXT", 400);
+}
+
+function assertManualPasteLinkedInListingTextRejectedByText() {
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411665188",
+    description_state: "manual_paste",
+    scan_quality: "manual_paste",
+    extraction_method: "manual_paste",
+    provider: "manual_paste",
+    job_text: manualPasteMultipleListingsText()
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertManualPasteScanInputModeSourceAssertions() {
+  const backgroundSource = fs.readFileSync(path.join(__dirname, "..", "src", "background", "index.js"), "utf8");
+  const apiClientSource = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "apiClient.js"), "utf8");
+  const backendSource = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  assert.match(backgroundSource, /function deriveScanInputMode/, "background should derive scanInputMode before validation");
+  assert.match(backgroundSource, /manual_paste_text_validation/, "background debug should show manual paste skips route guards");
+  assert.match(apiClientSource, /scan_input_mode:\s*scanInputMode/, "apiClient should send canonical scan_input_mode");
+  assert.match(backendSource, /scanInputMode:\s*sourceMetadata\.scanInputMode/, "backend should keep scanInputMode on validated input");
+  assert.match(backendSource, /routeGuardApplied:\s*input\.scanInputMode === "auto_current_job"/, "backend debug should expose route guard use by input mode");
 }
 
 function assertManualPasteDebugPayloadUsesCanonicalShape() {
@@ -565,8 +676,8 @@ function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
-    selectedExtractionPath: "safe_legacy_fallback",
-    fallbackExtractorUsed: true,
+    selectedExtractionPath: "primary_precise",
+    fallbackExtractorUsed: false,
     fallbackSourceType: "bounded-active-detail-text"
   }, { backendUrl: "https://rolesift.com" }, "quick");
   assert.equal(payload.job_text, strongUnknownIdentityRoleSpecText());
@@ -578,12 +689,48 @@ function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted() {
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
-    selected_extraction_path: "safe_legacy_fallback",
+    selected_extraction_path: "primary_precise",
     job_title: "Unknown role",
     company: "Unknown company",
     job_text: strongUnknownIdentityRoleSpecText()
   });
   assert.equal(input.jobDescription, strongUnknownIdentityRoleSpecText());
+}
+
+function assertLinkedInSafeLegacyFallbackDisabledForAutoCurrentJob() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: strongUnknownIdentityRoleSpecText(),
+    rawText: strongUnknownIdentityRoleSpecText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true,
+    fallbackSourceType: "bounded-active-detail-text"
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    jobMetadata: {
+      selectedExtractionPath: "safe_legacy_fallback",
+      fallbackExtractorUsed: true
+    },
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: strongUnknownIdentityRoleSpecText()
+  }, "NO_JOB_TEXT", 400, "legacy_fallback_disabled");
 }
 
 function assertLinkedInRecommendedCardCurrentJobRejected() {
@@ -626,13 +773,13 @@ function assertReadableLinkedInMissingIdentityCurrentJobAccepted() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
-    selectedExtractionPath: "safe_legacy_fallback",
-    fallbackExtractorUsed: true,
+    selectedExtractionPath: "primary_precise",
+    fallbackExtractorUsed: false,
     fallbackSourceType: "bounded-active-detail-text"
   }, { backendUrl: "https://rolesift.com" }, "quick");
   assert.equal(payload.job_text, validLinkedInJobText());
-  assert.equal(payload.jobMetadata.selectedExtractionPath, "safe_legacy_fallback");
-  assert.equal(payload.jobMetadata.fallbackExtractorUsed, true);
+  assert.equal(payload.jobMetadata.selectedExtractionPath, "primary_precise");
+  assert.equal(payload.jobMetadata.fallbackExtractorUsed, false);
 
   const input = validateAnalysisPayload({
     scan_type: "quick",
@@ -994,7 +1141,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.14",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v9"
+        popupBundleVersion: "popup-debug-v11"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -1016,6 +1163,47 @@ function validJobText() {
     "Requirements include analytical thinking, clear written communication, Excel, and willingness to learn SQL.",
     "Benefits include mentoring, hybrid working, pension, and a graduate development programme.",
     "Apply by 30 June 2026."
+  ].join("\n");
+}
+
+function validConvertedManualPasteText() {
+  return [
+    "Associate GTM Engineer, Sales Development Representative London Area, United Kingdom · 1 week ago · Over 100 applicants",
+    "Converted",
+    "About the role",
+    "Converted is hiring an Associate GTM Engineer, Sales Development Representative to support outbound sales development, customer research, and go-to-market experiments for a growing software team.",
+    "You will research target accounts, identify relevant contacts, prepare outreach sequences, qualify inbound and outbound opportunities, and work closely with account executives on pipeline creation.",
+    "Responsibilities include writing personalised emails, maintaining CRM records, booking discovery calls, documenting customer pain points, and reporting weekly progress to the commercial team.",
+    "You will collaborate with product and marketing colleagues to understand buyer personas, improve messaging, test new segments, and share feedback from prospects.",
+    "Requirements include strong written communication, curiosity about software, confidence speaking with customers, attention to detail, and the ability to manage a structured prospecting workflow.",
+    "Experience with HubSpot, Salesforce, Apollo, LinkedIn Sales Navigator, spreadsheets, or sales automation tools is helpful, but a strong learning mindset is more important.",
+    "The role is full-time and hybrid in London, with structured onboarding, coaching from senior GTM leaders, clear progression into sales or revenue operations, and a competitive package.",
+    repeated("The successful candidate will manage outreach tasks, qualify customer needs, coordinate follow-up actions, maintain accurate CRM notes, and use feedback to improve the sales development process.", 10)
+  ].join("\n\n");
+}
+
+function manualPasteMultipleListingsText() {
+  return [
+    "Top job picks for you",
+    "436 results",
+    "Associate GTM Engineer",
+    "Converted",
+    "London Area, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    "Sales Development Representative",
+    "Example SaaS",
+    "London, England, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    "Graduate Business Analyst",
+    "Example Analytics",
+    "Manchester, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    "Client Service Associate",
+    "Guidepoint",
+    "London, England, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    "Recommended jobs",
+    "People also viewed"
   ].join("\n");
 }
 

@@ -208,8 +208,14 @@
     const sourcePolicy = root.RoleSiftDomainPolicy?.getScanModeForUrl
       ? root.RoleSiftDomainPolicy.getScanModeForUrl(sourceUrl)
       : null;
+    const scanInputModeDetails = deriveScanInputMode(job);
+    const scanInputMode = scanInputModeDetails.mode;
     const sourceMode = sanitizeSourceMode(job.sourceMode || (
-      sourcePolicy?.scanMode === root.RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirectScan ? "approved_direct_scan" : "manual_paste"
+      scanInputMode === "manual_paste" || scanInputMode === "user_selected_section"
+        ? "manual_paste"
+        : sourcePolicy?.scanMode === root.RoleSiftDomainPolicy?.SCAN_MODES?.approvedDirectScan
+          ? "approved_direct_scan"
+          : "manual_paste"
     ));
     const sourceDomain = root.RoleSiftShared.cleanText(sourcePolicy?.domain || job.sourceDomain || "");
     const restrictedSource = sourceMode !== "approved_direct_scan" || Boolean(job.restrictedSource || sourcePolicy?.restricted);
@@ -231,13 +237,26 @@
     const jobTitle = metadata.title || "";
     const companyName = metadata.company || "";
     const jobDescription = canonicalJobDescriptionFromJob(job);
-    validateClientJobDescription(jobDescription, { sourceMode, scanQuality, extractionMethod, sourceUrl, sourceDomain, title: jobTitle, company: companyName });
+    validateClientJobDescription(jobDescription, {
+      sourceMode,
+      scanInputMode,
+      scanInputModeSource: scanInputModeDetails.source,
+      scanQuality,
+      extractionMethod,
+      sourceUrl,
+      sourceDomain,
+      title: jobTitle,
+      company: companyName,
+      selectedExtractionPath: job.selectedExtractionPath,
+      fallbackExtractorUsed: job.fallbackExtractorUsed
+    });
     const payload = {
       job_text: jobDescription,
       jobDescription,
       cv_text: "",
       job_fit_profile: null,
       scan_type: scanType,
+      scan_input_mode: scanInputMode,
       source_mode: sourceMode,
       source_domain: sourceDomain,
       source_url: sourceUrl,
@@ -257,6 +276,8 @@
         remoteSignal: root.RoleSiftShared.cleanText(job.remoteSignal || ""),
         sourceUrl,
         sourceMode,
+        scanInputMode,
+        scanInputModeSource: scanInputModeDetails.source,
         sourceDomain,
         restrictedSource,
         eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
@@ -297,7 +318,9 @@
       jobDescription,
       scanType,
       sourceUrl,
-      provider: job.provider || payload.jobMetadata.sourceSite || payload.source_domain || ""
+      provider: job.provider || payload.jobMetadata.sourceSite || payload.source_domain || "",
+      scanInputMode,
+      scanInputModeSource: scanInputModeDetails.source
     });
     return payload;
   }
@@ -370,14 +393,26 @@
   function invalidClientJobDescriptionReason(jobDescription = "", metadata = {}) {
     const text = root.RoleSiftShared.cleanText(jobDescription);
     const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
-    const isManual = sourceMode === "manual_paste";
+    const scanInputMode = normalizeScanInputMode(metadata.scanInputMode || "", {
+      sourceMode,
+      extractionMethod: metadata.extractionMethod,
+      provider: metadata.provider,
+      extractorId: metadata.extractorId
+    });
+    const isManual = scanInputMode === "manual_paste";
+    const isSelectedSection = scanInputMode === "user_selected_section";
     const minChars = isManual ? 120 : 500;
     const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, metadata);
     const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, metadata);
     if (linkedInReason) return linkedInReason;
     if (placeholderJobTextPattern().test(text)) return "placeholder_text";
-    if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
-    if (looksLikeRepeatedJobCards(text)) return "listing_contamination";
+    if (isManual || isSelectedSection) {
+      if (looksLikeManualPasteListingText(text)) return "listing_contamination";
+      if (looksLikeManualEmployerOverviewOnly(text)) return "weak_job_signals";
+    } else {
+      if (linkedInListContaminationPattern().test(text)) return "listing_contamination";
+      if (looksLikeRepeatedJobCards(text)) return "listing_contamination";
+    }
     if (text.length < minChars) return "too_short";
     const sectionSignals = [
       /responsibilit|what you(?:'|\u2019)?ll do|duties/i,
@@ -387,12 +422,14 @@
       /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
     ].filter((pattern) => pattern.test(text)).length;
     if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
-    if (isManual && sectionSignals < 1) return "weak_job_signals";
+    if ((isManual || isSelectedSection) && sectionSignals < 1) return "weak_job_signals";
     return "";
   }
 
   function invalidLinkedInCurrentJobPayloadReason(text = "", metadata = {}) {
     const sourceMode = sanitizeSourceMode(metadata.sourceMode || "");
+    const scanInputMode = normalizeScanInputMode(metadata.scanInputMode || "", metadata);
+    if (scanInputMode !== "unknown" && scanInputMode !== "auto_current_job") return "";
     if (sourceMode !== "user_initiated_expanded_current_job_scan") return "";
     const sourceUrl = root.RoleSiftShared.cleanText(metadata.sourceUrl || "");
     const sourceDomain = root.RoleSiftShared.cleanText(metadata.sourceDomain || "");
@@ -402,6 +439,8 @@
       company: metadata.company
     });
     if (analysis.contaminated) return "company_promo_or_recommended_content";
+    const selectedExtractionPath = root.RoleSiftShared.cleanText(metadata.selectedExtractionPath || "").toLowerCase();
+    if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true) return "legacy_fallback_disabled";
     const genericValidationShouldClassify =
       placeholderJobTextPattern().test(text) ||
       linkedInListContaminationPattern().test(text) ||
@@ -608,6 +647,40 @@
     return (applyCount >= 5 || viewedPromotedCount >= 5) && titleLikeCount >= 4;
   }
 
+  function looksLikeManualPasteListingText(text = "") {
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    if (!cleanValue) return false;
+    const recommendationMarkers = [
+      /\btop job picks for you\b/i,
+      /\brecommended jobs\b/i,
+      /\bsimilar jobs\b/i,
+      /\bpeople also viewed\b/i,
+      /\bjobs you may be interested in\b/i,
+      /\b\d{2,}\s+results\b/i
+    ].filter((pattern) => pattern.test(cleanValue)).length;
+    const applyCount = (cleanValue.match(/\b(?:Apply|Easy Apply)\b/gi) || []).length;
+    const viewedPromotedCount = (cleanValue.match(/\b(?:Viewed|Promoted)\b/gi) || []).length;
+    const titleLikeCount = cleanValue.split(/\n+/).filter((line) =>
+      line.length >= 8 &&
+      line.length <= 120 &&
+      /engineer|developer|analyst|consultant|assistant|associate|manager|designer|intern|graduate|placement|scheme|programme|officer|coordinator|specialist|administrator|trainee|apprentice|representative|sales|client service/i.test(line)
+    ).length;
+    return (recommendationMarkers >= 1 && titleLikeCount >= 3) ||
+      ((applyCount >= 5 || viewedPromotedCount >= 5) && titleLikeCount >= 4);
+  }
+
+  function looksLikeManualEmployerOverviewOnly(text = "") {
+    const cleanValue = root.RoleSiftShared.cleanText(text);
+    const openingText = cleanValue.slice(0, 700);
+    if (!openingText) return false;
+    const employerSignals = [
+      /\bwhy choose\b/i,
+      /\boverview\b.{0,120}\b(?:purpose|values|culture|history|collaborative approach)\b/i,
+      /\b(?:our purpose|our people|our culture|shared values|company overview|about us|life at|working at|welcoming workplace|inclusive culture|world-class)\b/i
+    ].filter((pattern) => pattern.test(openingText)).length;
+    return employerSignals >= 1 && linkedInRoleSpecSignalScore(cleanValue) < 4;
+  }
+
   function debugAnalysisPayload(stage, details = {}) {
     try {
       const enabled = root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";
@@ -623,6 +696,8 @@
         scanDepth: details.scanType || "",
         sourceUrl: details.sourceUrl || "",
         provider: details.provider || "",
+        scanInputMode: details.scanInputMode || "",
+        scanInputModeSource: details.scanInputModeSource || "",
         validationResult: details.validationResult || "",
         apiCallAttempted: true
       });
@@ -637,6 +712,37 @@
     if (cleanValue === "approved_direct" || cleanValue === "approved_direct_scan") return "approved_direct_scan";
     if (cleanValue === "user_initiated_expanded_current_job_scan") return "user_initiated_expanded_current_job_scan";
     return "manual_paste";
+  }
+
+  function deriveScanInputMode(job = {}) {
+    const explicit = normalizeScanInputMode(job.scanInputMode || job.scan_input_mode || job.jobMetadata?.scanInputMode || job.jobMetadata?.scan_input_mode || "");
+    if (explicit !== "unknown") return { mode: explicit, source: "explicit" };
+    const rawSourceMode = root.RoleSiftShared.cleanText(job.sourceMode || job.source_mode || job.jobMetadata?.sourceMode || "");
+    const sourceMode = rawSourceMode ? sanitizeSourceMode(rawSourceMode) : "";
+    const extractionMethod = root.RoleSiftShared.cleanText(job.extractionMethod || job.extraction_method || job.jobMetadata?.extractionMethod || "").toLowerCase();
+    const extractorId = root.RoleSiftShared.cleanText(job.extractorId || job.extractor_id || job.jobMetadata?.extractorId || "").toLowerCase().replace(/-/g, "_");
+    const provider = root.RoleSiftShared.cleanText(job.provider || job.sourceProvider || "").toLowerCase().replace(/-/g, "_");
+    const selectedPath = root.RoleSiftShared.cleanText(job.selectedExtractionPath || job.selected_extraction_path || job.jobMetadata?.selectedExtractionPath || "").toLowerCase();
+    if (provider === "manual_paste" || extractionMethod === "manual_paste" || extractorId === "manual_paste" || sourceMode === "manual_paste") return { mode: "manual_paste", source: provider === "manual_paste" ? "provider" : extractionMethod === "manual_paste" ? "extractionMethod" : extractorId === "manual_paste" ? "extractorId" : "sourceMode" };
+    if (/user_selected|selected_section|selection/.test(`${selectedPath} ${extractorId} ${provider}`)) return { mode: "user_selected_section", source: "selection_metadata" };
+    if (/structured|json_ld|jobposting|known_ats/.test(`${selectedPath} ${extractorId} ${provider}`) || extractionMethod === "approved_direct_source") return { mode: "structured_job_data", source: "structured_metadata" };
+    if (sourceMode === "user_initiated_expanded_current_job_scan" || extractionMethod === "user_initiated_expanded_dom") return { mode: "auto_current_job", source: "sourceMode" };
+    return { mode: "unknown", source: "default" };
+  }
+
+  function normalizeScanInputMode(value = "", fallback = {}) {
+    const cleanValue = root.RoleSiftShared.cleanText(value).toLowerCase().replace(/-/g, "_");
+    if (["auto_current_job", "manual_paste", "user_selected_section", "structured_job_data"].includes(cleanValue)) return cleanValue;
+    const rawFallbackSourceMode = root.RoleSiftShared.cleanText(fallback.sourceMode || fallback.source_mode || "");
+    const fallbackSourceMode = rawFallbackSourceMode ? sanitizeSourceMode(rawFallbackSourceMode) : "";
+    const fallbackExtractionMethod = root.RoleSiftShared.cleanText(fallback.extractionMethod || "").toLowerCase();
+    const fallbackProvider = root.RoleSiftShared.cleanText(fallback.provider || "").toLowerCase().replace(/-/g, "_");
+    const fallbackExtractorId = root.RoleSiftShared.cleanText(fallback.extractorId || "").toLowerCase().replace(/-/g, "_");
+    if (fallbackProvider === "manual_paste" || fallbackExtractionMethod === "manual_paste" || fallbackExtractorId === "manual_paste" || fallbackSourceMode === "manual_paste") return "manual_paste";
+    if (/user_selected|selected_section|selection/.test(`${fallbackProvider} ${fallbackExtractorId}`)) return "user_selected_section";
+    if (/structured|json_ld|jobposting|known_ats/.test(`${fallbackProvider} ${fallbackExtractorId}`) || fallbackExtractionMethod === "approved_direct_source") return "structured_job_data";
+    if (fallbackSourceMode === "user_initiated_expanded_current_job_scan" || fallbackExtractionMethod === "user_initiated_expanded_dom") return "auto_current_job";
+    return "unknown";
   }
 
   function sanitizeDescriptionState(value) {

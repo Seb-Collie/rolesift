@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-hybrid-v12";
+  const HELPER_VERSION = "active-job-resolver-v1";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -283,8 +283,9 @@
       containerSelector: extracted.containerSelector || "",
       primaryExtractorStatus: extracted.primaryExtractorStatus || (extracted.selectedExtractionPath === "primary_precise" ? "accepted" : ""),
       primaryExtractorRejectionReason: extracted.primaryExtractorRejectionReason || "",
-      fallbackExtractorStatus: extracted.fallbackExtractorUsed ? "accepted" : (extracted.selectedExtractionPath === "rejected" ? "rejected" : ""),
+      fallbackExtractorStatus: extracted.fallbackExtractorStatus || (extracted.fallbackExtractorUsed ? "accepted" : (extracted.selectedExtractionPath === "rejected" ? "rejected" : "")),
       fallbackExtractorUsed: Boolean(extracted.fallbackExtractorUsed),
+      broadDomFallbackUsed: Boolean(extracted.broadDomFallbackUsed),
       fallbackSourceType: extracted.fallbackSourceType || "",
       fallbackTextLength: extracted.fallbackTextLength || 0,
       fallbackPreview: extracted.fallbackPreview || "",
@@ -449,7 +450,9 @@
         selectedExtractionPath: extracted.selectedExtractionPath || "",
         primaryExtractorStatus: extracted.primaryExtractorStatus || "",
         primaryExtractorRejectionReason: extracted.primaryExtractorRejectionReason || "",
+        fallbackExtractorStatus: extracted.fallbackExtractorStatus || "",
         fallbackExtractorUsed: Boolean(extracted.fallbackExtractorUsed),
+        broadDomFallbackUsed: Boolean(extracted.broadDomFallbackUsed),
         fallbackSourceType: extracted.fallbackSourceType || "",
         fallbackPositiveReasons: extracted.fallbackPositiveReasons || [],
         fallbackNegativeReasons: extracted.fallbackNegativeReasons || [],
@@ -581,6 +584,7 @@
       containerSelector: containerResult.selector || "",
       extractionStrategy: "linkedin-active-detail",
       selectedExtractionPath: "rejected",
+      broadDomFallbackUsed: false,
       primaryExtractorStatus: "rejected",
       primaryExtractorRejectionReason: [...new Set([...(containerResult.reasons || []), ...(containerResult.rejectionReasons || [])])].join(", "),
       fallbackExtractorStatus: "rejected",
@@ -608,7 +612,10 @@
         routeType: linkedInRouteType(url),
         urlPath: urlPathFromUrl(url),
         currentJobId: currentJobIdFromUrl(url),
+        currentJobIdFromUrl: currentJobIdFromUrl(url),
         activeDomJobId: containerResult.activeDomJobId || "",
+        activeJobIdFromDom: containerResult.activeDomJobId || "",
+        activeJobIdMismatch: Boolean(containerResult.activeJobIdMismatch),
         rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
         topRejectedCandidateReasons: containerResult.topRejectedCandidateReasons || [],
         topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || "",
@@ -617,6 +624,7 @@
         topCandidateTypes: containerResult.topCandidateTypes || [],
         aboutJobFound: linkedInAboutJobExistsInDocument(doc),
         selector: containerResult.path || containerResult.selector || "",
+        activePanelDomPathPreview: containerResult.path || containerResult.selector || "",
         candidateSourceType: containerResult.candidateSourceType || "",
         candidateScore: Math.round(containerResult.score || 0),
         confidence: "low",
@@ -651,99 +659,60 @@
       scored,
       url
     });
-    const useFallback = !validation.ok && fallback.accepted;
-    const selectedPath = useFallback
-      ? "safe_legacy_fallback"
-      : validation.ok && scored.confidence !== "low"
+    const broadDomFallbackUsed = false;
+    const selectedPath = validation.ok && scored.confidence !== "low"
         ? "primary_precise"
         : "rejected";
-    const selectedExtraction = useFallback
-      ? {
-          ...extractedFromContainer,
-          confidence: fallback.confidence,
-          confidenceReasons: [
-            ...(containerResult.reasons || []),
-            "safe-legacy-fallback",
-            ...fallback.positiveReasons
-          ],
-          warnings: [
-            ...(scored.warnings || []),
-            ...fallback.negativeReasons,
-            ...fallback.contaminationReasons
-          ],
-          extractionStrategy: "linkedin-safe-legacy-fallback",
-          selectedExtractionPath: selectedPath,
-          fallbackExtractorUsed: true,
-          fallbackSourceType: fallback.sourceType,
-          fallbackPositiveReasons: fallback.positiveReasons,
-          fallbackNegativeReasons: fallback.negativeReasons,
-          fallbackContaminationReasons: fallback.contaminationReasons,
-          fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
-          employerOverviewDetected: fallback.employerOverviewDetected,
-          employerOverviewScore: fallback.employerOverviewScore,
-          employerOverviewReasons: fallback.employerOverviewReasons,
-          roleSpecSignalCount: fallback.roleSpecSignalCount,
-          roleSpecSignalScore: fallback.roleSpecSignalScore,
-          roleSpecSignals: fallback.roleSpecSignals,
-          structuralJobBodyScore: fallback.structuralJobBodyScore,
-          structuralJobBodyReasons: fallback.structuralJobBodyReasons,
-          activePanelProximityScore: fallback.activePanelProximityScore,
-          weakIdentityPenalty: fallback.weakIdentityPenalty,
-          moduleClassification: fallback.moduleClassification,
-          moduleContaminationScore: fallback.moduleContaminationScore,
-          candidateAcceptanceGates: fallback.candidateAcceptanceGates,
-          failedAcceptanceGates: fallback.failedAcceptanceGates,
-          selectedCandidateWhy: fallback.selectedCandidateWhy,
-          fallbackTextLength: fallback.textLength,
-          fallbackPreview: fallback.preview,
-          fallbackConfidenceScore: fallback.confidenceScore,
-          primaryExtractorStatus: "rejected",
-          primaryExtractorRejectionReason: validation.reasons.join(", ")
-        }
-      : {
-          ...extractedFromContainer,
-          confidence: scored.confidence,
-          confidenceReasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
-          warnings: [...new Set([...scored.warnings, ...validation.warnings])],
-          extractionStrategy: "linkedin-active-detail",
-          selectedExtractionPath: selectedPath,
-          fallbackExtractorUsed: false,
-          fallbackSourceType: fallback.sourceType,
-          fallbackPositiveReasons: fallback.positiveReasons,
-          fallbackNegativeReasons: fallback.negativeReasons,
-          fallbackContaminationReasons: fallback.contaminationReasons,
-          fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
-          employerOverviewDetected: fallback.employerOverviewDetected,
-          employerOverviewScore: fallback.employerOverviewScore,
-          employerOverviewReasons: fallback.employerOverviewReasons,
-          roleSpecSignalCount: fallback.roleSpecSignalCount,
-          roleSpecSignalScore: fallback.roleSpecSignalScore,
-          roleSpecSignals: fallback.roleSpecSignals,
-          structuralJobBodyScore: fallback.structuralJobBodyScore,
-          structuralJobBodyReasons: fallback.structuralJobBodyReasons,
-          activePanelProximityScore: fallback.activePanelProximityScore,
-          weakIdentityPenalty: fallback.weakIdentityPenalty,
-          moduleClassification: fallback.moduleClassification,
-          moduleContaminationScore: fallback.moduleContaminationScore,
-          candidateAcceptanceGates: fallback.candidateAcceptanceGates,
-          failedAcceptanceGates: fallback.failedAcceptanceGates,
-          selectedCandidateWhy: fallback.selectedCandidateWhy,
-          fallbackTextLength: fallback.textLength,
-          fallbackPreview: fallback.preview,
-          fallbackConfidenceScore: fallback.confidenceScore,
-          primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
-          primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", ")
-        };
+    const selectedExtraction = {
+      ...extractedFromContainer,
+      confidence: scored.confidence,
+      confidenceReasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
+      warnings: [...new Set([...scored.warnings, ...validation.warnings])],
+      extractionStrategy: "linkedin-active-detail-resolver",
+      selectedExtractionPath: selectedPath,
+      broadDomFallbackUsed,
+      fallbackExtractorStatus: fallback.accepted ? "disabled" : "rejected",
+      fallbackExtractorUsed: false,
+      fallbackSourceType: fallback.sourceType,
+      fallbackPositiveReasons: fallback.positiveReasons,
+      fallbackNegativeReasons: fallback.negativeReasons,
+      fallbackContaminationReasons: fallback.contaminationReasons,
+      fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
+      employerOverviewDetected: fallback.employerOverviewDetected,
+      employerOverviewScore: fallback.employerOverviewScore,
+      employerOverviewReasons: fallback.employerOverviewReasons,
+      roleSpecSignalCount: fallback.roleSpecSignalCount,
+      roleSpecSignalScore: fallback.roleSpecSignalScore,
+      roleSpecSignals: fallback.roleSpecSignals,
+      structuralJobBodyScore: fallback.structuralJobBodyScore,
+      structuralJobBodyReasons: fallback.structuralJobBodyReasons,
+      activePanelProximityScore: fallback.activePanelProximityScore,
+      weakIdentityPenalty: fallback.weakIdentityPenalty,
+      moduleClassification: fallback.moduleClassification,
+      moduleContaminationScore: fallback.moduleContaminationScore,
+      candidateAcceptanceGates: fallback.candidateAcceptanceGates,
+      failedAcceptanceGates: fallback.failedAcceptanceGates,
+      selectedCandidateWhy: selectedPath === "primary_precise" ? "accepted-active-panel-positive-proof" : fallback.selectedCandidateWhy,
+      fallbackTextLength: fallback.textLength,
+      fallbackPreview: fallback.preview,
+      fallbackConfidenceScore: fallback.confidenceScore,
+      primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
+      primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", ")
+    };
     debugScanner("linkedin-extraction", {
       provider: "linkedin",
       strategy: "linkedin-active-detail",
       selector: containerResult.path || containerResult.selector || "",
+      activePanelDomPathPreview: containerResult.path || containerResult.selector || "",
       candidateSourceType: containerResult.candidateSourceType || "",
       candidateScore: Math.round(containerResult.score || 0),
       routeType: linkedInRouteType(url),
       urlPath: urlPathFromUrl(url),
       currentJobId: currentJobIdFromUrl(url),
+      currentJobIdFromUrl: currentJobIdFromUrl(url),
       activeDomJobId: containerResult.activeDomJobId || "",
+      activeJobIdFromDom: containerResult.activeDomJobId || "",
+      activeJobIdMismatch: Boolean(containerResult.activeJobIdMismatch),
       rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
       topRejectedCandidateReasons: containerResult.topRejectedCandidateReasons || [],
       topRejectedCandidatePreview: containerResult.topRejectedCandidatePreview || "",
@@ -764,8 +733,9 @@
       descriptionCandidateTextLengths: extractedFromContainer.descriptionCandidateTextLengths || [],
       primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
       primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
-      fallbackExtractorStatus: fallback.accepted ? "accepted" : "rejected",
-      fallbackExtractorUsed: useFallback,
+      fallbackExtractorStatus: fallback.accepted ? "disabled" : "rejected",
+      fallbackExtractorUsed: false,
+      broadDomFallbackUsed,
       fallbackSourceType: fallback.sourceType,
       fallbackTextLength: fallback.textLength,
       fallbackPreview: fallback.preview,
@@ -824,7 +794,8 @@
       topCandidateTypes: containerResult.topCandidateTypes || [],
       selectedCandidatePositiveReasons: containerResult.selectedCandidate?.positiveReasons || [],
       selectedCandidateNegativeReasons: fallback.negativeReasons || [],
-      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || validation.reasons || []
+      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || validation.reasons || [],
+      broadDomFallbackUsed
     });
   }
 
@@ -863,6 +834,16 @@
     const reasons = [];
     const warnings = [];
     const description = cleanText(result.jobDescription || "");
+    const titlePresent = Boolean(cleanText(result.jobTitle || ""));
+    const companyPresent = Boolean(cleanText(result.companyName || ""));
+    const roleSpecSignalScore = linkedInRoleSpecSignalScore(description);
+    const roleSpecSignalThreshold = titlePresent && companyPresent ? 2 : titlePresent || companyPresent ? 4 : 6;
+    const boundedBodyEvidence = Boolean(
+      result.aboutSectionFound ||
+      result.descriptionPositiveScore >= 70 ||
+      /stable-description-selector|generic-panel-body/i.test(result.descriptionSourceCategory || "") ||
+      (result.descriptionPositiveReasons || []).some((reason) => /stable-description-selector|generic-panel-body|strong-role-spec-signals|panel-bound-readable-prose/i.test(reason))
+    );
     const contamination = validateNoLeftListContamination(result);
     if (contamination.contaminated) {
       reasons.push(...contamination.reasons);
@@ -877,12 +858,21 @@
       reasons.push("description-too-short");
     }
     const panelBoundReadable = Boolean(
-      cleanText(result.jobTitle || "") &&
-      cleanText(result.companyName || "") &&
+      titlePresent &&
+      companyPresent &&
       hasLinkedInPanelBoundReadableDescription(description, result)
     );
-    if (!hasMeaningfulLinkedInDescription(description) && !panelBoundReadable) {
+    const positiveProofBody = boundedBodyEvidence &&
+      roleSpecSignalScore >= roleSpecSignalThreshold &&
+      (hasMeaningfulLinkedInDescription(description) || hasLinkedInPanelBoundReadableDescription(description, result));
+    if (!positiveProofBody && !panelBoundReadable) {
       reasons.push("missing-active-job-description");
+    }
+    if (!panelBoundReadable && roleSpecSignalScore < roleSpecSignalThreshold) {
+      reasons.push("weak-role-spec-evidence");
+    }
+    if (!boundedBodyEvidence) {
+      reasons.push("missing-bounded-active-panel-body");
     }
     if (description.length < MIN_EXPANDED_DESCRIPTION_CHARS && result.collapsedControlDetected) {
       reasons.push("collapsed-description");
@@ -891,11 +881,15 @@
       reasons.push("description-below-backend-minimum");
       warnings.push("open-full-description");
     }
-    if (!cleanText(result.jobTitle || "")) {
+    if (!titlePresent && !(boundedBodyEvidence && roleSpecSignalScore >= 6)) {
       reasons.push("missing-active-job-title");
+    } else if (!titlePresent) {
+      warnings.push("title-uncertain");
     }
-    if (!cleanText(result.companyName || "")) {
+    if (!companyPresent && !(boundedBodyEvidence && roleSpecSignalScore >= 6)) {
       reasons.push("missing-active-job-company");
+    } else if (!companyPresent) {
+      warnings.push("company-uncertain");
     }
     return {
       ok: reasons.length === 0,
@@ -1218,6 +1212,7 @@
       selectedExtractionPath: result.selectedExtractionPath || "",
       primaryExtractorStatus: result.primaryExtractorStatus || "",
       primaryExtractorRejectionReason: result.primaryExtractorRejectionReason || "",
+      fallbackExtractorStatus: result.fallbackExtractorStatus || "",
       fallbackExtractorUsed: Boolean(result.fallbackExtractorUsed),
       fallbackSourceType: result.fallbackSourceType || "",
       fallbackTextLength: Number(result.fallbackTextLength || 0),
@@ -1235,6 +1230,7 @@
       selectedCandidatePositiveReasons: result.selectedCandidatePositiveReasons || [],
       selectedCandidateNegativeReasons: result.selectedCandidateNegativeReasons || [],
       selectedCandidateRejectionReasons: result.selectedCandidateRejectionReasons || [],
+      broadDomFallbackUsed: Boolean(result.broadDomFallbackUsed),
       fallbackWeakRoleSpecSignalsDetected: Boolean(result.fallbackWeakRoleSpecSignalsDetected),
       employerOverviewDetected: Boolean(result.employerOverviewDetected),
       employerOverviewScore: Number(result.employerOverviewScore || 0),
@@ -1550,9 +1546,7 @@
       : { accepted: false, sourceType: "", textLength: 0, preview: "", positiveReasons: [], negativeReasons: located.rejectionReasons || [], contaminationReasons: [], confidenceScore: 0 };
     const selectedExtractionPath = located.container && validation.ok && scored.confidence !== "low"
       ? "primary_precise"
-      : located.container && fallback.accepted
-        ? "safe_legacy_fallback"
-        : "rejected";
+      : "rejected";
     const failureStatus = selectedExtractionPath === "rejected"
       ? linkedInDebugFailureStatus({ located, extracted, validation, scored })
       : { finalFailureLayer: "", finalFailureCode: "", finalFailureReason: "" };
@@ -1562,8 +1556,11 @@
       url,
       provider,
       currentJobId: currentJobId || null,
+      currentJobIdFromUrl: currentJobId || null,
       routeType: linkedInRouteType(url),
       activeDomJobId: located.activeDomJobId || "",
+      activeJobIdFromDom: located.activeDomJobId || "",
+      activeJobIdMismatch: Boolean(located.activeJobIdMismatch),
       rejectedCandidateCount: located.rejectedCandidateCount || 0,
       topRejectedCandidateReasons: located.topRejectedCandidateReasons || [],
       topRejectedCandidatePreview: located.topRejectedCandidatePreview || "",
@@ -1588,6 +1585,7 @@
       activePanelReason: (located.reasons || []).join(", ") || "",
       activePanelTextLength: located.selectedCandidate?.textLength || 0,
       activePanelPreview: located.selectedCandidate?.preview || "",
+      activePanelDomPathPreview: located.path || located.selector || "",
       selectedCandidatePath: located.path || located.selector || "",
       selectedContainerPath: located.path || located.selector || "",
       selectedContainerReason: (located.reasons || []).join(", ") || "",
@@ -1618,8 +1616,9 @@
         linkedInExtractionRejectedReason: selectedExtractionPath === "rejected" ? linkedInRejectedReasonFromReasons(validation.reasons, validation.warnings) : "",
         primaryExtractorStatus: validation.ok && scored.confidence !== "low" ? "accepted" : "rejected",
         primaryExtractorRejectionReason: validation.ok ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "") : validation.reasons.join(", "),
-        fallbackExtractorStatus: fallback.accepted ? "accepted" : "rejected",
-        fallbackExtractorUsed: selectedExtractionPath === "safe_legacy_fallback",
+        fallbackExtractorStatus: fallback.accepted ? "disabled" : "rejected",
+        fallbackExtractorUsed: false,
+        broadDomFallbackUsed: false,
         fallbackSourceType: fallback.sourceType || "",
         fallbackTextLength: fallback.textLength || 0,
         fallbackPreview: fallback.preview || "",
@@ -1643,7 +1642,7 @@
         candidateAcceptanceGates: fallback.candidateAcceptanceGates || [],
         failedAcceptanceGates: fallback.failedAcceptanceGates || [],
         selectedCandidateAccepted: selectedExtractionPath !== "rejected",
-        selectedCandidateWhy: fallback.selectedCandidateWhy || "",
+        selectedCandidateWhy: selectedExtractionPath === "primary_precise" ? "accepted-active-panel-positive-proof" : fallback.selectedCandidateWhy || "",
         selectedCandidatePositiveReasons: located.selectedCandidate?.positiveReasons || [],
         selectedCandidateNegativeReasons: fallback.negativeReasons || [],
         selectedCandidateRejectionReasons: located.selectedCandidate?.rejectionReasons || validation.reasons || [],
@@ -1665,8 +1664,11 @@
       currentUrl: report.url,
       providerDetected: report.provider,
       currentJobId: report.currentJobId || "",
+      currentJobIdFromUrl: report.currentJobIdFromUrl || report.currentJobId || "",
       routeType: report.routeType || "",
       activeDomJobId: report.activeDomJobId || "",
+      activeJobIdFromDom: report.activeJobIdFromDom || report.activeDomJobId || "",
+      activeJobIdMismatch: Boolean(report.activeJobIdMismatch),
       rejectedCandidateCount: report.rejectedCandidateCount,
       topRejectedCandidateReasons: report.topRejectedCandidateReasons,
       topRejectedCandidatePreview: report.topRejectedCandidatePreview,
@@ -1684,6 +1686,7 @@
       activePanelReason: report.activePanelReason,
       activePanelTextLength: report.activePanelTextLength,
       activePanelPreview: report.activePanelPreview,
+      activePanelDomPathPreview: report.activePanelDomPathPreview || "",
       selectedCandidatePath: report.selectedCandidatePath,
       candidateDomPathPreview: report.selectedCandidate?.domPathPreview || report.selectedCandidatePath || "",
       candidateNearbyHeading: report.selectedCandidate?.nearbyHeading || "",
@@ -1723,6 +1726,7 @@
       primaryExtractorRejectionReason: report.extraction.primaryExtractorRejectionReason,
       fallbackExtractorStatus: report.extraction.fallbackExtractorStatus,
       fallbackExtractorUsed: report.extraction.fallbackExtractorUsed,
+      broadDomFallbackUsed: Boolean(report.extraction.broadDomFallbackUsed),
       fallbackSourceType: report.extraction.fallbackSourceType,
       fallbackTextLength: report.extraction.fallbackTextLength,
       fallbackPreview: report.extraction.fallbackPreview,
@@ -1949,6 +1953,7 @@
     const best = viable[0] || selectLinkedInAboutAnchorCandidate(candidates);
     if (!best) {
       const strongest = candidates.slice().sort((a, b) => b.score - a.score)[0] || null;
+      const activeDomJobId = activeLinkedInJobIdFromNode(strongest?.node);
       const strongestText = cleanText(strongest?.text || "");
       const strongestPromo = linkedInPromoOrRecommendedContentAnalysis({
         jobDescription: strongestText,
@@ -1967,7 +1972,8 @@
         path: strongest?.path || strongest?.selector || "",
         score: strongest?.score || 0,
         candidateSourceType: strongest?.candidateSourceType || "",
-        activeDomJobId: activeLinkedInJobIdFromNode(strongest?.node),
+        activeDomJobId,
+        activeJobIdMismatch: Boolean(currentJobId && activeDomJobId && currentJobId !== activeDomJobId),
         reasons: [...new Set(reasons)],
         rejectionReasons: [...new Set(rejectionReasons)],
         collapsedControlDetected: Boolean(strongest?.node && findCollapsedExpansionControl(strongest.node)),
@@ -1981,13 +1987,15 @@
         topCandidateTypes: topLinkedInCandidateTypes(candidates)
       };
     }
+    const activeDomJobId = activeLinkedInJobIdFromNode(best.node);
     return {
       container: createLinkedInSelectedRegion(best, doc),
       selector: best.selector,
       path: best.path || best.selector,
       score: best.score,
       candidateSourceType: best.candidateSourceType || "",
-      activeDomJobId: activeLinkedInJobIdFromNode(best.node),
+      activeDomJobId,
+      activeJobIdMismatch: Boolean(currentJobId && activeDomJobId && currentJobId !== activeDomJobId),
       reasons: best.reasons,
       rejectionReasons: best.rejectionReasons || [],
       selectedCandidate: summarizeLinkedInCandidate(best),

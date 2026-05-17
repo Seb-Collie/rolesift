@@ -52,11 +52,11 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-hybrid-v12";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v1";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
-const POPUP_BUNDLE_VERSION = "popup-debug-v9";
+const POPUP_BUNDLE_VERSION = "popup-debug-v11";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
@@ -303,11 +303,23 @@ function renderScannerDebugPanel() {
     ["Final layer", content.finalFailureLayer || background.finalValidationLayer || backend.finalValidationLayer || ""],
     ["Final code", content.finalFailureCode || background.returnedErrorCode || backend.errorCode || ""],
     ["Final reason", content.finalFailureReason || frontend.error || backend.validationReason || ""],
+    ["Scan input mode", frontend.scanInputMode || background.scanInputMode || content.scanInputMode || ""],
+    ["Input mode source", frontend.scanInputModeSource || background.scanInputModeSource || ""],
+    ["Validation profile", frontend.validationProfile || background.validationProfile || ""],
+    ["Route guard", boolDebug(frontend.routeGuardApplied || background.routeGuardApplied)],
+    ["Route guard skipped", frontend.routeGuardSkippedReason || background.routeGuardSkippedReason || ""],
+    ["Content helper required", boolDebug(frontend.contentHelperRequired || background.contentHelperRequired)],
+    ["Content helper reason", frontend.contentHelperSkippedReason || background.contentHelperSkippedReason || ""],
+    ["Manual paste chars", frontend.manualPasteTextLength || background.manualPasteTextLength || 0],
+    ["Manual paste preview", frontend.manualPastePreview || background.manualPastePreview || ""],
+    ["Manual paste signals", (frontend.manualPasteJobSignals || background.manualPasteJobSignals || []).join(", ")],
+    ["Manual paste rejected", (frontend.manualPasteRejectedReasons || background.manualPasteRejectedReasons || []).join(", ")],
     ["Content status", content.contentExtractorStatus || ""],
     ["Primary extractor", content.primaryExtractorStatus || ""],
     ["Primary rejected", content.primaryExtractorRejectionReason || ""],
     ["Fallback status", content.fallbackExtractorStatus || ""],
     ["Fallback used", boolDebug(content.fallbackExtractorUsed)],
+    ["Broad DOM fallback", boolDebug(content.broadDomFallbackUsed)],
     ["Fallback source", content.fallbackSourceType || ""],
     ["Fallback chars", content.fallbackTextLength || 0],
     ["Fallback preview", content.fallbackPreview || ""],
@@ -348,14 +360,16 @@ function renderScannerDebugPanel() {
     ["Provider", content.providerDetected || frontend.provider || ""],
     ["Current URL", debugUrlSummary(currentUrl)],
     ["Route type", content.routeType || ""],
-    ["LinkedIn job id", content.currentJobId || ""],
-    ["Active DOM id", content.activeDomJobId || ""],
+    ["LinkedIn job id", content.currentJobIdFromUrl || content.currentJobId || ""],
+    ["Active DOM id", content.activeJobIdFromDom || content.activeDomJobId || ""],
+    ["Active ID mismatch", boolDebug(content.activeJobIdMismatch)],
     ["Candidates", content.candidateContainerCount || content.candidateCount || 0],
     ["Candidate lengths", (content.candidateTextLengths || []).join(", ")],
     ["Active panel", boolDebug(content.activePanelFound || content.selectedCandidateFound)],
     ["Active reason", content.activePanelReason || content.selectedCandidateReason || ""],
     ["Active chars", content.activePanelTextLength || content.selectedCandidateTextLength || 0],
     ["Active preview", content.activePanelPreview || content.selectedCandidatePreview || ""],
+    ["Active panel path", content.activePanelDomPathPreview || ""],
     ["Title found", boolDebug(content.titleFound)],
     ["Title value", content.titleValue || ""],
     ["Title source", content.titleSource || ""],
@@ -689,6 +703,10 @@ function detectLinkedInFrontendContamination(description = "", job = {}) {
   if (weakIdentity && employerOverviewHits > 0 && roleSpecSignalScore < 4) {
     score += 2;
     reasons.push("weak-job-signals-employer-overview");
+  }
+  if (job.selectedExtractionPath === "safe_legacy_fallback" || job.fallbackExtractorUsed === true) {
+    score += 5;
+    reasons.push("legacy-fallback-disabled");
   }
   if (weakIdentity && job.selectedExtractionPath === "safe_legacy_fallback" && roleSpecSignalScore < 4) {
     score += 4;
@@ -2182,9 +2200,18 @@ async function startManualScan(scanType) {
     activeTabIdPresent: Boolean(activeTabId),
     sourceUrl: RoleSiftShared.cleanText(manualJobUrl?.value || activeTabUrl || ""),
     provider: "manual_paste",
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
+    contentHelperRequired: false,
+    contentHelperSkippedReason: "manual_paste",
+    routeGuardApplied: false,
+    routeGuardSkippedReason: "manual_paste_text_validation",
+    validationProfile: "manual_paste",
     scanDepth: normalizedScanType,
     jobDescriptionLength: text.length,
     jobDescriptionPreview: text.slice(0, 120),
+    manualPasteTextLength: text.length,
+    manualPastePreview: text.slice(0, 120),
     frontendValidationResult: text.length >= MIN_MANUAL_SCAN_TEXT_CHARS ? "ready" : "too_short",
     apiCallAttempted: false
   });
@@ -2215,12 +2242,16 @@ async function startManualScan(scanType) {
     applicationUrl: sourceUrl,
     sourceUrl,
     sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
     sourceDomain,
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
     extractorId: "manual-paste"
     }),
     sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
     sourceDomain,
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
@@ -2234,10 +2265,19 @@ async function startManualScan(scanType) {
     jobTitle: job.title || "",
     companyName: job.company || "",
     provider: "manual_paste",
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
+    contentHelperRequired: false,
+    contentHelperSkippedReason: "manual_paste",
+    routeGuardApplied: false,
+    routeGuardSkippedReason: "manual_paste_text_validation",
+    validationProfile: "manual_paste",
     sourceUrl,
     scanDepth: normalizedScanType,
     jobDescriptionLength: text.length,
     jobDescriptionPreview: text.slice(0, 120),
+    manualPasteTextLength: text.length,
+    manualPastePreview: text.slice(0, 120),
     frontendValidationResult: "ready",
     apiCallAttempted: false
   });
