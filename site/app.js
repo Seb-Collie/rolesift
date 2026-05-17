@@ -5035,18 +5035,54 @@
           </div>
           ${statusMessage ? `<p class="dashboard-plan-status-note">${escapeHtml(statusMessage)}</p>` : ""}
         </article>
+      </section>
 
-        <article class="dashboard-card">
-          <div class="dashboard-card-header">
-            <h2>Full pricing details</h2>
-          </div>
-          <p>View plan allowances, scan depth comparisons, and checkout options on the public pricing page.</p>
-          <div class="hero-actions" style="margin-top:12px">
-            <a class="button primary dark" href="${routes.pricing}">View pricing page</a>
-          </div>
-        </article>
+      <section class="dashboard-plan-upgrade-section">
+        <h2 class="dashboard-plan-upgrade-title">Upgrade your plan</h2>
+        <div class="dashboard-plan-cards">
+          ${renderDashboardPlanCards(normalizeSitePlan(account.plan), routes)}
+        </div>
       </section>
     `;
+  }
+
+  function renderDashboardPlanCards(currentPlanKey, routes) {
+    const plans = getPlans();
+    const currentRank = PLAN_ORDER[currentPlanKey] ?? 0;
+    const checkIcon = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 7l3.5 3.5L12 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const lockIcon = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 5.5V4a2 2 0 1 1 4 0v1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    return plans.map((plan) => {
+      const planRank = PLAN_ORDER[plan.key] ?? 0;
+      const isCurrent = planRank === currentRank;
+      const isBelow = planRank < currentRank;
+      const isFeatured = plan.featured;
+      const unlocked = Array.isArray(plan.unlocked) ? plan.unlocked : [];
+      const locked = Array.isArray(plan.locked) ? plan.locked : [];
+      let btnHtml;
+      if (isCurrent) {
+        btnHtml = `<button class="dpc-btn dpc-btn-current" disabled aria-disabled="true">Your current plan</button>`;
+      } else if (isBelow) {
+        btnHtml = `<button class="dpc-btn dpc-btn-disabled" disabled aria-disabled="true">Included in your plan</button>`;
+      } else {
+        btnHtml = `<a class="dpc-btn dpc-btn-upgrade" href="${escapeHtml(routes.pricing)}">Upgrade to ${escapeHtml(plan.name)}</a>`;
+      }
+      return `
+        <article class="dpc-card${isFeatured ? " dpc-card-featured" : ""}${isCurrent ? " dpc-card-current" : ""}">
+          <div class="dpc-card-top">
+            <span class="dpc-plan-name">${escapeHtml(plan.name)}</span>
+            ${isFeatured ? `<span class="dpc-badge">Popular</span>` : ""}
+          </div>
+          <div class="dpc-price">${escapeHtml(plan.price || "£0")}<span class="dpc-price-period">/mo</span></div>
+          <p class="dpc-outcome">${escapeHtml(plan.outcome || plan.decision || "")}</p>
+          <p class="dpc-allowance">${escapeHtml(plan.allowance || "")}</p>
+          ${btnHtml}
+          <ul class="dpc-features">
+            ${unlocked.map((f) => `<li class="dpc-feature-on">${checkIcon}<span>${escapeHtml(f)}</span></li>`).join("")}
+            ${locked.map((f) => `<li class="dpc-feature-off">${lockIcon}<span>${escapeHtml(f)}</span></li>`).join("")}
+          </ul>
+        </article>
+      `;
+    }).join("");
   }
 
   async function renderScanHistoryDashboard() {
