@@ -2026,7 +2026,12 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
     looksLikeRepeatedJobCards(clean) ||
     clean.length < MIN_AUTO_JOB_DESCRIPTION_CHARS;
   const readableSingleJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
-  if (!genericValidationShouldClassify && !readableSingleJobText && !cleanText(jobMetadata.title || "") && !cleanText(jobMetadata.company || "")) return "missing_active_job_identity";
+  const title = cleanText(jobMetadata.title || "");
+  const company = cleanText(jobMetadata.company || "");
+  const titleMissing = !title || /^unknown role$/i.test(title);
+  const companyMissing = !company || /^unknown company$/i.test(company);
+  if (!genericValidationShouldClassify && titleMissing && companyMissing && linkedInRoleSpecSignalScore(clean) < 4) return "weak_job_signals";
+  if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) return "missing_active_job_identity";
   return "";
 }
 
@@ -2119,6 +2124,23 @@ function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetad
     reasons.push("linkedin-company-culture-block");
     reasons.push("welcoming-workplace-company-copy");
   }
+  const employerOverviewPatterns = [
+    /\bwhy choose\b/i,
+    /\bwhy choose hca uk\b/i,
+    /\bwe do incredible things\b/i,
+    /\bworld-class sites\b/i,
+    /\bour purpose\b/i,
+    /\bshared values\b/i,
+    /\bcollaborative approach\b/i,
+    /\bguiding how we shape\b/i,
+    /\bwho we are\b/i,
+    /\boverview\s*[A-Z][\s\S]{0,80}\b(?:purpose|shared values|collaborative approach)\b/i
+  ];
+  const employerOverviewHits = employerOverviewPatterns.filter((pattern) => pattern.test(openingText)).length;
+  if (employerOverviewHits > 0) {
+    score += employerOverviewHits >= 2 ? 5 : 4;
+    reasons.push("employer-overview-not-job-description");
+  }
   if (/\b(?:recommended jobs|similar jobs|people also viewed|jobs you may be interested in|top job picks for you)\b/i.test(clean)) {
     score += 5;
     reasons.push("recommended-or-similar-jobs-marker");
@@ -2136,6 +2158,10 @@ function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetad
     score += 2;
     reasons.push("weak-job-signals-company-culture");
   }
+  if (weakIdentity && employerOverviewHits > 0 && roleSignals < 2) {
+    score += 2;
+    reasons.push("weak-job-signals-employer-overview");
+  }
   if (roleSignals >= 2 && !weakIdentity) score = Math.max(0, score - 4);
   if (roleSignals >= 3) score = Math.max(0, score - 2);
   return {
@@ -2146,25 +2172,26 @@ function linkedInPromoOrRecommendedContentAnalysis(jobDescription = "", jobMetad
 }
 
 function linkedInRoleSpecSignalCount(text = "") {
+  return linkedInRoleSpecSignalDetails(text).length;
+}
+
+function linkedInRoleSpecSignalScore(text = "") {
+  return linkedInRoleSpecSignalDetails(text).reduce((sum, signal) => sum + signal.weight, 0);
+}
+
+function linkedInRoleSpecSignalDetails(text = "") {
   return [
-    /\babout the job\b/i,
-    /\babout the role\b/i,
-    /\brole overview\b/i,
-    /\bjob description\b/i,
-    /\bresponsibilit/i,
-    /\bwhat you(?:'|\u2019)?ll do\b/i,
-    /\bwhat you will do\b/i,
-    /\brequirements?\b/i,
-    /\bqualifications?\b/i,
-    /\bminimum qualifications?\b/i,
-    /\bpreferred qualifications?\b/i,
-    /\bskills?\b/i,
-    /\bexperience\b/i,
-    /\bseniority level\b/i,
-    /\bemployment type\b/i,
-    /\bjob function\b/i,
-    /\bindustries\b/i
-  ].filter((pattern) => pattern.test(text)).length;
+    { weight: 1.5, pattern: /\babout the job\b|\babout the role\b|\brole overview\b|\bjob description\b/i },
+    { weight: 2, pattern: /\bresponsibilit|key responsibilities|\bwhat you(?:'|\u2019)?ll do\b|\bwhat you will do\b|\bduties\b|\bday[- ]to[- ]day\b/i },
+    { weight: 2, pattern: /\brequirements?|essential criteria\b|\bqualifications?\b|\bminimum qualifications?\b|\bpreferred qualifications?\b/i },
+    { weight: 1.5, pattern: /\bskills?\b|\bexperience\b|\bcandidate profile\b|\bmust have\b|\bnice to have\b/i },
+    { weight: 1, pattern: /\bemployment type\b|\bseniority level\b|\bjob function\b|\bcontract type\b|\bcontract\b|\bfull-time\b|\bpart-time\b/i },
+    { weight: 1, pattern: /\bsalary\b|\bcompensation\b|\bbenefits?\b|\blocation\b|\bremote\b|\bhybrid\b|\bon-site\b|\bonsite\b/i },
+    { weight: 1, pattern: /\bapplication process\b|\bapply\b|\bdeadline\b|\bclosing date\b/i },
+    { weight: 1.5, pattern: /\byou will\b|\bwe are looking\b|\bthe successful candidate\b|\bworking hours\b|\bstart date\b/i },
+    { weight: 1, pattern: /\btools?\b|\btechnolog(?:y|ies)\b|\bprocess(?:es)?\b|\bsystems?\b|\bsoftware\b|\breporting to\b|\bteam\b|\bfunction\b/i },
+    { weight: 0.5, pattern: /\bindustries\b/i }
+  ].filter((signal) => signal.pattern.test(text));
 }
 
 function sourceUrlPath(url = "") {

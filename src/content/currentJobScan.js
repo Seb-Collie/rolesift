@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-hybrid-v10";
+  const HELPER_VERSION = "active-job-hybrid-v12";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -300,7 +300,24 @@
       topCandidateTypes: extracted.topCandidateTypes || [],
       selectedCandidatePositiveReasons: extracted.selectedCandidatePositiveReasons || [],
       selectedCandidateNegativeReasons: extracted.selectedCandidateNegativeReasons || [],
-      selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || []
+      selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || [],
+      fallbackWeakRoleSpecSignalsDetected: Boolean(extracted.fallbackWeakRoleSpecSignalsDetected),
+      employerOverviewDetected: Boolean(extracted.employerOverviewDetected),
+      employerOverviewScore: Number(extracted.employerOverviewScore || 0),
+      employerOverviewReasons: extracted.employerOverviewReasons || [],
+      roleSpecSignalCount: Number(extracted.roleSpecSignalCount || 0),
+      roleSpecSignalScore: Number(extracted.roleSpecSignalScore || 0),
+      roleSpecSignals: extracted.roleSpecSignals || [],
+      structuralJobBodyScore: Number(extracted.structuralJobBodyScore || 0),
+      structuralJobBodyReasons: extracted.structuralJobBodyReasons || [],
+      activePanelProximityScore: Number(extracted.activePanelProximityScore || 0),
+      weakIdentityPenalty: Number(extracted.weakIdentityPenalty || 0),
+      moduleClassification: extracted.moduleClassification || "",
+      moduleContaminationScore: Number(extracted.moduleContaminationScore || 0),
+      candidateAcceptanceGates: extracted.candidateAcceptanceGates || [],
+      failedAcceptanceGates: extracted.failedAcceptanceGates || [],
+      selectedCandidateAccepted: Boolean(extracted.selectedCandidateAccepted),
+      selectedCandidateWhy: extracted.selectedCandidateWhy || ""
     };
 
     if (!extracted.jobDescription) {
@@ -445,7 +462,24 @@
         topCandidateTypes: extracted.topCandidateTypes || [],
         selectedCandidatePositiveReasons: extracted.selectedCandidatePositiveReasons || [],
         selectedCandidateNegativeReasons: extracted.selectedCandidateNegativeReasons || [],
-        selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || []
+        selectedCandidateRejectionReasons: extracted.selectedCandidateRejectionReasons || [],
+        fallbackWeakRoleSpecSignalsDetected: Boolean(extracted.fallbackWeakRoleSpecSignalsDetected),
+        employerOverviewDetected: Boolean(extracted.employerOverviewDetected),
+        employerOverviewScore: Number(extracted.employerOverviewScore || 0),
+        employerOverviewReasons: extracted.employerOverviewReasons || [],
+        roleSpecSignalCount: Number(extracted.roleSpecSignalCount || 0),
+        roleSpecSignalScore: Number(extracted.roleSpecSignalScore || 0),
+        roleSpecSignals: extracted.roleSpecSignals || [],
+        structuralJobBodyScore: Number(extracted.structuralJobBodyScore || 0),
+        structuralJobBodyReasons: extracted.structuralJobBodyReasons || [],
+        activePanelProximityScore: Number(extracted.activePanelProximityScore || 0),
+        weakIdentityPenalty: Number(extracted.weakIdentityPenalty || 0),
+        moduleClassification: extracted.moduleClassification || "",
+        moduleContaminationScore: Number(extracted.moduleContaminationScore || 0),
+        candidateAcceptanceGates: extracted.candidateAcceptanceGates || [],
+        failedAcceptanceGates: extracted.failedAcceptanceGates || [],
+        selectedCandidateAccepted: Boolean(extracted.selectedCandidateAccepted),
+        selectedCandidateWhy: extracted.selectedCandidateWhy || ""
       }
     };
   }
@@ -559,7 +593,13 @@
       topCandidateTypes: containerResult.topCandidateTypes || [],
       selectedCandidatePositiveReasons: containerResult.selectedCandidate?.positiveReasons || [],
       selectedCandidateNegativeReasons: [],
-      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || []
+      selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || [],
+      fallbackWeakRoleSpecSignalsDetected: (containerResult.rejectionReasons || []).includes("weak-job-signals-employer-overview") || (containerResult.rejectionReasons || []).includes("weak-job-signals-company-culture"),
+      employerOverviewDetected: (containerResult.rejectionReasons || []).includes("employer-overview-not-job-description"),
+      employerOverviewReasons: (containerResult.rejectionReasons || []).includes("employer-overview-not-job-description") ? ["employer-overview-not-job-description"] : [],
+      roleSpecSignalCount: 0,
+      roleSpecSignals: [],
+      selectedCandidateAccepted: false
     };
     if (!container) {
       debugScanner("linkedin-extraction-missing", {
@@ -638,6 +678,22 @@
           fallbackPositiveReasons: fallback.positiveReasons,
           fallbackNegativeReasons: fallback.negativeReasons,
           fallbackContaminationReasons: fallback.contaminationReasons,
+          fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
+          employerOverviewDetected: fallback.employerOverviewDetected,
+          employerOverviewScore: fallback.employerOverviewScore,
+          employerOverviewReasons: fallback.employerOverviewReasons,
+          roleSpecSignalCount: fallback.roleSpecSignalCount,
+          roleSpecSignalScore: fallback.roleSpecSignalScore,
+          roleSpecSignals: fallback.roleSpecSignals,
+          structuralJobBodyScore: fallback.structuralJobBodyScore,
+          structuralJobBodyReasons: fallback.structuralJobBodyReasons,
+          activePanelProximityScore: fallback.activePanelProximityScore,
+          weakIdentityPenalty: fallback.weakIdentityPenalty,
+          moduleClassification: fallback.moduleClassification,
+          moduleContaminationScore: fallback.moduleContaminationScore,
+          candidateAcceptanceGates: fallback.candidateAcceptanceGates,
+          failedAcceptanceGates: fallback.failedAcceptanceGates,
+          selectedCandidateWhy: fallback.selectedCandidateWhy,
           fallbackTextLength: fallback.textLength,
           fallbackPreview: fallback.preview,
           fallbackConfidenceScore: fallback.confidenceScore,
@@ -656,6 +712,22 @@
           fallbackPositiveReasons: fallback.positiveReasons,
           fallbackNegativeReasons: fallback.negativeReasons,
           fallbackContaminationReasons: fallback.contaminationReasons,
+          fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
+          employerOverviewDetected: fallback.employerOverviewDetected,
+          employerOverviewScore: fallback.employerOverviewScore,
+          employerOverviewReasons: fallback.employerOverviewReasons,
+          roleSpecSignalCount: fallback.roleSpecSignalCount,
+          roleSpecSignalScore: fallback.roleSpecSignalScore,
+          roleSpecSignals: fallback.roleSpecSignals,
+          structuralJobBodyScore: fallback.structuralJobBodyScore,
+          structuralJobBodyReasons: fallback.structuralJobBodyReasons,
+          activePanelProximityScore: fallback.activePanelProximityScore,
+          weakIdentityPenalty: fallback.weakIdentityPenalty,
+          moduleClassification: fallback.moduleClassification,
+          moduleContaminationScore: fallback.moduleContaminationScore,
+          candidateAcceptanceGates: fallback.candidateAcceptanceGates,
+          failedAcceptanceGates: fallback.failedAcceptanceGates,
+          selectedCandidateWhy: fallback.selectedCandidateWhy,
           fallbackTextLength: fallback.textLength,
           fallbackPreview: fallback.preview,
           fallbackConfidenceScore: fallback.confidenceScore,
@@ -700,6 +772,23 @@
       fallbackPositiveReasons: fallback.positiveReasons,
       fallbackNegativeReasons: fallback.negativeReasons,
       fallbackContaminationReasons: fallback.contaminationReasons,
+      fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected,
+      employerOverviewDetected: fallback.employerOverviewDetected,
+      employerOverviewScore: fallback.employerOverviewScore,
+      employerOverviewReasons: fallback.employerOverviewReasons,
+      roleSpecSignalCount: fallback.roleSpecSignalCount,
+      roleSpecSignalScore: fallback.roleSpecSignalScore,
+      roleSpecSignals: fallback.roleSpecSignals,
+      structuralJobBodyScore: fallback.structuralJobBodyScore,
+      structuralJobBodyReasons: fallback.structuralJobBodyReasons,
+      activePanelProximityScore: fallback.activePanelProximityScore,
+      weakIdentityPenalty: fallback.weakIdentityPenalty,
+      moduleClassification: fallback.moduleClassification,
+      moduleContaminationScore: fallback.moduleContaminationScore,
+      candidateAcceptanceGates: fallback.candidateAcceptanceGates,
+      failedAcceptanceGates: fallback.failedAcceptanceGates,
+      selectedCandidateWhy: fallback.selectedCandidateWhy,
+      selectedCandidateAccepted: selectedPath !== "rejected",
       topCandidatePreviews: containerResult.topCandidatePreviews || [],
       topCandidateScores: containerResult.topCandidateScores || [],
       topCandidateTypes: containerResult.topCandidateTypes || [],
@@ -818,6 +907,9 @@
 
   function evaluateSafeLinkedInLegacyFallback(result = {}, context = {}) {
     const description = cleanText(result.jobDescription || "");
+    const fallbackTitle = cleanText(result.jobTitle || "");
+    const fallbackCompany = cleanText(result.companyName || "");
+    const weakFallbackIdentity = !fallbackTitle || !fallbackCompany || /^unknown (?:role|company)$/i.test(fallbackTitle) || /^unknown (?:role|company)$/i.test(fallbackCompany);
     const positiveReasons = [];
     const negativeReasons = [];
     const contaminationReasons = [];
@@ -847,14 +939,18 @@
       positiveReasons.push("fallback-readable-active-job-text");
     }
     const roleSignals = linkedInRoleSpecSignalCount(description);
-    if (roleSignals >= 2) {
+    const roleSpecSignalScore = linkedInRoleSpecSignalScore(description);
+    if (roleSpecSignalScore >= 4) {
       confidenceScore += 2;
       positiveReasons.push("fallback-role-spec-signals");
-    } else if (roleSignals >= 1) {
+    } else if (roleSpecSignalScore >= 2) {
       confidenceScore += 1;
       positiveReasons.push("fallback-light-role-spec-signals");
     } else {
       negativeReasons.push("fallback-weak-role-spec-signals");
+    }
+    if (weakFallbackIdentity && roleSpecSignalScore < 4) {
+      negativeReasons.push("fallback-unknown-identity-weak-role-spec-signals");
     }
 
     const lines = description.split(/\n+/).map(cleanText).filter(Boolean);
@@ -874,9 +970,40 @@
       contaminationReasons.push("multiple-unrelated-job-titles");
     }
     const promoStart = linkedInCompanyPromoStartAnalysis(description, result);
+    const structuralJobBody = linkedInFallbackStructuralJobBodyAnalysis(result, context, description);
+    const activePanelProximity = linkedInFallbackActivePanelProximityAnalysis(result, context);
+    const employerOverview = linkedInEmployerOverviewAnalysis(description, result);
+    const moduleClassification = linkedInFallbackModuleClassification({
+      description,
+      result,
+      context,
+      roleSpecSignalScore,
+      structuralJobBodyScore: structuralJobBody.score,
+      activePanelProximityScore: activePanelProximity.score,
+      employerOverviewScore: employerOverview.score
+    });
+    const weakIdentityPenalty = weakFallbackIdentity ? (!fallbackTitle && !fallbackCompany ? 3 : 2) : 0;
+    const minimumRoleSpecScore = !fallbackTitle && !fallbackCompany ? 4 : weakFallbackIdentity ? 3 : 2;
+    const minimumBodyOrProximityScore = weakFallbackIdentity ? 3 : 2;
+    positiveReasons.push(...structuralJobBody.reasons.map((reason) => `fallback-${reason}`));
+    positiveReasons.push(...activePanelProximity.reasons.map((reason) => `fallback-${reason}`));
+    if (moduleClassification.value === "job_body") positiveReasons.push("fallback-module-job-body");
+    confidenceScore += Math.min(4, Math.floor(roleSpecSignalScore / 2));
+    confidenceScore += Math.min(3, structuralJobBody.score);
+    confidenceScore += Math.min(2, activePanelProximity.score);
+
     if (promoStart.contaminated) {
       negativeReasons.push(...promoStart.reasons.map((reason) => `fallback-${reason}`));
       contaminationReasons.push(...promoStart.reasons);
+    }
+    const employerOverviewDetected = employerOverview.score >= (weakFallbackIdentity ? 3 : 5);
+    if (weakFallbackIdentity && employerOverviewDetected) {
+      negativeReasons.push("fallback-employer-overview-not-job-description");
+      contaminationReasons.push("employer-overview-not-job-description");
+    }
+    if (employerOverview.reasons.length) {
+      negativeReasons.push(...employerOverview.reasons.map((reason) => `fallback-${reason}`));
+      contaminationReasons.push(...employerOverview.reasons);
     }
 
     const listContamination = validateNoLeftListContamination(result);
@@ -903,12 +1030,35 @@
       contaminationReasons.push("left-list-text-pattern");
     }
 
-    if (!cleanText(result.jobTitle || "") && !cleanText(result.companyName || "")) {
+    if (!fallbackTitle && !fallbackCompany) {
       positiveReasons.push("fallback-missing-title-company-tolerated-for-clean-single-job-text");
     }
+    const candidateAcceptanceGates = [
+      `roleSpecSignalScore>=${minimumRoleSpecScore}`,
+      `structuralOrProximityScore>=${minimumBodyOrProximityScore}`,
+      "employerOverviewScore-below-threshold",
+      "moduleClassification-job-body-or-unknown",
+      "no-module-contamination"
+    ];
+    const failedAcceptanceGates = [];
+    if (roleSpecSignalScore < minimumRoleSpecScore) failedAcceptanceGates.push("roleSpecSignalScore");
+    if ((structuralJobBody.score + activePanelProximity.score) < minimumBodyOrProximityScore) failedAcceptanceGates.push("structuralJobBodyScore");
+    if (employerOverview.score >= (weakFallbackIdentity ? 3 : 5)) failedAcceptanceGates.push("employerOverviewScore");
+    if (["employer_overview", "company_insights", "recommended_jobs"].includes(moduleClassification.value)) failedAcceptanceGates.push("moduleClassification");
+    if (negativeReasons.some((reason) => /contamination|left-list|recommended|similar|job-card|company-promo|employer-overview|unknown-identity-weak-role-spec|too-large/i.test(reason))) {
+      failedAcceptanceGates.push("moduleContaminationScore");
+    }
+    const acceptanceScore = structuralJobBody.score +
+      roleSpecSignalScore +
+      activePanelProximity.score +
+      (weakFallbackIdentity ? 0 : 2) -
+      employerOverview.score -
+      moduleClassification.penalty -
+      weakIdentityPenalty;
     const accepted = description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS &&
       confidenceScore >= 6 &&
-      !negativeReasons.some((reason) => /contamination|left-list|recommended|similar|job-card|company-promo|too-large/i.test(reason));
+      failedAcceptanceGates.length === 0 &&
+      acceptanceScore >= (weakFallbackIdentity ? 4 : 3);
 
     return {
       accepted,
@@ -919,8 +1069,136 @@
       preview: description.slice(0, 150),
       positiveReasons: [...new Set(positiveReasons)],
       negativeReasons: [...new Set(negativeReasons)],
-      contaminationReasons: [...new Set(contaminationReasons)]
+      contaminationReasons: [...new Set(contaminationReasons)],
+      fallbackWeakRoleSpecSignalsDetected: weakFallbackIdentity && roleSpecSignalScore < minimumRoleSpecScore,
+      employerOverviewDetected,
+      employerOverviewScore: employerOverview.score,
+      employerOverviewReasons: employerOverview.reasons,
+      roleSpecSignalCount: roleSignals,
+      roleSpecSignalScore,
+      roleSpecSignals: linkedInRoleSpecSignals(description),
+      structuralJobBodyScore: structuralJobBody.score,
+      structuralJobBodyReasons: structuralJobBody.reasons,
+      activePanelProximityScore: activePanelProximity.score,
+      weakIdentityPenalty,
+      moduleClassification: moduleClassification.value,
+      moduleContaminationScore: moduleClassification.penalty,
+      candidateAcceptanceGates,
+      failedAcceptanceGates,
+      selectedCandidateWhy: accepted
+        ? "accepted-positive-role-body-evidence"
+        : `rejected-${failedAcceptanceGates.join("-") || "fallback-validation"}`
     };
+  }
+
+  function linkedInFallbackStructuralJobBodyAnalysis(result = {}, context = {}, description = "") {
+    const reasons = [];
+    let score = 0;
+    const selector = cleanText(result.descriptionSourceSelector || result.containerSelector || context.containerResult?.selector || "");
+    const category = cleanText(result.descriptionSourceCategory || "");
+    const sourcePath = cleanText(result.descriptionSourcePath || context.containerResult?.path || "");
+    if (/job-details|jobs-description|description-content|job-description/i.test(selector)) {
+      score += 3;
+      reasons.push("description-selector");
+    }
+    if (/stable-description-selector/i.test(category)) {
+      score += 3;
+      reasons.push("stable-description-category");
+    } else if (/generic-panel-body/i.test(category)) {
+      score += 2;
+      reasons.push("generic-panel-body-category");
+    } else if (/panel-fallback|original-candidate/i.test(category)) {
+      score += 1;
+      reasons.push(`${category}-category`);
+    }
+    if (result.aboutSectionFound || LINKEDIN_ACTIVE_JOB_ANCHOR_PATTERN.test(description)) {
+      score += 2;
+      reasons.push("job-body-anchor");
+    }
+    if (hasLinkedInPanelBoundReadableDescription(description, result)) {
+      score += 2;
+      reasons.push("panel-bound-readable-prose");
+    }
+    if (/job-details|jobs-description|active-job-details/i.test(sourcePath)) {
+      score += 1;
+      reasons.push("job-body-path");
+    }
+    return { score, reasons: [...new Set(reasons)] };
+  }
+
+  function linkedInFallbackActivePanelProximityAnalysis(result = {}, context = {}) {
+    const reasons = [];
+    let score = 0;
+    const containerResult = context.containerResult || {};
+    const selector = cleanText(containerResult.selector || result.containerSelector || "");
+    const sourceType = cleanText(containerResult.candidateSourceType || "");
+    const containerReasons = Array.isArray(containerResult.reasons) ? containerResult.reasons : [];
+    if (/jobs-search__job-details|jobs-details|job-view-layout|right-rail/i.test(selector)) {
+      score += 2;
+      reasons.push("active-detail-selector");
+    }
+    if (/active-detail-panel|job-detail|right-detail|description/i.test(sourceType)) {
+      score += 1;
+      reasons.push("active-detail-source-type");
+    }
+    if (containerReasons.some((reason) => /right-panel|active-detail|panel-bound|current-job-id-match|description-body/i.test(reason))) {
+      score += 2;
+      reasons.push("active-panel-reason");
+    }
+    if (containerResult.activeDomJobId || currentJobIdFromUrl(context.url || currentUrl())) {
+      score += 1;
+      reasons.push("current-job-context");
+    }
+    return { score, reasons: [...new Set(reasons)] };
+  }
+
+  function linkedInEmployerOverviewAnalysis(text = "", metadata = {}) {
+    const cleanValue = cleanText(text);
+    const openingText = cleanValue.slice(0, 700);
+    const reasons = [];
+    let score = 0;
+    if (!openingText) return { score, reasons };
+    const brandSignals = [
+      ["employer-overview-opening", /\b(?:overview|why choose|who we are|about us|about the company|company overview)\b/i],
+      ["purpose-values-culture", /\b(?:purpose|values|culture|mission|history|our people|belonging|inclusive workplace|inclusive culture|shared values)\b/i],
+      ["employer-brand-copy", /\b(?:world-class|proud history|global organisation|collaborative approach|guiding how we shape|make a real difference|welcoming workplace)\b/i],
+      ["company-profile-metadata", /\b(?:employees|followers|alumni|company insights?|life at|working at)\b/i]
+    ].filter(([, pattern]) => pattern.test(openingText)).map(([label]) => label);
+    const roleSpecScore = linkedInRoleSpecSignalScore(openingText);
+    if (brandSignals.length >= 1) {
+      score += brandSignals.length * 2;
+      reasons.push(...brandSignals);
+    }
+    if (brandSignals.length >= 2 && roleSpecScore < 3) {
+      score += 2;
+      reasons.push("brand-signals-dominate-opening");
+    }
+    if (linkedInRoleSpecSignalScore(cleanValue) < 3 && cleanValue.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS) {
+      score += 1;
+      reasons.push("weak-role-spec-for-long-text");
+    }
+    if (looksLikeLinkedInCompanyPromoStart(cleanValue)) {
+      score += 2;
+      reasons.push("company-promo-start");
+    }
+    return { score, reasons: [...new Set(reasons)] };
+  }
+
+  function linkedInFallbackModuleClassification(input = {}) {
+    const text = cleanText(input.description || "");
+    if (LINKEDIN_LIST_CONTAMINATION_PATTERN.test(text) || looksLikeLinkedInLeftListText(text)) {
+      return { value: "recommended_jobs", penalty: 8 };
+    }
+    if (input.employerOverviewScore >= 4) {
+      return { value: "employer_overview", penalty: 6 };
+    }
+    if (/\b(?:employees|followers|alumni|company insights?|life at|working at)\b/i.test(text.slice(0, 700))) {
+      return { value: "company_insights", penalty: 5 };
+    }
+    if (input.roleSpecSignalScore >= 3 && (input.structuralJobBodyScore + input.activePanelProximityScore) >= 2) {
+      return { value: "job_body", penalty: 0 };
+    }
+    return { value: "unknown", penalty: 1 };
   }
 
   function buildScanPayloadFromSelectedContainer(result = {}) {
@@ -956,7 +1234,24 @@
       topCandidateTypes: result.topCandidateTypes || [],
       selectedCandidatePositiveReasons: result.selectedCandidatePositiveReasons || [],
       selectedCandidateNegativeReasons: result.selectedCandidateNegativeReasons || [],
-      selectedCandidateRejectionReasons: result.selectedCandidateRejectionReasons || []
+      selectedCandidateRejectionReasons: result.selectedCandidateRejectionReasons || [],
+      fallbackWeakRoleSpecSignalsDetected: Boolean(result.fallbackWeakRoleSpecSignalsDetected),
+      employerOverviewDetected: Boolean(result.employerOverviewDetected),
+      employerOverviewScore: Number(result.employerOverviewScore || 0),
+      employerOverviewReasons: result.employerOverviewReasons || [],
+      roleSpecSignalCount: Number(result.roleSpecSignalCount || 0),
+      roleSpecSignalScore: Number(result.roleSpecSignalScore || 0),
+      roleSpecSignals: result.roleSpecSignals || [],
+      structuralJobBodyScore: Number(result.structuralJobBodyScore || 0),
+      structuralJobBodyReasons: result.structuralJobBodyReasons || [],
+      activePanelProximityScore: Number(result.activePanelProximityScore || 0),
+      weakIdentityPenalty: Number(result.weakIdentityPenalty || 0),
+      moduleClassification: result.moduleClassification || "",
+      moduleContaminationScore: Number(result.moduleContaminationScore || 0),
+      candidateAcceptanceGates: result.candidateAcceptanceGates || [],
+      failedAcceptanceGates: result.failedAcceptanceGates || [],
+      selectedCandidateAccepted: Boolean(result.selectedCandidateAccepted),
+      selectedCandidateWhy: result.selectedCandidateWhy || ""
     };
   }
 
@@ -1332,6 +1627,23 @@
         fallbackNegativeReasons: fallback.negativeReasons || [],
         fallbackContaminationReasons: fallback.contaminationReasons || [],
         fallbackConfidenceScore: fallback.confidenceScore || 0,
+        fallbackWeakRoleSpecSignalsDetected: fallback.fallbackWeakRoleSpecSignalsDetected || false,
+        employerOverviewDetected: fallback.employerOverviewDetected || false,
+        employerOverviewScore: fallback.employerOverviewScore || 0,
+        employerOverviewReasons: fallback.employerOverviewReasons || [],
+        roleSpecSignalCount: fallback.roleSpecSignalCount || 0,
+        roleSpecSignalScore: fallback.roleSpecSignalScore || 0,
+        roleSpecSignals: fallback.roleSpecSignals || [],
+        structuralJobBodyScore: fallback.structuralJobBodyScore || 0,
+        structuralJobBodyReasons: fallback.structuralJobBodyReasons || [],
+        activePanelProximityScore: fallback.activePanelProximityScore || 0,
+        weakIdentityPenalty: fallback.weakIdentityPenalty || 0,
+        moduleClassification: fallback.moduleClassification || "",
+        moduleContaminationScore: fallback.moduleContaminationScore || 0,
+        candidateAcceptanceGates: fallback.candidateAcceptanceGates || [],
+        failedAcceptanceGates: fallback.failedAcceptanceGates || [],
+        selectedCandidateAccepted: selectedExtractionPath !== "rejected",
+        selectedCandidateWhy: fallback.selectedCandidateWhy || "",
         selectedCandidatePositiveReasons: located.selectedCandidate?.positiveReasons || [],
         selectedCandidateNegativeReasons: fallback.negativeReasons || [],
         selectedCandidateRejectionReasons: located.selectedCandidate?.rejectionReasons || validation.reasons || [],
@@ -1373,6 +1685,9 @@
       activePanelTextLength: report.activePanelTextLength,
       activePanelPreview: report.activePanelPreview,
       selectedCandidatePath: report.selectedCandidatePath,
+      candidateDomPathPreview: report.selectedCandidate?.domPathPreview || report.selectedCandidatePath || "",
+      candidateNearbyHeading: report.selectedCandidate?.nearbyHeading || "",
+      candidateAncestorLabels: report.selectedCandidate?.ancestorLabels || [],
       selectedCandidateReason: report.selectedContainerReason,
       selectedCandidateType: report.selectedCandidateType,
       selectedCandidatePositiveReasons: report.extraction.selectedCandidatePositiveReasons,
@@ -1415,6 +1730,23 @@
       fallbackNegativeReasons: report.extraction.fallbackNegativeReasons,
       fallbackContaminationReasons: report.extraction.fallbackContaminationReasons,
       fallbackConfidenceScore: report.extraction.fallbackConfidenceScore,
+      fallbackWeakRoleSpecSignalsDetected: report.extraction.fallbackWeakRoleSpecSignalsDetected,
+      employerOverviewDetected: report.extraction.employerOverviewDetected,
+      employerOverviewScore: report.extraction.employerOverviewScore,
+      employerOverviewReasons: report.extraction.employerOverviewReasons,
+      roleSpecSignalCount: report.extraction.roleSpecSignalCount,
+      roleSpecSignalScore: report.extraction.roleSpecSignalScore,
+      roleSpecSignals: report.extraction.roleSpecSignals,
+      structuralJobBodyScore: report.extraction.structuralJobBodyScore,
+      structuralJobBodyReasons: report.extraction.structuralJobBodyReasons,
+      activePanelProximityScore: report.extraction.activePanelProximityScore,
+      weakIdentityPenalty: report.extraction.weakIdentityPenalty,
+      moduleClassification: report.extraction.moduleClassification,
+      moduleContaminationScore: report.extraction.moduleContaminationScore,
+      candidateAcceptanceGates: report.extraction.candidateAcceptanceGates,
+      failedAcceptanceGates: report.extraction.failedAcceptanceGates,
+      selectedCandidateAccepted: report.extraction.selectedCandidateAccepted,
+      selectedCandidateWhy: report.extraction.selectedCandidateWhy,
       selectedExtractionPath: report.extraction.selectedExtractionPath,
       confidence: report.extraction.confidence,
       rejectionReasons: report.extraction.rejectionReasons,
@@ -1473,7 +1805,7 @@
 
   function linkedInRejectedReasonFromReasons(reasons = [], warnings = []) {
     const combined = [...(Array.isArray(reasons) ? reasons : []), ...(Array.isArray(warnings) ? warnings : [])].join(" ");
-    if (/company_promo_or_recommended_content|company-promo|company-culture|welcoming-workplace|recommended|similar-jobs|left-list|job-card|company-promo-start/i.test(combined)) {
+    if (/company_promo_or_recommended_content|company-promo|company-culture|welcoming-workplace|employer-overview|recommended|similar-jobs|left-list|job-card|company-promo-start/i.test(combined)) {
       return "company_promo_or_recommended_content";
     }
     return "";
@@ -1514,6 +1846,9 @@
           sourceType: candidate.candidateSourceType || linkedInCandidateSourceType(candidate.node, candidate.selector, text),
           visible: !isHidden(candidate.node),
           activeDomJobId: activeLinkedInJobIdFromNode(candidate.node) || null,
+          domPathPreview: cleanText(candidate.path || describeLinkedInNodePath(candidate.node, candidate.selector), 160),
+          nearbyHeading: linkedInCandidateNearbyHeading(candidate.node),
+          ancestorLabels: linkedInCandidateAncestorLabels(candidate.node),
           textLength: text.length,
           x: rect ? Math.round(rect.left) : null,
           y: rect ? Math.round(rect.top) : null,
@@ -1532,6 +1867,39 @@
           shortPreview: text.slice(0, 150)
         };
       });
+  }
+
+  function linkedInCandidateNearbyHeading(node) {
+    if (!node) return "";
+    const ownHeading = readFirstText(node, ["h1", "h2", "h3", "[role='heading']"]);
+    if (ownHeading) return cleanText(ownHeading).slice(0, 120);
+    let current = node.parentElement || node.parentNode;
+    let depth = 0;
+    while (current && depth < 4) {
+      const heading = readFirstText(current, ["h1", "h2", "h3", "[role='heading']"]);
+      if (heading) return cleanText(heading).slice(0, 120);
+      current = current.parentElement || current.parentNode;
+      depth += 1;
+    }
+    return "";
+  }
+
+  function linkedInCandidateAncestorLabels(node) {
+    const labels = [];
+    let current = node;
+    let depth = 0;
+    while (current && depth < 5) {
+      const label = cleanText([
+        current.getAttribute?.("aria-label") || "",
+        current.getAttribute?.("data-test-id") || "",
+        current.getAttribute?.("id") || "",
+        current.getAttribute?.("class") || current.className || ""
+      ].filter(Boolean).join(" "), 120);
+      if (label) labels.push(label);
+      current = current.parentElement || current.parentNode;
+      depth += 1;
+    }
+    return labels.slice(0, 5);
   }
 
   function safeClientRect(node) {
@@ -1664,7 +2032,7 @@
       .flatMap((candidate) => candidate.rejectionReasons || candidate.reasons || [])
       .filter(Boolean);
     const unique = [...new Set(reasons)];
-    const priority = unique.filter((reason) => /company_promo_or_recommended_content|company-culture|welcoming-workplace|weak-job-signals-company-culture|employee-count|alumni|recommended|similar|left-list/i.test(reason));
+    const priority = unique.filter((reason) => /company_promo_or_recommended_content|company-culture|welcoming-workplace|employer-overview|weak-job-signals-company-culture|weak-job-signals-employer-overview|employee-count|alumni|recommended|similar|left-list/i.test(reason));
     const rest = unique.filter((reason) => !priority.includes(reason));
     return [...priority, ...rest].slice(0, 12);
   }
@@ -2469,6 +2837,23 @@
       reasons.push("linkedin-company-culture-block");
       reasons.push("welcoming-workplace-company-copy");
     }
+    const employerOverviewPatterns = [
+      /\bwhy choose\b/i,
+      /\bwhy choose hca uk\b/i,
+      /\bwe do incredible things\b/i,
+      /\bworld-class sites\b/i,
+      /\bour purpose\b/i,
+      /\bshared values\b/i,
+      /\bcollaborative approach\b/i,
+      /\bguiding how we shape\b/i,
+      /\bwho we are\b/i,
+      /\boverview\s*[A-Z][\s\S]{0,80}\b(?:purpose|shared values|collaborative approach)\b/i
+    ];
+    const employerOverviewHits = employerOverviewPatterns.filter((pattern) => pattern.test(openingText)).length;
+    if (employerOverviewHits > 0) {
+      score += employerOverviewHits >= 2 ? 5 : 4;
+      reasons.push("employer-overview-not-job-description");
+    }
     if (/\b(?:life at|working at|about us|company overview|our culture|our people|belonging|diversity and inclusion)\b/i.test(openingText)) {
       score += 3;
       reasons.push("company-profile-section-marker");
@@ -2480,6 +2865,10 @@
     if (weakIdentity && cultureOpeningHits > 0 && roleSignals < 2) {
       score += 2;
       reasons.push("weak-job-signals-company-culture");
+    }
+    if (weakIdentity && employerOverviewHits > 0 && roleSignals < 2) {
+      score += 2;
+      reasons.push("weak-job-signals-employer-overview");
     }
     if (roleSignals >= 2 && !weakIdentity) score = Math.max(0, score - 4);
     return {
@@ -2907,8 +3296,8 @@
     const firstText = text.slice(0, 600);
     const title = cleanText(result.jobTitle || "");
     const company = cleanText(result.companyName || "");
-    const titleMissing = !title;
-    const companyMissing = !company;
+    const titleMissing = !title || /^unknown role$/i.test(title);
+    const companyMissing = !company || /^unknown company$/i.test(company);
     const reasons = [];
     let score = 0;
 
@@ -2948,26 +3337,46 @@
   }
 
   function linkedInRoleSpecSignalCount(text = "") {
+    return linkedInRoleSpecSignals(text).length;
+  }
+
+  function linkedInRoleSpecSignalScore(text = "") {
+    return linkedInRoleSpecSignalDetails(text).reduce((sum, signal) => sum + signal.weight, 0);
+  }
+
+  function linkedInRoleSpecSignals(text = "") {
+    return linkedInRoleSpecSignalDetails(text).map((signal) => signal.label);
+  }
+
+  function linkedInRoleSpecSignalDetails(text = "") {
     const cleanValue = cleanText(text);
     return [
-      /\babout the job\b/i,
-      /\babout the role\b/i,
-      /\brole overview\b/i,
-      /\bjob description\b/i,
-      /\bresponsibilit/i,
-      /\bwhat you(?:'|\u2019)?ll do\b/i,
-      /\bwhat you will do\b/i,
-      /\brequirements?\b/i,
-      /\bqualifications?\b/i,
-      /\bminimum qualifications?\b/i,
-      /\bpreferred qualifications?\b/i,
-      /\bskills?\b/i,
-      /\bexperience\b/i,
-      /\bseniority level\b/i,
-      /\bemployment type\b/i,
-      /\bjob function\b/i,
-      /\bindustries\b/i
-    ].filter((pattern) => pattern.test(cleanValue)).length;
+      { label: "about-the-job", weight: 1.5, pattern: /\babout the job\b/i },
+      { label: "about-the-role", weight: 1.5, pattern: /\babout the role\b/i },
+      { label: "role-overview", weight: 1.5, pattern: /\brole overview\b/i },
+      { label: "job-description", weight: 1.5, pattern: /\bjob description\b/i },
+      { label: "responsibilities", weight: 2, pattern: /\bresponsibilit|key responsibilities/i },
+      { label: "what-youll-do", weight: 2, pattern: /\bwhat you(?:'|\u2019)?ll do\b/i },
+      { label: "what-you-will-do", weight: 2, pattern: /\bwhat you will do\b/i },
+      { label: "duties", weight: 2, pattern: /\bduties\b|\bday[- ]to[- ]day\b/i },
+      { label: "requirements", weight: 2, pattern: /\brequirements?|essential criteria\b/i },
+      { label: "qualifications", weight: 2, pattern: /\bqualifications?\b/i },
+      { label: "minimum-qualifications", weight: 2, pattern: /\bminimum qualifications?\b/i },
+      { label: "preferred-qualifications", weight: 2, pattern: /\bpreferred qualifications?\b/i },
+      { label: "skills", weight: 1.5, pattern: /\bskills?\b/i },
+      { label: "experience", weight: 1.5, pattern: /\bexperience\b/i },
+      { label: "candidate-profile", weight: 1.5, pattern: /\bcandidate profile\b|\bmust have\b|\bnice to have\b/i },
+      { label: "employment-type", weight: 1, pattern: /\bemployment type\b|\bfull-time\b|\bpart-time\b/i },
+      { label: "seniority-level", weight: 1, pattern: /\bseniority level\b|\bentry level\b/i },
+      { label: "job-function", weight: 1, pattern: /\bjob function\b|\bteam\b|\bfunction\b|\breporting to\b/i },
+      { label: "contract-type", weight: 1, pattern: /\bcontract type\b|\bcontract\b/i },
+      { label: "salary", weight: 1, pattern: /\bsalary\b|\bcompensation\b|\bbenefits?\b/i },
+      { label: "location", weight: 1, pattern: /\blocation\b|\bremote\b|\bhybrid\b|\bon-site\b|\bonsite\b/i },
+      { label: "application-process", weight: 1, pattern: /\bapplication process\b|\bapply\b|\bdeadline\b|\bclosing date\b/i },
+      { label: "working-context", weight: 1.5, pattern: /\byou will\b|\bwe are looking\b|\bthe successful candidate\b|\bworking hours\b|\bstart date\b/i },
+      { label: "tools-technologies", weight: 1, pattern: /\btools?\b|\btechnolog(?:y|ies)\b|\bprocess(?:es)?\b|\bsystems?\b|\bsoftware\b/i },
+      { label: "industries", weight: 0.5, pattern: /\bindustries\b/i }
+    ].filter((signal) => signal.pattern.test(cleanValue)).map(({ label, weight }) => ({ label, weight }));
   }
 
   function extractJobTitle(doc = root.document, provider = detectProvider(), text = "") {

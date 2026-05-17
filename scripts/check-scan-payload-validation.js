@@ -39,6 +39,12 @@ function main() {
   assertLinkedInCompanyPromoCurrentJobRejected();
   assertLinkedInExactBaePromoAlumniCurrentJobRejected();
   assertLinkedInExactBaeCompanyCultureCurrentJobRejected();
+  assertLinkedInExactHcaEmployerOverviewCurrentJobRejected();
+  assertLinkedInExactArupEmployerOverviewCurrentJobRejected();
+  assertLinkedInGenericEmployerOverviewCurrentJobRejected();
+  assertLinkedInGenericCompanyPurposeCurrentJobRejected();
+  assertLinkedInGenericCompanyCultureCurrentJobRejected();
+  assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted();
   assertLinkedInRecommendedCardCurrentJobRejected();
   assertReadableLinkedInMissingIdentityCurrentJobAccepted();
   assertValidLinkedInOpportunitySentenceAccepted();
@@ -105,7 +111,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.14",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v7"
+        popupBundleVersion: "popup-debug-v9"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -389,6 +395,195 @@ function assertLinkedInExactBaeCompanyCultureCurrentJobRejected() {
     company: "Unknown company",
     job_text: exactBaeCulturePromoText()
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInExactHcaEmployerOverviewCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: exactHcaEmployerOverviewText(),
+    rawText: exactHcaEmployerOverviewText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: exactHcaEmployerOverviewText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInExactArupEmployerOverviewCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: exactArupEmployerOverviewText(),
+    rawText: exactArupEmployerOverviewText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: exactArupEmployerOverviewText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInGenericEmployerOverviewCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: genericEmployerOverviewText(),
+    rawText: genericEmployerOverviewText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: genericEmployerOverviewText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInGenericCompanyPurposeCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: genericCompanyPurposeText(),
+    rawText: genericCompanyPurposeText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: genericCompanyPurposeText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInGenericCompanyCultureCurrentJobRejected() {
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: genericCompanyCultureText(),
+    rawText: genericCompanyCultureText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: genericCompanyCultureText()
+  }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
+}
+
+function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted() {
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Unknown role",
+    company: "Unknown company",
+    description: strongUnknownIdentityRoleSpecText(),
+    rawText: strongUnknownIdentityRoleSpecText(),
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "safe_legacy_fallback",
+    fallbackExtractorUsed: true,
+    fallbackSourceType: "bounded-active-detail-text"
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.job_text, strongUnknownIdentityRoleSpecText());
+
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "safe_legacy_fallback",
+    job_title: "Unknown role",
+    company: "Unknown company",
+    job_text: strongUnknownIdentityRoleSpecText()
+  });
+  assert.equal(input.jobDescription, strongUnknownIdentityRoleSpecText());
 }
 
 function assertLinkedInRecommendedCardCurrentJobRejected() {
@@ -799,7 +994,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.14",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v7"
+        popupBundleVersion: "popup-debug-v9"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -875,6 +1070,64 @@ function exactBaeCulturePromoText() {
     "Life at BAE Systems includes employee networks, community stories, social impact, volunteering, and general workplace values.",
     "This company profile copy describes the employer and culture, not the active advert.",
     "A welcoming workplace appears before any role specification and the selected text does not contain a clear job advert."
+  ].join("\n\n");
+}
+
+function exactHcaEmployerOverviewText() {
+  return [
+    "Why choose HCA UKWe do incredible things, day in day out. At each of our world-class sites across the UK, we deliver care with compassion and attention.",
+    "Our purpose, shared values, and collaborative approach guide how our people work together and support patients.",
+    "Who we are is shaped by our people, our culture, and our commitment to quality across hospitals, clinics, and specialist services.",
+    "This employer overview describes the organisation and its values, but it does not show the specific advert details needed for a reliable scan."
+  ].join("\n\n");
+}
+
+function exactArupEmployerOverviewText() {
+  return [
+    "OverviewArup\u2019s purpose, shared values and collaborative approach has set us apart for over 75 years, guiding how we shape a better world.",
+    "Our people work across disciplines and locations to create positive outcomes for clients, communities, and the environment.",
+    "Working at Arup means joining a culture built on trust, belonging, creativity, and long-term thinking.",
+    "This employer overview does not include a visible job title or the specific advert details needed for a reliable scan."
+  ].join("\n\n");
+}
+
+function genericEmployerOverviewText() {
+  return [
+    "Why choose ExampleCorp We are a global organisation with a proud history, shared values, inclusive culture and world-class teams.",
+    "Our people work together across locations to build trusted relationships and support communities with care and consistency.",
+    "We believe in belonging, collaboration, and making a positive difference through the way our organisation operates every day.",
+    "The page highlights employee stories, internal communities, leadership principles, and the broader workplace experience across the organisation.",
+    "This section describes the employer brand and workplace, but it does not contain the active advert body."
+  ].join("\n\n");
+}
+
+function genericCompanyPurposeText() {
+  return [
+    "Overview ExampleCorp\u2019s purpose, values and collaborative approach guide how we shape a better future for clients and communities.",
+    "Our history is built on long-term thinking, creativity, and trusted relationships across many countries and business areas.",
+    "The company brings together people from different backgrounds to create an inclusive workplace and positive impact.",
+    "The section introduces the organisation, its heritage, its people, its leadership principles, and the communities it hopes to serve.",
+    "This overview is company information, not a specific advert with tasks, criteria, working details, or application steps."
+  ].join("\n\n");
+}
+
+function genericCompanyCultureText() {
+  return [
+    "A welcoming workplace. This is a place where you can make a difference and belong as part of an inclusive culture.",
+    "Our people share ideas, support one another, and build a community that values curiosity, kindness, and long-term growth.",
+    "Working at ExampleCorp means joining a broad organisation with strong values and a focus on collaboration.",
+    "The page highlights employee stories, belonging groups, social impact, recognition, and the broader workplace experience across the organisation.",
+    "This culture section does not show the actual job body for the selected posting."
+  ].join("\n\n");
+}
+
+function strongUnknownIdentityRoleSpecText() {
+  return [
+    "You will coordinate daily implementation tasks, update project trackers, prepare notes for stakeholders, and keep customer handovers moving.",
+    "Responsibilities include checking data quality, documenting process changes, arranging follow-up actions, and escalating blockers to the team lead.",
+    "Requirements include strong written communication, spreadsheet confidence, attention to detail, and experience supporting clients or internal teams.",
+    "The role involves hybrid working in London, full-time hours, structured onboarding, and regular collaboration with operations and product colleagues.",
+    "The successful candidate will be comfortable prioritising requests, asking clear questions, and improving repeatable workflows over time."
   ].join("\n\n");
 }
 
