@@ -5038,18 +5038,6 @@
 
         <article class="dashboard-card">
           <div class="dashboard-card-header">
-            <h2>Scan depths</h2>
-          </div>
-          <div class="stack-list">
-            <div><span>Quick Check</span><b>2 credits</b></div>
-            <div><span>Profile Match</span><b>5 credits</b></div>
-            <div><span>Application Strategy</span><b>10 credits</b></div>
-          </div>
-          <p class="dashboard-plan-status-note">Credits let you choose scan depth based on role priority. Use fewer credits on uncertain roles; more on priority applications.</p>
-        </article>
-
-        <article class="dashboard-card">
-          <div class="dashboard-card-header">
             <h2>Full pricing details</h2>
           </div>
           <p>View plan allowances, scan depth comparisons, and checkout options on the public pricing page.</p>
