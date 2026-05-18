@@ -9540,6 +9540,31 @@ body.features-page .section.feature-final-cta {
   }
 }
 
+/* ── Current plan value pills ───────────────────────────────────────── */
+.plan-name-pill, .scan-type-pill, .subscription-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.plan-pill-free   { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+.plan-pill-starter{ background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe; }
+.plan-pill-plus   { background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe; }
+.plan-pill-pro    { background: #1e3a8a; color: #fff;    border: 1px solid #1e40af; }
+
+.scan-type-pill { margin: 2px 3px 2px 0; }
+.scan-pill-quick   { background: #ecfeff; color: #0891b2; border: 1px solid #a5f3fc; }
+.scan-pill-profile { background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe; }
+.scan-pill-app     { background: #faf5ff; color: #7c3aed; border: 1px solid #ddd6fe; }
+
+.sub-pill-active { background: #f0fdf4; color: #16a34a; border: 1px solid #bbf7d0; }
+.sub-pill-none   { background: #f8fafc; color: #94a3b8; border: 1px solid #e2e8f0; }
+.sub-pill-other  { background: #fffbeb; color: #d97706; border: 1px solid #fde68a; }
+
 /* ── Dashboard plan upgrade cards ───────────────────────────────────── */
 .dashboard-plan-upgrade-section {
   margin-top: 28px;

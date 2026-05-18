@@ -5369,6 +5369,33 @@
     return `application-detail-${String(applicationId || "application").replace(/[^A-Za-z0-9_-]+/g, "-")}`;
   }
 
+  function renderPlanNamePill(name) {
+    const key = (name || "").toLowerCase().replace(/\s+/g, "-");
+    const colors = {
+      free: "plan-pill-free",
+      starter: "plan-pill-starter",
+      plus: "plan-pill-plus",
+      pro: "plan-pill-pro",
+    };
+    const cls = colors[key] || colors[key.split("-")[0]] || "plan-pill-free";
+    return `<span class="plan-name-pill ${cls}">${escapeHtml(name)}</span>`;
+  }
+
+  function renderScanTypePills(scansStr) {
+    if (!scansStr || scansStr === "—") return `<span>${escapeHtml(scansStr || "—")}</span>`;
+    return scansStr.split(",").map(s => {
+      const label = s.trim();
+      const key = label.toLowerCase().replace(/\s+/g, "-");
+      const cls = key.includes("quick") ? "scan-pill-quick" : key.includes("profile") ? "scan-pill-profile" : key.includes("application") ? "scan-pill-app" : "scan-pill-quick";
+      return `<span class="scan-type-pill ${cls}">${escapeHtml(label)}</span>`;
+    }).join("");
+  }
+
+  function renderSubscriptionPill(status) {
+    const cls = status === "active" ? "sub-pill-active" : status === "none" || !status ? "sub-pill-none" : "sub-pill-other";
+    return `<span class="subscription-pill ${cls}">${escapeHtml(status)}</span>`;
+  }
+
   async function renderPlansDashboard() {
     const dashboard = document.getElementById("plansDashboard");
     if (!dashboard) return;
@@ -5446,11 +5473,11 @@
             <h2>Current plan</h2>
           </div>
           <div class="stack-list">
-            <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
+            <div><span>Plan</span><b>${renderPlanNamePill(planName)}</b></div>
             <div><span>Credits remaining</span><b>${escapeHtml(creditsLabel)}</b></div>
             <div><span>Allowance</span><b>${escapeHtml(allowanceLabel)}</b></div>
-            <div><span>Included scans</span><b>${escapeHtml(allowedScans)}</b></div>
-            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
+            <div><span>Included scans</span><b>${renderScanTypePills(allowedScans)}</b></div>
+            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none")}</b></div>
           </div>
           ${statusMessage ? `<p class="dashboard-plan-status-note">${escapeHtml(statusMessage)}</p>` : ""}
         </article>
