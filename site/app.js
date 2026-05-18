@@ -5393,7 +5393,8 @@
 
   function renderSubscriptionPill(status) {
     const cls = status === "active" ? "sub-pill-active" : status === "none" || !status ? "sub-pill-none" : "sub-pill-other";
-    return `<span class="subscription-pill ${cls}">${escapeHtml(status)}</span>`;
+    const label = status ? status.charAt(0).toUpperCase() + status.slice(1) : status;
+    return `<span class="subscription-pill ${cls}">${escapeHtml(label)}</span>`;
   }
 
   async function renderPlansDashboard() {
