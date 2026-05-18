@@ -4724,6 +4724,11 @@
         await handleApplicationArchive(archiveButton.dataset.applicationDelete, archiveButton);
         return;
       }
+      const exportButton = event.target.closest("[data-export-applications]");
+      if (exportButton) {
+        await handleExportApplicationsXlsx();
+        return;
+      }
       const row = event.target.closest("[data-application-row]");
       if (row && !event.target.closest("a, button, input, select, textarea")) {
         toggleApplicationDetail(row.dataset.applicationRow, "edit");
@@ -4741,6 +4746,55 @@
         toggleApplicationDetail(row.dataset.applicationRow, "edit");
       }
     });
+  }
+
+  async function handleExportApplicationsXlsx() {
+    const state = window.__rolesiftApplicationsState;
+    if (!state || !state.applications || !state.applications.length) return;
+
+    const btn = document.querySelector("[data-export-applications]");
+    const origText = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Exporting…"; }
+
+    try {
+      if (!window.XLSX) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+
+      const rows = state.applications.map((a) => ({
+        "Date": a.application_date || a.created_at || "",
+        "Company": a.company || "",
+        "Job Title": a.job_title || "",
+        "Source URL": a.source_url || "",
+        "RoleSync Score": a.scan_overall_score != null ? a.scan_overall_score : "",
+        "Location": a.location || "",
+        "Start Date": a.start_date || "",
+        "Job Type": a.job_type || "",
+        "Salary": a.salary || "",
+        "Status Date": a.status_date || "",
+        "Status": a.status || "",
+        "Status Deadline": a.status_deadline || "",
+        "CV": a.cv ? "Yes" : "",
+        "Cover Letter": a.cover_letter ? "Yes" : "",
+        "Notes": a.notes || "",
+      }));
+
+      const ws = window.XLSX.utils.json_to_sheet(rows);
+      const wb = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(wb, ws, "Applications");
+      window.XLSX.writeFile(wb, "rolecheck-applications.xlsx");
+    } catch (err) {
+      console.error("XLSX export failed", err);
+      alert("Export failed. Please check your connection and try again.");
+    } finally {
+      if (btn) { btn.disabled = false; btn.innerHTML = origText; }
+    }
   }
 
   function refreshApplicationsList() {
@@ -4984,6 +5038,12 @@
             ${applications.map((application) => renderApplicationsTableRow(application, state)).join("")}
           </tbody>
         </table>
+      </div>
+      <div class="applications-table-footer">
+        <button class="app-export-btn" data-export-applications>
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Export to XLSX
+        </button>
       </div>
     `;
   }
