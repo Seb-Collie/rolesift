@@ -17,7 +17,7 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
-  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "Paid checkout is not available yet. Use an invite code or contact support.";
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
@@ -124,7 +124,7 @@
       bestFor: "Students testing the decision workflow.",
       exampleUsage: "Example: 4 Quick Checks.",
       unlocked: ["Quick Check"],
-      locked: ["Profile Match", "Application Strategy"],
+      locked: ["Fit + Risk Analysis", "Full Application Strategy"],
       note: "Confirm email first. Upgrade when your free scans are used.",
       featured: false
     },
@@ -141,7 +141,7 @@
       bestFor: "Light weekly searches and first-pass triage.",
       exampleUsage: "Example: up to 15 Quick Checks per week.",
       unlocked: ["Quick Check", "Limited Profile Match"],
-      locked: ["Application Strategy"],
+      locked: ["Full Application Strategy"],
       note: "Profile Match is available within credits. Application Strategy is locked.",
       featured: false
     },
@@ -165,7 +165,7 @@
     {
       key: "pro",
       name: "Pro",
-      outcome: "Application Strategy",
+      outcome: "Full Application Strategy",
       price: "£14.99/mo",
       allowance: "100 credits weekly",
       equivalent: "Up to 50 Quick Check / 20 Profile Match / 10 Application Strategy",
@@ -173,7 +173,7 @@
       monthlyCredits: 435,
       decision: "Build a full application strategy for roles worth serious tailoring.",
       bestFor: "Peak application season and high-value roles.",
-      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Application Strategy scans.",
+      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Full Strategy scans.",
       unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
       locked: [],
       note: "Application Strategy is available within credits.",
@@ -224,7 +224,6 @@
     await renderUserDashboard();
     await renderScanHistoryDashboard();
     await renderApplicationsDashboard();
-    await renderPlansDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
     // Marketing pages should render immediately; account/nav enrichment can finish after paint.
@@ -483,7 +482,7 @@
 
     if (!isPaidCheckoutLive()) {
       if (key === "free") return disabledPlanAction("Invite-only access", "blocked-plan-card");
-      return disabledPlanAction("Checkout opens after testing", "blocked-plan-card");
+      return disabledPlanAction("Paid plans not live yet", "blocked-plan-card");
     }
 
     if (pricingAccountState.status === "logged_out") {
@@ -755,7 +754,7 @@
       <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
         <span></span><span></span><span></span>
       </button>
-      <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
+      <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
         <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
         <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
         <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -843,31 +842,11 @@
   function initMobileNavigation(nav) {
     const toggle = nav.querySelector("[data-mobile-menu-toggle]");
     const panel = nav.querySelector("[data-mobile-nav-panel]");
-    const desktopNav = nav.querySelector(".nav-desktop");
     if (!toggle || !panel) return;
-
-    const mobileViewport = window.matchMedia?.("(max-width: 860px)");
-    const isMobileViewport = () => mobileViewport ? mobileViewport.matches : window.innerWidth <= 860;
-    const setInactiveElement = (element, isInactive, { useHidden = false } = {}) => {
-      if (!element) return;
-      element.toggleAttribute("inert", isInactive);
-      if (isInactive) {
-        element.setAttribute("aria-hidden", "true");
-      } else {
-        element.removeAttribute("aria-hidden");
-      }
-      if (useHidden) element.hidden = Boolean(isInactive);
-    };
     const setOpen = (isOpen) => {
-      const isMobile = isMobileViewport();
-      const nextOpen = Boolean(isOpen && isMobile);
-      nav.classList.toggle("is-mobile-open", nextOpen);
-      toggle.hidden = !isMobile;
-      toggle.setAttribute("aria-expanded", String(nextOpen));
-      toggle.setAttribute("aria-label", nextOpen ? "Close navigation menu" : "Open navigation menu");
-      setInactiveElement(toggle, !isMobile);
-      setInactiveElement(desktopNav, isMobile, { useHidden: true });
-      setInactiveElement(panel, !nextOpen, { useHidden: true });
+      nav.classList.toggle("is-mobile-open", isOpen);
+      toggle.setAttribute("aria-expanded", String(isOpen));
+      toggle.setAttribute("aria-label", isOpen ? "Close navigation menu" : "Open navigation menu");
     };
     toggle.addEventListener("click", () => {
       setOpen(!nav.classList.contains("is-mobile-open"));
@@ -879,14 +858,14 @@
       if (!nav.contains(event.target)) setOpen(false);
     });
     document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && nav.classList.contains("is-mobile-open")) {
+      if (event.key === "Escape") {
         setOpen(false);
         toggle.focus();
       }
     });
-    mobileViewport?.addEventListener?.("change", () => setOpen(nav.classList.contains("is-mobile-open")));
-    window.addEventListener("resize", () => setOpen(nav.classList.contains("is-mobile-open")));
-    setOpen(false);
+    window.addEventListener("resize", () => {
+      if (window.matchMedia?.("(min-width: 861px)").matches) setOpen(false);
+    });
   }
 
   function initDashboardShell() {
@@ -948,15 +927,14 @@
       "scan-history.html",
       "applications.html",
       "settings.html",
+      "pricing.html",
       "setup.html",
-      "plans.html",
       "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
       "dev-settings.html",
-      "dev-plans.html",
       "dev-pricing.html",
       "dev-setup.html",
       "dev-extension-options.html",
@@ -1014,7 +992,7 @@
   const SIDEBAR_ICONS = {
     dashboard: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>`,
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
-    applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/><line x1="4.5" y1="8" x2="10.5" y2="8"/><line x1="4.5" y1="10.5" x2="7.5" y2="10.5"/></svg>`,
+    applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/></svg>`,
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
     pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
     settings: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.15 1.14L8.85 1.14L9.05 2.75L10.85 3.79L12.33 3.15L13.68 5.49L12.39 6.46L12.39 8.54L13.68 9.51L12.33 11.85L10.85 11.22L9.05 12.26L8.85 13.86L6.15 13.86L5.96 12.26L4.16 11.22L2.67 11.85L1.32 9.51L2.61 8.54L2.61 6.46L1.32 5.49L2.67 3.15L4.16 3.79L5.96 2.75Z"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>`,
@@ -1038,7 +1016,7 @@
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
-      { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
+      { label: "Plans", href: routes.pricing, match: "pricing.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
       { label: "Help & Support", href: routes.extensionOptions, match: "extension-options.html", icon: SIDEBAR_ICONS.helpSupport },
       { label: "Feedback", href: routes.feedback, match: "feedback.html", icon: SIDEBAR_ICONS.feedback }
@@ -1972,7 +1950,6 @@
         trust: "../site/trust-security.html",
         preview: "index.html",
         pricing: "../site/pricing.html",
-        plans: "../site/plans.html",
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
@@ -1996,7 +1973,6 @@
         trust: "../../site/trust-security.html",
         preview: "../../preview/index.html",
         pricing: "../../site/pricing.html",
-        plans: "../../site/plans.html",
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
@@ -2019,7 +1995,6 @@
       trust: "trust-security.html",
       preview: "../preview/index.html",
       pricing: "pricing.html",
-      plans: "plans.html",
       download: "download-extension.html",
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
@@ -2039,13 +2014,12 @@
 
   function rootSiteRoutes() {
     const dev = currentFileName().startsWith("dev-");
-    const routes = {
+    return {
       home: "/site/index.html",
       features: "/site/features.html",
       trust: "/site/trust-security.html",
       preview: "/preview/index.html",
-      pricing: "/site/pricing.html",
-      plans: "/site/plans.html",
+      pricing: dev ? "/site/dev-pricing.html" : "/site/pricing.html",
       download: "/site/download-extension.html",
       dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
       scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
@@ -2060,19 +2034,6 @@
       privacy: "/site/privacy-policy.html",
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
-    };
-    if (!dev) return routes;
-    return {
-      ...routes,
-      pricing: "/site/dev-pricing.html",
-      plans: "/site/dev-plans.html",
-      dashboard: "/site/dev-dashboard.html",
-      scanHistory: "/site/dev-scan-history.html",
-      applications: "/site/dev-applications.html",
-      settings: "/site/dev-settings.html",
-      setup: "/site/dev-setup.html",
-      feedback: "/site/dev-feedback.html",
-      extensionOptions: "/site/dev-extension-options.html"
     };
   }
 
@@ -4319,7 +4280,7 @@
         <article class="dashboard-card">
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.pricing}</span>Plan and credits</h2>
-            <a class="button secondary light" href="${routes.plans}">View plans</a>
+            <a class="button secondary light" href="${routes.pricing}">View plans</a>
           </div>
           <div class="stack-list">
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
@@ -5369,141 +5330,6 @@
     return `application-detail-${String(applicationId || "application").replace(/[^A-Za-z0-9_-]+/g, "-")}`;
   }
 
-  async function renderPlansDashboard() {
-    const dashboard = document.getElementById("plansDashboard");
-    if (!dashboard) return;
-    const routes = getNavRoutes();
-    renderDashboardLoadingSkeleton(dashboard, "Loading your plan.", {
-      metricCount: 4,
-      panelCount: 3
-    });
-
-    const session = await getSiteUser();
-    if (!session) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Protected account area</span>
-          <h1>Log in to view your plan.</h1>
-          <div class="hero-actions">
-            <a class="button primary dark" href="${routes.login}">Go to login</a>
-          </div>
-        </section>
-      `;
-      return;
-    }
-
-    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
-    if (!token) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Plans unavailable</span>
-          <h1>No active session found.</h1>
-          <div class="hero-actions">
-            <a class="button primary dark" href="${routes.login}">Log in</a>
-          </div>
-        </section>
-      `;
-      return;
-    }
-
-    const account = await fetchAccountStatus(token);
-    if (!account?.ok) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Plans unavailable</span>
-          <h1>Could not load your plan details.</h1>
-          <p>${escapeHtml(account?.message || "Refresh the page or log in again.")}</p>
-          <div class="hero-actions">
-            <a class="button primary dark" href="${routes.dashboard}">Back to dashboard</a>
-          </div>
-        </section>
-      `;
-      return;
-    }
-
-    const planName = account.planDisplayName || account.plan_label || formatPlanName(account.planKey || account.plan);
-    const creditsLabel = typeof account.credits_remaining === "number"
-      ? `${account.credits_remaining} remaining`
-      : "—";
-    const allowanceLabel = typeof account.credits_allowance === "number"
-      ? `${account.credits_allowance} included`
-      : "—";
-    const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
-    const statusMessage = pricingStatusMessage(account);
-
-    renderDashboardSidebarAccountFromAccount(session, account);
-    dashboard.innerHTML = `
-      <section class="dashboard-head">
-        <div>
-          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.pricing}</span>Plans</h1>
-          <p>Your current plan, credit allowance, and scan access.</p>
-        </div>
-      </section>
-
-      <section class="dashboard-cards">
-        <article class="dashboard-card">
-          <div class="dashboard-card-header">
-            <h2>Current plan</h2>
-          </div>
-          <div class="stack-list">
-            <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
-            <div><span>Credits remaining</span><b>${escapeHtml(creditsLabel)}</b></div>
-            <div><span>Allowance</span><b>${escapeHtml(allowanceLabel)}</b></div>
-            <div><span>Included scans</span><b>${escapeHtml(allowedScans)}</b></div>
-            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
-          </div>
-          ${statusMessage ? `<p class="dashboard-plan-status-note">${escapeHtml(statusMessage)}</p>` : ""}
-        </article>
-      </section>
-
-      <section class="dashboard-plan-upgrade-section">
-        <h2 class="dashboard-plan-upgrade-title">Upgrade your plan</h2>
-        <div class="dashboard-plan-cards">
-          ${renderDashboardPlanCards(normalizeSitePlan(account.plan), routes)}
-        </div>
-      </section>
-    `;
-  }
-
-  function renderDashboardPlanCards(currentPlanKey, routes) {
-    const plans = getPlans();
-    const currentRank = PLAN_ORDER[currentPlanKey] ?? 0;
-    const checkIcon = `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 7l3.5 3.5L12 3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const lockIcon = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><rect x="2" y="5.5" width="8" height="5.5" rx="1.5" stroke="currentColor" stroke-width="1.3"/><path d="M4 5.5V4a2 2 0 1 1 4 0v1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
-    return plans.map((plan) => {
-      const planRank = PLAN_ORDER[plan.key] ?? 0;
-      const isCurrent = planRank === currentRank;
-      const isBelow = planRank < currentRank;
-      const isFeatured = plan.featured;
-      const unlocked = Array.isArray(plan.unlocked) ? plan.unlocked : [];
-      const locked = Array.isArray(plan.locked) ? plan.locked : [];
-      let btnHtml;
-      if (isCurrent) {
-        btnHtml = `<button class="dpc-btn dpc-btn-current" disabled aria-disabled="true">Your current plan</button>`;
-      } else if (isBelow) {
-        btnHtml = `<button class="dpc-btn dpc-btn-disabled" disabled aria-disabled="true">Included in your plan</button>`;
-      } else {
-        btnHtml = `<a class="dpc-btn dpc-btn-upgrade" href="${escapeHtml(routes.pricing)}">Upgrade to ${escapeHtml(plan.name)}</a>`;
-      }
-      return `
-        <article class="dpc-card${isFeatured ? " dpc-card-featured" : ""}${isCurrent ? " dpc-card-current" : ""}">
-          <div class="dpc-card-top">
-            <span class="dpc-plan-name">${escapeHtml(plan.name)}</span>
-            ${isFeatured ? `<span class="dpc-badge">Popular</span>` : ""}
-          </div>
-          <div class="dpc-price">${escapeHtml(plan.price || "£0")}<span class="dpc-price-period">/mo</span></div>
-          <p class="dpc-outcome">${escapeHtml(plan.outcome || plan.decision || "")}</p>
-          <p class="dpc-allowance">${escapeHtml(plan.allowance || "")}</p>
-          ${btnHtml}
-          <ul class="dpc-features">
-            ${unlocked.map((f) => `<li class="dpc-feature-on">${checkIcon}<span>${escapeHtml(f)}</span></li>`).join("")}
-            ${locked.map((f) => `<li class="dpc-feature-off">${lockIcon}<span>${escapeHtml(f)}</span></li>`).join("")}
-          </ul>
-        </article>
-      `;
-    }).join("");
-  }
-
   async function renderScanHistoryDashboard() {
     const dashboard = document.getElementById("scanHistoryDashboard");
     if (!dashboard) return;
@@ -5603,7 +5429,6 @@
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.history}</span>Scanned jobs</h2>
             <span id="scanHistoryCount" class="scan-history-count" aria-live="polite"></span>
           </div>
-          <p class="scan-history-subhead">Newest scans appear first. One expanded result stays open at a time.</p>
           ${renderScanHistoryFilters(scans)}
           <div id="scanHistoryList" class="scan-history-list" aria-live="polite"></div>
         </article>
@@ -5965,7 +5790,7 @@
     }
     return `
       <tr class="scan-history-expanded-row" data-scan-expanded-row>
-        <td colspan="9">
+        <td colspan="8">
           <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
