@@ -211,6 +211,16 @@ async function handleAnalyzeJob(req, res) {
       aboutTheJobFound: Boolean(input.jobMetadata?.aboutTheJobFound),
       routeType: input.jobMetadata?.routeType || "",
       currentJobIdFromUrl: input.jobMetadata?.currentJobIdFromUrl || "",
+      directJobUrl: input.jobMetadata?.directJobUrl || "",
+      directJobOpenRequired: Boolean(input.jobMetadata?.directJobOpenRequired),
+      directJobOpenReason: input.jobMetadata?.directJobOpenReason || "",
+      isDirectJobView: Boolean(input.jobMetadata?.isDirectJobView),
+      isCollectionOrSearchRoute: Boolean(input.jobMetadata?.isCollectionOrSearchRoute),
+      onlyFooterCandidatesDetected: Boolean(input.jobMetadata?.onlyFooterCandidatesDetected),
+      zeroSizeCandidateCount: Number(input.jobMetadata?.zeroSizeCandidateCount || 0),
+      actionRequiredCode: input.jobMetadata?.actionRequiredCode || "",
+      activePanelFound: input.jobMetadata?.activePanelFound === null ? "" : Boolean(input.jobMetadata?.activePanelFound),
+      activeColumnFound: input.jobMetadata?.activeColumnFound === null ? "" : Boolean(input.jobMetadata?.activeColumnFound),
       roleSpecSignalScore: Number(input.jobMetadata?.roleSpecSignalScore || 0),
       roleSpecSignals: Array.isArray(input.jobMetadata?.roleSpecSignals) ? input.jobMetadata.roleSpecSignals : [],
       employerOverviewScore: Number(input.jobMetadata?.employerOverviewScore || 0),
@@ -1780,6 +1790,16 @@ function validateAnalysisPayload(payload) {
     title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
     company: body.company || body.companyName || rawJobMetadata.company || ""
   });
+  const activePanelFoundRaw = body.active_panel_found !== undefined
+    ? body.active_panel_found
+    : body.activePanelFound !== undefined
+      ? body.activePanelFound
+      : rawJobMetadata.activePanelFound;
+  const activeColumnFoundRaw = body.active_column_found !== undefined
+    ? body.active_column_found
+    : body.activeColumnFound !== undefined
+      ? body.activeColumnFound
+      : rawJobMetadata.activeColumnFound;
   const linkedInJobMetadata = {
     ...rawJobMetadata,
     title: trustedJobMetadata.title || "",
@@ -1791,6 +1811,16 @@ function validateAnalysisPayload(payload) {
     aboutTheJobFound: body.about_the_job_found === true || body.aboutTheJobFound === true || rawJobMetadata.aboutTheJobFound === true,
     routeType: cleanCacheText(body.route_type || body.routeType || rawJobMetadata.routeType || ""),
     currentJobIdFromUrl: cleanCacheText(body.current_job_id_from_url || body.currentJobIdFromUrl || rawJobMetadata.currentJobIdFromUrl || ""),
+    directJobUrl: cleanCacheText(body.direct_job_url || body.directJobUrl || rawJobMetadata.directJobUrl || ""),
+    directJobOpenRequired: body.direct_job_open_required === true || body.directJobOpenRequired === true || rawJobMetadata.directJobOpenRequired === true,
+    directJobOpenReason: cleanCacheText(body.direct_job_open_reason || body.directJobOpenReason || rawJobMetadata.directJobOpenReason || ""),
+    isDirectJobView: body.is_direct_job_view === true || body.isDirectJobView === true || rawJobMetadata.isDirectJobView === true,
+    isCollectionOrSearchRoute: body.is_collection_or_search_route === true || body.isCollectionOrSearchRoute === true || rawJobMetadata.isCollectionOrSearchRoute === true,
+    onlyFooterCandidatesDetected: body.only_footer_candidates_detected === true || body.onlyFooterCandidatesDetected === true || rawJobMetadata.onlyFooterCandidatesDetected === true,
+    zeroSizeCandidateCount: Number(body.zero_size_candidate_count || body.zeroSizeCandidateCount || rawJobMetadata.zeroSizeCandidateCount || 0),
+    actionRequiredCode: cleanCacheText(body.action_required_code || body.actionRequiredCode || rawJobMetadata.actionRequiredCode || ""),
+    activePanelFound: activePanelFoundRaw === undefined ? null : activePanelFoundRaw === true,
+    activeColumnFound: activeColumnFoundRaw === undefined ? null : activeColumnFoundRaw === true,
     roleSpecSignalScore: Number(body.role_spec_signal_score || body.roleSpecSignalScore || rawJobMetadata.roleSpecSignalScore || 0),
     roleSpecSignals: Array.isArray(rawJobMetadata.roleSpecSignals) ? rawJobMetadata.roleSpecSignals.map(cleanCacheText).filter(Boolean).slice(0, 20) : [],
     employerOverviewScore: Number(body.employer_overview_score || body.employerOverviewScore || rawJobMetadata.employerOverviewScore || 0)
@@ -1894,6 +1924,16 @@ function validateAnalysisPayload(payload) {
 	      aboutTheJobFound: linkedInJobMetadata.aboutTheJobFound,
 	      routeType: linkedInJobMetadata.routeType,
 	      currentJobIdFromUrl: linkedInJobMetadata.currentJobIdFromUrl,
+	      directJobUrl: linkedInJobMetadata.directJobUrl,
+	      directJobOpenRequired: linkedInJobMetadata.directJobOpenRequired,
+	      directJobOpenReason: linkedInJobMetadata.directJobOpenReason,
+	      isDirectJobView: linkedInJobMetadata.isDirectJobView,
+	      isCollectionOrSearchRoute: linkedInJobMetadata.isCollectionOrSearchRoute,
+	      onlyFooterCandidatesDetected: linkedInJobMetadata.onlyFooterCandidatesDetected,
+	      zeroSizeCandidateCount: linkedInJobMetadata.zeroSizeCandidateCount,
+	      actionRequiredCode: linkedInJobMetadata.actionRequiredCode,
+	      activePanelFound: linkedInJobMetadata.activePanelFound,
+	      activeColumnFound: linkedInJobMetadata.activeColumnFound,
 	      roleSpecSignalScore: linkedInJobMetadata.roleSpecSignalScore,
 	      roleSpecSignals: linkedInJobMetadata.roleSpecSignals,
 	      employerOverviewScore: linkedInJobMetadata.employerOverviewScore
@@ -2135,6 +2175,8 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   if (!isLinkedInSource(sourceMetadata)) return "";
   const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
   if (analysis.contaminated) return "company_promo_or_recommended_content";
+  if (jobMetadata.directJobOpenRequired === true || jobMetadata.actionRequiredCode === "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED") return "linkedin_open_direct_job_required";
+  if (jobMetadata.activePanelFound === false || jobMetadata.activeColumnFound === false) return "linkedin_active_panel_missing";
   const selectedExtractionPath = cleanText(jobMetadata.selectedExtractionPath || "").toLowerCase();
   if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true || jobMetadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
   if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
@@ -2166,7 +2208,9 @@ function isLinkedInSource(sourceMetadata = {}) {
 
 function createLinkedInCurrentJobPayloadError(jobDescription = "", sourceMetadata = {}, jobMetadata = {}, reason = "company_promo_or_recommended_content") {
   const diagnostic = linkedInCurrentJobRejectionDiagnostic(jobDescription, sourceMetadata, jobMetadata);
-  const error = new Error("Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.");
+  const error = new Error(reason === "linkedin_open_direct_job_required"
+    ? "Open the full LinkedIn job page, then scan again."
+    : "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.");
   error.statusCode = 400;
   error.code = "NO_JOB_TEXT";
   error.validationReason = reason;
@@ -2193,6 +2237,16 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     aboutTheJobFound: Boolean(jobMetadata.aboutTheJobFound),
     routeType: cleanText(jobMetadata.routeType || ""),
     currentJobIdFromUrl: cleanText(jobMetadata.currentJobIdFromUrl || ""),
+    directJobUrl: cleanText(jobMetadata.directJobUrl || ""),
+    directJobOpenRequired: Boolean(jobMetadata.directJobOpenRequired),
+    directJobOpenReason: cleanText(jobMetadata.directJobOpenReason || ""),
+    isDirectJobView: Boolean(jobMetadata.isDirectJobView),
+    isCollectionOrSearchRoute: Boolean(jobMetadata.isCollectionOrSearchRoute),
+    onlyFooterCandidatesDetected: Boolean(jobMetadata.onlyFooterCandidatesDetected),
+    zeroSizeCandidateCount: Number(jobMetadata.zeroSizeCandidateCount || 0),
+    actionRequiredCode: cleanText(jobMetadata.actionRequiredCode || ""),
+    activePanelFound: jobMetadata.activePanelFound === null ? null : Boolean(jobMetadata.activePanelFound),
+    activeColumnFound: jobMetadata.activeColumnFound === null ? null : Boolean(jobMetadata.activeColumnFound),
     roleSpecSignalScore: Number(jobMetadata.roleSpecSignalScore || linkedInRoleSpecSignalScore(text)),
     roleSpecSignals: Array.isArray(jobMetadata.roleSpecSignals) ? jobMetadata.roleSpecSignals.slice(0, 20) : linkedInRoleSpecSignals(text),
     employerOverviewScore: Number(jobMetadata.employerOverviewScore || analysis.score || 0),

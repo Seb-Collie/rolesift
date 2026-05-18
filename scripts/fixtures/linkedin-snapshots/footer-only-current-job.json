@@ -1,0 +1,50 @@
+{
+  "name": "footer-only collection shell with current job id",
+  "snapshot": {
+    "schemaVersion": "rolesift_linkedin_extraction_snapshot_v1",
+    "context": {
+      "routeType": "jobs-collections-recommended",
+      "currentJobIdFromUrl": "4416085890",
+      "directJobUrl": "https://www.linkedin.com/jobs/view/4416085890/",
+      "isDirectJobView": false,
+      "isCollectionOrSearchRoute": true,
+      "onlyFooterCandidatesDetected": true,
+      "zeroSizeCandidateCount": 1
+    },
+    "candidateContainers": [
+      {
+        "candidateId": "footer-shell-1",
+        "candidateType": "generic-visible-candidate",
+        "moduleClassification": "page_shell",
+        "visible": false,
+        "textLength": 95,
+        "jobLinkCount": 0,
+        "roleSpecSignalScore": 0,
+        "structuralJobBodyScore": 0,
+        "first150Chars": "AboutAccessibilityHelp CenterPrivacy & TermsAd ChoicesAdvertisingBusiness ServicesGet the LinkedIn appMore"
+      }
+    ],
+    "activePanelResolution": {
+      "activePanelFound": false,
+      "activePanelCandidateId": "",
+      "onlyFooterCandidatesDetected": true,
+      "zeroSizeCandidateCount": 1
+    },
+    "headerBodyExtraction": {
+      "selectedTitle": "",
+      "selectedCompany": "",
+      "selectedBodyLength": 0,
+      "roleSpecSignalScore": 0,
+      "structuralJobBodyScore": 0,
+      "employerOverviewScore": 0,
+      "aboutTheJobFound": false
+    }
+  },
+  "expected": {
+    "ok": false,
+    "backendCallAllowed": false,
+    "actionRequiredCode": "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED",
+    "directJobUrl": "https://www.linkedin.com/jobs/view/4416085890/",
+    "rejectionReasonIncludes": "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED|moduleClassification"
+  }
+}

@@ -27,6 +27,12 @@ function main() {
     if (fixture.expected.selectedCandidateId) {
       assert.equal(result.selectedCandidateId, fixture.expected.selectedCandidateId, `${file}: selected candidate mismatch`);
     }
+    if (fixture.expected.actionRequiredCode) {
+      assert.equal(result.actionRequiredCode, fixture.expected.actionRequiredCode, `${file}: action required mismatch`);
+    }
+    if (fixture.expected.directJobUrl) {
+      assert.equal(result.directJobUrl, fixture.expected.directJobUrl, `${file}: direct job URL mismatch`);
+    }
     if (fixture.expected.rejectionReasonIncludes) {
       assert.match(result.rejectionReasons.join(" "), new RegExp(fixture.expected.rejectionReasonIncludes), `${file}: expected rejection reason`);
     }

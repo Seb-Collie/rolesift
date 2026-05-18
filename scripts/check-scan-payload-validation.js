@@ -55,6 +55,7 @@ function main() {
   assertReadableLinkedInMissingIdentityCurrentJobRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
+  assertLinkedInSpoofMissingActivePanelRejected();
   assertLegacyRestrictedSourceWithoutModeRejected();
   assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
@@ -120,7 +121,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v13"
+        popupBundleVersion: "popup-debug-v14"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -858,6 +859,44 @@ function assertReadableLinkedInCurrentJobWithoutHeadingsAccepted() {
   assert.equal(input.jobMetadata.title, "Client Operations Associate");
 }
 
+function assertLinkedInSpoofMissingActivePanelRejected() {
+  const description = validLinkedInJobText();
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Client Operations Associate",
+    company: "Example Advisory",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "linkedin_about_the_job_anchor",
+    aboutTheJobFound: false,
+    activePanelFound: false,
+    activeColumnFound: false,
+    roleSpecSignalScore: 8
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /LinkedIn 'About the job' section/);
+
+  assertRejectsPayloadWithReason({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410613930",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "linkedin_about_the_job_anchor",
+    about_the_job_found: false,
+    active_panel_found: false,
+    active_column_found: false,
+    job_title: "Client Operations Associate",
+    company: "Example Advisory",
+    job_text: description
+  }, "NO_JOB_TEXT", 400, "linkedin_active_panel_missing");
+}
+
 function assertLegacyRestrictedSourceWithoutModeRejected() {
   assertRejectsPayload({
     scan_type: "quick",
@@ -1121,7 +1160,9 @@ function assertRejectsPayloadWithReason(payload, code, statusCode, validationRea
     assert.equal(error.validationReason, validationReason);
     assert.equal(error.linkedInExtractionRejectedReason, validationReason);
     assert.equal(Array.isArray(error.linkedInContaminationReasons), true);
-    assert.equal(error.linkedInContaminationReasons.length > 0, true);
+    if (!/^linkedin_(?:active_panel_missing|open_direct_job_required)$/i.test(validationReason)) {
+      assert.equal(error.linkedInContaminationReasons.length > 0, true);
+    }
     return;
   }
   throw new Error(`Expected payload to be rejected with ${validationReason}`);
@@ -1138,6 +1179,7 @@ function linkedInAboutAnchorEvidence(overrides = {}) {
     broadDomFallbackUsed: false,
     fallbackExtractorUsed: false,
     scanInputMode: "auto_current_job",
+    activePanelFound: true,
     activeColumnFound: true,
     routeType: "jobs-view",
     roleSpecSignalScore: 6,
@@ -1154,6 +1196,8 @@ function linkedInAboutAnchorPayloadEvidence(overrides = {}) {
     broad_dom_fallback_used: false,
     fallback_extractor_used: false,
     scan_input_mode: "auto_current_job",
+    active_panel_found: true,
+    active_column_found: true,
     role_spec_signal_score: 6,
     employer_overview_score: 0,
     ...overrides
@@ -1173,7 +1217,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v13"
+        popupBundleVersion: "popup-debug-v14"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },

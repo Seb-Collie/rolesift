@@ -662,7 +662,7 @@ function createBackgroundSandbox(options = {}) {
           packageVersion: "0.1.15",
           buildName: "test",
           buildId: "message-boundary-test",
-          popupBundleVersion: "popup-debug-v12"
+          popupBundleVersion: "popup-debug-v14"
         };
       } else if (scriptPath.endsWith("jobMetadata.js")) {
         vm.runInContext(jobMetadataSource, context, { filename: scriptPath });

@@ -23,6 +23,7 @@ function main() {
   assertRestrictedNoiseSelectorsPresent();
   assertReadinessAndExtractionStates();
   assertLinkedInCollectionActiveDetailScans();
+  assertLinkedInRouteResolverAndDirectJobRequired();
   assertLinkedInTwoPaneRightPanelOnly();
   assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules();
   assertLinkedInBroadParentNarrowsToRightPanel();
@@ -107,7 +108,9 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v1"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v2"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /Open full job page/, "sidebar should offer a user-triggered full LinkedIn job page action");
+  assert.match(popupSource, /chrome\.tabs\.update\(tab\.id, \{ url \}\)/, "direct LinkedIn handoff should navigate only after an explicit popup button click");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -284,10 +287,12 @@ function assertLinkedInCollectionActiveDetailScans() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4399223954&discover=recommended");
   const overviewReadiness = overviewHelper.getCurrentJobReadiness();
   assert.equal(overviewReadiness.canScanCurrentJob, false);
-  assert.match(overviewReadiness.warning, /About the job/);
+  assert.equal(overviewReadiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(overviewReadiness.directJobUrl, "https://www.linkedin.com/jobs/view/4399223954/");
+  assert.match(overviewReadiness.warning, /full LinkedIn job page/);
   const overviewExtracted = overviewHelper.extractCurrentJobForScan();
   assert.equal(overviewExtracted.ok, false);
-  assert.match(overviewExtracted.error, /About the job/);
+  assert.equal(overviewExtracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 
   const recommendationShellHelper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -310,7 +315,8 @@ function assertLinkedInCollectionActiveDetailScans() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
   const recommendationExtracted = recommendationShellHelper.extractCurrentJobForScan();
   assert.equal(recommendationExtracted.ok, false);
-  assert.match(recommendationExtracted.error, /About the job/);
+  assert.equal(recommendationExtracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(recommendationExtracted.directJobUrl, "https://www.linkedin.com/jobs/view/4407428938/");
 
   const feedHeadingHelper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -334,7 +340,7 @@ function assertLinkedInCollectionActiveDetailScans() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
   const feedHeadingExtracted = feedHeadingHelper.extractCurrentJobForScan();
   assert.equal(feedHeadingExtracted.ok, false);
-  assert.match(feedHeadingExtracted.error, /About the job/);
+  assert.equal(feedHeadingExtracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 
   const selectorOnlyFeedHelper = loadHelper(makeDocument({
     description: [
@@ -367,6 +373,46 @@ function assertLinkedInCollectionActiveDetailScans() {
   assert.equal(selectorOnlyReadiness.canScanCurrentJob, false);
   const selectorOnlyExtracted = selectorOnlyFeedHelper.extractCurrentJobForScan();
   assert.equal(selectorOnlyExtracted.ok, false);
+}
+
+function assertLinkedInRouteResolverAndDirectJobRequired() {
+  const helper = loadHelper(makeLinkedInFooterOnlyDocument(), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4416085890&discover=recommended");
+  const route = helper.resolveLinkedInJobRoute("https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4416085890&discover=recommended");
+  assert.equal(route.routeType, "jobs-collections-recommended");
+  assert.equal(route.currentJobId, "4416085890");
+  assert.equal(route.isDirectJobView, false);
+  assert.equal(route.isCollectionOrSearchRoute, true);
+  assert.equal(route.directJobUrl, "https://www.linkedin.com/jobs/view/4416085890/");
+
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, false);
+  assert.equal(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(readiness.directJobUrl, "https://www.linkedin.com/jobs/view/4416085890/");
+  assert.equal(readiness.directJobOpenRequired, true);
+  assert.equal(readiness.backendCallAttempted, false);
+  assert.equal(readiness.cost, 0);
+  assert.equal(readiness.onlyFooterCandidatesDetected, true);
+  assert.equal(readiness.warning, "Open the full LinkedIn job page, then scan again.");
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(extracted.directJobUrl, "https://www.linkedin.com/jobs/view/4416085890/");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.cost, 0);
+  assert.equal(extracted.error, "Open the full LinkedIn job page, then scan again.");
+
+  const noCurrentJobHelper = loadHelper(makeLinkedInFooterOnlyDocument(), "https://www.linkedin.com/jobs/collections/recommended/?discover=recommended");
+  const noCurrentJobExtracted = noCurrentJobHelper.extractCurrentJobForScan();
+  assert.equal(noCurrentJobExtracted.ok, false);
+  assert.equal(noCurrentJobExtracted.directJobUrl, undefined);
+  assert.notEqual(noCurrentJobExtracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+
+  const zeroSizeHelper = loadHelper(makeLinkedInZeroSizePanelDocument(), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4416085890");
+  const zeroReport = zeroSizeHelper.debugLinkedInExtraction();
+  assert.equal(zeroReport.zeroSizeCandidateCount >= 1, true);
+  assert.equal(zeroReport.activePanelFound, false);
+  assert.equal(zeroReport.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 }
 
 function assertLinkedInTwoPaneRightPanelOnly() {
@@ -493,7 +539,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-about-anchor-v1");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v2");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -539,7 +585,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-about-anchor-v1");
+  assert.equal(debug.helperVersion, "active-job-about-anchor-v2");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -612,10 +658,11 @@ function assertLinkedInHeaderWithoutDescriptionFailsSpecifically() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.canScanCurrentJob, false);
-  assert.match(readiness.warning, /job header|LinkedIn job description|About the job/i);
+  assert.equal(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.match(readiness.warning, /full LinkedIn job page/i);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
-  assert.match(extracted.error, /job header|LinkedIn job description|About the job/i);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 }
 
 function assertLinkedInDiagnosticsAvailable() {
@@ -632,7 +679,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-about-anchor-v1");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v2");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -701,7 +748,8 @@ function assertLinkedInClearDescriptionWithoutAboutLabel() {
   }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
-  assert.match(extracted.error, /About the job/);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(extracted.directJobUrl, "https://www.linkedin.com/jobs/view/12345/");
 }
 
 function assertLinkedInCurrentJobIdDoesNotSelectLeftCard() {
@@ -735,11 +783,10 @@ function assertLinkedInCompanyPromoExtractionRejected() {
   assert.equal(report.extraction.contaminationReasons.includes("company_promo_or_recommended_content"), true);
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.canScanCurrentJob, false);
-  assert.match(readiness.warning, /About the job/);
+  assert.equal(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
-  assert.equal(extracted.code, "LOW_CONFIDENCE_EXTRACTION");
-  assert.match(extracted.error, /About the job/);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 }
 
 function assertLinkedInExactBaePromoAlumniExtractionRejected() {
@@ -752,7 +799,7 @@ function assertLinkedInExactBaePromoAlumniExtractionRejected() {
     description: exactBaePromoAlumniText()
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended");
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.finalFailureCode, "ACTIVE_LINKEDIN_PANEL_NOT_FOUND");
+  assert.equal(report.finalFailureCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
   assert.equal(report.rejectedCandidateCount > 0, true);
   assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
   assert.equal(report.topRejectedCandidateReasons.includes("employee-count-near-start"), true);
@@ -776,7 +823,7 @@ function assertLinkedInExactBaeCompanyCultureExtractionRejected() {
     description: exactBaeCulturePromoText()
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended");
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.finalFailureCode, "ACTIVE_LINKEDIN_PANEL_NOT_FOUND");
+  assert.equal(report.finalFailureCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
   assert.equal(report.rejectedCandidateCount > 0, true);
   assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
   assert.equal(report.topRejectedCandidateReasons.includes("linkedin-company-culture-block"), true);
@@ -808,7 +855,7 @@ function assertLinkedInExactHcaEmployerOverviewExtractionRejected() {
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.canScanCurrentJob, false);
   assert.equal(readiness.selectedExtractionPath, "rejected");
-  assert.equal(readiness.employerOverviewDetected, true);
+  assert.equal(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
   assert.equal(extracted.job, undefined);
@@ -910,7 +957,8 @@ function assertLinkedInUnknownIdentityStrongRoleSpecRejected() {
   assert.equal(report.extraction.failedAcceptanceGates.includes("about-the-job-anchor-missing"), true);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
-  assert.match(extracted.error, /About the job/);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(extracted.directJobUrl, "https://www.linkedin.com/jobs/view/4391741635/");
 }
 
 function assertLinkedInMixedEmployerOverviewWithWeakRoleDetailsRejected() {
@@ -947,7 +995,8 @@ function assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsRejectedWithout
   assert.equal(report.extraction.failedAcceptanceGates.includes("about-the-job-anchor-missing"), true);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
-  assert.match(extracted.error, /About the job/);
+  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(extracted.directJobUrl, "https://www.linkedin.com/jobs/view/4391741635/");
 }
 
 function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
@@ -1506,6 +1555,65 @@ function makeLinkedInTwoPaneDocument({
     selectorMap,
     bodyText: mainText
   });
+}
+
+function makeLinkedInFooterOnlyDocument() {
+  const footer = fakeElement({
+    text: "AboutAccessibilityHelp CenterPrivacy & TermsAd ChoicesAdvertisingBusiness ServicesGet the LinkedIn appMore",
+    attrs: { tag: "footer", role: "contentinfo", class: "global-footer" },
+    rect: { left: 0, top: 900, width: 1200, height: 80 }
+  });
+  const selectorMap = {
+    "main": [footer],
+    "[role='main']": [footer],
+    "section": [footer],
+    ".scaffold-layout": [footer]
+  };
+  return {
+    title: "LinkedIn Jobs",
+    readyState: "complete",
+    body: footer,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    }
+  };
+}
+
+function makeLinkedInZeroSizePanelDocument() {
+  const panel = fakeElement({
+    text: [
+      "About the job",
+      "Responsibilities include coordinating dashboards, updating stakeholders, and documenting operational changes.",
+      "Requirements include Excel, communication, attention to detail, and comfort working with deadlines.",
+      "Qualifications include internship experience, analytical thinking, and strong written communication."
+    ].join("\n"),
+    attrs: { class: "jobs-search__job-details--container jobs-details", id: "active-job-details" },
+    rect: { left: 650, top: 0, width: 0, height: 0 }
+  });
+  const selectorMap = {
+    ".jobs-search__job-details--container": [panel],
+    ".jobs-search__job-details": [panel],
+    ".jobs-details": [panel],
+    "[class*='jobs-search__job-details' i]": [panel],
+    "[class*='jobs-details' i]": [panel],
+    "main": [panel],
+    "[role='main']": [panel],
+    "section": [panel]
+  };
+  return {
+    title: "LinkedIn Jobs",
+    readyState: "complete",
+    body: panel,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    }
+  };
 }
 
 function makeLinkedInPromoThenValidDetailDocument({ promoText, title, company, location, description }) {

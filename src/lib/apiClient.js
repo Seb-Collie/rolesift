@@ -251,6 +251,10 @@
       fallbackExtractorUsed: job.fallbackExtractorUsed,
       broadDomFallbackUsed: job.broadDomFallbackUsed,
       aboutTheJobFound: job.aboutTheJobFound,
+      activePanelFound: job.activePanelFound,
+      activeColumnFound: job.activeColumnFound,
+      directJobOpenRequired: job.directJobOpenRequired,
+      actionRequiredCode: job.actionRequiredCode,
       routeType: job.routeType,
       currentJobIdFromUrl: job.currentJobIdFromUrl,
       roleSpecSignalScore: job.roleSpecSignalScore,
@@ -303,6 +307,16 @@
 	        aboutJobStopBoundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
 	        routeType: root.RoleSiftShared.cleanText(job.routeType || ""),
 	        currentJobIdFromUrl: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
+	        directJobUrl: root.RoleSiftShared.cleanText(job.directJobUrl || ""),
+	        directJobOpenRequired: Boolean(job.directJobOpenRequired),
+	        directJobOpenReason: root.RoleSiftShared.cleanText(job.directJobOpenReason || ""),
+	        isDirectJobView: Boolean(job.isDirectJobView),
+	        isCollectionOrSearchRoute: Boolean(job.isCollectionOrSearchRoute),
+	        onlyFooterCandidatesDetected: Boolean(job.onlyFooterCandidatesDetected),
+	        zeroSizeCandidateCount: Number(job.zeroSizeCandidateCount || 0),
+	        actionRequiredCode: root.RoleSiftShared.cleanText(job.actionRequiredCode || ""),
+	        userActionLabel: root.RoleSiftShared.cleanText(job.userActionLabel || ""),
+	        activePanelFound: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
 	        activeColumnFound: Boolean(job.activeColumnFound),
 	        activeColumnReason: root.RoleSiftShared.cleanText(job.activeColumnReason || ""),
 	        activeColumnDomPathPreview: root.RoleSiftShared.cleanText(job.activeColumnDomPathPreview || ""),
@@ -409,7 +423,9 @@
   function validateClientJobDescription(jobDescription = "", metadata = {}) {
     const reason = invalidClientJobDescriptionReason(jobDescription, metadata);
     if (!reason) return;
-    const message = reason === "linkedin_about_job_anchor_missing" || reason === "missing_active_job_identity"
+    const message = reason === "linkedin_open_direct_job_required"
+      ? "Open the full LinkedIn job page, then scan again."
+      : reason === "linkedin_about_job_anchor_missing" || reason === "missing_active_job_identity" || reason === "linkedin_active_panel_missing"
       ? "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually."
       : "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.";
     const error = apiClientError(
@@ -470,6 +486,8 @@
       company: metadata.company
     });
     if (analysis.contaminated) return "company_promo_or_recommended_content";
+    if (metadata.directJobOpenRequired === true || metadata.actionRequiredCode === "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED") return "linkedin_open_direct_job_required";
+    if (metadata.activePanelFound === false || metadata.activeColumnFound === false) return "linkedin_active_panel_missing";
     const selectedExtractionPath = root.RoleSiftShared.cleanText(metadata.selectedExtractionPath || "").toLowerCase();
     if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true || metadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
     if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
