@@ -376,6 +376,32 @@
       message.includes("permission denied");
   }
 
+  async function updateUserProfile({ accessToken, fullName, email, currentPassword, newPassword }) {
+    const config = await getConfig();
+    if (!config.configured) throw new Error("Supabase is not configured for this environment.");
+    const patch = {};
+    if (email) patch.email = email;
+    if (newPassword) patch.password = newPassword;
+    if (fullName !== undefined) patch.data = { full_name: fullName };
+    if (!Object.keys(patch).length) return { ok: true };
+    const response = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
+      method: "PUT",
+      headers: {
+        "apikey": config.supabaseAnonKey,
+        "Authorization": `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(patch)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throwAuthError(data, response.status);
+    if (data.user) {
+      const session = getSession();
+      if (session) { session.user = data.user; localStorage.setItem(SESSION_KEY, JSON.stringify(session)); }
+    }
+    return { ok: true, user: data.user || data };
+  }
+
   window.RoleSiftAuth = {
     getConfig,
     signUp,
@@ -388,6 +414,7 @@
     getAccessToken,
     createUserProfileIfMissing,
     requireAuth,
-    clearSession
+    clearSession,
+    updateUserProfile
   };
 })();

@@ -58,16 +58,28 @@
         <article><span>Loading</span><small>Account status</small></article>
       </section>
 
-      <section class="dashboard-card wide cv-management-card" id="settingsCvProfileState" aria-live="polite">
-        <div>
-          <span class="eyebrow">CV used for scans</span>
-          <h2>Loading CV status...</h2>
-          <p>Checking the structured profile RoleSift uses for future scans.</p>
-        </div>
-        <a class="button secondary light" href="/site/setup.html?updateCv=1">Update CV</a>
-      </section>
-
       <section class="dashboard-card wide">
+        <h2>Profile information</h2>
+        <form id="profileInfoForm" class="plan-editor">
+          <label>Full name
+            <input id="profileFullName" type="text" placeholder="Your full name" autocomplete="name">
+          </label>
+          <label>Email address
+            <input id="profileEmail" type="email" placeholder="you@example.com" autocomplete="email">
+          </label>
+          <hr class="settings-divider">
+          <p class="settings-section-label">Change password <span class="settings-section-hint">(leave blank to keep current)</span></p>
+          <label>Current password
+            <input id="profileCurrentPassword" type="password" placeholder="Current password" autocomplete="current-password">
+          </label>
+          <label>New password
+            <input id="profileNewPassword" type="password" placeholder="Min. 8 chars" autocomplete="new-password">
+          </label>
+        </form>
+        <p id="profileInfoStatus" class="status-line"></p>
+
+        <hr class="settings-section-divider">
+
         <h2>Preferences</h2>
         <form id="accountSettingsForm" class="plan-editor">
           <label>Display name
@@ -99,45 +111,6 @@
               <option value="part-time">Part-time</option>
             </select>
           </label>
-          <section class="preference-section form-section" aria-labelledby="settingsStartDateHeading">
-            <div class="section-copy compact">
-              <h3 id="settingsStartDateHeading">Start date preferences</h3>
-              <p>RoleSift uses this to flag roles where the start date, intake, or urgency may not fit your availability.</p>
-            </div>
-            <div class="setup-grid">
-              <label>Availability type
-                <select data-settings-field="start_availability_type" data-start-availability-type>
-                  <option value="">Choose availability</option>
-                  <option value="available_immediately">Available immediately</option>
-                  <option value="specific_date">Available from a specific date</option>
-                  <option value="after_graduation">Available after graduation</option>
-                  <option value="flexible">Flexible / depends on role</option>
-                  <option value="not_sure">Not sure yet</option>
-                </select>
-              </label>
-              <label class="conditional-field" data-specific-start-date-field>Earliest available start date
-                <input type="date" data-settings-field="earliest_start_date" data-earliest-start-date>
-              </label>
-              <label>Preferred start window
-                <select data-settings-field="preferred_start_window">
-                  <option value="">Choose a window</option>
-                  <option value="immediately">Immediately</option>
-                  <option value="within_1_month">Within 1 month</option>
-                  <option value="1_3_months">1-3 months</option>
-                  <option value="3_6_months">3-6 months</option>
-                  <option value="6_plus_months">6+ months</option>
-                  <option value="graduate_scheme_intake">Graduate scheme intake</option>
-                  <option value="flexible">Flexible</option>
-                </select>
-              </label>
-              <label>Graduation / course end date
-                <input type="date" data-settings-field="graduation_or_course_end_date">
-              </label>
-            </div>
-            <label>Start date notes
-              <textarea data-settings-field="start_date_notes" rows="3" maxlength="500" placeholder="Available after exams in June&#10;Can start part-time before September&#10;Need to give notice at current job"></textarea>
-            </label>
-          </section>
           <label>Skills
             <input data-settings-field="skills" placeholder="JavaScript, SQL, research, Excel">
           </label>
@@ -147,17 +120,19 @@
           <label>Career goals
             <input data-settings-field="career_goals" placeholder="Graduate training, analyst pathway, product experience">
           </label>
-          <button type="submit">Save settings</button>
         </form>
         <p id="settingsSaveStatus" class="status-line">Loading saved settings...</p>
-        <div class="hero-actions">
-          <button class="button secondary light" type="button" id="manageBillingButton">Manage plan</button>
-          <a class="button secondary light" href="/site/pricing.html">View pricing</a>
-          <a class="button secondary light" href="/site/extension-options.html">Extension options</a>
-          <a class="button secondary light" href="/site/feedback.html">Give feedback</a>
-        </div>
         <p id="billingPortalStatus" class="status-line"></p>
       </section>
+
+      <div class="settings-action-row" style="display:flex;align-items:center;gap:10px;margin-bottom:32px;">
+        <button type="submit" form="accountSettingsForm" class="button primary dark">Save settings</button>
+        <div style="margin-left:auto;display:flex;gap:10px;">
+          <a class="button secondary light" href="/site/pricing.html">Billing</a>
+          <a class="button secondary light" href="/site/help.html">Help &amp; support</a>
+          <a class="button secondary light" href="/site/feedback.html">Give feedback</a>
+        </div>
+      </div>
 
       <section class="dashboard-card wide privacy-controls">
         <h2>Privacy controls</h2>
@@ -182,6 +157,11 @@
             <h3>Delete saved structured profile</h3>
             <p>This removes your saved structured job-fit profile from future scans. It does not delete feedback, aggregate validation metrics, account data, scans, or subscription records unless separately requested or supported.</p>
             <button class="button danger" type="button" id="deleteJobFitProfileButton">Delete saved structured profile</button>
+          </article>
+          <article>
+            <h3>Delete my account</h3>
+            <p>Permanently deletes your RoleSift account, all stored data, scan history, preferences, and subscription records. This action cannot be undone.</p>
+            <button class="button danger" type="button" id="deleteAccountButton">Delete my account</button>
           </article>
         </div>
         <p id="privacyControlStatus" class="status-line">Privacy controls are ready after login.</p>

@@ -58,7 +58,7 @@
       </section>
 
       <section class="dashboard-card wide">
-        <p class="dashboard-note">Please do not include sensitive personal information, full CV text, or private job application details in this feedback form.</p>
+        <p class="feedback-disclaimer">Please do not include sensitive personal information, full CV text, or private job application details in this feedback form.</p>
         <form id="betaFeedbackForm" class="plan-editor feedback-form">
           <label>Overall, how useful was RoleSift?
             <input name="overall_usefulness" type="number" min="1" max="10" required placeholder="1-10">
@@ -85,13 +85,40 @@
           <label>What felt wrong, vague, or unhelpful?
             <textarea name="confusing_or_wrong" maxlength="1200" rows="4" required placeholder="Tell us where the product missed, overreached, or confused you."></textarea>
           </label>
-          <fieldset class="feedback-fieldset">
+          <fieldset class="feedback-fieldset" style="grid-column:1/-1;">
             <legend>Which parts did you use?</legend>
-            <label><input type="checkbox" name="parts_used" value="quick_check"> Quick Check</label>
-            <label><input type="checkbox" name="parts_used" value="profile_match"> Profile Match</label>
-            <label><input type="checkbox" name="parts_used" value="application_strategy"> Application Strategy</label>
-            <label><input type="checkbox" name="parts_used" value="chrome_extension"> Chrome extension</label>
-            <label><input type="checkbox" name="parts_used" value="profile_setup"> Profile setup</label>
+            <div class="check-grid preference-card-grid">
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="quick_check">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">Quick Check</span>
+              </label>
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="profile_match">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">Profile Match</span>
+              </label>
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="application_strategy">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">Application Strategy</span>
+              </label>
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="chrome_extension">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">Chrome extension</span>
+              </label>
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="profile_setup">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">Profile setup</span>
+              </label>
+              <label class="preference-toggle-card">
+                <input class="preference-toggle-input" type="checkbox" name="parts_used" value="role_tracker">
+                <span class="preference-toggle-check" aria-hidden="true"></span>
+                <span class="preference-toggle-text">RoleTracker</span>
+              </label>
+            </div>
           </fieldset>
           <label>Would you pay for this during application season?
             <select name="willingness_to_pay">

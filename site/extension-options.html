@@ -47,25 +47,74 @@
     </header>
 
     <main class="guide-shell">
-      <section class="guide-hero">
-        <span class="eyebrow">Extension help</span>
-        <h1>Connect the RoleSift extension to your account.</h1>
+      <section class="guide-hero extension-help-card">
+        <div class="extension-help-header">
+          <h2 class="extension-help-title">Extension help</h2>
+          <a class="button extension-add-btn" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+        </div>
         <p>RoleSift currently supports Google Chrome. Use this page when the popup says not signed in, backend unavailable, or credits unavailable.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
-          <a class="button secondary light" href="../src/options/options.html">Open technical options</a>
-          <a class="button secondary light" href="download-extension.html">Setup guide</a>
+        <details class="extension-steps-panel">
+          <summary class="extension-steps-summary">How to connect the extension</summary>
+          <section class="guide-grid">
+            <article><span>1</span><h2>Install state</h2><p>The extension is installed from the Chrome Web Store in Google Chrome. Version is shown in the popup header.</p></article>
+            <article><span>2</span><h2>Backend URL</h2><p>Packaged builds should use the deployed RoleSift backend by default. Invited users should not change this unless instructed by the RoleSift team.</p></article>
+            <article><span>3</span><h2>Secure extension login</h2><p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and returns the signed-in session to the extension.</p></article>
+            <article><span>4</span><h2>If it says not signed in</h2><p>Use the popup login button again, or reload the unpacked extension and confirm the backend URL matches the site you are using.</p></article>
+            <article><span>5</span><h2>Chrome storage</h2><p>Extension settings and optional profile context are stored in browser extension storage. Authenticated scans use the configured RoleSift backend.</p></article>
+            <article><span>6</span><h2>Next step</h2><p>Use Profile Setup to add CV details and job preferences, then scan jobs from the popup or overlay.</p><a href="setup.html">Open profile setup</a></article>
+          </section>
+        </details>
+      </section>
+
+      <section class="dashboard-card wide" style="margin-top:20px;">
+        <h2 class="extension-help-title">Frequently Asked Questions (FAQs)</h2>
+        <div class="faq-list">
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">What is RoleSift and how does it work?</summary>
+            <div class="faq-answer"><p>RoleSift analyses job listings against your CV and preferences to give you a fit score, risk flags, and tailored application advice. Paste or scan a job, and RoleSift returns a Quick Check, Profile Match, or full Application Strategy depending on your plan.</p></div>
+          </details>
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">Why does it say I have no credits?</summary>
+            <div class="faq-answer"><p>Credits reset weekly on your plan. If you've used your weekly allowance, they'll top up automatically at the start of your next credit window. You can see your remaining credits in Settings or the Plans page.</p></div>
+          </details>
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">How do I update my CV in RoleSift?</summary>
+            <div class="faq-answer"><p>Go to Profile and follow the CV setup steps. RoleSift uses your structured CV profile for Profile Match and Application Strategy scans — keeping it up to date improves your results.</p></div>
+          </details>
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">Can I cancel my subscription at any time?</summary>
+            <div class="faq-answer"><p>Yes. You can cancel from the Plans page at any time. Your plan remains active until the end of the billing period — you won't be charged again after cancellation.</p></div>
+          </details>
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">Is my CV data stored securely?</summary>
+            <div class="faq-answer"><p>RoleSift does not store your CV. When you upload or paste your CV, it is used to create a structured job-fit profile — then discarded immediately. Only the generated profile is stored, never the original CV document. You can export or delete your profile data at any time from the Settings page under Privacy controls.</p></div>
+          </details>
+          <details class="extension-steps-panel">
+            <summary class="extension-steps-summary">Why is the extension not picking up the job?</summary>
+            <div class="faq-answer"><p>The extension works on supported job boards. Make sure you're on a job listing page (not a search results page), then click the RoleSift icon. If it still doesn't detect the job, try the manual paste option in the scan popup.</p></div>
+          </details>
         </div>
       </section>
 
-      <section class="guide-grid">
-        <article><span>1</span><h2>Install state</h2><p>The extension is installed from the Chrome Web Store in Google Chrome. Version is shown in the popup header.</p></article>
-        <article><span>2</span><h2>Backend URL</h2><p>Packaged builds should use the deployed RoleSift backend by default. Invited users should not change this unless instructed by the RoleSift team.</p></article>
-        <article><span>3</span><h2>Secure extension login</h2><p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and returns the signed-in session to the extension.</p></article>
-        <article><span>4</span><h2>If it says not signed in</h2><p>Use the popup login button again, or reload the unpacked extension and confirm the backend URL matches the site you are using.</p></article>
-        <article><span>5</span><h2>Chrome storage</h2><p>Extension settings and optional profile context are stored in browser extension storage. Authenticated scans use the configured RoleSift backend.</p></article>
-        <article><span>6</span><h2>Next step</h2><p>Use Profile Setup to add CV details and job preferences, then scan jobs from the popup or overlay.</p><a href="setup.html">Open profile setup</a></article>
+      <section class="dashboard-card wide" style="margin-top:20px;">
+        <h2 class="extension-help-title">Contact us</h2>
+        <p style="color:#64748b;margin-bottom:20px;">Have a question or issue not covered above? Send us a message and we'll get back to you.</p>
+        <form class="plan-editor" id="contactForm" onsubmit="event.preventDefault();">
+          <label>Name
+            <input type="text" placeholder="Your name" autocomplete="name">
+          </label>
+          <label>Email
+            <input type="email" placeholder="you@example.com" autocomplete="email">
+          </label>
+          <label style="grid-column:1/-1;">Message
+            <textarea rows="5" placeholder="Describe your question or issue…" style="resize:vertical;"></textarea>
+          </label>
+          <div style="grid-column:1/-1;">
+            <button type="submit" class="button primary dark">Send message</button>
+          </div>
+        </form>
       </section>
+
     </main>
 
     <footer>

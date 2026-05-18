@@ -174,7 +174,7 @@
       decision: "Build a full application strategy for roles worth serious tailoring.",
       bestFor: "Peak application season and high-value roles.",
       exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Application Strategy scans.",
-      unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
+      unlocked: ["Quick Check", "Profile Match", "Application Strategy", "Higher weekly strategy volume"],
       locked: [],
       note: "Application Strategy is available within credits.",
       featured: false
@@ -1018,7 +1018,7 @@
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
     pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
     settings: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.15 1.14L8.85 1.14L9.05 2.75L10.85 3.79L12.33 3.15L13.68 5.49L12.39 6.46L12.39 8.54L13.68 9.51L12.33 11.85L10.85 11.22L9.05 12.26L8.85 13.86L6.15 13.86L5.96 12.26L4.16 11.22L2.67 11.85L1.32 9.51L2.61 8.54L2.61 6.46L1.32 5.49L2.67 3.15L4.16 3.79L5.96 2.75Z"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>`,
-    helpSupport: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.5"/><path d="M5.75 5.75a1.75 1.75 0 0 1 3.5 0c0 1.25-1.75 1.5-1.75 2.75"/><circle cx="7.5" cy="11" r="0.5" fill="currentColor" stroke="none"/></svg>`,
+    helpSupport: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><circle cx="7.5" cy="12" r="1" fill="currentColor" stroke="none"/></svg>`,
     extension: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.5H3.5A1.5 1.5 0 0 0 2 3v9A1.5 1.5 0 0 0 3.5 13.5h8A1.5 1.5 0 0 0 13 12V6L9 1.5z"/><polyline points="9,1.5 9,6 13,6"/></svg>`,
     feedback: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 9.5a1.5 1.5 0 0 1-1.5 1.5H4.5L2 13.5V3A1.5 1.5 0 0 1 3.5 1.5h8A1.5 1.5 0 0 1 13 3V9.5z"/></svg>`
   };
@@ -3858,6 +3858,13 @@
     status.classList.toggle("success", !isError);
   }
 
+  function initProfileInfoForm(user) {
+    const nameInput = document.getElementById("profileFullName");
+    const emailInput = document.getElementById("profileEmail");
+    if (nameInput && user) nameInput.value = user.user_metadata?.full_name || user.user_metadata?.name || "";
+    if (emailInput && user) emailInput.value = user.email || "";
+  }
+
   async function initAccountSettings() {
     const form = document.getElementById("accountSettingsForm");
     if (!form) return;
@@ -3869,6 +3876,7 @@
     const account = token ? await fetchAccountStatus(token) : null;
     const profileSettings = token ? await fetchProfileSettings(token) : null;
     const jobFitProfile = token ? await fetchJobFitProfile(token) : null;
+    initProfileInfoForm(user);
     if (profileSettings?.ok) {
       fillSettingsForm(profileSettings.settings || {});
       renderSettingsStatus(profileSettings.settings?.updated_at
@@ -3884,6 +3892,32 @@
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       renderSettingsStatus("Saving settings...");
+
+      // Save profile info (name, email, password) alongside preferences
+      const profileStatus = document.getElementById("profileInfoStatus");
+      const fullName = document.getElementById("profileFullName")?.value.trim() || "";
+      const emailVal = document.getElementById("profileEmail")?.value.trim() || "";
+      const newPw = document.getElementById("profileNewPassword")?.value || "";
+      if (newPw && newPw.length < 8) {
+        renderSettingsStatus("New password must be at least 8 characters.", true);
+        return;
+      }
+      if (window.RoleSiftAuth?.updateUserProfile && token) {
+        try {
+          await window.RoleSiftAuth.updateUserProfile({
+            accessToken: token,
+            fullName,
+            email: emailVal !== (user?.email || "") ? emailVal : undefined,
+            newPassword: newPw || undefined,
+          });
+          if (profileStatus) { profileStatus.textContent = ""; }
+          if (newPw) { document.getElementById("profileCurrentPassword").value = ""; document.getElementById("profileNewPassword").value = ""; }
+        } catch (err) {
+          renderSettingsStatus((err.message || "Profile save failed."), true);
+          return;
+        }
+      }
+
       const payload = collectFields("[data-settings-field]");
       const validationMessage = validateStartDatePreferences(payload);
       if (validationMessage) {
@@ -4085,7 +4119,6 @@
       <article title="${escapeHtml(user.email || "Signed in")}"><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
       <article><span>${escapeHtml(account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
-      <article><span>${escapeHtml(formatAllowedScanTypes(account?.allowed_scan_types))}</span><small>Included scan types</small></article>
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
       <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
@@ -4302,7 +4335,7 @@
         </article>
         <article class="dashboard-card">
           <div class="dashboard-card-header">
-            <h2><span class="dashboard-card-icon"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="10" height="11" rx="1.5"/><rect x="5" y="1" width="5" height="3.5" rx="1"/><line x1="5" y1="7.5" x2="10" y2="7.5"/><line x1="5" y1="10" x2="10" y2="10"/><line x1="5" y1="12.5" x2="8" y2="12.5"/></svg></span>Scan type breakdown</h2>
+            <h2><span class="dashboard-card-icon"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="10" height="11" rx="1.5"/><rect x="5" y="1" width="5" height="3.5" rx="1"/><line x1="5" y1="7.5" x2="10" y2="7.5"/><line x1="5" y1="10" x2="10" y2="10"/></svg></span>Scan type breakdown</h2>
           </div>
           ${renderScanBreakdown(summary.scan_type_breakdown)}
         </article>

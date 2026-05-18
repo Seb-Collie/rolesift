@@ -57,6 +57,7 @@ button,
 input,
 select,
 textarea {
+  font-family: inherit;
   transition: border-color .16s ease, box-shadow .16s ease, background-color .16s ease, color .16s ease, transform .16s ease;
 }
 
@@ -697,10 +698,17 @@ body.dashboard-app-page {
   height: 100vh;
 }
 
+@keyframes dashboard-bg-flow {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
 body.dashboard-app-page {
   min-height: 100vh;
-  background: #f4f7fb;
-  animation: none;
+  background: linear-gradient(135deg, #e8effe 0%, #ede8fd 33%, #e5f0fd 66%, #ece5fd 100%);
+  background-size: 300% 300%;
+  animation: dashboard-bg-flow 20s ease infinite;
 }
 
 body.dashboard-app-page > .top-nav,
@@ -712,8 +720,8 @@ body.dashboard-app-page > footer {
   height: 100vh;
   overflow: hidden;
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  background: #f4f7fb;
+  grid-template-columns: 200px minmax(0, 1fr);
+  background: transparent;
 }
 
 .dashboard-sidebar {
@@ -765,7 +773,8 @@ body.dashboard-app-page > footer {
 .dashboard-sidebar-brand img,
 .dashboard-mobile-brand img {
   display: block;
-  width: 260px;
+  width: 100%;
+  max-width: 180px;
   height: 66px;
   object-fit: contain;
   object-position: left center;
@@ -1113,6 +1122,10 @@ body.dashboard-app-page .guide-shell {
   max-width: none;
 }
 
+body.dashboard-app-page .dashboard-card {
+  margin-bottom: 20px;
+}
+
 body.dashboard-app-page .dashboard-head {
   display: flex;
   align-items: flex-end;
@@ -1287,6 +1300,7 @@ body.dashboard-app-page .dashboard-card h2 {
   font-weight: 750;
   color: #111c55;
   letter-spacing: .01em;
+  margin-bottom: 16px;
 }
 
 body.dashboard-app-page .dashboard-card:hover,
@@ -4081,7 +4095,7 @@ footer a:hover {
 
 .privacy-action-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin-top: 16px;
 }
@@ -4091,6 +4105,8 @@ footer a:hover {
   border-radius: var(--radius-md);
   background: #f8fafc;
   padding: 14px;
+  display: flex;
+  flex-direction: column;
 }
 
 .privacy-action-grid h3 {
@@ -4099,9 +4115,16 @@ footer a:hover {
 }
 
 .privacy-action-grid p {
-  min-height: 58px;
   margin: 0 0 12px;
   font-size: 13px;
+  flex: 1;
+}
+
+.privacy-action-grid article .button {
+  margin-top: auto;
+  align-self: center;
+  width: 100%;
+  text-align: center;
 }
 
 .guide-links {
@@ -9791,6 +9814,166 @@ body.features-page .section.feature-final-cta {
   margin-top: 1px;
 }
 
+/* Feedback fieldset checkbox grid */
+.feedback-fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.feedback-fieldset legend {
+  font-size: 12px;
+  font-weight: 900;
+  color: #48566b;
+  margin-bottom: 10px;
+}
+
+.feedback-fieldset .check-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.feedback-fieldset .check-grid label {
+  border: none;
+  padding: 0;
+  background: none;
+}
+
+.feedback-fieldset .preference-toggle-card {
+  grid-column: auto !important;
+  display: flex !important;
+}
+
+/* Feedback form disclaimer */
+.feedback-disclaimer {
+  margin: 0;
+  padding: 0 0 28px;
+  border-bottom: 1px solid #f3f0ff;
+  background: none;
+  color: #a78bfa;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.feedback-form {
+  margin-top: 28px;
+}
+
+/* Extension / help page section titles */
+.extension-help-title {
+  font-size: 18px !important;
+  font-weight: 700;
+  color: #1e293b;
+  margin: 0;
+}
+
+/* FAQ list spacing */
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.faq-answer {
+  padding: 14px 20px;
+}
+
+.faq-answer p {
+  margin: 0;
+  font-size: 14px;
+  color: #475569;
+  line-height: 1.6;
+}
+
+/* Extension help card */
+.extension-help-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: relative;
+  overflow: hidden;
+}
+
+.extension-help-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #22d3ee, #6366f1, #a855f7, #22d3ee);
+  background-size: 300% 100%;
+  animation: card-border-flow 16s linear infinite;
+}
+
+.extension-help-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.extension-help-header h1 {
+  margin: 0;
+}
+
+.extension-add-btn {
+  background: #3659d2 !important;
+  border-color: #2d4ab8 !important;
+  color: #fff !important;
+  flex-shrink: 0;
+}
+
+.extension-add-btn:hover {
+  background: #2d4ab8 !important;
+}
+
+.extension-steps-panel {
+  margin-top: 4px;
+}
+
+/* Extension steps collapsible panel */
+.extension-steps-panel {
+  border: 1px solid #e8edf5;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.extension-steps-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e293b;
+  cursor: pointer;
+  list-style: none;
+  background: #f8fafc;
+  user-select: none;
+}
+
+.extension-steps-summary::-webkit-details-marker { display: none; }
+
+.extension-steps-summary::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid #64748b;
+  border-bottom: 2px solid #64748b;
+  transform: rotate(45deg);
+  transition: transform 0.2s;
+  flex-shrink: 0;
+}
+
+.extension-steps-panel[open] .extension-steps-summary::after {
+  transform: rotate(-135deg);
+}
+
+.extension-steps-panel .guide-grid {
+  padding: 20px;
+}
+
 /* Applications table footer + export button */
 .applications-table-footer {
   display: flex;
@@ -9822,4 +10005,60 @@ body.features-page .section.feature-final-cta {
 .app-export-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* Settings profile info card */
+.settings-divider {
+  border: none;
+  border-top: 1px solid #e8edf5;
+  margin: 4px 0;
+  grid-column: 1 / -1;
+}
+
+.settings-section-divider {
+  border: none;
+  border-top: 1px solid #e8edf5;
+  margin: 28px 0;
+}
+
+.settings-section-label {
+  font-weight: 700;
+  font-size: 14px;
+  color: #1e293b;
+  margin: 0;
+  grid-column: 1 / -1;
+}
+
+.settings-section-hint {
+  font-weight: 400;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+body.dashboard-app-page .plan-editor > .settings-divider,
+body.dashboard-app-page .plan-editor > .settings-section-label {
+  grid-column: 1 / -1;
+}
+
+/* Settings account stats: 3-column × 2-row grid */
+#settingsAccountState.metric-grid,
+body.dashboard-app-page #settingsAccountState.metric-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#settingsAccountState.metric-grid article,
+body.dashboard-app-page #settingsAccountState.metric-grid article {
+  background: linear-gradient(135deg, #243d94 0%, #2f4aad 100%) !important;
+  border-color: #3a57c0 !important;
+  color: #fff;
+}
+
+#settingsAccountState.metric-grid article span,
+body.dashboard-app-page #settingsAccountState.metric-grid article span {
+  color: #fff;
+}
+
+#settingsAccountState.metric-grid article small,
+body.dashboard-app-page #settingsAccountState.metric-grid article small {
+  color: rgba(255,255,255,0.65);
 }
