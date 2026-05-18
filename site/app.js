@@ -25,24 +25,25 @@
   const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
   const ROLESIFT_EXTENSION_REDIRECT_URI = `https://${ROLESIFT_EXTENSION_ID}.chromiumapp.org${ROLESIFT_EXTENSION_AUTH_PATH}`;
   const TARGET_ROLE_OPTIONS = {
-    "Marketing": ["Marketing Assistant", "Digital Marketing Executive", "Content Marketing Assistant", "Social Media Executive", "Brand Assistant", "Other / not sure yet"],
-    "Finance": ["Finance Analyst", "Investment Banking Analyst", "Audit Associate", "Tax Associate", "Risk Analyst", "Other / not sure yet"],
-    "Consulting": ["Consulting Analyst", "Strategy Analyst", "Business Analyst", "Associate Consultant", "Implementation Consultant", "Other / not sure yet"],
-    "Technology": ["Software Engineer", "Product Analyst", "Technical Support Specialist", "QA Tester", "Solutions Consultant", "Other / not sure yet"],
-    "Data & Analytics": ["Data Analyst", "Business Analyst", "Reporting Analyst", "Insights Analyst", "Analytics Consultant", "Other / not sure yet"],
-    "Sales": ["Sales Development Representative", "Business Development Representative", "Account Executive", "Customer Success Associate", "Other / not sure yet"],
-    "Operations": ["Operations Analyst", "Operations Associate", "Supply Chain Analyst", "Project Coordinator", "Business Operations Associate", "Other / not sure yet"],
-    "Human Resources": ["HR Assistant", "People Operations Associate", "Recruitment Coordinator", "Talent Acquisition Associate", "Learning and Development Assistant", "Other / not sure yet"],
-    "Product": ["Product Analyst", "Associate Product Manager", "Product Operations Associate", "Product Marketing Assistant", "Other / not sure yet"],
-    "Design": ["UX Designer", "UI Designer", "Graphic Designer", "Product Designer", "Design Research Assistant", "Other / not sure yet"],
-    "Engineering": ["Graduate Engineer", "Mechanical Engineer", "Civil Engineer", "Electrical Engineer", "Process Engineer", "Other / not sure yet"],
-    "Law": ["Trainee Solicitor", "Paralegal", "Legal Assistant", "Compliance Analyst", "Legal Operations Assistant", "Other / not sure yet"],
-    "Healthcare": ["Healthcare Assistant", "Clinical Administrator", "Public Health Assistant", "Healthcare Analyst", "Other / not sure yet"],
-    "Education": ["Teaching Assistant", "Education Coordinator", "Tutor", "Learning Support Assistant", "Graduate Teaching Programme", "Other / not sure yet"],
-    "Public Sector": ["Policy Assistant", "Civil Service Fast Stream", "Public Affairs Assistant", "Research Officer", "Programme Assistant", "Other / not sure yet"],
-    "Sustainability": ["Sustainability Analyst", "ESG Analyst", "Environmental Consultant", "Climate Research Assistant", "Sustainability Coordinator", "Other / not sure yet"],
-    "Media & Communications": ["Communications Assistant", "PR Assistant", "Editorial Assistant", "Content Producer", "Media Planner", "Other / not sure yet"],
-    "Other / not sure yet": ["Other / not sure yet"]
+    "Marketing": ["Marketing Assistant", "Digital Marketing Executive", "Content Marketing Assistant", "Social Media Executive", "Brand Assistant", "Other", "Not sure yet"],
+    "Finance": ["Finance Analyst", "Investment Banking Analyst", "Audit Associate", "Tax Associate", "Risk Analyst", "Other", "Not sure yet"],
+    "Consulting": ["Consulting Analyst", "Strategy Analyst", "Business Analyst", "Associate Consultant", "Implementation Consultant", "Other", "Not sure yet"],
+    "Technology": ["Software Engineer", "Product Analyst", "Technical Support Specialist", "QA Tester", "Solutions Consultant", "Other", "Not sure yet"],
+    "Data & Analytics": ["Data Analyst", "Business Analyst", "Reporting Analyst", "Insights Analyst", "Analytics Consultant", "Other", "Not sure yet"],
+    "Sales": ["Sales Development Representative", "Business Development Representative", "Account Executive", "Customer Success Associate", "Other", "Not sure yet"],
+    "Operations": ["Operations Analyst", "Operations Associate", "Supply Chain Analyst", "Project Coordinator", "Business Operations Associate", "Other", "Not sure yet"],
+    "Human Resources": ["HR Assistant", "People Operations Associate", "Recruitment Coordinator", "Talent Acquisition Associate", "Learning and Development Assistant", "Other", "Not sure yet"],
+    "Product": ["Product Analyst", "Associate Product Manager", "Product Operations Associate", "Product Marketing Assistant", "Other", "Not sure yet"],
+    "Design": ["UX Designer", "UI Designer", "Graphic Designer", "Product Designer", "Design Research Assistant", "Other", "Not sure yet"],
+    "Engineering": ["Graduate Engineer", "Mechanical Engineer", "Civil Engineer", "Electrical Engineer", "Process Engineer", "Other", "Not sure yet"],
+    "Law": ["Trainee Solicitor", "Paralegal", "Legal Assistant", "Compliance Analyst", "Legal Operations Assistant", "Other", "Not sure yet"],
+    "Healthcare": ["Healthcare Assistant", "Clinical Administrator", "Public Health Assistant", "Healthcare Analyst", "Other", "Not sure yet"],
+    "Education": ["Teaching Assistant", "Education Coordinator", "Tutor", "Learning Support Assistant", "Graduate Teaching Programme", "Other", "Not sure yet"],
+    "Public Sector": ["Policy Assistant", "Civil Service Fast Stream", "Public Affairs Assistant", "Research Officer", "Programme Assistant", "Other", "Not sure yet"],
+    "Sustainability": ["Sustainability Analyst", "ESG Analyst", "Environmental Consultant", "Climate Research Assistant", "Sustainability Coordinator", "Other", "Not sure yet"],
+    "Media & Communications": ["Communications Assistant", "PR Assistant", "Editorial Assistant", "Content Producer", "Media Planner", "Other", "Not sure yet"],
+    "Other": ["Other", "Not sure yet"],
+    "Not sure yet": ["Not sure yet"]
   };
   const TARGET_INDUSTRIES = Object.keys(TARGET_ROLE_OPTIONS);
   const TARGET_COUNTRIES = [
@@ -214,6 +215,7 @@
     await initCreateAccount();
     initConfirmEmailPage();
     initInviteAccessPage();
+    upgradeDashboardBanners();
     await initPricingAccess();
     await initProfileSetup();
     await initAccountSettings();
@@ -948,12 +950,14 @@
       "settings.html",
       "setup.html",
       "plans.html",
+      "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
       "dev-settings.html",
       "dev-plans.html",
+      "dev-pricing.html",
       "dev-setup.html",
       "dev-extension-options.html",
       "dev-feedback.html"
@@ -1012,20 +1016,28 @@
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
     applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/><line x1="4.5" y1="8" x2="10.5" y2="8"/><line x1="4.5" y1="10.5" x2="7.5" y2="10.5"/></svg>`,
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
-    pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="3.5" width="12" height="8" rx="1.5"/><line x1="1.5" y1="6.5" x2="13.5" y2="6.5"/><line x1="4.5" y1="9.5" x2="6.5" y2="9.5"/></svg>`,
+    pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
     settings: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.15 1.14L8.85 1.14L9.05 2.75L10.85 3.79L12.33 3.15L13.68 5.49L12.39 6.46L12.39 8.54L13.68 9.51L12.33 11.85L10.85 11.22L9.05 12.26L8.85 13.86L6.15 13.86L5.96 12.26L4.16 11.22L2.67 11.85L1.32 9.51L2.61 8.54L2.61 6.46L1.32 5.49L2.67 3.15L4.16 3.79L5.96 2.75Z"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>`,
-    helpSupport: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="M5.75 5.75a1.75 1.75 0 0 1 3.5 0c0 1.25-1.75 1.5-1.75 2.75"/><circle cx="7.5" cy="11" r="0.5" fill="currentColor" stroke="none"/></svg>`,
+    helpSupport: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6.5"/><path d="M5.75 5.75a1.75 1.75 0 0 1 3.5 0c0 1.25-1.75 1.5-1.75 2.75"/><circle cx="7.5" cy="11" r="0.5" fill="currentColor" stroke="none"/></svg>`,
     extension: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 1.5H3.5A1.5 1.5 0 0 0 2 3v9A1.5 1.5 0 0 0 3.5 13.5h8A1.5 1.5 0 0 0 13 12V6L9 1.5z"/><polyline points="9,1.5 9,6 13,6"/></svg>`,
     feedback: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 9.5a1.5 1.5 0 0 1-1.5 1.5H4.5L2 13.5V3A1.5 1.5 0 0 1 3.5 1.5h8A1.5 1.5 0 0 1 13 3V9.5z"/></svg>`
   };
+
+  function withTitleIconGradient(svg, id) {
+    const defs = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#6366f1"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>`;
+    return svg
+      .replace(/stroke="currentColor"/g, `stroke="url(#${id})"`)
+      .replace(/fill="currentColor"/g, `fill="url(#${id})"`)
+      .replace(/(<svg[^>]*>)/, `$1${defs}`);
+  }
 
   function dashboardSidebarItems() {
     const routes = getNavRoutes();
     return [
       { label: "Dashboard", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
-      { label: "Applications", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
-      { label: "Profile and CV", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
+      { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
+      { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
       { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
       { label: "Help & Support", href: routes.extensionOptions, match: "extension-options.html", icon: SIDEBAR_ICONS.helpSupport },
@@ -2035,15 +2047,15 @@
       pricing: "/site/pricing.html",
       plans: "/site/plans.html",
       download: "/site/download-extension.html",
-      dashboard: "/site/dashboard.html",
-      scanHistory: "/dashboard/scans",
-      applications: "/dashboard/applications",
+      dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
+      scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
+      applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
       developer: "/site/developer-dashboard.html",
-      settings: "/settings",
-      setup: "/site/setup.html",
-      feedback: "/site/feedback.html",
+      settings: dev ? "/site/dev-settings.html" : "/settings",
+      setup: dev ? "/site/dev-setup.html" : "/site/setup.html",
+      feedback: dev ? "/site/dev-feedback.html" : "/site/feedback.html",
       options: "/src/options/options.html",
-      extensionOptions: "/site/extension-options.html",
+      extensionOptions: dev ? "/site/dev-extension-options.html" : "/site/extension-options.html",
       contact: "/site/contact-support.html",
       privacy: "/site/privacy-policy.html",
       login: "/site/login.html",
@@ -2462,9 +2474,81 @@
     });
   }
 
+  function upgradeDashboardBanners() {
+    const fn = currentFileName();
+    const pages = [
+      {
+        test: () => fn.endsWith("settings.html"),
+        selector: ".dashboard-shell",
+        title: "Settings",
+        desc: "Manage your profile, CV, job preferences, billing, and privacy controls.",
+        icon: "settings", id: "ig-settings"
+      },
+      {
+        test: () => fn.endsWith("feedback.html"),
+        selector: ".dashboard-shell",
+        title: "Feedback",
+        desc: "Share what worked, what felt wrong, and whether RoleSift changed how you approach applications.",
+        icon: "feedback", id: "ig-feedback"
+      },
+      {
+        test: () => fn.endsWith("extension-options.html"),
+        selector: ".guide-shell",
+        title: "Help & Support",
+        desc: "Connect the RoleSift extension to your account and troubleshoot common issues.",
+        icon: "helpSupport", id: "ig-help"
+      },
+      {
+        test: () => fn.endsWith("pricing.html"),
+        selector: "main",
+        title: "Pricing / Plans",
+        desc: "Choose how deeply to check a role before you apply.",
+        icon: "pricing", id: "ig-pricing"
+      }
+    ];
+
+    for (const page of pages) {
+      if (!page.test()) continue;
+      const container = document.querySelector(page.selector);
+      if (!container) continue;
+      const banner = document.createElement("section");
+      banner.className = "dashboard-head";
+      banner.innerHTML = `
+        <div>
+          <h1 class="dashboard-head-title-with-icon">
+            <span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS[page.icon], page.id)}</span>
+            ${escapeHtml(page.title)}
+          </h1>
+          <p>${escapeHtml(page.desc)}</p>
+        </div>`;
+      const existing = container.querySelector(".dashboard-head");
+      if (existing) {
+        existing.replaceWith(banner);
+      } else {
+        container.insertBefore(banner, container.firstChild);
+      }
+    }
+  }
+
   async function initProfileSetup() {
     const setup = document.querySelector("[data-profile-setup]");
     if (!setup) return;
+
+    // Inject banner before the step progress indicator
+    const progress = setup.querySelector(".setup-progress");
+    if (progress && !setup.querySelector(".dashboard-head")) {
+      const banner = document.createElement("section");
+      banner.className = "dashboard-head";
+      banner.innerHTML = `
+        <div>
+          <h1 class="dashboard-head-title-with-icon">
+            <span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.profile, "ig-profile")}</span>
+            Profile
+          </h1>
+          <p>Set up your profile and upload your CV so RoleSift can match you accurately to roles.</p>
+        </div>`;
+      setup.insertBefore(banner, progress);
+    }
 
     const state = {
       step: 1,
@@ -2503,7 +2587,6 @@
         state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
         state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
         writeSavedJobFitProfileForCurrentUser(savedJobFit.profile);
-        renderJobFitProfileReview(state.cvFacts, [], { saved: true });
         fillJobPreferencesForm(state.jobPreferences);
         if (state.cvReplaceMode) state.step = 2;
       }
@@ -2518,10 +2601,48 @@
     fillJobPreferencesForm(state.jobPreferences || state.data || {});
     renderSetupStep(state);
 
+    function validateSetupStep(step, state) {
+      if (step === 1) {
+        const name = document.querySelector("[data-profile-field='display_name']")?.value?.trim();
+        if (!name) return { valid: false, message: "Please enter your first name before continuing." };
+      }
+      if (step === 2) {
+        const reviewVisible = !document.getElementById("jobFitProfileReview")?.hidden;
+        if (!reviewVisible) return { valid: false, message: "Please upload or paste your CV and extract your profile details before continuing." };
+      }
+      if (step === 4) {
+        const consent = document.getElementById("jobFitProfileConsent");
+        if (!consent?.checked) return { valid: false, message: "Please check the consent box before saving your profile." };
+      }
+      return { valid: true };
+    }
+
+    function showStepValidationError(step, message) {
+      if (step === 2) {
+        renderJobFitProfileStatus(message, true);
+      } else {
+        renderSetupStatus(message, true);
+      }
+    }
+
     setup.querySelectorAll("[data-step-indicator]").forEach((button) => {
       button.addEventListener("click", () => {
         const nextStep = Number(button.dataset.stepIndicator);
         if (!nextStep || nextStep === state.step) return;
+        if (nextStep === state.total && !state.profileSaved) {
+          renderSetupStatus("Complete your profile setup first to access this step.", true);
+          return;
+        }
+        if (nextStep > state.step && nextStep !== 3) {
+          for (let s = state.step; s < nextStep; s++) {
+            if (s === 2) continue;
+            const check = validateSetupStep(s, state);
+            if (!check.valid) {
+              showStepValidationError(s, check.message);
+              return;
+            }
+          }
+        }
         captureCurrentSetupStepState(state);
         state.step = Math.max(1, Math.min(state.total, nextStep));
         renderSetupStep(state);
@@ -2530,6 +2651,11 @@
 
     setup.querySelectorAll("[data-setup-next]").forEach((button) => {
       button.addEventListener("click", async () => {
+        const check = validateSetupStep(state.step, state);
+        if (!check.valid) {
+          showStepValidationError(state.step, check.message);
+          return;
+        }
         if (!await saveSetupDraft(state)) return;
         if (state.step === 2 && !document.getElementById("jobFitProfileReview")?.hidden) {
           state.cvFacts = collectJobFitProfileReview();
@@ -2537,7 +2663,7 @@
         if (state.step === 3) {
           state.jobPreferences = collectJobPreferences();
         }
-        if (state.step < state.total) {
+        if (state.step < state.total - 1) {
           state.step += 1;
           renderSetupStep(state);
         }
@@ -2569,7 +2695,7 @@
 
     setup.querySelector("[data-show-cv-paste]")?.addEventListener("click", () => {
       focusCvPasteField();
-      renderCvUploadStatus("Paste CV text below when upload is not an option.");
+      renderCvUploadStatus("");
     });
 
     setup.querySelector("[data-continue-preferences]")?.addEventListener("click", async () => {
@@ -2582,11 +2708,40 @@
 
     setup.querySelectorAll("[data-trigger-cv-file]").forEach((button) => {
       button.addEventListener("click", () => {
-        setup.querySelector("#cvUploadFile")?.click();
+        document.getElementById("cvUploadFile")?.click();
       });
     });
 
-    setup.querySelector("#cvUploadFile")?.addEventListener("change", (event) => {
+    setup.addEventListener("click", (e) => {
+      if (e.target.closest("[data-hide-cv-paste]")) {
+        const panel = document.querySelector("[data-cv-paste-panel]");
+        if (panel) panel.hidden = true;
+      }
+    });
+
+    const dropZone = setup.querySelector("[data-cv-drop-zone]");
+    const fileInput = document.getElementById("cvUploadFile");
+    if (dropZone && fileInput) {
+      dropZone.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+      dropZone.addEventListener("dragleave", (e) => {
+        if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove("drag-over");
+      });
+      dropZone.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        fileInput.files = dt.files;
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    }
+
+    fileInput?.addEventListener("change", (event) => {
       resetExtractedProfileState(state);
       renderCvExtractionFallbackActions(false);
       renderCvUploadState(event.target.files?.[0] || null);
@@ -2654,8 +2809,23 @@
     populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), "", "");
     initStartDatePreferenceControls(setup);
     initPreferenceToggleCards(setup);
-    setup.querySelector("[data-target-industry-select]")?.addEventListener("change", (event) => {
-      populateTargetRoleSelect(setup.querySelector("[data-target-role-select]"), event.target.value, "");
+    const industrySelect = setup.querySelector("[data-target-industry-select]");
+    const industryOtherField = setup.querySelector("[data-industry-other-field]");
+    const industryOtherInput = setup.querySelector("[data-industry-other-input]");
+    const roleSelect = setup.querySelector("[data-target-role-select]");
+    const roleOtherField = setup.querySelector("[data-role-other-field]");
+    const roleOtherInput = setup.querySelector("[data-role-other-input]");
+    industrySelect?.addEventListener("change", (event) => {
+      const val = event.target.value;
+      populateTargetRoleSelect(roleSelect, val, "");
+      if (industryOtherField) industryOtherField.hidden = val !== "Other";
+      if (val === "Other" && industryOtherInput) industryOtherInput.focus();
+      if (roleOtherField) roleOtherField.hidden = true;
+    });
+    roleSelect?.addEventListener("change", () => {
+      const isOther = roleSelect.value === "Other";
+      if (roleOtherField) roleOtherField.hidden = !isOther;
+      if (isOther && roleOtherInput) roleOtherInput.focus();
     });
   }
 
@@ -2700,7 +2870,7 @@
 
   function populateTargetRoleSelect(select, industry = "", selectedRole = "") {
     if (!select) return;
-    const roles = TARGET_ROLE_OPTIONS[industry] || TARGET_ROLE_OPTIONS["Other / not sure yet"];
+    const roles = TARGET_ROLE_OPTIONS[industry] || TARGET_ROLE_OPTIONS["Other"];
     populateSelect(select, roles, industry ? "Choose a role" : "Choose an industry first");
     if (selectedRole) setSelectValueWithFallback(select, selectedRole);
   }
@@ -2844,8 +3014,8 @@
     renderJobFitProfileStatus(extracted.upload
       ? partialText
         ? `We could only read part of this CV. Profile extracted using ${engineLabel}; review carefully or paste your CV text manually for better accuracy.`
-        : `Profile extracted from uploaded CV using ${engineLabel}. Review and tick consent before saving.`
-      : `Profile extracted using ${engineLabel}. Review and tick consent before saving.`);
+        : `Profile extracted from uploaded CV using ${engineLabel}.`
+      : `Profile extracted using ${engineLabel}.`);
   }
 
   function startExtractionRequest(state) {
@@ -3054,6 +3224,21 @@
   function renderCvUploadState(file) {
     const removeButton = document.querySelector("[data-remove-cv-file]");
     if (removeButton) removeButton.hidden = !file;
+    const dropZone = document.querySelector("[data-cv-drop-zone]");
+    if (dropZone) {
+      dropZone.classList.toggle("has-file", Boolean(file));
+      const fileNameEl = dropZone.querySelector(".drop-zone-file-name");
+      if (file) {
+        if (!fileNameEl) {
+          const span = document.createElement("span");
+          span.className = "drop-zone-file-name";
+          dropZone.appendChild(span);
+        }
+        dropZone.querySelector(".drop-zone-file-name").textContent = file.name;
+      } else if (fileNameEl) {
+        fileNameEl.remove();
+      }
+    }
     if (!file) {
       renderCvUploadStatus("No file selected.");
       return;
@@ -3126,6 +3311,7 @@
     state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
     state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
     state.hasSavedJobFitProfile = true;
+    state.profileSaved = true;
     state.savedJobFitProfileUpdatedAt = saved.profile?.updated_at || new Date().toISOString();
     state.cvReplaceMode = false;
     state.lastCvSaveWasReplacement = replacingExistingCv;
@@ -3171,9 +3357,9 @@
         ? warningText
           : options.saved
           ? "Saved structured profile loaded. Scans use this structured profile, not your original CV."
-          : "Review and edit these CV details before continuing to preferences.";
+          : "";
       warningTarget.classList.toggle("error", Boolean(warningText));
-      warningTarget.classList.toggle("success", !warningText);
+      warningTarget.classList.toggle("success", !warningText && Boolean(options.saved));
     }
   }
 
@@ -3228,6 +3414,14 @@
         ? textareaToArray(value)
         : value;
     });
+    const industryOtherVal = document.querySelector("[data-industry-other-input]")?.value?.trim();
+    if (preferences.target_industries?.[0] === "Other" && industryOtherVal) {
+      preferences.target_industries = [industryOtherVal];
+    }
+    const roleOtherVal = document.querySelector("[data-role-other-input]")?.value?.trim();
+    if (preferences.target_roles?.[0] === "Other" && roleOtherVal) {
+      preferences.target_roles = [roleOtherVal];
+    }
     preferences.role_preferences = {};
     document.querySelectorAll("[data-job-pref-role]").forEach((field) => {
       preferences.role_preferences[field.dataset.jobPrefRole] = Boolean(field.checked);
@@ -3247,8 +3441,31 @@
       if (field.tagName === "SELECT") {
         const cleanValue = firstListValue(value);
         if (field.hasAttribute("data-target-industry-select")) {
-          setSelectValueWithFallback(field, cleanValue);
-          populateTargetRoleSelect(document.querySelector("[data-target-role-select]"), cleanValue, firstListValue(prefs.target_roles));
+          const knownIndustry = TARGET_INDUSTRIES.includes(cleanValue);
+          if (cleanValue && !knownIndustry) {
+            field.value = "Other";
+            const otherInput = document.querySelector("[data-industry-other-input]");
+            const otherField = document.querySelector("[data-industry-other-field]");
+            if (otherInput) otherInput.value = cleanValue;
+            if (otherField) otherField.hidden = false;
+            populateTargetRoleSelect(document.querySelector("[data-target-role-select]"), "Other", firstListValue(prefs.target_roles));
+          } else {
+            setSelectValueWithFallback(field, cleanValue);
+            populateTargetRoleSelect(document.querySelector("[data-target-role-select]"), cleanValue, firstListValue(prefs.target_roles));
+          }
+          return;
+        }
+        if (field.hasAttribute("data-target-role-select")) {
+          const knownRoles = Array.from(field.options).map((o) => o.value);
+          if (cleanValue && !knownRoles.includes(cleanValue)) {
+            field.value = "Other";
+            const otherInput = document.querySelector("[data-role-other-input]");
+            const otherField = document.querySelector("[data-role-other-field]");
+            if (otherInput) otherInput.value = cleanValue;
+            if (otherField) otherField.hidden = false;
+          } else {
+            setSelectValueWithFallback(field, cleanValue);
+          }
           return;
         }
         setSelectValueWithFallback(field, cleanValue);
@@ -3512,8 +3729,7 @@
   function clearSelectedCvFile() {
     const fileField = document.getElementById("cvUploadFile");
     if (fileField) fileField.value = "";
-    const removeButton = document.querySelector("[data-remove-cv-file]");
-    if (removeButton) removeButton.hidden = true;
+    renderCvUploadState(null);
   }
 
   function currentSiteUserId() {
@@ -3550,17 +3766,35 @@
     const currentCopy = document.querySelector("[data-current-cv-copy]");
     const warning = document.querySelector("[data-cv-replace-warning]");
     const saveButtons = document.querySelectorAll("[data-save-job-fit-profile]");
-    if (title) title.textContent = hasSavedProfile ? "Update CV" : "Insert CV";
+    if (title) title.textContent = "CV"; // targets the <span>, icon in parent h1 is preserved
     if (description) {
       description.textContent = hasSavedProfile
-        ? "Upload or paste a new CV, review the extracted details, then save to replace the profile used for future scans."
+        ? "Upload or paste a new CV, review the extracted details, then save to replace the profile used for future scans. Previous scan results will not be automatically recalculated."
         : "Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.";
     }
-    if (currentPanel) currentPanel.hidden = !hasSavedProfile;
+    if (currentPanel) currentPanel.hidden = false;
+    const pill = document.querySelector("[data-cv-status-pill]");
+    const cardHeading = document.querySelector("[data-cv-card-heading]");
+    if (pill) {
+      pill.textContent = hasSavedProfile ? "CV profile added" : "Profile Not Added";
+      pill.className = hasSavedProfile ? "status-pill success" : "status-pill error";
+    }
+    if (cardHeading) {
+      cardHeading.textContent = hasSavedProfile ? "Current CV profile is active" : "No existing CV profile";
+    }
     if (currentCopy) {
-      currentCopy.textContent = state.savedJobFitProfileUpdatedAt
-        ? `Last updated ${formatDateTime(state.savedJobFitProfileUpdatedAt)}. Future scans use this structured profile.`
-        : "Future scans use your saved structured profile.";
+      currentCopy.textContent = "Future scans use your saved structured profile.";
+    }
+    const loadedNote = document.querySelector("[data-cv-loaded-note]");
+    if (loadedNote) {
+      if (hasSavedProfile) {
+        loadedNote.hidden = false;
+        loadedNote.textContent = state.savedJobFitProfileUpdatedAt
+          ? `Loaded saved profile. CV text is not stored here. Last updated ${formatDateTime(state.savedJobFitProfileUpdatedAt)}.`
+          : "Loaded saved profile. CV text is not stored here.";
+      } else {
+        loadedNote.hidden = true;
+      }
     }
     if (warning) warning.hidden = !hasSavedProfile;
     saveButtons.forEach((button) => {
@@ -3581,8 +3815,12 @@
     });
     document.querySelectorAll("[data-step-indicator]").forEach((indicator) => {
       const step = Number(indicator.dataset.stepIndicator);
+      const isComplete = step === state.total;
+      const locked = isComplete && !state.profileSaved;
       indicator.classList.toggle("active", step === state.step);
       indicator.classList.toggle("complete", step < state.step);
+      indicator.classList.toggle("locked", locked);
+      indicator.setAttribute("aria-disabled", locked ? "true" : "false");
       if (step === state.step) {
         indicator.setAttribute("aria-current", "step");
       } else {
@@ -3871,7 +4109,7 @@
     }
     const profile = result?.ok ? result.profile : null;
     const hasProfile = Boolean(profile?.profile_json);
-    const status = hasProfile ? "CV added" : "No CV profile saved";
+    const status = hasProfile ? "CV profile added" : "No CV profile saved";
     const title = hasProfile ? "Future scans use your saved CV profile" : "Add a CV profile before deeper scans";
     const copy = hasProfile
       ? `${profile.updated_at ? `Last updated ${formatDateTime(profile.updated_at)}. ` : ""}Update it when your CV changes. Previous scan results will not be automatically recalculated.`
@@ -4016,8 +4254,7 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <span class="eyebrow">Dashboard</span>
-          <h1>Welcome back, ${escapeHtml(displayName)}</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.dashboard, "ig-db")}</span>Welcome back, ${escapeHtml(displayName)}</h1>
           <p>Track recent scans, credits, and the next jobs worth your application time.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Dashboard actions">
@@ -4065,7 +4302,7 @@
         </article>
         <article class="dashboard-card">
           <div class="dashboard-card-header">
-            <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.dashboard}</span>Scan type breakdown</h2>
+            <h2><span class="dashboard-card-icon"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="10" height="11" rx="1.5"/><rect x="5" y="1" width="5" height="3.5" rx="1"/><line x1="5" y1="7.5" x2="10" y2="7.5"/><line x1="5" y1="10" x2="10" y2="10"/><line x1="5" y1="12.5" x2="8" y2="12.5"/></svg></span>Scan type breakdown</h2>
           </div>
           ${renderScanBreakdown(summary.scan_type_breakdown)}
         </article>
@@ -4073,7 +4310,7 @@
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.applications}</span>Recent applications</h2>
             <div class="dashboard-card-actions">
-              <a class="button secondary light" href="${routes.applications}">Open applications</a>
+              <a class="button secondary light" href="${routes.applications}">Open RoleTracker</a>
               <a class="button secondary light ghost" href="${routes.preview}">Paste job</a>
             </div>
           </div>
@@ -4112,15 +4349,15 @@
     const rows = applications.map((app) => {
       const stageTone = applicationStageTone(app.current_stage || "");
       const stageLabel = APPLICATION_STAGE_OPTIONS.find((o) => o.value === app.current_stage)?.label || (app.current_stage || "--");
-      const score = Number.isFinite(Number(app.score)) ? formatScanHistoryScore(app.score) : "--";
+      const statusDate = app.status_date ? escapeHtml(formatDate(app.status_date)) : "--";
       return `
         <tr>
           <td>${escapeHtml(formatDate(app.application_date || app.created_at))}</td>
           <td>
-            <strong>${escapeHtml(app.job_title || "Untitled role")}</strong>
             <span>${escapeHtml(app.company || "--")}</span>
+            <strong>${escapeHtml(app.job_title || "Untitled role")}</strong>
           </td>
-          <td><span class="scan-history-score-pill">${escapeHtml(score)}</span></td>
+          <td>${statusDate}</td>
           <td><span class="application-stage-pill tone-${escapeHtml(stageTone)}">${escapeHtml(stageLabel)}</span></td>
         </tr>
       `;
@@ -4128,7 +4365,7 @@
     return `
       <div class="dashboard-table-wrap">
         <table class="dashboard-mini-table">
-          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Score</th><th scope="col">Stage</th></tr></thead>
+          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Status date</th><th scope="col">Stage</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
@@ -4224,7 +4461,7 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.applications}</span>Applications</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.applications, "ig-app")}</span>RoleTracker</h1>
           <p>Track the roles you have applied to and manage next steps from one compact table.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Application tracker actions">
@@ -4245,13 +4482,12 @@
         <article class="dashboard-card wide applications-list-card">
           <div class="scan-history-card-head">
             <div>
-              <h2>Tracked roles</h2>
-              <p>Newest applications appear first. Update stage, next step, notes, or open the linked scan report in place.</p>
+              <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.applications}</span>Tracked roles</h2>
             </div>
             <span id="applicationsCount" class="scan-history-count" aria-live="polite"></span>
           </div>
           ${renderApplicationsTabs("all")}
-          ${renderApplicationsFilters()}
+          ${renderApplicationsFilters(applications)}
           <div id="manualApplicationPanel" class="manual-application-panel" hidden></div>
           <p id="applicationsStatus" class="dashboard-note applications-status" role="status" aria-live="polite" hidden></p>
           <div id="applicationsList" class="applications-list" aria-live="polite"></div>
@@ -4271,48 +4507,84 @@
     const offers = applications.filter((a) => a.current_stage === "offer" || a.status === "offer").length;
     const rejected = applications.filter((a) => a.status === "rejected" || a.status === "closed" || a.current_stage === "rejected").length;
     const withScan = applications.filter((a) => a.scan_result_id).length;
-    const sorted = [...applications].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-    const latest = sorted[0] ? (sorted[0].company || sorted[0].job_title || "--") : "--";
+    const avgSalary = "--";
     return `
-      <section class="metric-grid applications-overview-stats">
+      <section id="applicationsSummary" class="metric-grid applications-overview-stats">
         ${dashboardMetric(n(total), "Total applications")}
         ${dashboardMetric(n(active), "Active applications")}
         ${dashboardMetric(n(tests), "Tests or assessments")}
         ${dashboardMetric(n(interviews), "Interview stages")}
         ${dashboardMetric(n(offers), "Offers")}
         ${dashboardMetric(n(rejected), "Rejected / Closed")}
-        ${dashboardMetric(n(withScan), "With linked scan")}
-        ${dashboardMetric(latest, "Most recent")}
+        ${dashboardMetric(n(withScan), "Using RoleSync")}
+        ${dashboardMetric(avgSalary, "Average salary offer")}
       </section>
     `;
   }
 
-  function renderApplicationsFilters() {
+  function renderApplicationsFilters(applications = []) {
+    const years = [...new Set(applications.map((a) => {
+      const d = new Date(a.created_at);
+      return Number.isFinite(d.getTime()) ? d.getFullYear() : null;
+    }).filter(Boolean))].sort((a, b) => b - a);
+
+    const filterIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>`;
+    const sortIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="9" y2="18"/></svg>`;
+
     return `
       <div class="applications-filters" aria-label="Application filters">
-        <label>Search
+        <label class="scan-history-search-label">
+          Search
           <input type="search" data-application-filter="query" placeholder="Company or job title">
         </label>
-        <label>Status
-          <select data-application-filter="status">
-            <option value="" selected>All statuses</option>
-            <option value="active">Active</option>
-            <option value="successful">Successful</option>
-            <option value="rejected">Rejected</option>
-            <option value="withdrawn">Withdrawn</option>
-          </select>
-        </label>
-        <label>Stage
-          <select data-application-filter="stageGroup">
-            <option value="">All stages</option>
-            <option value="applied">Applied</option>
-            <option value="tests">Tests</option>
-            <option value="assessment_centre">Assessment Centre</option>
-            <option value="interviews">Interviews</option>
-            <option value="offer">Offers</option>
-            <option value="closed">Rejected / Withdrawn</option>
-          </select>
-        </label>
+        <div class="scan-history-filter-controls">
+          <div class="scan-history-filter-wrap" data-app-filter-wrap>
+            <button class="scan-history-icon-btn" type="button" data-app-filter-toggle aria-expanded="false" aria-label="Filter applications" title="Filter">
+              ${filterIcon}
+            </button>
+            <div class="scan-history-dropdown-panel" data-app-filter-panel hidden>
+              <div class="scan-dropdown-header">
+                <span>Filter</span>
+                <button class="scan-filter-reset-btn" type="button" data-app-reset-filter>Reset</button>
+              </div>
+              ${years.length > 1 ? `
+                <div class="scan-filter-group">
+                  <strong>Year</strong>
+                  ${years.map((y) => `
+                    <label class="scan-filter-option">
+                      <input type="checkbox" data-application-filter="year" value="${y}">
+                      <span>${y}</span>
+                    </label>
+                  `).join("")}
+                </div>
+              ` : ""}
+              <div class="scan-filter-group">
+                <strong>Score</strong>
+                <label class="scan-filter-option"><input type="radio" name="app-score-filter" data-application-filter="score" value="" checked><span>All scores</span></label>
+                <label class="scan-filter-option"><input type="radio" name="app-score-filter" data-application-filter="score" value="80"><span>80+ strong fits</span></label>
+                <label class="scan-filter-option"><input type="radio" name="app-score-filter" data-application-filter="score" value="60"><span>60+ possible fits</span></label>
+                <label class="scan-filter-option"><input type="radio" name="app-score-filter" data-application-filter="score" value="0-59"><span>Below 60</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="scan-history-filter-wrap" data-app-sort-wrap>
+            <button class="scan-history-icon-btn" type="button" data-app-sort-toggle aria-expanded="false" aria-label="Sort applications" title="Sort">
+              ${sortIcon}
+            </button>
+            <div class="scan-history-dropdown-panel" data-app-sort-panel hidden>
+              <div class="scan-dropdown-header">
+                <span>Sort</span>
+                <button class="scan-filter-reset-btn" type="button" data-app-reset-sort>Reset</button>
+              </div>
+              <div class="scan-filter-group">
+                <strong>Sort by</strong>
+                <label class="scan-filter-option"><input type="radio" name="app-sort-order" data-application-sort="order" value="date" checked><span>Date</span></label>
+                <label class="scan-filter-option"><input type="radio" name="app-sort-order" data-application-sort="order" value="alpha"><span>Alphabetical</span></label>
+                <label class="scan-filter-option"><input type="radio" name="app-sort-order" data-application-sort="order" value="score"><span>Score</span></label>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -4321,10 +4593,11 @@
     const tabs = [
       { key: "all", label: "All" },
       { key: "active", label: "Active" },
-      { key: "assessments", label: "Assessments" },
+      { key: "tests", label: "Online tests" },
       { key: "interviews", label: "Interviews" },
+      { key: "assessments", label: "Assessments" },
       { key: "offers", label: "Offers" },
-      { key: "closed", label: "Rejected / Closed" }
+      { key: "closed", label: "Inactive" }
     ];
     return `
       <div class="applications-tabs" role="tablist" aria-label="Application views">
@@ -4338,10 +4611,58 @@
   }
 
   function bindApplicationsControls(root) {
-    root.querySelectorAll("[data-application-filter]").forEach((control) => {
+    root.querySelectorAll("[data-application-filter],[data-application-sort]").forEach((control) => {
       control.addEventListener("input", refreshApplicationsList);
       control.addEventListener("change", refreshApplicationsList);
     });
+
+    const filterToggle = root.querySelector("[data-app-filter-toggle]");
+    const filterPanel = root.querySelector("[data-app-filter-panel]");
+    const sortToggle = root.querySelector("[data-app-sort-toggle]");
+    const sortPanel = root.querySelector("[data-app-sort-panel]");
+
+    function closeAllAppPanels() {
+      if (filterPanel) { filterPanel.hidden = true; filterToggle?.setAttribute("aria-expanded", "false"); }
+      if (sortPanel) { sortPanel.hidden = true; sortToggle?.setAttribute("aria-expanded", "false"); }
+    }
+
+    function positionAppPanel(panel, btn) {
+      const rect = btn.getBoundingClientRect();
+      panel.style.top = (rect.bottom + 6) + "px";
+      panel.style.left = "auto";
+      panel.style.right = (window.innerWidth - rect.right) + "px";
+    }
+
+    filterToggle?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = filterPanel.hidden;
+      closeAllAppPanels();
+      if (opening) { filterPanel.hidden = false; filterToggle.setAttribute("aria-expanded", "true"); positionAppPanel(filterPanel, filterToggle); }
+    });
+
+    sortToggle?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = sortPanel.hidden;
+      closeAllAppPanels();
+      if (opening) { sortPanel.hidden = false; sortToggle.setAttribute("aria-expanded", "true"); positionAppPanel(sortPanel, sortToggle); }
+    });
+
+    filterPanel?.querySelector("[data-app-reset-filter]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      filterPanel.querySelectorAll("input[type='checkbox']").forEach((cb) => { cb.checked = false; });
+      const firstRadio = filterPanel.querySelector("input[type='radio'][value='']");
+      if (firstRadio) firstRadio.checked = true;
+      refreshApplicationsList();
+    });
+
+    sortPanel?.querySelector("[data-app-reset-sort]")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const dateRadio = sortPanel.querySelector("input[value='date']");
+      if (dateRadio) dateRadio.checked = true;
+      refreshApplicationsList();
+    });
+
+    document.addEventListener("click", closeAllAppPanels, { capture: false });
     root.addEventListener("change", async (event) => {
       const stageSelect = event.target.closest("[data-application-stage]");
       if (stageSelect) {
@@ -4368,6 +4689,16 @@
       await handleApplicationEditSubmit(form.dataset.applicationEditForm, form);
     });
     root.addEventListener("click", async (event) => {
+      const dateCell = event.target.closest(".app-date-cell");
+      if (dateCell) {
+        const input = dateCell.querySelector(".app-date-input-hidden");
+        if (input && typeof input.showPicker === "function") {
+          try { input.showPicker(); } catch (e) { input.click(); }
+        } else if (input) {
+          input.click();
+        }
+        return;
+      }
       const manualToggle = event.target.closest("[data-application-manual-toggle]");
       if (manualToggle) {
         toggleManualApplicationForm();
@@ -4416,17 +4747,42 @@
     const state = window.__rolesiftApplicationsState;
     const list = document.getElementById("applicationsList");
     const count = document.getElementById("applicationsCount");
+    const summary = document.getElementById("applicationsSummary");
     if (!state || !list) return;
+    const checkedYears = [...document.querySelectorAll('[data-application-filter="year"]:checked')].map((el) => Number(el.value));
     state.filters = {
       query: applicationFilterValue("query"),
-      status: applicationFilterValue("status"),
-      stageGroup: applicationFilterValue("stageGroup")
+      years: checkedYears,
+      score: document.querySelector('[data-application-filter="score"]:checked')?.value || ""
     };
-    const filtered = getFilteredApplications(state.applications, state.filters, state.activeTab);
+    const sortOrder = document.querySelector('[data-application-sort="order"]:checked')?.value || "date";
+    let filtered = getFilteredApplications(state.applications, state.filters, state.activeTab);
+    if (sortOrder === "alpha") {
+      filtered = [...filtered].sort((a, b) => (a.company || a.job_title || "").localeCompare(b.company || b.job_title || ""));
+    } else if (sortOrder === "score") {
+      filtered = [...filtered].sort((a, b) => (b.scan_overall_score || 0) - (a.scan_overall_score || 0));
+    }
     syncApplicationsTabs(state.activeTab);
     renderManualApplicationPanel();
+    const tableWrap = list.querySelector(".applications-table-wrap");
+    if (tableWrap && tableWrap.scrollLeft > 0) state._scrollLeft = tableWrap.scrollLeft;
+    const scrollLeft = state._scrollLeft || 0;
     list.innerHTML = renderApplicationsTable(filtered, state.applications.length, state);
+    const newWrap = list.querySelector(".applications-table-wrap");
+    if (newWrap) {
+      const syncPanelOffset = () => {
+        const panel = newWrap.querySelector(".applications-expanded-panel");
+        if (panel) {
+          panel.style.transform = `translateX(${newWrap.scrollLeft}px)`;
+          panel.style.width = `${newWrap.clientWidth}px`;
+        }
+      };
+      newWrap.addEventListener("scroll", syncPanelOffset, { passive: true });
+      if (scrollLeft > 0) { void newWrap.offsetWidth; newWrap.scrollLeft = scrollLeft; }
+      syncPanelOffset();
+    }
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "application" : "applications"}`;
+    if (summary) summary.outerHTML = renderApplicationsSummary(state.applications);
   }
 
   function getFilteredApplications(applications = [], filters = {}, activeTab = "all") {
@@ -4437,13 +4793,17 @@
         if (!haystack.includes(query)) return false;
       }
       if (!applicationMatchesTab(application, activeTab)) return false;
-      if (filters.status && application.status !== filters.status) return false;
-      if (!filters.stageGroup) return true;
-      const stage = application.current_stage || "";
-      if (filters.stageGroup === "tests") return stage === "online_tests";
-      if (filters.stageGroup === "interviews") return /^interview_/.test(stage);
-      if (filters.stageGroup === "closed") return stage === "rejected" || stage === "withdrawn";
-      return stage === filters.stageGroup;
+      if (filters.years?.length) {
+        const year = new Date(application.created_at).getFullYear();
+        if (!filters.years.includes(year)) return false;
+      }
+      if (filters.score) {
+        const score = application.scan_overall_score || 0;
+        if (filters.score === "80" && score < 80) return false;
+        if (filters.score === "60" && score < 60) return false;
+        if (filters.score === "0-59" && score >= 60) return false;
+      }
+      return true;
     });
   }
 
@@ -4451,8 +4811,9 @@
     const stage = application.current_stage || "";
     const status = application.status || "";
     if (!activeTab || activeTab === "all") return true;
-    if (activeTab === "active") return status === "active";
-    if (activeTab === "assessments") return stage === "online_tests" || stage === "assessment_centre";
+    if (activeTab === "active") return !["rejected", "withdrawn", "archived"].includes(status) && stage !== "rejected" && stage !== "withdrawn";
+    if (activeTab === "tests") return stage === "online_tests";
+    if (activeTab === "assessments") return stage === "assessment_centre";
     if (activeTab === "interviews") return /^interview_/.test(stage);
     if (activeTab === "offers") return stage === "offer" || status === "successful";
     if (activeTab === "closed") return status === "rejected" || status === "withdrawn" || status === "archived" || stage === "rejected" || stage === "withdrawn";
@@ -4505,6 +4866,27 @@
           <label>Company
             <input name="company" maxlength="180" placeholder="Company name">
           </label>
+          <label class="wide">Source URL
+            <input name="source_url" type="url" maxlength="2000" placeholder="https://...">
+          </label>
+          <label>Location
+            <input name="location" maxlength="200" placeholder="e.g. London">
+          </label>
+          <label>Start date
+            <input name="start_date" type="date">
+          </label>
+          <label>Job type
+            <select name="job_type">
+              <option value="">--</option>
+              ${APPLICATION_JOB_TYPES.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("")}
+            </select>
+          </label>
+          <label>Salary
+            <select name="salary">
+              <option value="">--</option>
+              ${APPLICATION_SALARY_RANGES.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
+            </select>
+          </label>
           <label>Stage
             <select name="current_stage">${renderApplicationStageOptions("applied")}</select>
           </label>
@@ -4517,20 +4899,25 @@
               <option value="archived">Archived</option>
             </select>
           </label>
-          <label class="wide">Source URL
-            <input name="source_url" type="url" maxlength="2000" placeholder="https://...">
+          <label>Status date
+            <input name="status_date" type="date">
           </label>
-          <label>Applied date
-            <input name="application_date" type="date" value="${escapeHtml(new Date().toISOString().slice(0, 10))}">
-          </label>
-          <label>Next step
-            <input name="next_step" maxlength="500" placeholder="Complete online test">
-          </label>
-          <label>Next step date
-            <input name="next_step_date" type="date">
-          </label>
-          <label>Deadline
+          <label>Status deadline
             <input name="deadline" type="date">
+          </label>
+          <label>CV
+            <select name="has_cv">
+              <option value="">--</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+          </label>
+          <label>Cover letter
+            <select name="has_cover_letter">
+              <option value="">--</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
           </label>
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="3" placeholder="Application notes, prep ideas, follow-up reminders"></textarea>
@@ -4578,16 +4965,19 @@
               <th scope="col">Date</th>
               <th scope="col">Company</th>
               <th scope="col">Job title</th>
-              <th scope="col">Linked scan?</th>
+              <th scope="col">Source</th>
+              <th scope="col">RoleSync</th>
               <th scope="col">Location</th>
               <th scope="col">Start date</th>
               <th scope="col">Job type</th>
               <th scope="col">Salary</th>
-              <th scope="col">Status</th>
               <th scope="col">Status date</th>
-              <th scope="col">CV?</th>
-              <th scope="col">Cover letter?</th>
+              <th scope="col">Status</th>
+              <th scope="col">Status deadline</th>
+              <th scope="col">CV</th>
+              <th scope="col">Cover letter</th>
               <th scope="col">Notes</th>
+              <th scope="col"></th>
             </tr>
           </thead>
           <tbody>
@@ -4605,25 +4995,36 @@
     const boolCell = (val) => val ? "Yes" : "--";
     return `
       <tr class="${isOpen ? "is-expanded" : ""}" data-application-row="${escapeHtml(id)}" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
-        <td data-label="Date"><time datetime="${escapeHtml(application.application_date || "")}">${escapeHtml(formatDate(application.application_date || application.created_at))}</time></td>
+        <td data-label="Date"><time class="scan-history-date" datetime="${escapeHtml(application.application_date || application.created_at || "")}">${formatScanHistoryDate(application.application_date || application.created_at)}</time></td>
         <td data-label="Company" title="${escapeHtml(application.company || "")}">${escapeHtml(application.company || "--")}</td>
         <td data-label="Job title" class="applications-title-cell" title="${escapeHtml(application.job_title || "")}">
           <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
         </td>
-        <td data-label="Linked scan?" class="applications-bool-cell">${application.scan_result_id ? `<span class="app-bool-yes">Yes</span>` : "--"}</td>
-        <td data-label="Location" title="${escapeHtml(application.location || "")}">${escapeHtml(application.location || "--")}</td>
-        <td data-label="Start date">${escapeHtml(application.start_date ? formatDate(application.start_date) : "--")}</td>
+        <td data-label="Source">${(() => { const sourceHref = safeHttpHref(application.source_url); const domain = application.source_domain || (sourceHref ? (() => { try { return new URL(application.source_url).hostname.replace(/^www\./, ""); } catch { return ""; } })() : ""); return sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(application.source_url)}">${escapeHtml(domain || "Job page")}</a>` : domain ? `<span class="scan-history-source-link">${escapeHtml(domain)}</span>` : "--"; })()}</td>
+        <td data-label="RoleSync?" class="applications-bool-cell">${(() => {
+          if (!application.scan_result_id) return "--";
+          if (!application.scan_overall_score || application.scan_quality === "manual_paste") return "--";
+          const score = application.scan_overall_score;
+          const tone = score >= 70 ? "green" : score >= 50 ? "amber" : "red";
+          return `<span class="rolesync-score-pill rolesync-score-${tone}">${score}</span>`;
+        })()}</td>
+        <td data-label="Location" title="${escapeHtml(application.location || "")}">${application.location ? `<span class="app-value-pill">${escapeHtml(application.location)}</span>` : "--"}</td>
+        <td data-label="Start date">${renderAppDateInput(id, "start_date", application.start_date || "")}</td>
         <td data-label="Job type">${renderAppSelect(id, "job_type", application.job_type || "", APPLICATION_JOB_TYPES)}</td>
         <td data-label="Salary">${renderAppSelect(id, "salary", application.salary || "", APPLICATION_SALARY_RANGES)}</td>
+        <td data-label="Status date">${renderAppDateInput(id, "status_date", application.status_date || "")}</td>
         <td data-label="Status">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Status date">${escapeHtml(application.status_date ? formatDate(application.status_date) : "--")}</td>
+        <td data-label="Status deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
         <td data-label="CV?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cv", application.has_cv || "")}</td>
         <td data-label="Cover letter?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cover_letter", application.has_cover_letter || "")}</td>
         <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
+        <td data-label="" class="scan-history-delete-cell">
+          <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}" aria-label="Delete application">&#x2715;</button>
+        </td>
       </tr>
       ${isOpen ? renderApplicationDetailRow(application, state, detailId) : ""}
     `;
@@ -4635,8 +5036,8 @@
       ? renderApplicationScanDetailContent(application, state)
       : renderApplicationEditForm(application);
     return `
-      <tr class="applications-expanded-row" data-application-expanded-row>
-        <td colspan="10">
+      <tr class="applications-expanded-row">
+        <td colspan="16">
           <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -4646,6 +5047,7 @@
   }
 
   function renderApplicationEditForm(application = {}) {
+    const isManual = !application.scan_result_id;
     return `
       <form class="application-edit-form" data-application-edit-form="${escapeHtml(application.id || "")}">
         <div class="application-detail-head">
@@ -4656,18 +5058,17 @@
           <span class="application-stage-pill tone-${escapeHtml(applicationStageTone(application.current_stage))}">${escapeHtml(applicationStageLabel(application.current_stage))}</span>
         </div>
         <div class="application-edit-grid">
-          <label>Next step
-            <input name="next_step" maxlength="500" value="${escapeHtml(application.next_step || "")}" placeholder="Complete online test">
+          ${isManual ? `
+          <label>Company
+            <input name="company" maxlength="200" value="${escapeHtml(application.company || "")}" placeholder="e.g. Goldman Sachs">
           </label>
-          <label>Next step date
-            <input name="next_step_date" type="date" value="${escapeHtml(application.next_step_date || "")}">
+          <label>Job title
+            <input name="job_title" maxlength="200" value="${escapeHtml(application.job_title || "")}" placeholder="e.g. Finance Graduate Scheme">
           </label>
-          <label>Deadline
-            <input name="deadline" type="date" value="${escapeHtml(application.deadline || "")}">
+          <label class="wide">Source URL
+            <input name="source_url" type="url" maxlength="2000" value="${escapeHtml(application.source_url || "")}" placeholder="https://...">
           </label>
-          <label>Applied date
-            <input name="application_date" type="date" value="${escapeHtml(application.application_date || "")}">
-          </label>
+          ` : ""}
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="4" placeholder="Interview notes, prep ideas, follow-up reminders">${escapeHtml(application.notes || "")}</textarea>
           </label>
@@ -4749,8 +5150,10 @@
     const previous = state.applications.find((a) => a.id === applicationId);
     if (!previous) return;
     updateApplicationInState({ ...previous, [field]: value || "" });
+    refreshApplicationsList();
     updateApplication(state.token, applicationId, { [field]: value || "" }).catch(() => {
       updateApplicationInState(previous);
+      refreshApplicationsList();
     });
   }
 
@@ -4787,13 +5190,10 @@
     const state = window.__rolesiftApplicationsState;
     if (!state?.token || !applicationId || !form) return;
     const data = new FormData(form);
-    const patch = {
-      next_step: String(data.get("next_step") || "").trim(),
-      next_step_date: String(data.get("next_step_date") || "").trim() || null,
-      deadline: String(data.get("deadline") || "").trim() || null,
-      application_date: String(data.get("application_date") || "").trim() || null,
-      notes: String(data.get("notes") || "").trim()
-    };
+    const patch = { notes: String(data.get("notes") || "").trim() };
+    if (data.has("company")) patch.company = String(data.get("company") || "").trim();
+    if (data.has("job_title")) patch.job_title = String(data.get("job_title") || "").trim();
+    if (data.has("source_url")) patch.source_url = String(data.get("source_url") || "").trim() || null;
     const submit = form.querySelector('button[type="submit"]');
     const originalText = submit?.textContent || "Save details";
     if (submit) {
@@ -4821,13 +5221,17 @@
     const application = {
       job_title: String(data.get("job_title") || "").trim(),
       company: String(data.get("company") || "").trim(),
-      source_url: String(data.get("source_url") || "").trim(),
+      source_url: String(data.get("source_url") || "").trim() || null,
+      location: String(data.get("location") || "").trim() || null,
+      start_date: String(data.get("start_date") || "").trim() || null,
+      job_type: String(data.get("job_type") || "").trim() || null,
+      salary: String(data.get("salary") || "").trim() || null,
       current_stage: String(data.get("current_stage") || "applied").trim(),
       status: String(data.get("status") || "active").trim(),
-      application_date: String(data.get("application_date") || "").trim() || null,
-      next_step: String(data.get("next_step") || "").trim(),
-      next_step_date: String(data.get("next_step_date") || "").trim() || null,
+      status_date: String(data.get("status_date") || "").trim() || null,
       deadline: String(data.get("deadline") || "").trim() || null,
+      has_cv: String(data.get("has_cv") || "").trim() || null,
+      has_cover_letter: String(data.get("has_cover_letter") || "").trim() || null,
       notes: String(data.get("notes") || "").trim()
     };
     const submit = form.querySelector('button[type="submit"]');
@@ -4854,7 +5258,7 @@
   async function handleApplicationArchive(applicationId, button) {
     const state = window.__rolesiftApplicationsState;
     if (!state?.token || !applicationId) return;
-    const confirmed = window.confirm("Archive this application?");
+    const confirmed = window.confirm("Delete this application?");
     if (!confirmed) return;
     const originalText = button?.textContent || "Archive";
     if (button) {
@@ -4874,7 +5278,7 @@
     delete state.detailScanCache[applicationId];
     if (state.selectedApplicationId === applicationId) closeApplicationDetail();
     refreshApplicationsList();
-    showApplicationsStatus("Application archived.");
+    showApplicationsStatus("Application deleted.");
   }
 
   function updateApplicationInState(application) {
@@ -4890,6 +5294,8 @@
     status.textContent = message;
     status.classList.toggle("error", Boolean(isError));
     status.classList.toggle("success", !isError);
+    clearTimeout(status._dismissTimer);
+    status._dismissTimer = setTimeout(() => { status.hidden = true; }, 3000);
   }
 
   function renderApplicationStageOptions(selectedStage) {
@@ -4909,6 +5315,19 @@
   function renderAppBoolSelect(id, field, currentValue) {
     const isYes = currentValue === "yes";
     return `<select class="application-stage-select app-field-select${isYes ? " app-select-yes" : ""}" data-val="${escapeHtml(currentValue || "")}" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option><option value="yes" ${isYes ? "selected" : ""}>Yes</option></select>`;
+  }
+
+  function renderAppDateInput(id, field, value) {
+    let display = "--";
+    if (value) {
+      const d = new Date(value);
+      if (!Number.isNaN(d.getTime())) {
+        const dayMonth = d.toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+        const year = d.toLocaleDateString(undefined, { year: "numeric" });
+        display = `<span class="app-date-day">${escapeHtml(dayMonth)}</span><span class="app-date-year">${escapeHtml(year)}</span>`;
+      }
+    }
+    return `<label class="app-date-cell"><span class="app-date-display">${display}</span><input type="date" class="app-date-input-hidden" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}" value="${escapeHtml(value || "")}"></label>`;
   }
 
   function applicationStageLabel(value) {
@@ -5162,12 +5581,12 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.history}</span>Scan History</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.history, "ig-hist")}</span>Scan History</h1>
           <p>Review your saved scans. Select a row to open the full saved result below it.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Scan history actions">
           <a class="button primary blue" href="${routes.download}">Use extension</a>
-          <button class="button secondary light ghost" type="button" data-paste-job-open>Paste a job</button>
+          <button class="button secondary light ghost" type="button" data-paste-job-open>Paste job</button>
         </div>
       </section>
 
@@ -5228,6 +5647,7 @@
     return `
       <div class="scan-history-filters" aria-label="Scan history filters">
         <label class="scan-history-search-label">
+          Search
           <input type="search" data-scan-filter="query" placeholder="Company or job title">
         </label>
         <div class="scan-history-filter-controls">
@@ -5366,6 +5786,11 @@
         await handleScanHistoryAddApplication(addApplicationButton.dataset.scanAddApplication, addApplicationButton);
         return;
       }
+      const removeApplicationButton = event.target.closest("[data-scan-remove-application]");
+      if (removeApplicationButton) {
+        await handleScanHistoryRemoveApplication(removeApplicationButton.dataset.scanRemoveApplication, removeApplicationButton);
+        return;
+      }
       const deleteButton = event.target.closest("[data-scan-delete]");
       if (deleteButton) {
         await handleScanHistoryDelete(deleteButton.dataset.scanDelete, deleteButton);
@@ -5477,8 +5902,7 @@
               <th scope="col">Score</th>
               <th scope="col">Recommendation</th>
               <th scope="col">Source</th>
-              <th scope="col">Quality</th>
-              <th scope="col">Applied status</th>
+              <th scope="col">Status</th>
               <th scope="col"></th>
             </tr>
           </thead>
@@ -5501,22 +5925,19 @@
     return `
       <tr class="${isExpanded ? "is-expanded" : ""}" data-scan-row="${escapeHtml(scan.id)}" tabindex="0" aria-expanded="${isExpanded ? "true" : "false"}">
         <td data-label="Date"><time class="scan-history-date" datetime="${escapeHtml(scan.created_at || "")}">${formatScanHistoryDate(scan.created_at)}</time></td>
+        <td data-label="Company" title="${escapeHtml(company)}">${escapeHtml(company)}</td>
         <td data-label="Job title" title="${escapeHtml(title)}">
           <div class="scan-history-title-cell">
             <strong>${escapeHtml(title)}</strong>
             ${isPrivate ? `<span class="scan-history-mini-badge private">Private scan</span>` : ""}
           </div>
         </td>
-        <td data-label="Company" title="${escapeHtml(company)}">${escapeHtml(company)}</td>
         <td data-label="Score"><span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span></td>
         <td data-label="Recommendation"><span class="scan-history-recommendation-pill tone-${escapeHtml(verdictTone(recommendation))}">${escapeHtml(recommendationLabel(recommendation))}</span></td>
         <td data-label="Source" title="${escapeHtml(scan.source_domain || "")}">
-          ${sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(scan.source_domain || "Job page")}</a>` : escapeHtml(scan.source_domain || "--")}
+          ${sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(scan.source_domain || "Job page")}</a>` : scan.source_domain ? `<span class="scan-history-source-link">${escapeHtml(scan.source_domain)}</span>` : "--"}
         </td>
-        <td data-label="Quality">
-          <span class="scan-history-mini-badge ${scan.scan_quality === "partial_or_uncertain" ? "warning" : ""}">${escapeHtml(qualityLabel)}</span>
-        </td>
-        <td data-label="Applied status">
+        <td data-label="Status">
           <div class="scan-history-table-actions">
             ${renderScanApplicationAction(scan, state, { compact: true })}
           </div>
@@ -5561,10 +5982,10 @@
     const applicationsRoute = getNavRoutes().applications;
     if (isInApplications) {
       return options.compact
-        ? `<a class="scan-history-action success" href="${applicationsRoute}">Applied</a>`
+        ? `<button class="scan-history-action success" type="button" data-scan-remove-application="${escapeHtml(scanId)}">Applied</button>`
         : `<a class="button secondary light" href="${applicationsRoute}">View in Applications</a>`;
     }
-    const label = isLoading ? "Adding..." : "Applied?";
+    const label = isLoading ? "Adding..." : "--";
     const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
     return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""}>${escapeHtml(label)}</button>`;
   }
@@ -5671,6 +6092,24 @@
     };
     state.applicationScanIds = new Set([...(state.applicationScanIds || []), scanId]);
     state.applicationsAvailable = true;
+    refreshScanHistoryList();
+  }
+
+  async function handleScanHistoryRemoveApplication(scanId, button) {
+    const state = window.__rolesiftScanHistoryState;
+    if (!state?.token || !scanId) return;
+    const application = state.applicationByScanId?.[scanId];
+    if (!application?.id) return;
+    const confirmed = window.confirm("Remove this job from RoleTracker?");
+    if (!confirmed) return;
+    if (button) { button.disabled = true; button.textContent = "Removing..."; }
+    const payload = await deleteApplication(state.token, application.id);
+    if (!payload?.ok) {
+      if (button) { button.disabled = false; button.textContent = "Applied"; }
+      return;
+    }
+    state.applicationScanIds?.delete(scanId);
+    if (state.applicationByScanId) delete state.applicationByScanId[scanId];
     refreshScanHistoryList();
   }
 
@@ -5856,14 +6295,12 @@
   }
 
   function renderScanHistoryDetail(scan = {}, state = window.__rolesiftScanHistoryState || {}, options = {}) {
-    const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict;
+    const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict || scan.recommendation;
     const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
     const privateCopy = scan.restricted_source || scan.private_to_user
       ? `<p class="dashboard-note">This scan is private to your account.${sourceHref ? " The original job link is kept as a private reference." : ""}</p>`
       : "";
-    const qualityWarning = scan.scan_quality === "partial_or_uncertain"
-      ? `<p class="dashboard-note warning">This scan may be based on an incomplete job description.</p>`
-      : "";
+    const qualityWarning = "";
     return `
       <div class="scan-history-detail-head">
         <div>
@@ -5872,18 +6309,24 @@
         </div>
         <div class="scan-history-detail-actions">
           ${renderScanApplicationAction(scan, state, { compact: false })}
-          ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>` : ""}
+          ${sourceHref
+            ? `<a class="button secondary light scan-detail-open-job" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>`
+            : `<button class="button secondary light scan-detail-open-job" type="button" disabled title="No job URL saved for this scan">Open original job</button>`}
           ${options.hideDelete ? "" : `<button class="button secondary light danger" type="button" data-scan-delete="${escapeHtml(scan.id)}">Delete</button>`}
         </div>
       </div>
       <div class="stack-list">
-        <div><span>Score</span><b>${escapeHtml(formatScanHistoryScore(scan.overall_score))}</b></div>
-        <div><span>Recommendation</span><b>${escapeHtml(recommendationLabel(recommendation))}</b></div>
-        <div><span>Source</span><b>${escapeHtml(scan.source_domain || "--")}</b></div>
-        <div><span>Quality</span><b>${escapeHtml(scanQualityLabel(scan.scan_quality))}</b></div>
-        <div><span>Description state</span><b>${escapeHtml(titleCase(scan.description_state || "unknown"))}</b></div>
-        <div><span>Extraction</span><b>${escapeHtml(titleCase(scan.extraction_method || "unknown"))}</b></div>
+        <div><span><svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="7.5" r="6"/><circle cx="7.5" cy="7.5" r="3"/><circle cx="7.5" cy="7.5" r="0.8" fill="currentColor" stroke="none"/></svg>Score</span><span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span></div>
+        <div><span><svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,8 5.5,11.5 13,4"/></svg>Recommendation</span><span class="scan-history-recommendation-pill tone-${escapeHtml(verdictTone(recommendation))}">${escapeHtml(recommendationLabel(recommendation))}</span></div>
+        <div><span><svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5a3.5 3.5 0 0 0 4.95 0l2-2a3.5 3.5 0 0 0-4.95-4.95l-1 1"/><path d="M8.5 6.5a3.5 3.5 0 0 0-4.95 0l-2 2a3.5 3.5 0 0 0 4.95 4.95l1-1"/></svg>Source</span><b>${escapeHtml(scan.source_domain || "--")}</b></div>
+        <div><span><svg width="13" height="13" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 1.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6L7.5 9.7l-3.2 1.7.6-3.6L2.3 5.3l3.6-.5z"/></svg>Scan quality</span><b class="scan-quality-text tone-${scanQualityTone(scan.scan_quality)}">${escapeHtml(scanQualityLabel(scan.scan_quality))}</b></div>
       </div>
+      ${(() => {
+        if (!scan.result_summary) return "";
+        const tone = verdictTone(recommendation);
+        const stripped = scan.result_summary.replace(/^[^.]+\.\s*/, "").trim() || scan.result_summary;
+        return `<p class="scan-history-summary large tone-${escapeHtml(tone)}">${escapeHtml(stripped)}</p>`;
+      })()}
       ${privateCopy}
       ${qualityWarning}
       ${renderFullScanResult(scan.full_scan_result, scan)}
@@ -5896,7 +6339,6 @@
     }
     return `
       <section class="scan-full-result" aria-label="Full saved scan result">
-        ${scan.result_summary ? `<p class="scan-history-summary large">${escapeHtml(scan.result_summary)}</p>` : ""}
         <div class="scan-result-tree">
           <div class="scan-result-tree-head">
             <h3>Full scan output</h3>
@@ -5950,19 +6392,19 @@
 
   function renderFullResultField(key, value, depth = 0) {
     const label = scanResultFieldLabel(key);
-    const icon = scanResultFieldIcon(key);
     const nested = value && typeof value === "object";
     if (nested) {
+      const icon = scanResultFieldIcon(key);
       return `
         <section class="scan-result-block depth-${Math.min(depth, 4)}">
-          <h4><span aria-hidden="true">${escapeHtml(icon)}</span>${escapeHtml(label)}</h4>
+          <h4><span class="scan-result-icon" aria-hidden="true">${icon}</span>${escapeHtml(label)}</h4>
           ${renderFullResultValue(value, key, depth + 1)}
         </section>
       `;
     }
     return `
       <div class="scan-result-line">
-        <span><span aria-hidden="true">${escapeHtml(icon)}</span>${escapeHtml(label)}</span>
+        <span>${escapeHtml(label)}</span>
         <b>${escapeHtml(formatFullResultPrimitive(value))}</b>
       </div>
     `;
@@ -5984,12 +6426,21 @@
 
   function scanResultFieldIcon(key) {
     const clean = String(key || "").toLowerCase();
-    if (clean.includes("score") || clean.includes("fit")) return "#";
-    if (clean.includes("risk") || clean.includes("flag") || clean.includes("block")) return "!";
-    if (clean.includes("missing") || clean.includes("gap")) return "-";
-    if (clean.includes("match") || clean.includes("skill")) return "+";
-    if (clean.includes("recommend") || clean.includes("decision") || clean.includes("apply")) return ">";
-    return "*";
+    if (clean.includes("risk") || clean.includes("flag") || clean.includes("block"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="6"/><line x1="7" y1="4.5" x2="7" y2="7.5"/><circle cx="7" cy="9.8" r="0.7" fill="#dc2626" stroke="none"/></svg>`;
+    if (clean.includes("missing") || clean.includes("gap"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d97706" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="6"/><line x1="4.5" y1="7" x2="9.5" y2="7"/></svg>`;
+    if (clean.includes("match") || clean.includes("skill"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#16a34a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="6"/><path d="M4.5 7.2l2 2 3-3.5"/></svg>`;
+    if (clean.includes("tailor") || clean.includes("suggest"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#8b5cf6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 1.5l3 3L5 12H2V9L9.5 1.5z"/><line x1="7.5" y1="3.5" x2="10.5" y2="6.5"/></svg>`;
+    if (clean.includes("require") || clean.includes("criteria"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#2952c4" stroke-width="1.8" stroke-linecap="round"><line x1="5" y1="4" x2="12" y2="4"/><line x1="5" y1="7" x2="12" y2="7"/><line x1="5" y1="10" x2="12" y2="10"/><circle cx="2.5" cy="4" r="0.8" fill="#2952c4" stroke="none"/><circle cx="2.5" cy="7" r="0.8" fill="#2952c4" stroke="none"/><circle cx="2.5" cy="10" r="0.8" fill="#2952c4" stroke="none"/></svg>`;
+    if (clean.includes("overall") || clean.includes("assessment") || clean.includes("summary"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#2952c4" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="5.5"/><circle cx="7" cy="7" r="2.5"/></svg>`;
+    if (clean.includes("recommend") || clean.includes("decision") || clean.includes("apply"))
+      return `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#2952c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h10M8 3l4 4-4 4"/></svg>`;
+    return `<svg width="14" height="14" viewBox="0 0 14 14" fill="#94a3b8"><circle cx="7" cy="7" r="2.5"/></svg>`;
   }
 
   function getDisplayJobTitle(scan = {}) {
@@ -6140,10 +6591,18 @@
 
   function scanQualityLabel(value) {
     return {
+      full: "Complete",
       expanded_current_job: "Expanded job",
-      partial_or_uncertain: "Partial or uncertain",
+      partial_or_uncertain: "Partial",
       manual_paste: "Manual paste"
-    }[String(value || "").toLowerCase()] || "Unknown quality";
+    }[String(value || "").toLowerCase()] || "Unknown";
+  }
+
+  function scanQualityTone(value) {
+    const v = String(value || "").toLowerCase();
+    if (v === "full" || v === "expanded_current_job") return "green";
+    if (v === "partial_or_uncertain" || v === "manual_paste") return "amber";
+    return "red";
   }
 
   function safeHttpHref(value) {
@@ -7072,8 +7531,8 @@
 
   function verdictTone(verdict) {
     const key = String(verdict || "").toLowerCase();
-    if (["apply", "strong_fit", "high_potential"].includes(key)) return "green";
-    if (["skip", "high_risk", "poor_fit", "low_potential"].includes(key)) return "red";
+    if (["apply", "strong_apply", "strong_fit", "high_potential", "strong_match", "good_match"].includes(key)) return "green";
+    if (["skip", "high_risk", "poor_fit", "low_potential", "weak_match"].includes(key)) return "red";
     return "amber";
   }
 
