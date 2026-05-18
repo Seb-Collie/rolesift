@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>RoleSift Setup</title>
-    <link rel="stylesheet" href="site.css">
+    <link rel="stylesheet" href="/site/site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
     <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
@@ -13,58 +13,41 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
   </head>
-  <body class="setup-page" data-auth-required data-login-path="login.html">
-    <header class="top-nav">
-      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
-        <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
-      </a>
-      <nav class="main-menu" aria-label="Primary navigation">
-        <!-- rolesift-navbar-production-polish-v1 -->
-        <div class="nav-desktop" aria-label="Primary navigation">
-          <div class="nav-center">
-            <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
-            <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
-            <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
-          </div>
-          <div class="nav-actions" data-auth-nav>
-            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
-            <a class="nav-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
-          </div>
-        </div>
-        <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
-          <span></span><span></span><span></span>
-        </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
-          <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
-          <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
-          <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
-          <div class="mobile-nav-actions" data-mobile-auth-nav>
-            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
-            <a class="nav-cta mobile-primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
-          </div>
-        </div>
-      </nav>
-    </header>
+  <body class="dashboard-page" data-auth-required data-login-path="/site/login.html">
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
 
     <main class="setup-shell" data-profile-setup>
       <div class="setup-progress" aria-label="Profile setup steps">
-        <button class="active" type="button" data-step-indicator="1" aria-current="step">1 <small>Profile</small></button>
+        <button class="active" type="button" data-step-indicator="1" aria-current="step">1 <small>Basic profile details</small></button>
         <button type="button" data-step-indicator="2">2 <small>CV</small></button>
-        <button type="button" data-step-indicator="3">3 <small>Job Prefs</small></button>
+        <button type="button" data-step-indicator="3">3 <small>Job preferences</small></button>
         <button type="button" data-step-indicator="4">4 <small>Review</small></button>
         <button type="button" data-step-indicator="5">5 <small>Complete</small></button>
       </div>
 
-      <p id="setupSaveStatus" class="status-line setup-save-status">Loading saved profile...</p>
-
-
       <section class="setup-card" data-setup-step="1">
-        <h1>Basic profile details</h1>
+        <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4M14 14h3"/></svg>Basic profile details</h1>
         <p>Add the few preferences RoleSift needs before your CV fills in the factual evidence. Skills and education come from extraction in the next step.</p>
-        <div class="setup-grid">
+        <div class="setup-grid setup-grid-3">
           <label class="input-label">First name
             <input data-profile-field="display_name" autocomplete="given-name" placeholder="First name">
           </label>
+          <label class="input-label">Target country
+            <select data-job-pref-field="target_locations" data-target-country-select>
+              <option value="">Choose a target country</option>
+            </select>
+          </label>
+          <label class="input-label">Work authorisation
+            <select data-job-pref-field="work_authorisation_summary">
+              <option value="">Prefer not to say</option>
+              <option value="I have the right to work">I have the right to work</option>
+              <option value="I require sponsorship">I require sponsorship</option>
+              <option value="Unsure / depends on role">Unsure / depends on role</option>
+            </select>
+          </label>
+        </div>
+        <div class="setup-grid">
           <label class="input-label">Target industry
             <select data-job-pref-field="target_industries" data-target-industry-select>
               <option value="">Choose an industry</option>
@@ -75,71 +58,57 @@
               <option value="">Choose a role</option>
             </select>
           </label>
-          <label class="input-label">Target country
-            <select data-job-pref-field="target_locations" data-target-country-select>
-              <option value="">Choose a target country</option>
-            </select>
+          <label class="input-label" data-industry-other-field hidden>Your industry
+            <input type="text" data-industry-other-input placeholder="Describe your industry">
           </label>
-          <label class="input-label">Work authorisation
-            <select data-job-pref-field="work_authorisation_summary">
-              <option value="">Prefer not to say</option>
-              <option value="I can work in the UK">I can work in the UK</option>
-              <option value="I require sponsorship">I require sponsorship</option>
-              <option value="Unsure / depends on role">Unsure / depends on role</option>
-            </select>
+          <label class="input-label" data-role-other-field hidden>Your role
+            <input type="text" data-role-other-input placeholder="Describe your role">
           </label>
         </div>
         <div class="setup-actions">
-          <a class="button secondary" href="dashboard.html">Back to dashboard</a>
           <button class="button primary" type="button" data-setup-next>Next</button>
         </div>
       </section>
 
       <section class="setup-card" data-setup-step="2" hidden>
-        <h1 data-cv-step-title>Insert CV</h1>
-        <p data-cv-step-description>Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.</p>
-        <p class="dashboard-note">Use a redacted CV or short profile summary where possible. Your feedback may be used to improve RoleSift. Do not include sensitive personal information that is not needed for job-fit scanning.</p>
-        <section class="cv-current-card" data-current-cv-panel hidden>
+        <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg><span data-cv-step-title>CV</span></h1>
+        <section class="cv-current-card" data-current-cv-panel>
           <div>
-            <span class="status-pill success">CV added</span>
-            <h2>Current CV profile is active</h2>
+            <span class="status-pill" data-cv-status-pill>CV profile added</span>
+            <h2 data-cv-card-heading>Current CV profile is active</h2>
             <p data-current-cv-copy>Future scans use your saved structured profile.</p>
-            <p class="dashboard-note">This will replace the CV used for future scans. Previous scan results will not be automatically recalculated.</p>
+            <p class="cv-current-loaded-note" data-cv-loaded-note hidden></p>
           </div>
-          <button class="button secondary light" type="button" data-start-cv-replace>Upload a new CV</button>
         </section>
-        <div class="drop-zone">
-          <span>Insert CV</span>
-          <strong>Upload a readable CV file</strong>
-          <small>TXT and simple text-based PDFs work best. Designed PDFs may not extract cleanly. After your consent, CV/profile text is sent to OpenAI API server-side to extract factual CV details and the original file is not saved to your profile.</small>
+        <p data-cv-step-description>Upload a readable CV file first. If that is not an option, you can choose to paste CV text instead.</p>
+        <label class="drop-zone" data-cv-drop-zone for="cvUploadFile">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="drop-zone-icon"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <strong>Upload a readable CV file first. Alternatively, you can choose to paste CV text instead.</strong>
+          <span class="drop-zone-cta">Choose file or drag and drop</span>
+          <small>PDF, DOCX, or TXT · Max 5MB · TXT and simple text-based PDFs work best</small>
+        </label>
+        <input id="cvUploadFile" class="visually-hidden" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Choose CV file" aria-describedby="cvUploadStatus">
+        <div class="cv-upload-foot">
+          <p id="cvUploadStatus" class="status-line cv-upload-status" role="status" aria-live="polite">No file selected.</p>
+          <div class="cv-upload-foot-actions">
+            <button class="cv-btn-paste" type="button" data-show-cv-paste>Paste Manually</button>
+            <button class="cv-btn-paste cv-btn-remove-file" type="button" data-remove-cv-file hidden>Remove</button>
+          </div>
         </div>
-        <section class="cv-upload-panel" aria-labelledby="cvUploadHeading">
-          <div class="cv-upload-copy">
-            <h2 id="cvUploadHeading">Upload your CV</h2>
-            <p id="cvUploadHelp">PDF, DOCX, or TXT. Max 5MB. TXT files and simple text-based PDFs usually extract more reliably than designed PDFs.</p>
-            <p class="dashboard-note">Please use a redacted CV or short profile summary where possible. Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
-          </div>
-          <div class="cv-upload-actions">
-            <button class="button secondary cv-picker-button" type="button" data-trigger-cv-file>Choose CV file</button>
-            <input id="cvUploadFile" class="visually-hidden" type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-label="Choose CV file" aria-describedby="cvUploadHelp cvUploadStatus">
-            <button class="button secondary light" type="button" data-remove-cv-file hidden>Remove file</button>
-          </div>
-          <p id="cvUploadStatus" class="status-line" role="status" aria-live="polite">No file selected.</p>
-          <button class="button secondary light cv-paste-toggle" type="button" data-show-cv-paste>Or paste CV text instead</button>
-        </section>
         <section class="cv-paste-panel" aria-labelledby="cvPasteHeading" data-cv-paste-panel hidden>
           <div class="cv-pdf-fallback" data-cv-fallback-actions hidden>
             <h2>This PDF could not be read clearly</h2>
             <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
           </div>
-          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy</span>
+          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy &ndash; TXT files usually extract more reliably than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</span>
             <textarea data-profile-field="cvText" rows="8" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
           </label>
-          <div class="setup-actions compact-actions" data-cv-fallback-actions hidden>
-            <button class="button primary" type="button" data-extract-cv-paste>Extract from pasted text</button>
-            <button class="button secondary" type="button" data-trigger-cv-file>Choose another file</button>
+          <div class="cv-paste-panel-foot">
+            <div data-cv-fallback-actions hidden>
+              <button class="button primary" type="button" data-extract-cv-paste>Extract from pasted text</button>
+            </div>
+            <button class="button cv-btn-remove" type="button" data-hide-cv-paste>Cancel</button>
           </div>
-          <p class="dashboard-note">TXT files usually extract more reliably than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</p>
         </section>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
           <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
@@ -150,12 +119,12 @@
             I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.
           </label>
         </section>
-        <div class="setup-actions">
-          <button class="button secondary" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
+        <div class="cv-extract-block">
           <span id="jobFitProfileStatus" class="status-line">Extracted CV details will appear here for review before preferences.</span>
+          <button class="cv-btn-extract" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
         </div>
         <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
-          <h2>Review extracted CV details</h2>
+          <h2 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Review extracted CV details</h2>
           <p>We extracted factual details from your CV/profile text. Review and edit them before continuing. Job search preferences come next.</p>
           <p class="cv-facts-note">Some CV facts may be incomplete or inaccurate, adjust accordingly.</p>
           <div id="jobFitProfileWarnings" class="status-line"></div>
@@ -207,10 +176,7 @@
             <textarea rows="3" data-job-fit-field="missing_cv_context" placeholder="One point per line"></textarea>
           </label>
           <div class="setup-actions">
-            <button class="button primary" type="button" data-continue-preferences>Continue to preferences</button>
-            <button class="button secondary" type="button" data-retry-cv-paste>Paste CV text instead</button>
-            <button class="button secondary" type="button" data-cancel-job-fit-profile>Cancel</button>
-            <button class="button secondary" type="button" data-clear-local-cv>Discard pasted/uploaded CV input</button>
+            <button class="button cv-btn-remove" type="button" data-cancel-job-fit-profile>Cancel</button>
           </div>
         </section>
         <div class="setup-actions">
@@ -220,7 +186,7 @@
       </section>
 
       <section class="setup-card" data-setup-step="3" hidden>
-        <h1>Add job search preferences</h1>
+        <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="2.2" fill="currentColor" stroke="none"/></svg>Add job search preferences</h1>
         <p>Add optional context your CV may not show. Keep this focused on what changes whether a role is worth your time.</p>
         <section class="preference-section" aria-labelledby="startDatePreferencesHeading">
           <div class="section-copy compact">
@@ -322,7 +288,7 @@
       </section>
 
       <section class="setup-card" data-setup-step="4" hidden>
-        <h1>Confirm and complete profile</h1>
+        <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>Confirm and complete profile</h1>
         <p>Save your reviewed CV details and job search preferences. Profile Match and Application Strategy scans use this structured profile, not the original CV text.</p>
         <div id="combinedProfileSummary" class="stack-list"></div>
         <div class="check-grid">
@@ -347,7 +313,7 @@
 
       <section class="setup-card setup-complete-card" data-setup-step="5" hidden>
         <div class="setup-complete-header">
-          <h1 class="setup-step-title">Profile setup complete</h1>
+          <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>Profile setup complete</h1>
           <button class="button secondary" type="button" data-edit-job-fit-profile>Edit profile</button>
         </div>
         <p>Your job-fit profile has been saved. RoleSift can now compare roles against your CV details and job search preferences.</p>
@@ -362,13 +328,11 @@
           </article>
         </div>
         <div class="setup-actions">
-          <a class="button secondary" href="download-extension.html">Read setup guide</a>
-          <a class="button primary setup-dashboard-btn" href="dashboard.html">Dashboard</a>
+          <a class="button secondary" href="/site/download-extension.html">Read setup guide</a>
+          <a class="button primary setup-dashboard-btn" href="/site/dashboard.html">Dashboard</a>
         </div>
       </section>
     </main>
-    <script src="supabase-client.js"></script>
-    <script src="page-guard.js"></script>
-    <script src="app.js"></script>
+    <script src="/site/app.js"></script>
   </body>
 </html>
