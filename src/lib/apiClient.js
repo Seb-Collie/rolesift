@@ -248,7 +248,14 @@
       title: jobTitle,
       company: companyName,
       selectedExtractionPath: job.selectedExtractionPath,
-      fallbackExtractorUsed: job.fallbackExtractorUsed
+      fallbackExtractorUsed: job.fallbackExtractorUsed,
+      broadDomFallbackUsed: job.broadDomFallbackUsed,
+      aboutTheJobFound: job.aboutTheJobFound,
+      routeType: job.routeType,
+      currentJobIdFromUrl: job.currentJobIdFromUrl,
+      roleSpecSignalScore: job.roleSpecSignalScore,
+      roleSpecSignals: job.roleSpecSignals,
+      employerOverviewScore: job.employerOverviewScore
     });
     const payload = {
       job_text: jobDescription,
@@ -283,10 +290,31 @@
         eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
         descriptionState,
         scanQuality,
-        extractionMethod,
-        selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
-        fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
-        fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || "")
+	        extractionMethod,
+	        selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
+	        fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
+	        fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || ""),
+	        broadDomFallbackUsed: Boolean(job.broadDomFallbackUsed),
+	        aboutTheJobFound: Boolean(job.aboutTheJobFound),
+	        aboutTheJobAnchorPath: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPath || ""),
+	        aboutTheJobAnchorPreview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
+	        extractedAboutJobLength: Number(job.extractedAboutJobLength || 0),
+	        extractedAboutJobPreview: root.RoleSiftShared.cleanText(job.extractedAboutJobPreview || "").slice(0, 150),
+	        aboutJobStopBoundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
+	        routeType: root.RoleSiftShared.cleanText(job.routeType || ""),
+	        currentJobIdFromUrl: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
+	        activeColumnFound: Boolean(job.activeColumnFound),
+	        activeColumnReason: root.RoleSiftShared.cleanText(job.activeColumnReason || ""),
+	        activeColumnDomPathPreview: root.RoleSiftShared.cleanText(job.activeColumnDomPathPreview || ""),
+	        activeColumnTextLength: Number(job.activeColumnTextLength || 0),
+	        titleFound: Boolean(job.titleFound || jobTitle),
+	        titleSource: root.RoleSiftShared.cleanText(job.titleSource || ""),
+	        companyFound: Boolean(job.companyFound || companyName),
+	        companySource: root.RoleSiftShared.cleanText(job.companySource || ""),
+	        roleSpecSignalScore: Number(job.roleSpecSignalScore || 0),
+	        roleSpecSignals: Array.isArray(job.roleSpecSignals) ? job.roleSpecSignals.map(root.RoleSiftShared.cleanText).filter(Boolean).slice(0, 20) : [],
+	        employerOverviewScore: Number(job.employerOverviewScore || 0),
+	        selectedExtractionPathExpected: "linkedin_about_the_job_anchor"
       },
       preferences: {
         targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
@@ -381,8 +409,11 @@
   function validateClientJobDescription(jobDescription = "", metadata = {}) {
     const reason = invalidClientJobDescriptionReason(jobDescription, metadata);
     if (!reason) return;
+    const message = reason === "linkedin_about_job_anchor_missing" || reason === "missing_active_job_identity"
+      ? "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually."
+      : "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.";
     const error = apiClientError(
-      "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.",
+      message,
       400,
       reason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT",
       { validationReason: reason }
@@ -440,7 +471,9 @@
     });
     if (analysis.contaminated) return "company_promo_or_recommended_content";
     const selectedExtractionPath = root.RoleSiftShared.cleanText(metadata.selectedExtractionPath || "").toLowerCase();
-    if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true) return "legacy_fallback_disabled";
+    if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true || metadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
+    if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
+    if (metadata.aboutTheJobFound !== true) return "linkedin_about_job_anchor_missing";
     const genericValidationShouldClassify =
       placeholderJobTextPattern().test(text) ||
       linkedInListContaminationPattern().test(text) ||
@@ -449,9 +482,13 @@
     const readableSingleJobText = looksLikeReadableCurrentJobScanText(text, metadata);
     const title = root.RoleSiftShared.cleanText(metadata.title || "");
     const company = root.RoleSiftShared.cleanText(metadata.company || "");
+    const roleSpecSignalScore = Number(metadata.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
+    const employerOverviewScore = Number(metadata.employerOverviewScore || analysis.score || 0);
     const titleMissing = !title || /^unknown role$/i.test(title);
     const companyMissing = !company || /^unknown company$/i.test(company);
-    if (!genericValidationShouldClassify && titleMissing && companyMissing && linkedInRoleSpecSignalScore(text) < 4) {
+    if (titleMissing || companyMissing) return "missing_active_job_identity";
+    if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) return "company_promo_or_recommended_content";
+    if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) {
       return "weak_job_signals";
     }
     if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) {

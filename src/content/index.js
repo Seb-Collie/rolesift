@@ -8,6 +8,14 @@
   const TRUNCATED_JOB_NOTICE_TEXT = "This scan is using the most relevant parts of a long job posting.";
   const SCAN_TIMEOUT_TITLE = "This job posting took too long to process.";
   const SCAN_TIMEOUT_HELP_TEXT = "Try Quick Check or paste the main job description.";
+  const SCAN_LOADING_TITLE = "Scanning this role";
+  const SCAN_LOADING_SUBTITLE = "We're reading the job description, comparing it to your profile, and building your fit report.";
+  const SCAN_LOADING_STEPS = [
+    "Finding the job details",
+    "Reading the role requirements",
+    "Comparing against your profile",
+    "Building your RoleSift report"
+  ];
   const MIN_SCAN_JOB_TEXT_CHARS = 120;
   const NON_JOB_PAGE_MESSAGE = "This page does not look like a single job posting. Open a specific job advert and try again.";
   const NO_USABLE_JOB_TEXT_TITLE = "We could not extract enough job details from this page. Try opening the full job advert.";
@@ -757,6 +765,15 @@
     });
   }
 
+  function waitForOverlayPaint() {
+    return new Promise((resolve) => {
+      const frame = typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (callback) => setTimeout(callback, 0);
+      frame(() => setTimeout(resolve, 0));
+    });
+  }
+
   function startLongScanNoticeTimer(requestId) {
     if (rolesiftDisposed) return null;
     const timeoutId = setTimeout(() => {
@@ -951,7 +968,53 @@
       return;
     }
 
-    const preparedJob = await prepareCurrentJobForScan(extensionTiming);
+    state.validation = {
+      ...state.validation,
+      decisionAfter: "",
+      usefulnessScore: 0,
+      resultUsefulSimple: "",
+      pendingScanType: "",
+      feedbackStatus: "",
+      feedbackError: "",
+      feedbackSubmitting: false,
+      feedbackSubmitted: false
+    };
+    state.overlayState = "scanning";
+    state.error = "";
+    state.errorCode = "";
+    state.errorDetails = null;
+    state.activeScanRequestId = requestId;
+    state.scanStatusMessage = "";
+    state.panelOpen = true;
+    render({ reason: "scan_start_requested", preserveScroll: false });
+    await waitForOverlayPaint();
+    if (isContentScriptInactive() || state.activeScanRequestId !== requestId) return;
+
+    let preparedJob;
+    try {
+      preparedJob = await prepareCurrentJobForScan(extensionTiming);
+    } catch {
+      if (isContentScriptInactive() || state.activeScanRequestId !== requestId) return;
+      state.error = jobTextReadFailureMessage();
+      state.errorCode = "JOB_EXTRACTION_FAILED";
+      state.errorDetails = {
+        code: "JOB_EXTRACTION_FAILED",
+        helpText: NO_USABLE_JOB_TEXT_HELP_TEXT
+      };
+      state.overlayState = "error";
+      state.panelOpen = true;
+      extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
+      state.lastTiming = buildScanTimingPayload(null, {
+        requestId,
+        scanType: normalizedScanType,
+        extensionTiming,
+        job: state.currentJob,
+        profile: state.profile
+      });
+      clearActiveScanRequest(requestId);
+      withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "job_text_extraction_failed", preserveScroll: false }));
+      return;
+    }
     if (!preparedJob.ok) {
       state.error = jobTextReadFailureMessage();
       state.errorCode = "NO_JOB_TEXT";
@@ -970,6 +1033,7 @@
         job: state.currentJob,
         profile: state.profile
       });
+      clearActiveScanRequest(requestId);
       withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "job_text_too_short", preserveScroll: false }));
       debugOverlay("job_text_too_short", {
         reason: "scan_preflight",
@@ -978,27 +1042,10 @@
       return;
     }
 
-    state.validation = {
-      ...state.validation,
-      decisionAfter: "",
-      usefulnessScore: 0,
-      resultUsefulSimple: "",
-      pendingScanType: "",
-      feedbackStatus: "",
-      feedbackError: "",
-      feedbackSubmitting: false,
-      feedbackSubmitted: false
-    };
-    state.overlayState = "scanning";
-    state.error = "";
-    state.errorCode = "";
-    state.errorDetails = null;
-    state.activeScanRequestId = requestId;
     state.scanStatusMessage = preparedJob.job?.scanTextWasTruncated || preparedJob.job?.scanTextMeta?.wasTruncated
       ? LONG_JOB_SCAN_NOTICE_TEXT
       : "";
-    state.panelOpen = true;
-    render({ reason: "scan_started", preserveScroll: false });
+    render({ reason: "scan_started", preserveScroll: true });
     trackRoleSiftEvent("scan_started", {
       scanType: normalizedScanType,
       decisionBefore: state.validation.decisionBefore
@@ -1627,13 +1674,12 @@
       return `
         <div class="rc-empty rc-loading-state">
           <span class="rc-spinner" aria-hidden="true"></span>
-          <h2>Scanning this role...</h2>
-          <p>${escapeHtml(state.scanStatusMessage || "Checking fit, blockers, and the next action for this job.")}</p>
+          <h2>${escapeHtml(SCAN_LOADING_TITLE)}</h2>
+          <p>${escapeHtml(SCAN_LOADING_SUBTITLE)}</p>
           <div class="rc-loading-steps" aria-label="Scan progress">
-            <span>Reading job</span>
-            <span>Checking fit</span>
-            <span>Preparing result</span>
+            ${SCAN_LOADING_STEPS.map((step) => `<span>${escapeHtml(step)}</span>`).join("")}
           </div>
+          ${state.scanStatusMessage ? `<p class="rc-loading-note">${escapeHtml(state.scanStatusMessage)}</p>` : ""}
         </div>
       `;
     }
@@ -3875,11 +3921,16 @@
       .rc-outline-shield { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 54px; height: 54px; margin: 0 auto; border: 1px solid rgba(255,255,255,.16); border-radius: 19px; display: grid; place-items: center; color: #fff; background: #091126; box-shadow: 0 12px 24px rgba(15,23,42,.12); font-size: 16px; font-weight: 950; overflow: hidden; isolation: isolate; }
       .rc-spinner { --rc-logo-x: -6px; --rc-logo-y: -1px; position: relative; width: 58px; height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 20px; background: #091126; box-shadow: 0 18px 42px rgba(15,23,42,.18); overflow: hidden; isolation: isolate; animation: rc-loader-float 1.7s ease-in-out infinite; }
       .rc-spinner::after { content: ""; position: absolute; inset: 3px; border-radius: 18px; border: 2px solid rgba(255,255,255,.16); border-top-color: rgba(36,240,245,.92); border-right-color: rgba(124,92,255,.74); animation: rc-spinner-ring .85s linear infinite; pointer-events: none; }
-      .rc-loading-state { min-height: 330px; }
-      .rc-loading-steps { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
-      .rc-loading-steps span { border: 1px solid #dce6f1; border-radius: 999px; background: #fff; padding: 6px 8px; color: #526176; font-size: 11px; font-weight: 800; box-shadow: 0 8px 16px rgba(15,23,42,.04); animation: rc-soft-pop .42s ease both; }
+      .rc-loading-state { min-height: 330px; padding: 18px 10px; }
+      .rc-loading-state h2 { font-size: 18px; }
+      .rc-loading-state p { max-width: 360px; }
+      .rc-loading-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(390px, 100%); margin-top: 6px; }
+      .rc-loading-steps span { display: flex; align-items: center; gap: 8px; text-align: left; border: 1px solid #dce6f1; border-radius: 13px; background: rgba(255,255,255,.88); padding: 9px 10px; color: #334155; font-size: 11px; font-weight: 850; line-height: 1.25; box-shadow: 0 8px 16px rgba(15,23,42,.04); animation: rc-soft-pop .42s ease both; }
+      .rc-loading-steps span::before { content: ""; flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, var(--rc-green), var(--rc-cyan)); box-shadow: 0 0 0 4px rgba(84,184,131,.12); }
       .rc-loading-steps span:nth-child(2) { animation-delay: .08s; }
       .rc-loading-steps span:nth-child(3) { animation-delay: .16s; }
+      .rc-loading-steps span:nth-child(4) { animation-delay: .24s; }
+      .rc-loading-note { border-radius: 12px; background: #eef7ff; border: 1px solid #d8e9fb; padding: 9px 10px; color: #42526a !important; font-weight: 800; }
       .rc-verdict { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; border-radius: 18px; padding: 16px; margin-bottom: 14px; border: 1px solid #e6edf5; box-shadow: 0 14px 30px rgba(15,23,42,.075); }
       .rc-verdict > div { min-width: 0; }
       .rc-verdict h2 { margin: 4px 0 0; color: #111827; font-size: 30px; line-height: 1; letter-spacing: 0; }

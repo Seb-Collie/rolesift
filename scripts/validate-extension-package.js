@@ -159,7 +159,7 @@ function validateSafeScanPackageGuards() {
     if (!popupSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {
       fail("src/popup/popup.js", "Packaged sidebar must support the LinkedIn extraction snapshot action");
     }
-    if (!popupSource.includes("active-job-resolver-v2")) {
+    if (!popupSource.includes("active-job-about-anchor-v1")) {
       fail("src/popup/popup.js", "Packaged sidebar must reject stale active-job helper responses");
     }
     if (popupSource.includes('title: "Full description needed"')) {
@@ -188,7 +188,7 @@ function validateSafeScanPackageGuards() {
   const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
   const currentJobScanSource = readTextIfExists(currentJobScanPath);
   if (currentJobScanSource) {
-    if (!currentJobScanSource.includes("active-job-resolver-v2")) {
+    if (!currentJobScanSource.includes("active-job-about-anchor-v1")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
     }
     if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V6")) {

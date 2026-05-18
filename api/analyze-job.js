@@ -206,6 +206,14 @@ async function handleAnalyzeJob(req, res) {
       scanInputModeSource: input.scanInputModeSource || "",
       sourceMode: input.sourceMode || "",
       extractionMethod: input.extractionMethod || "",
+      selectedExtractionPath: input.jobMetadata?.selectedExtractionPath || "",
+      broadDomFallbackUsed: Boolean(input.jobMetadata?.broadDomFallbackUsed),
+      aboutTheJobFound: Boolean(input.jobMetadata?.aboutTheJobFound),
+      routeType: input.jobMetadata?.routeType || "",
+      currentJobIdFromUrl: input.jobMetadata?.currentJobIdFromUrl || "",
+      roleSpecSignalScore: Number(input.jobMetadata?.roleSpecSignalScore || 0),
+      roleSpecSignals: Array.isArray(input.jobMetadata?.roleSpecSignals) ? input.jobMetadata.roleSpecSignals : [],
+      employerOverviewScore: Number(input.jobMetadata?.employerOverviewScore || 0),
       urlRouteClassification: routeClassificationForUrl(input.sourceUrl || ""),
       routeGuardApplied: input.scanInputMode === "auto_current_job",
       routeGuardSkippedReason: input.scanInputMode === "manual_paste" ? "manual_paste_text_validation" : "",
@@ -1778,7 +1786,14 @@ function validateAnalysisPayload(payload) {
     company: trustedJobMetadata.company || "",
     selectedExtractionPath: cleanCacheText(body.selected_extraction_path || body.selectedExtractionPath || rawJobMetadata.selectedExtractionPath || ""),
     fallbackExtractorUsed: body.fallback_extractor_used === true || body.fallbackExtractorUsed === true || rawJobMetadata.fallbackExtractorUsed === true,
-    fallbackSourceType: cleanCacheText(body.fallback_source_type || body.fallbackSourceType || rawJobMetadata.fallbackSourceType || "")
+    fallbackSourceType: cleanCacheText(body.fallback_source_type || body.fallbackSourceType || rawJobMetadata.fallbackSourceType || ""),
+    broadDomFallbackUsed: body.broad_dom_fallback_used === true || body.broadDomFallbackUsed === true || rawJobMetadata.broadDomFallbackUsed === true,
+    aboutTheJobFound: body.about_the_job_found === true || body.aboutTheJobFound === true || rawJobMetadata.aboutTheJobFound === true,
+    routeType: cleanCacheText(body.route_type || body.routeType || rawJobMetadata.routeType || ""),
+    currentJobIdFromUrl: cleanCacheText(body.current_job_id_from_url || body.currentJobIdFromUrl || rawJobMetadata.currentJobIdFromUrl || ""),
+    roleSpecSignalScore: Number(body.role_spec_signal_score || body.roleSpecSignalScore || rawJobMetadata.roleSpecSignalScore || 0),
+    roleSpecSignals: Array.isArray(rawJobMetadata.roleSpecSignals) ? rawJobMetadata.roleSpecSignals.map(cleanCacheText).filter(Boolean).slice(0, 20) : [],
+    employerOverviewScore: Number(body.employer_overview_score || body.employerOverviewScore || rawJobMetadata.employerOverviewScore || 0)
   };
 
   if (!ALLOWED_SCAN_TYPES.has(rawScanType)) {
@@ -1870,9 +1885,19 @@ function validateAnalysisPayload(payload) {
       restrictedSource: sourceMetadata.restrictedSource,
       eligibleForSharedJobInventory: sourceMetadata.eligibleForSharedJobInventory,
       descriptionState: sourceMetadata.descriptionState,
-      scanQuality: sourceMetadata.scanQuality,
-      extractionMethod: sourceMetadata.extractionMethod
-    },
+	      scanQuality: sourceMetadata.scanQuality,
+	      extractionMethod: sourceMetadata.extractionMethod,
+	      selectedExtractionPath: linkedInJobMetadata.selectedExtractionPath,
+	      fallbackExtractorUsed: linkedInJobMetadata.fallbackExtractorUsed,
+	      fallbackSourceType: linkedInJobMetadata.fallbackSourceType,
+	      broadDomFallbackUsed: linkedInJobMetadata.broadDomFallbackUsed,
+	      aboutTheJobFound: linkedInJobMetadata.aboutTheJobFound,
+	      routeType: linkedInJobMetadata.routeType,
+	      currentJobIdFromUrl: linkedInJobMetadata.currentJobIdFromUrl,
+	      roleSpecSignalScore: linkedInJobMetadata.roleSpecSignalScore,
+	      roleSpecSignals: linkedInJobMetadata.roleSpecSignals,
+	      employerOverviewScore: linkedInJobMetadata.employerOverviewScore
+	    },
     preferences: sanitizeRecord(body.preferences || {})
   };
 }
@@ -2111,7 +2136,9 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
   if (analysis.contaminated) return "company_promo_or_recommended_content";
   const selectedExtractionPath = cleanText(jobMetadata.selectedExtractionPath || "").toLowerCase();
-  if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true) return "legacy_fallback_disabled";
+  if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true || jobMetadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
+  if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
+  if (jobMetadata.aboutTheJobFound !== true) return "linkedin_about_job_anchor_missing";
   const clean = cleanText(jobDescription);
   const genericValidationShouldClassify =
     placeholderJobTextPattern().test(clean) ||
@@ -2121,9 +2148,13 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   const readableSingleJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
   const title = cleanText(jobMetadata.title || "");
   const company = cleanText(jobMetadata.company || "");
+  const roleSpecSignalScore = Number(jobMetadata.roleSpecSignalScore || linkedInRoleSpecSignalScore(clean));
+  const employerOverviewScore = Number(jobMetadata.employerOverviewScore || analysis.score || 0);
   const titleMissing = !title || /^unknown role$/i.test(title);
   const companyMissing = !company || /^unknown company$/i.test(company);
-  if (!genericValidationShouldClassify && titleMissing && companyMissing && linkedInRoleSpecSignalScore(clean) < 4) return "weak_job_signals";
+  if (titleMissing || companyMissing) return "missing_active_job_identity";
+  if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) return "company_promo_or_recommended_content";
+  if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) return "weak_job_signals";
   if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) return "missing_active_job_identity";
   return "";
 }
@@ -2135,7 +2166,7 @@ function isLinkedInSource(sourceMetadata = {}) {
 
 function createLinkedInCurrentJobPayloadError(jobDescription = "", sourceMetadata = {}, jobMetadata = {}, reason = "company_promo_or_recommended_content") {
   const diagnostic = linkedInCurrentJobRejectionDiagnostic(jobDescription, sourceMetadata, jobMetadata);
-  const error = new Error("Could not detect a valid job posting from the page. Open the full job description and try again.");
+  const error = new Error("Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.");
   error.statusCode = 400;
   error.code = "NO_JOB_TEXT";
   error.validationReason = reason;
@@ -2158,6 +2189,13 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     selectedExtractionPath: cleanText(jobMetadata.selectedExtractionPath || ""),
     fallbackExtractorUsed: Boolean(jobMetadata.fallbackExtractorUsed),
     fallbackSourceType: cleanText(jobMetadata.fallbackSourceType || ""),
+    broadDomFallbackUsed: Boolean(jobMetadata.broadDomFallbackUsed),
+    aboutTheJobFound: Boolean(jobMetadata.aboutTheJobFound),
+    routeType: cleanText(jobMetadata.routeType || ""),
+    currentJobIdFromUrl: cleanText(jobMetadata.currentJobIdFromUrl || ""),
+    roleSpecSignalScore: Number(jobMetadata.roleSpecSignalScore || linkedInRoleSpecSignalScore(text)),
+    roleSpecSignals: Array.isArray(jobMetadata.roleSpecSignals) ? jobMetadata.roleSpecSignals.slice(0, 20) : linkedInRoleSpecSignals(text),
+    employerOverviewScore: Number(jobMetadata.employerOverviewScore || analysis.score || 0),
     titlePresent: Boolean(cleanText(jobMetadata.title || "")),
     companyPresent: Boolean(cleanText(jobMetadata.company || "")),
     descriptionLength: text.length,

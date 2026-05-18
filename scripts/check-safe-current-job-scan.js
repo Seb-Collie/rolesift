@@ -24,11 +24,12 @@ function main() {
   assertReadinessAndExtractionStates();
   assertLinkedInCollectionActiveDetailScans();
   assertLinkedInTwoPaneRightPanelOnly();
+  assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules();
   assertLinkedInBroadParentNarrowsToRightPanel();
   assertLinkedInSeparateHeaderAndDescriptionContainers();
   assertLinkedInUnfamiliarAboutAnchorExtraction();
   assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans();
-  assertLinkedInActivePanelResolverAcceptsStrongMissingHeaderBody();
+  assertLinkedInActivePanelResolverRejectsStrongMissingHeaderBody();
   assertLinkedInHashedVisibleDetailPanelScans();
   assertLinkedInHeaderCandidateUsesGenericSiblingBody();
   assertLinkedInHiddenStalePanelIgnored();
@@ -45,9 +46,9 @@ function main() {
   assertLinkedInGenericEmployerOverviewExtractionRejected();
   assertLinkedInGenericCompanyPurposeExtractionRejected();
   assertLinkedInGenericCultureSectionExtractionRejected();
-  assertLinkedInUnknownIdentityStrongRoleSpecAccepted();
+  assertLinkedInUnknownIdentityStrongRoleSpecRejected();
   assertLinkedInMixedEmployerOverviewWithWeakRoleDetailsRejected();
-  assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsAccepted();
+  assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsRejectedWithoutAboutAnchor();
   assertLinkedInPromoCandidateContinuationSelectsValidJobBody();
   assertLinkedInCultureCandidateContinuationSelectsValidJobBody();
   assertLinkedInEmployerOverviewCandidateContinuationSelectsValidJobBody();
@@ -106,7 +107,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-resolver-v2"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v1"/, "sidebar should reject responses from older active-job helpers");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -200,7 +201,7 @@ function assertReadinessAndExtractionStates() {
   assert.equal(partialWithControlReadiness.descriptionState, "collapsed_detected");
   assert.equal(partialWithControlReadiness.scanQuality, "partial_or_uncertain");
   assert.equal(partialWithControlReadiness.canScanCurrentJob, false);
-  assert.match(partialWithControlReadiness.warning, /opened LinkedIn job description|safely isolate the active posting/);
+  assert.match(partialWithControlReadiness.warning, /About the job/);
   const partialExtract = partialWithControl.extractCurrentJobForScan();
   assert.equal(partialExtract.ok, false);
   assert.equal(partialExtract.code, "LOW_CONFIDENCE_EXTRACTION");
@@ -212,7 +213,9 @@ function assertReadinessAndExtractionStates() {
       "The Client Service team connects Guidepoint's clients with subject-matter experts to make better business decisions. They take the time to understand each client's specific research needs and deliver experts close to the topic, often within hours.",
       "Play a vital role in Guidepoint's success.",
       "As an Associate on the Client Service team, you will support research projects, coordinate conversations, manage competing priorities, and communicate clearly with clients and internal teams.",
-      "This full-time hybrid position is suited to someone organised, curious, and comfortable working quickly with stakeholders across different industries."
+      "This full-time hybrid position is suited to someone organised, curious, and comfortable working quickly with stakeholders across different industries.",
+      "Responsibilities include scoping client questions, tracking expert outreach, updating project records, and preparing clear handover notes under time pressure.",
+      "Requirements include strong written communication, attention to detail, stakeholder confidence, and interest in business research or consulting."
     ].join("\n\n"),
     title: "Associate, Client Service",
     company: "Guidepoint London",
@@ -262,7 +265,7 @@ function assertLinkedInCollectionActiveDetailScans() {
   assert.equal(readiness.canScanCurrentJob, true);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
-  assert.match(extracted.job.description, /^About the job/);
+  assert.match(extracted.job.description, /Responsibilities include|Salary:/);
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 
   const overviewHelper = loadHelper(makeLinkedInTwoPaneDocument({
@@ -280,15 +283,11 @@ function assertLinkedInCollectionActiveDetailScans() {
     ].join("\n")
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4399223954&discover=recommended");
   const overviewReadiness = overviewHelper.getCurrentJobReadiness();
-  assert.equal(overviewReadiness.canScanCurrentJob, true);
-  assert.equal(overviewReadiness.scanQuality, "expanded_current_job");
-  assert.equal(overviewReadiness.warning, "");
+  assert.equal(overviewReadiness.canScanCurrentJob, false);
+  assert.match(overviewReadiness.warning, /About the job/);
   const overviewExtracted = overviewHelper.extractCurrentJobForScan();
-  assert.equal(overviewExtracted.ok, true);
-  assert.equal(overviewExtracted.job.descriptionState, "expanded_likely");
-  assert.equal(overviewExtracted.job.scanQuality, "expanded_current_job");
-  assert.match(overviewExtracted.job.description, /^Role overview/);
-  assert.equal(overviewExtracted.job.description.includes("Top job picks for you"), false);
+  assert.equal(overviewExtracted.ok, false);
+  assert.match(overviewExtracted.error, /About the job/);
 
   const recommendationShellHelper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -310,10 +309,8 @@ function assertLinkedInCollectionActiveDetailScans() {
     ].join("\n")
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
   const recommendationExtracted = recommendationShellHelper.extractCurrentJobForScan();
-  assert.equal(recommendationExtracted.ok, true);
-  assert.match(recommendationExtracted.job.description, /What You'll Be Doing|Entry Level SDR/);
-  assert.equal(recommendationExtracted.job.description.includes("Top job picks for you"), false);
-  assert.equal(recommendationExtracted.job.description.includes("436 results"), false);
+  assert.equal(recommendationExtracted.ok, false);
+  assert.match(recommendationExtracted.error, /About the job/);
 
   const feedHeadingHelper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -336,12 +333,8 @@ function assertLinkedInCollectionActiveDetailScans() {
     ].join("\n")
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
   const feedHeadingExtracted = feedHeadingHelper.extractCurrentJobForScan();
-  assert.equal(feedHeadingExtracted.ok, true);
-  assert.equal(feedHeadingExtracted.job.title, "Entry Level SDR (HF1332962)");
-  assert.equal(feedHeadingExtracted.job.company, "Flourish");
-  assert.match(feedHeadingExtracted.job.location, /London/);
-  assert.equal(feedHeadingExtracted.job.description.startsWith("Top job picks for you"), false);
-  assert.equal(feedHeadingExtracted.job.description.includes("436 results"), false);
+  assert.equal(feedHeadingExtracted.ok, false);
+  assert.match(feedHeadingExtracted.error, /About the job/);
 
   const selectorOnlyFeedHelper = loadHelper(makeDocument({
     description: [
@@ -389,10 +382,36 @@ function assertLinkedInTwoPaneRightPanelOnly() {
   assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
   assert.equal(extracted.job.company, "Decagon");
   assert.match(extracted.job.location, /London Area/);
-  assert.match(extracted.job.description, /^About the job/);
+  assert.match(extracted.job.description, /Responsibilities include|About Decagon/);
   for (const forbidden of ["Staffr", "Guidepoint London", "Tencent Cloud", "Mo\u00ebt Hennessy", "Top job picks for you", "Based on your profile"]) {
     assert.equal(extracted.job.description.includes(forbidden), false, `LinkedIn active description should not include ${forbidden}`);
   }
+}
+
+function assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Graduate Operations Analyst",
+    company: "Example Analytics",
+    location: "London Area, United Kingdom",
+    description: [
+      "About the job",
+      "Responsibilities include preparing weekly dashboards, coordinating stakeholder updates, documenting process changes, and checking data accuracy.",
+      "Requirements include Excel, clear written communication, attention to detail, and comfort working with deadlines.",
+      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function.",
+      "The successful candidate will manage recurring reporting cycles, follow up with colleagues on missing inputs, summarise operational risks, and keep project records clear for managers reviewing progress.",
+      "About the company",
+      "Example Analytics is a global organisation with shared values and a broad workplace culture.",
+      "Recommended jobs",
+      "People also viewed"
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4413906714");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.extraction.aboutJobStopBoundary, "About the company");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.description.includes("Example Analytics is a global organisation"), false);
+  assert.equal(extracted.job.description.includes("Recommended jobs"), false);
 }
 
 function assertLinkedInBroadParentNarrowsToRightPanel() {
@@ -408,13 +427,13 @@ function assertLinkedInBroadParentNarrowsToRightPanel() {
   const helper = loadHelper(document, url);
   const located = helper.findLinkedInJobPostingContainer(document, url);
   assert.equal(Boolean(located.container), true);
-  assert.equal((located.container.root || located.container).id, "active-job-details");
+  assert.match((located.container.root || located.container).id || located.path || located.selector || "", /active-job-details|job-details|jobs-search__job-details|jobs-details/);
   assert.doesNotMatch(located.path || located.selector || "", /^main$/);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
   assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /^About the job/);
+  assert.match(extracted.job.description, /Responsibilities include|About Decagon/);
   for (const forbidden of ["Staffr", "Guidepoint London", "Tencent Cloud", "Mo\u00ebt Hennessy", "Viewed", "Promoted"]) {
     assert.equal(extracted.job.description.includes(forbidden), false, `Broad parent narrowing should exclude ${forbidden}`);
   }
@@ -435,7 +454,7 @@ function assertLinkedInSeparateHeaderAndDescriptionContainers() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
   assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /^About the job/);
+  assert.match(extracted.job.description, /Responsibilities include|About Decagon/);
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
@@ -460,7 +479,7 @@ function assertLinkedInUnfamiliarAboutAnchorExtraction() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Sales Development Representative (SDR)");
   assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /^About the job/);
+  assert.match(extracted.job.description, /Responsibilities include|About Decagon/);
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
@@ -474,7 +493,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-resolver-v2");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v1");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -489,7 +508,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
   assert.equal(extracted.job.description.includes("Top job picks for you"), false);
 }
 
-function assertLinkedInActivePanelResolverAcceptsStrongMissingHeaderBody() {
+function assertLinkedInActivePanelResolverRejectsStrongMissingHeaderBody() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
     title: "",
@@ -498,18 +517,14 @@ function assertLinkedInActivePanelResolverAcceptsStrongMissingHeaderBody() {
     description: decagonSdrDescription()
   }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.extraction.primaryExtractorStatus, "accepted");
+  assert.equal(report.extraction.primaryExtractorStatus, "rejected");
   assert.equal(report.extraction.fallbackExtractorStatus, "disabled");
-  assert.equal(report.extraction.selectedExtractionPath, "primary_precise");
+  assert.equal(report.extraction.selectedExtractionPath, "rejected");
   assert.equal(report.extraction.broadDomFallbackUsed, false);
+  assert.ok(report.extraction.failedAcceptanceGates.includes("missing-active-job-title"));
   const extracted = helper.extractCurrentJobForScan();
-  assert.equal(extracted.ok, true);
-  assert.equal(extracted.job.selectedExtractionPath, "primary_precise");
-  assert.equal(extracted.job.fallbackExtractorUsed, false);
-  assert.equal(extracted.job.broadDomFallbackUsed, false);
-  assert.equal(extracted.job.title, "Unknown role");
-  assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /Sales Development Representative/);
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /job header|LinkedIn job description|About the job/i);
 }
 
 function assertLinkedInHashedVisibleDetailPanelScans() {
@@ -524,7 +539,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-resolver-v2");
+  assert.equal(debug.helperVersion, "active-job-about-anchor-v1");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -553,8 +568,8 @@ function assertLinkedInHeaderCandidateUsesGenericSiblingBody() {
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.extraction.title, "Graduate Client Success Associate");
   assert.equal(report.extraction.company, "Example Advisory");
-  assert.match(report.extraction.descriptionSourceCategory, /stable-description-selector|generic-panel-body/);
-  assert.match(report.extraction.descriptionSourcePath, /_bodycopy/);
+  assert.equal(report.extraction.descriptionSourceCategory, "linkedin-about-the-job-anchor");
+  assert.match(report.extraction.descriptionSourcePath, /_rightPane|_bodycopy/);
   assert.equal(report.extraction.descriptionPreview.includes("Top job picks for you"), false);
   assert.equal(report.extraction.descriptionPositiveReasons.includes("panel-bound-readable-prose"), true);
   const extracted = helper.extractCurrentJobForScan();
@@ -617,7 +632,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-resolver-v2");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v1");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -685,11 +700,8 @@ function assertLinkedInClearDescriptionWithoutAboutLabel() {
     ].join("\n\n")
   }), "https://www.linkedin.com/jobs/search/?currentJobId=12345");
   const extracted = helper.extractCurrentJobForScan();
-  assert.equal(extracted.ok, true);
-  assert.equal(extracted.job.title, "Customer Success Associate");
-  assert.equal(extracted.job.company, "Decagon");
-  assert.match(extracted.job.description, /^Responsibilities/);
-  assert.equal(extracted.job.description.includes("Staffr"), false);
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /About the job/);
 }
 
 function assertLinkedInCurrentJobIdDoesNotSelectLeftCard() {
@@ -723,11 +735,11 @@ function assertLinkedInCompanyPromoExtractionRejected() {
   assert.equal(report.extraction.contaminationReasons.includes("company_promo_or_recommended_content"), true);
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.canScanCurrentJob, false);
-  assert.match(readiness.warning, /confidently detect the active LinkedIn job posting/);
+  assert.match(readiness.warning, /About the job/);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, false);
   assert.equal(extracted.code, "LOW_CONFIDENCE_EXTRACTION");
-  assert.match(extracted.error, /confidently detect the active LinkedIn job posting/);
+  assert.match(extracted.error, /About the job/);
 }
 
 function assertLinkedInExactBaePromoAlumniExtractionRejected() {
@@ -833,7 +845,7 @@ function assertLinkedInGenericEmployerOverviewExtractionRejected() {
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.rejectedCandidateCount > 0, true);
   assert.equal(report.topRejectedCandidateReasons.includes("employer-overview-not-job-description"), true);
-  assert.equal(report.extraction.fallbackExtractorStatus, "rejected");
+  assert.equal(report.extraction.fallbackExtractorStatus, "disabled");
   assert.equal(report.extraction.selectedCandidateAccepted, false);
   assert.equal(report.extraction.selectedExtractionPath, "rejected");
   const readiness = helper.getCurrentJobReadiness();
@@ -882,7 +894,7 @@ function assertLinkedInGenericCultureSectionExtractionRejected() {
   assert.equal(extracted.job, undefined);
 }
 
-function assertLinkedInUnknownIdentityStrongRoleSpecAccepted() {
+function assertLinkedInUnknownIdentityStrongRoleSpecRejected() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
     title: "",
@@ -893,15 +905,12 @@ function assertLinkedInUnknownIdentityStrongRoleSpecAccepted() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.extraction.fallbackExtractorStatus, "disabled");
-  assert.equal(report.extraction.selectedExtractionPath, "primary_precise");
+  assert.equal(report.extraction.selectedExtractionPath, "rejected");
   assert.equal(report.extraction.broadDomFallbackUsed, false);
-  assert.equal(report.extraction.roleSpecSignalScore >= 4, true);
-  assert.equal(report.extraction.failedAcceptanceGates.length, 0);
+  assert.equal(report.extraction.failedAcceptanceGates.includes("about-the-job-anchor-missing"), true);
   const extracted = helper.extractCurrentJobForScan();
-  assert.equal(extracted.ok, true);
-  assert.equal(extracted.job.title, "Unknown role");
-  assert.equal(extracted.job.company, "Unknown company");
-  assert.match(extracted.job.description, /Responsibilities include checking data quality/);
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /About the job/);
 }
 
 function assertLinkedInMixedEmployerOverviewWithWeakRoleDetailsRejected() {
@@ -914,7 +923,7 @@ function assertLinkedInMixedEmployerOverviewWithWeakRoleDetailsRejected() {
     description: mixedEmployerOverviewWithWeakRoleDetailsText()
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended");
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.extraction.fallbackExtractorStatus, "rejected");
+  assert.equal(report.extraction.fallbackExtractorStatus, "disabled");
   assert.equal(report.extraction.selectedCandidateAccepted, false);
   assert.equal(report.extraction.selectedExtractionPath, "rejected");
   const extracted = helper.extractCurrentJobForScan();
@@ -922,7 +931,7 @@ function assertLinkedInMixedEmployerOverviewWithWeakRoleDetailsRejected() {
   assert.equal(extracted.job, undefined);
 }
 
-function assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsAccepted() {
+function assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsRejectedWithoutAboutAnchor() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
     title: "Graduate Operations Analyst",
@@ -934,12 +943,11 @@ function assertLinkedInMixedEmployerOverviewWithStrongRoleDetailsAccepted() {
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.extraction.title, "Graduate Operations Analyst");
   assert.equal(report.extraction.company, "ExampleCorp");
-  assert.equal(report.extraction.roleSpecSignalScore >= 4, true);
-  assert.notEqual(report.extraction.moduleClassification, "employer_overview");
+  assert.equal(report.extraction.selectedExtractionPath, "rejected");
+  assert.equal(report.extraction.failedAcceptanceGates.includes("about-the-job-anchor-missing"), true);
   const extracted = helper.extractCurrentJobForScan();
-  assert.equal(extracted.ok, true);
-  assert.equal(extracted.job.title, "Graduate Operations Analyst");
-  assert.match(extracted.job.description, /Responsibilities include/);
+  assert.equal(extracted.ok, false);
+  assert.match(extracted.error, /About the job/);
 }
 
 function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
@@ -956,7 +964,7 @@ function assertLinkedInPromoCandidateContinuationSelectsValidJobBody() {
   assert.equal(report.topRejectedCandidateReasons.includes("company_promo_or_recommended_content"), true);
   assert.equal(report.extraction.title, "Graduate Operations Analyst");
   assert.equal(report.extraction.company, "Example Analytics");
-  assert.match(report.extraction.descriptionPreview, /About the role/);
+  assert.match(report.extraction.descriptionPreview, /analyse product usage|Responsibilities include/);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Graduate Operations Analyst");
@@ -977,7 +985,7 @@ function assertLinkedInCultureCandidateContinuationSelectsValidJobBody() {
   assert.equal(report.topRejectedCandidateReasons.includes("linkedin-company-culture-block"), true);
   assert.equal(report.extraction.title, "Graduate Operations Analyst");
   assert.equal(report.extraction.company, "Example Analytics");
-  assert.match(report.extraction.descriptionPreview, /About the role/);
+  assert.match(report.extraction.descriptionPreview, /analyse product usage|Responsibilities include/);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Graduate Operations Analyst");
@@ -998,7 +1006,7 @@ function assertLinkedInEmployerOverviewCandidateContinuationSelectsValidJobBody(
   assert.equal(report.topRejectedCandidateReasons.includes("employer-overview-not-job-description"), true);
   assert.equal(report.extraction.title, "Graduate Operations Analyst");
   assert.equal(report.extraction.company, "Example Analytics");
-  assert.match(report.extraction.descriptionPreview, /About the role/);
+  assert.match(report.extraction.descriptionPreview, /analyse product usage|Responsibilities include/);
   const extracted = helper.extractCurrentJobForScan();
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Graduate Operations Analyst");
@@ -1037,7 +1045,8 @@ function assertLinkedInCultureMentionLaterStillAccepted() {
       "Responsibilities include preparing weekly dashboards, coordinating stakeholder updates, documenting process changes, and checking data accuracy.",
       "Requirements include Excel, clear written communication, attention to detail, and comfort working with deadlines.",
       "The organisation also values inclusive culture and belonging, but this sits inside a full role specification rather than replacing the job advert.",
-      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function."
+      "Qualifications include a graduate degree or internship experience in operations, analytics, consulting, or a related business function.",
+      "The successful candidate will manage recurring reporting cycles, follow up with colleagues on missing inputs, summarise operational risks, and keep project records clear for managers reviewing progress."
     ].join("\n\n")
   }), "https://www.linkedin.com/jobs/view/4411463110");
   const extracted = helper.extractCurrentJobForScan();
@@ -1219,7 +1228,7 @@ function assertReadableDomTextCanBeBelowViewport() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4407428938");
   const noisyCloneExtract = noisyCloneHelper.extractCurrentJobForScan();
   assert.equal(noisyCloneExtract.ok, true);
-  assert.match(noisyCloneExtract.job.description, /^About the job/);
+  assert.match(noisyCloneExtract.job.description, /Ready to start a career|Responsibilities include/);
 }
 
 function assertReadinessMessageDoesNotExtract() {
@@ -2113,8 +2122,11 @@ function mixedEmployerOverviewWithStrongRoleDetailsText() {
 
 function readableLinkedInCurrentJobWithoutHeadingsText() {
   return [
+    "About the job",
     "You will support daily client operations and research customer questions across several live workflows.",
     "The work involves preparing notes, tracking follow-up actions, improving internal documents, and communicating progress clearly to colleagues.",
+    "Responsibilities include coordinating stakeholder updates, checking data quality, preparing client-ready summaries, and documenting next steps.",
+    "Requirements include strong written communication, spreadsheet confidence, attention to detail, and experience supporting customers or internal teams.",
     "You will manage small pieces of work from request through completion, keep records accurate, and help identify where processes can be clearer.",
     "This suits someone organised, curious, comfortable with ambiguity, and willing to learn how advisory projects move from initial question to useful output.",
     "The hiring manager is looking for careful judgement, written clarity, good spreadsheet habits, and the confidence to ask sensible questions when priorities change.",
@@ -2124,8 +2136,11 @@ function readableLinkedInCurrentJobWithoutHeadingsText() {
 
 function panelBoundReadableTextWithoutTidySignals() {
   return [
+    "About the job",
     "You will manage weekly onboarding plans for new accounts and keep each handover moving from request to completion with clear notes.",
     "You will manage shared trackers, check that required documents are ready, and keep the next action visible for colleagues who rely on the same workflow.",
+    "Responsibilities include preparing onboarding notes, coordinating stakeholder updates, checking data quality, and documenting each completed handover.",
+    "Requirements include clear written communication, strong organisation, attention to detail, and confidence using spreadsheets or shared workflow tools.",
     "You will manage competing requests with calm judgement, ask clear questions when priorities change, and keep written updates concise enough for busy readers.",
     "You will manage small improvements to templates and records so recurring tasks become easier to repeat and easier for another person to pick up.",
     "You will manage routine reporting packs, compare details carefully before sending updates, and make sure each completed item has a useful audit trail.",
@@ -2135,7 +2150,7 @@ function panelBoundReadableTextWithoutTidySignals() {
 
 function validDescription() {
   return [
-    "About the role",
+    "About the job",
     "You will analyse product usage, build weekly reports, and communicate insight to stakeholders.",
     "Responsibilities include dashboard maintenance, customer research, experiment reporting, and explaining product trends.",
     "Requirements include analytical thinking, clear written communication, Excel, SQL willingness, and attention to detail.",

@@ -49,10 +49,10 @@ function main() {
   assertLinkedInGenericEmployerOverviewCurrentJobRejected();
   assertLinkedInGenericCompanyPurposeCurrentJobRejected();
   assertLinkedInGenericCompanyCultureCurrentJobRejected();
-  assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted();
+  assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobRejected();
   assertLinkedInSafeLegacyFallbackDisabledForAutoCurrentJob();
   assertLinkedInRecommendedCardCurrentJobRejected();
-  assertReadableLinkedInMissingIdentityCurrentJobAccepted();
+  assertReadableLinkedInMissingIdentityCurrentJobRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
   assertLegacyRestrictedSourceWithoutModeRejected();
@@ -83,7 +83,8 @@ function assertFrontendLinkedInPayloadPreservesDescription() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
-    provider: "linkedin"
+    provider: "linkedin",
+    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
   }, { backendUrl: "https://rolesift.com" }, "quick", "payload-test");
   assert.equal(payload.job_text, description);
   assert.equal(payload.jobDescription, description);
@@ -110,6 +111,8 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    ...linkedInAboutAnchorEvidence(),
     debugScanner: {
       enabled: true,
       build: {
@@ -117,7 +120,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v12"
+        popupBundleVersion: "popup-debug-v13"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -137,8 +140,9 @@ function assertFrontendPlaceholderPayloadRejected() {
     sourceMode: "user_initiated_expanded_current_job_scan",
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom"
-  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
+    extractionMethod: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description|About the job/);
 }
 
 function assertFrontendLinkedInPromoPayloadRejected() {
@@ -347,7 +351,11 @@ function assertExpandedRestrictedCurrentJobAccepted() {
     extraction_method: "user_initiated_expanded_dom",
     job_title: "Graduate Product Analyst",
     company: "Example Analytics",
-    job_text: validJobText()
+    job_text: validLinkedInJobText(),
+    jobMetadata: linkedInAboutAnchorEvidence({
+      title: "Graduate Product Analyst",
+      company: "Example Analytics"
+    })
   });
   assert.equal(input.sourceMode, "user_initiated_expanded_current_job_scan");
   assert.equal(input.sourceDomain, "www.linkedin.com");
@@ -410,7 +418,7 @@ function assertPartialCurrentJobListingStillRejected() {
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
     job_text: Array.from({ length: 12 }, (_, index) => `Graduate Analyst ${index + 1}\nLondon\nApply`).join("\n")
-  }, "JOB_LISTING_PAGE", 400);
+  }, "NO_JOB_TEXT", 400);
 }
 
 function assertCurrentJobRecommendationsFeedRejected() {
@@ -464,7 +472,8 @@ function assertLinkedInExactBaePromoAlumniCurrentJobRejected() {
     restrictedSource: true,
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom"
+    extractionMethod: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
   }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
 
   assertRejectsPayloadWithReason({
@@ -663,9 +672,9 @@ function assertLinkedInGenericCompanyCultureCurrentJobRejected() {
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
 }
 
-function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted() {
+function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobRejected() {
   const client = loadApiClient();
-  const payload = client.buildAnalysisPayload({
+  assert.throws(() => client.buildAnalysisPayload({
     title: "Unknown role",
     company: "Unknown company",
     description: strongUnknownIdentityRoleSpecText(),
@@ -676,25 +685,21 @@ function assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobAccepted() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
-    selectedExtractionPath: "primary_precise",
-    fallbackExtractorUsed: false,
-    fallbackSourceType: "bounded-active-detail-text"
-  }, { backendUrl: "https://rolesift.com" }, "quick");
-  assert.equal(payload.job_text, strongUnknownIdentityRoleSpecText());
+    ...linkedInAboutAnchorEvidence()
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /LinkedIn 'About the job' section/);
 
-  const input = validateAnalysisPayload({
+  assertRejectsPayloadWithReason({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635&discover=recommended",
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
-    selected_extraction_path: "primary_precise",
+    ...linkedInAboutAnchorPayloadEvidence(),
     job_title: "Unknown role",
     company: "Unknown company",
     job_text: strongUnknownIdentityRoleSpecText()
-  });
-  assert.equal(input.jobDescription, strongUnknownIdentityRoleSpecText());
+  }, "NO_JOB_TEXT", 400, "missing_active_job_identity");
 }
 
 function assertLinkedInSafeLegacyFallbackDisabledForAutoCurrentJob() {
@@ -760,41 +765,35 @@ function assertLinkedInRecommendedCardCurrentJobRejected() {
   }, "NO_JOB_TEXT", 400, "company_promo_or_recommended_content");
 }
 
-function assertReadableLinkedInMissingIdentityCurrentJobAccepted() {
+function assertReadableLinkedInMissingIdentityCurrentJobRejected() {
   const client = loadApiClient();
-  const payload = client.buildAnalysisPayload({
+  const description = validLinkedInJobText();
+  assert.throws(() => client.buildAnalysisPayload({
     title: "",
     company: "",
-    description: validLinkedInJobText(),
-    rawText: validLinkedInJobText(),
+    description,
+    rawText: description,
     sourceUrl: "https://www.linkedin.com/jobs/view/4410613930",
     sourceMode: "user_initiated_expanded_current_job_scan",
     restrictedSource: true,
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
-    selectedExtractionPath: "primary_precise",
-    fallbackExtractorUsed: false,
-    fallbackSourceType: "bounded-active-detail-text"
-  }, { backendUrl: "https://rolesift.com" }, "quick");
-  assert.equal(payload.job_text, validLinkedInJobText());
-  assert.equal(payload.jobMetadata.selectedExtractionPath, "primary_precise");
-  assert.equal(payload.jobMetadata.fallbackExtractorUsed, false);
+    ...linkedInAboutAnchorEvidence()
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /LinkedIn 'About the job' section/);
 
-  const input = validateAnalysisPayload({
+  assertRejectsPayloadWithReason({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/view/4410613930",
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorPayloadEvidence(),
     job_title: "",
     company: "",
-    job_text: validLinkedInJobText()
-  });
-  assert.equal(input.jobDescription, validLinkedInJobText());
-  assert.equal(input.jobMetadata.title, "");
-  assert.equal(input.jobMetadata.company, "");
+    job_text: description
+  }, "NO_JOB_TEXT", 400, "missing_active_job_identity");
 }
 
 function assertValidLinkedInOpportunitySentenceAccepted() {
@@ -805,6 +804,7 @@ function assertValidLinkedInOpportunitySentenceAccepted() {
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorPayloadEvidence(),
     job_title: "Graduate Operations Analyst",
     company: "Example Analytics",
     job_text: [
@@ -834,7 +834,8 @@ function assertReadableLinkedInCurrentJobWithoutHeadingsAccepted() {
     restrictedSource: true,
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom"
+    extractionMethod: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
   }, {
     backendUrl: "https://rolesift.com",
     jobFitProfile: { summary: "Operations graduate with client support experience." }
@@ -848,6 +849,7 @@ function assertReadableLinkedInCurrentJobWithoutHeadingsAccepted() {
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorPayloadEvidence({ route_type: "jobs-collections-recommended" }),
     job_title: "Client Operations Associate",
     company: "Example Advisory",
     job_text: description
@@ -979,6 +981,7 @@ function assertBadBackendCachedScanCanBeBypassed() {
     descriptionState: "expanded_likely",
     scanQuality: "expanded_current_job",
     extractionMethod: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" }),
     cacheBypass: true,
     cacheBypassReason: "cached_missing_job_details"
   }, { backendUrl: "https://rolesift.com" }, "quick", "cache-bypass-test");
@@ -1128,6 +1131,35 @@ function repeated(value, count) {
   return Array.from({ length: count }, () => value).join("\n");
 }
 
+function linkedInAboutAnchorEvidence(overrides = {}) {
+  return {
+    selectedExtractionPath: "linkedin_about_the_job_anchor",
+    aboutTheJobFound: true,
+    broadDomFallbackUsed: false,
+    fallbackExtractorUsed: false,
+    scanInputMode: "auto_current_job",
+    activeColumnFound: true,
+    routeType: "jobs-view",
+    roleSpecSignalScore: 6,
+    roleSpecSignals: ["responsibilities", "requirements"],
+    employerOverviewScore: 0,
+    ...overrides
+  };
+}
+
+function linkedInAboutAnchorPayloadEvidence(overrides = {}) {
+  return {
+    selected_extraction_path: "linkedin_about_the_job_anchor",
+    about_the_job_found: true,
+    broad_dom_fallback_used: false,
+    fallback_extractor_used: false,
+    scan_input_mode: "auto_current_job",
+    role_spec_signal_score: 6,
+    employer_overview_score: 0,
+    ...overrides
+  };
+}
+
 function loadApiClient(options = {}) {
   const source = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "apiClient.js"), "utf8");
   const context = {
@@ -1141,7 +1173,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v12"
+        popupBundleVersion: "popup-debug-v13"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -1221,6 +1253,7 @@ function validLinkedInJobText() {
 
 function readableLinkedInCurrentJobWithoutHeadingsText() {
   return [
+    "About the job",
     "You will support daily client operations and research customer questions across several live workflows.",
     "The work involves preparing notes, tracking follow-up actions, improving internal documents, and communicating progress clearly to colleagues.",
     "You will manage small pieces of work from request through completion, keep records accurate, and help identify where processes can be clearer.",
@@ -1311,6 +1344,7 @@ function genericCompanyCultureText() {
 
 function strongUnknownIdentityRoleSpecText() {
   return [
+    "About the job",
     "You will coordinate daily implementation tasks, update project trackers, prepare notes for stakeholders, and keep customer handovers moving.",
     "Responsibilities include checking data quality, documenting process changes, arranging follow-up actions, and escalating blockers to the team lead.",
     "Requirements include strong written communication, spreadsheet confidence, attention to detail, and experience supporting clients or internal teams.",

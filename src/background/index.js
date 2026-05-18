@@ -1184,7 +1184,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     const response = {
       ok: false,
       code: invalidJobDescriptionReason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT",
-      error: jobTextReadFailureMessage(),
+      error: jobTextReadFailureMessage(invalidJobDescriptionReason),
       helpText: "Try pasting the job description manually.",
       credits: await getCredits(),
       cost: 0,
@@ -1588,7 +1588,10 @@ function scanInputCounts(job = {}, profile = {}) {
   };
 }
 
-function jobTextReadFailureMessage() {
+function jobTextReadFailureMessage(reason = "") {
+  if (reason === "linkedin_about_job_anchor_missing") {
+    return "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.";
+  }
   return "RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.";
 }
 
@@ -1629,6 +1632,27 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
     scanInputMode,
     scanInputModeSource: Shared.cleanText(job.scanInputModeSource || job.scan_input_mode_source || scanInputModeDetails.source),
     provider: Shared.cleanText(job.provider || ""),
+    routeType: Shared.cleanText(job.routeType || ""),
+    currentJobIdFromUrl: Shared.cleanText(job.currentJobIdFromUrl || ""),
+    activeColumnFound: Boolean(job.activeColumnFound),
+    activeColumnReason: Shared.cleanText(job.activeColumnReason || ""),
+    activeColumnDomPathPreview: Shared.cleanText(job.activeColumnDomPathPreview || ""),
+    activeColumnTextLength: Number(job.activeColumnTextLength || 0),
+    aboutTheJobFound: Boolean(job.aboutTheJobFound),
+    aboutTheJobAnchorPath: Shared.cleanText(job.aboutTheJobAnchorPath || ""),
+    aboutTheJobAnchorPreview: Shared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 120),
+    extractedAboutJobLength: Number(job.extractedAboutJobLength || 0),
+    extractedAboutJobPreview: Shared.cleanText(job.extractedAboutJobPreview || "").slice(0, 120),
+    aboutJobStopBoundary: Shared.cleanText(job.aboutJobStopBoundary || ""),
+    selectedExtractionPath: Shared.cleanText(job.selectedExtractionPath || job.selected_extraction_path || ""),
+    broadDomFallbackUsed: Boolean(job.broadDomFallbackUsed || job.broad_dom_fallback_used),
+    titleFound: Boolean(job.titleFound || job.title || job.jobTitle),
+    titleSource: Shared.cleanText(job.titleSource || ""),
+    companyFound: Boolean(job.companyFound || job.company || job.companyName),
+    companySource: Shared.cleanText(job.companySource || ""),
+    roleSpecSignalScore: Number(job.roleSpecSignalScore || 0),
+    roleSpecSignals: Array.isArray(job.roleSpecSignals) ? job.roleSpecSignals.map(Shared.cleanText).filter(Boolean).slice(0, 20) : [],
+    employerOverviewScore: Number(job.employerOverviewScore || 0),
     extractionMethod: Shared.cleanText(job.extractionMethod || job.extraction_method || ""),
     extractorId: Shared.cleanText(job.extractorId || job.extractor_id || ""),
     urlRouteClassification: routeClassificationForUrl(sourceUrl),
@@ -1791,7 +1815,9 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
   const analysis = linkedInPromoOrRecommendedContentAnalysis(text, job);
   if (analysis.contaminated) return "company_promo_or_recommended_content";
   const selectedExtractionPath = Shared.cleanText(job.selectedExtractionPath || job.selected_extraction_path || "").toLowerCase();
-  if (selectedExtractionPath === "safe_legacy_fallback" || job.fallbackExtractorUsed === true) return "legacy_fallback_disabled";
+  if (selectedExtractionPath === "safe_legacy_fallback" || job.fallbackExtractorUsed === true || job.broadDomFallbackUsed === true || job.broad_dom_fallback_used === true) return "legacy_fallback_disabled";
+  if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
+  if (job.aboutTheJobFound !== true && job.about_the_job_found !== true) return "linkedin_about_job_anchor_missing";
   const genericValidationShouldClassify =
     placeholderJobTextPattern().test(text) ||
     linkedInListContaminationPattern().test(text) ||
@@ -1800,9 +1826,17 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
   const readableSingleJobText = looksLikeReadableCurrentJobScanText(text, job);
   const title = Shared.cleanText(job.title || job.jobTitle || job.job_title || "");
   const company = Shared.cleanText(job.company || job.companyName || job.company_name || "");
+  const roleSpecSignalScore = Number(job.roleSpecSignalScore || job.role_spec_signal_score || linkedInRoleSpecSignalScore(text));
+  const employerOverviewScore = Number(job.employerOverviewScore || job.employer_overview_score || analysis.score || 0);
   const titleMissing = !title || /^unknown role$/i.test(title);
   const companyMissing = !company || /^unknown company$/i.test(company);
-  if (!genericValidationShouldClassify && titleMissing && companyMissing && linkedInRoleSpecSignalScore(text) < 4) {
+  if (titleMissing || companyMissing) {
+    return "missing_active_job_identity";
+  }
+  if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) {
+    return "company_promo_or_recommended_content";
+  }
+  if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) {
     return "weak_job_signals";
   }
   if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) {
