@@ -9547,6 +9547,20 @@ body.features-page .section.feature-final-cta {
   border: 1px solid #e8edf5;
   border-radius: 16px;
   padding: 24px 22px 28px;
+  position: relative;
+  overflow: hidden;
+}
+
+.dashboard-plan-upgrade-section::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #22d3ee, #6366f1, #a855f7, #22d3ee);
+  background-size: 300% 100%;
+  animation: card-border-flow 16s linear infinite;
 }
 
 .dashboard-plan-upgrade-title {
