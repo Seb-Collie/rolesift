@@ -1024,7 +1024,7 @@
   };
 
   function withTitleIconGradient(svg, id) {
-    const defs = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#6366f1"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>`;
+    const defs = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="15" y2="15" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#22d3ee"/><stop offset="50%" stop-color="#6366f1"/><stop offset="100%" stop-color="#a855f7"/></linearGradient></defs>`;
     return svg
       .replace(/stroke="currentColor"/g, `stroke="url(#${id})"`)
       .replace(/fill="currentColor"/g, `fill="url(#${id})"`)
