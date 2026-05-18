@@ -5435,7 +5435,7 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${SIDEBAR_ICONS.pricing}</span>Plans</h1>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.pricing, "ig-plans")}</span>Plans</h1>
           <p>Your current plan, credit allowance, and scan access.</p>
         </div>
       </section>
