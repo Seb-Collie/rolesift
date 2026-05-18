@@ -9539,3 +9539,175 @@ body.features-page .section.feature-final-cta {
     transform: none !important;
   }
 }
+
+/* ── Dashboard plan upgrade cards ───────────────────────────────────── */
+.dashboard-plan-upgrade-section {
+  margin-top: 28px;
+  background: #0f172a;
+  border-radius: 16px;
+  padding: 32px 28px 36px;
+}
+
+.dashboard-plan-upgrade-title {
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+  margin: 0 0 24px;
+  letter-spacing: -0.01em;
+}
+
+.dashboard-plan-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.dpc-card {
+  background: #1e293b;
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px;
+  padding: 20px 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s;
+}
+
+.dpc-card-featured {
+  background: #1e3a8a;
+  border-color: rgba(99,102,241,0.6);
+  box-shadow: 0 0 0 1px rgba(99,102,241,0.25), 0 4px 24px rgba(99,102,241,0.18);
+}
+
+.dpc-card-current {
+  border-color: rgba(34,197,94,0.5);
+  box-shadow: 0 0 0 1px rgba(34,197,94,0.15);
+}
+
+.dpc-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.dpc-plan-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.dpc-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(99,102,241,0.2);
+  border: 1px solid rgba(99,102,241,0.35);
+  border-radius: 99px;
+  padding: 2px 8px;
+  letter-spacing: 0.04em;
+}
+
+.dpc-price {
+  font-size: 26px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1;
+  margin-bottom: 2px;
+}
+
+.dpc-price-period {
+  font-size: 13px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.dpc-outcome {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin: 0;
+}
+
+.dpc-allowance {
+  font-size: 11px;
+  color: #64748b;
+  margin: 0 0 6px;
+}
+
+.dpc-btn {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: none;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  text-decoration: none;
+  margin-top: 4px;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.dpc-btn-upgrade {
+  background: linear-gradient(135deg, #22d3ee 0%, #6366f1 60%, #a855f7 100%);
+  color: #fff;
+}
+
+.dpc-btn-upgrade:hover {
+  opacity: 0.88;
+}
+
+.dpc-btn-current {
+  background: rgba(34,197,94,0.15);
+  color: #4ade80;
+  border: 1px solid rgba(34,197,94,0.3);
+  cursor: default;
+}
+
+.dpc-btn-disabled {
+  background: rgba(255,255,255,0.06);
+  color: #475569;
+  cursor: default;
+}
+
+.dpc-features {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dpc-feature-on,
+.dpc-feature-off {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dpc-feature-on {
+  color: #cbd5e1;
+}
+
+.dpc-feature-on svg {
+  color: #4ade80;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.dpc-feature-off {
+  color: #475569;
+}
+
+.dpc-feature-off svg {
+  color: #475569;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
