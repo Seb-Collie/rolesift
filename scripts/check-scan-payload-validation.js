@@ -123,7 +123,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v17"
+        popupBundleVersion: "popup-debug-v18"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -1322,7 +1322,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v17"
+        popupBundleVersion: "popup-debug-v18"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },

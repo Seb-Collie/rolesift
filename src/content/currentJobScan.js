@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-about-anchor-v5";
+  const HELPER_VERSION = "active-job-about-anchor-v6";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -43,6 +43,8 @@
   const LINKEDIN_NOT_FOUND_MESSAGE = LINKEDIN_ABOUT_JOB_MISSING_MESSAGE;
   const LINKEDIN_UNSAFE_ISOLATION_MESSAGE = "RoleSift found LinkedIn job text but could not safely isolate the active posting. Try opening the job in its own page, or paste manually.";
   const LINKEDIN_HEADER_NO_DESCRIPTION_MESSAGE = "RoleSift found the job header but not the opened job description. Open the full About the job section, then try again.";
+  const LINKEDIN_DETAIL_READINESS_WAIT_MAX_MS = 3600;
+  const LINKEDIN_DETAIL_READINESS_POLL_MS = 200;
   const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
   const EXPANSION_LABEL_PATTERN = /\b(?:read more|show more|see more|show full description|view full description|more details|show more details|show job details)\b/i;
   const JOB_KEYWORD_PATTERN = /responsibilit|requirement|qualification|skills?|experience|salary|benefit|about (?:the )?(?:role|job)|job description|what you(?:'|\u2019)?ll do|what you will do|deadline|location|hybrid|remote|on-site|onsite|graduate|internship|placement|application/i;
@@ -106,18 +108,25 @@
     "[class*='job-card-list' i]",
     "[data-job-id][class*='job-card' i]"
   ];
-  const LINKEDIN_LOCATOR_CANDIDATE_SELECTORS = [
-    ...LINKEDIN_ACTIVE_DETAIL_SELECTORS,
-    "article",
-    "div[class*='jobs' i]",
+	  const LINKEDIN_LOCATOR_CANDIDATE_SELECTORS = [
+	    ...LINKEDIN_ACTIVE_DETAIL_SELECTORS,
+	    "main#workspace",
+	    "#workspace",
+	    "main[role='main']",
+	    "article",
+	    "section",
+	    "div[class*='jobs' i]",
     "div[class*='job' i]",
     "[data-test-job-details]",
     "[data-testid*='job-details' i]",
     "[id='job-details']",
     "[class*='description' i]"
   ];
-  const LINKEDIN_LOCATOR_CHILD_SELECTOR = [
-    ".jobs-search__job-details--container",
+	  const LINKEDIN_LOCATOR_CHILD_SELECTOR = [
+	    "main#workspace",
+	    "#workspace",
+	    "main[role='main']",
+	    ".jobs-search__job-details--container",
     ".jobs-search__job-details--wrapper",
     ".jobs-search__job-details",
     ".scaffold-layout__detail",
@@ -130,8 +139,11 @@
     ".jobs-description-content__text",
     ".jobs-description-content",
     ".jobs-description",
-    ".jobs-box__html-content",
-    "article",
+	    ".jobs-box__html-content",
+	    "main > div",
+	    "main article",
+	    "main section",
+	    "article",
     "section",
     "div[class*='jobs' i]",
     "div[class*='job' i]",
@@ -367,11 +379,12 @@
       zeroSizeCandidateCount: Number(extracted.zeroSizeCandidateCount || 0),
       actionRequiredCode: extracted.actionRequiredCode || "",
       userActionLabel: extracted.userActionLabel || "",
-      activeColumnFound: Boolean(extracted.activeColumnFound),
-      activeColumnReason: extracted.activeColumnReason || "",
-      activeColumnDomPathPreview: extracted.activeColumnDomPathPreview || "",
-      activeColumnTextLength: Number(extracted.activeColumnTextLength || 0),
-      aboutTheJobFound: Boolean(extracted.aboutTheJobFound),
+	      activeColumnFound: Boolean(extracted.activeColumnFound),
+	      activeColumnReason: extracted.activeColumnReason || "",
+	      activeColumnDomPathPreview: extracted.activeColumnDomPathPreview || "",
+	      activeColumnTextLength: Number(extracted.activeColumnTextLength || 0),
+	      documentContainsAboutJob: Boolean(extracted.documentContainsAboutJob),
+	      aboutTheJobFound: Boolean(extracted.aboutTheJobFound),
       aboutTheJobAnchorPath: extracted.aboutTheJobAnchorPath || "",
       aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || null,
@@ -390,10 +403,27 @@
       titleSource: extracted.titleSource || "",
       companyFound: Boolean(extracted.companyFound || extracted.companyName),
       companySource: extracted.companySource || "",
-      finalValidationLayer: extracted.finalValidationLayer || "",
-      finalValidationCode: extracted.finalValidationCode || "",
-      finalValidationReason: extracted.finalValidationReason || "",
-      backendCallAttempted: Boolean(extracted.backendCallAttempted),
+	      finalValidationLayer: extracted.finalValidationLayer || "",
+	      finalValidationCode: extracted.finalValidationCode || "",
+	      finalValidationReason: extracted.finalValidationReason || "",
+	      candidateContainerCount: Number(extracted.candidateContainerCount || 0),
+	      initialCandidateCount: Number(extracted.initialCandidateCount || 0),
+	      initialOnlyFooterCandidatesDetected: Boolean(extracted.initialOnlyFooterCandidatesDetected),
+	      initialDocumentContainsAboutJob: Boolean(extracted.initialDocumentContainsAboutJob),
+	      readinessWaitAttempted: Boolean(extracted.readinessWaitAttempted),
+	      readinessWaitReason: extracted.readinessWaitReason || "",
+	      readinessWaitMaxMs: Number(extracted.readinessWaitMaxMs || 0),
+	      readinessWaitElapsedMs: Number(extracted.readinessWaitElapsedMs || 0),
+	      readinessRetryCount: Number(extracted.readinessRetryCount || 0),
+	      readinessResolved: Boolean(extracted.readinessResolved),
+	      readinessResolvedReason: extracted.readinessResolvedReason || "",
+	      postWaitDocumentContainsAboutJob: Boolean(extracted.postWaitDocumentContainsAboutJob),
+	      postWaitCandidateCount: Number(extracted.postWaitCandidateCount || 0),
+	      postWaitOnlyFooterCandidatesDetected: Boolean(extracted.postWaitOnlyFooterCandidatesDetected),
+	      postWaitActivePanelFound: Boolean(extracted.postWaitActivePanelFound),
+	      postWaitAboutTheJobFound: Boolean(extracted.postWaitAboutTheJobFound),
+	      finalFailureAfterReadiness: Boolean(extracted.finalFailureAfterReadiness),
+	      backendCallAttempted: Boolean(extracted.backendCallAttempted),
       creditReservationReached: Boolean(extracted.creditReservationReached),
       cost: Number(extracted.cost || 0),
       rejectedCandidateCount: extracted.rejectedCandidateCount || 0,
@@ -464,7 +494,7 @@
     );
   }
 
-  function extractCurrentJobForScan(options = {}) {
+	  function extractCurrentJobForScan(options = {}) {
     const doc = options.document || root.document;
     const readiness = getCurrentJobReadiness({ ...options, document: doc });
     if (!readiness.canScanCurrentJob) {
@@ -592,11 +622,12 @@
         actionRequiredCode: extracted.actionRequiredCode || "",
         userActionLabel: extracted.userActionLabel || "",
         activePanelFound: Boolean(extracted.activePanelFound || extracted.activeColumnFound),
-        activeColumnFound: Boolean(extracted.activeColumnFound),
-        activeColumnReason: extracted.activeColumnReason || "",
-        activeColumnDomPathPreview: extracted.activeColumnDomPathPreview || "",
-        activeColumnTextLength: Number(extracted.activeColumnTextLength || 0),
-        aboutTheJobFound: Boolean(extracted.aboutTheJobFound),
+	        activeColumnFound: Boolean(extracted.activeColumnFound),
+	        activeColumnReason: extracted.activeColumnReason || "",
+	        activeColumnDomPathPreview: extracted.activeColumnDomPathPreview || "",
+	        activeColumnTextLength: Number(extracted.activeColumnTextLength || 0),
+	        documentContainsAboutJob: Boolean(extracted.documentContainsAboutJob),
+	        aboutTheJobFound: Boolean(extracted.aboutTheJobFound),
         aboutTheJobAnchorPath: extracted.aboutTheJobAnchorPath || "",
         aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
         aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || null,
@@ -612,13 +643,30 @@
         extractedAboutJobPreview: extracted.extractedAboutJobPreview || "",
         aboutJobStopBoundary: extracted.aboutJobStopBoundary || "",
         titleFound: Boolean(extracted.titleFound || extracted.jobTitle),
-        titleSource: extracted.titleSource || "",
-        companyFound: Boolean(extracted.companyFound || extracted.companyName),
-        companySource: extracted.companySource || "",
-        finalValidationLayer: extracted.finalValidationLayer || "",
-        finalValidationCode: extracted.finalValidationCode || "",
-        finalValidationReason: extracted.finalValidationReason || "",
-        backendCallAttempted: Boolean(extracted.backendCallAttempted),
+	        titleSource: extracted.titleSource || "",
+	        companyFound: Boolean(extracted.companyFound || extracted.companyName),
+	        companySource: extracted.companySource || "",
+	        finalValidationLayer: extracted.finalValidationLayer || "",
+	        finalValidationCode: extracted.finalValidationCode || "",
+	        finalValidationReason: extracted.finalValidationReason || "",
+	        candidateContainerCount: Number(extracted.candidateContainerCount || 0),
+	        initialCandidateCount: Number(extracted.initialCandidateCount || 0),
+	        initialOnlyFooterCandidatesDetected: Boolean(extracted.initialOnlyFooterCandidatesDetected),
+	        initialDocumentContainsAboutJob: Boolean(extracted.initialDocumentContainsAboutJob),
+	        readinessWaitAttempted: Boolean(extracted.readinessWaitAttempted),
+	        readinessWaitReason: extracted.readinessWaitReason || "",
+	        readinessWaitMaxMs: Number(extracted.readinessWaitMaxMs || 0),
+	        readinessWaitElapsedMs: Number(extracted.readinessWaitElapsedMs || 0),
+	        readinessRetryCount: Number(extracted.readinessRetryCount || 0),
+	        readinessResolved: Boolean(extracted.readinessResolved),
+	        readinessResolvedReason: extracted.readinessResolvedReason || "",
+	        postWaitDocumentContainsAboutJob: Boolean(extracted.postWaitDocumentContainsAboutJob),
+	        postWaitCandidateCount: Number(extracted.postWaitCandidateCount || 0),
+	        postWaitOnlyFooterCandidatesDetected: Boolean(extracted.postWaitOnlyFooterCandidatesDetected),
+	        postWaitActivePanelFound: Boolean(extracted.postWaitActivePanelFound),
+	        postWaitAboutTheJobFound: Boolean(extracted.postWaitAboutTheJobFound),
+	        finalFailureAfterReadiness: Boolean(extracted.finalFailureAfterReadiness),
+	        backendCallAttempted: Boolean(extracted.backendCallAttempted),
         creditReservationReached: Boolean(extracted.creditReservationReached),
         cost: Number(extracted.cost || 0),
         primaryExtractorStatus: extracted.primaryExtractorStatus || "",
@@ -657,10 +705,239 @@
         selectedCandidateAccepted: Boolean(extracted.selectedCandidateAccepted),
         selectedCandidateWhy: extracted.selectedCandidateWhy || ""
       }
-    };
-  }
+	    };
+	  }
 
-  function detectProvider(url = currentUrl(), doc = root.document) {
+	  async function extractCurrentJobForScanWithReadinessWait(options = {}) {
+	    const doc = options.document || root.document;
+	    const url = currentUrl(options);
+	    const initial = extractCurrentJobForScan({ ...options, document: doc });
+	    if (!shouldWaitForLinkedInDetailDom(initial, doc, url, options)) return initial;
+
+	    const initialSnapshot = linkedInReadinessDebugSnapshot(initial, doc, url);
+	    const waitResult = await waitForLinkedInDetailDom({
+	      document: doc,
+	      url,
+	      maxMs: options.readinessWaitMaxMs,
+	      pollMs: options.readinessWaitPollMs,
+	      reason: linkedInReadinessWaitReason(initial)
+	    });
+	    const retried = extractCurrentJobForScan({ ...options, document: doc });
+	    const waitFields = buildLinkedInReadinessWaitFields(initialSnapshot, waitResult, retried, doc, url);
+	    updateScannerDebugState("content", waitFields);
+	    return attachLinkedInReadinessWaitFields(retried, waitFields);
+	  }
+
+	  function shouldWaitForLinkedInDetailDom(result = {}, doc = root.document, url = currentUrl(), options = {}) {
+	    if (options.skipLinkedInReadinessWait) return false;
+	    if (!detectLinkedInJobPage(url, doc)) return false;
+	    const provider = result?.readiness?.provider || result?.provider || detectProvider(url, doc);
+	    if (provider !== "linkedin") return false;
+	    if (result?.ok === true || result?.readiness?.canScanCurrentJob) return false;
+	    const readiness = result?.readiness || result || {};
+	    if (readiness.scanInputMode === "manual_paste" || result?.scanInputMode === "manual_paste") return false;
+	    const route = resolveLinkedInJobRoute(url);
+	    if (!route.isCollectionOrSearchRoute && !route.isDirectJobView) return false;
+	    const combined = cleanText([
+	      result.code,
+	      result.actionRequiredCode,
+	      readiness.actionRequiredCode,
+	      readiness.finalValidationCode,
+	      readiness.finalValidationReason,
+	      readiness.warning,
+	      readiness.activeColumnReason,
+	      readiness.primaryExtractorRejectionReason
+	    ].filter(Boolean).join(" "));
+	    return Boolean(
+	      readiness.onlyFooterCandidatesDetected ||
+	      /LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL|about-the-job-anchor-missing|active-detail-container-missing|only-footer-candidates-detected|zero-size-candidates-ignored|page-shell|footer/i.test(combined)
+	    );
+	  }
+
+	  function linkedInReadinessWaitReason(result = {}) {
+	    const readiness = result?.readiness || result || {};
+	    if (readiness.onlyFooterCandidatesDetected) return "only-footer-candidates-detected";
+	    if (Number(readiness.zeroSizeCandidateCount || 0) > 0) return "zero-size-candidates-ignored";
+	    return cleanText(readiness.finalValidationReason || readiness.directJobOpenReason || readiness.actionRequiredCode || result.code || "linkedin-detail-dom-missing").slice(0, 180);
+	  }
+
+	  function linkedInReadinessDebugSnapshot(result = {}, doc = root.document, url = currentUrl()) {
+	    const readiness = result?.readiness || result || {};
+	    return {
+	      candidateCount: Number(readiness.candidateContainerCount || readiness.candidateCount || 0),
+	      onlyFooterCandidatesDetected: Boolean(readiness.onlyFooterCandidatesDetected),
+	      documentContainsAboutJob: Boolean(readiness.documentContainsAboutJob || linkedInAboutJobExistsInDocument(doc)),
+	      activePanelFound: Boolean(readiness.activePanelFound || readiness.activeColumnFound),
+	      aboutTheJobFound: Boolean(readiness.aboutTheJobFound),
+	      routeType: readiness.routeType || linkedInRouteType(url)
+	    };
+	  }
+
+	  function buildLinkedInReadinessWaitFields(initialSnapshot = {}, waitResult = {}, retried = {}, doc = root.document, url = currentUrl()) {
+	    const readiness = retried?.readiness || retried || {};
+	    const postDocumentContainsAboutJob = Boolean(readiness.documentContainsAboutJob || linkedInAboutJobExistsInDocument(doc));
+	    return {
+	      initialCandidateCount: Number(initialSnapshot.candidateCount || 0),
+	      initialOnlyFooterCandidatesDetected: Boolean(initialSnapshot.onlyFooterCandidatesDetected),
+	      initialDocumentContainsAboutJob: Boolean(initialSnapshot.documentContainsAboutJob),
+	      readinessWaitAttempted: true,
+	      readinessWaitReason: waitResult.reason || "waiting_for_linkedin_detail_dom",
+	      readinessWaitMaxMs: Number(waitResult.maxMs || 0),
+	      readinessWaitElapsedMs: Number(waitResult.elapsedMs || 0),
+	      readinessRetryCount: Number(waitResult.retryCount || 0),
+	      readinessResolved: Boolean(waitResult.resolved),
+	      readinessResolvedReason: waitResult.resolvedReason || "",
+	      postWaitDocumentContainsAboutJob: postDocumentContainsAboutJob,
+	      postWaitCandidateCount: Number(readiness.candidateContainerCount || readiness.candidateCount || 0),
+	      postWaitOnlyFooterCandidatesDetected: Boolean(readiness.onlyFooterCandidatesDetected),
+	      postWaitActivePanelFound: Boolean(readiness.activePanelFound || readiness.activeColumnFound),
+      postWaitAboutTheJobFound: Boolean(readiness.aboutTheJobFound),
+	      finalFailureAfterReadiness: retried?.ok !== true,
+	      directJobOpenIsOptional: Boolean(retried?.directJobOpenIsOptional || readiness.directJobOpenIsOptional),
+	      backendCallAttempted: Boolean(retried?.backendCallAttempted || readiness.backendCallAttempted),
+	      creditReservationReached: Boolean(retried?.creditReservationReached || readiness.creditReservationReached),
+	      cost: Number(retried?.cost || readiness.cost || 0)
+	    };
+	  }
+
+	  function attachLinkedInReadinessWaitFields(result = {}, waitFields = {}) {
+	    if (!result || typeof result !== "object") return result;
+	    const next = { ...result, ...waitFields };
+	    if (result.readiness && typeof result.readiness === "object") {
+	      next.readiness = { ...result.readiness, ...waitFields };
+	    }
+	    if (result.job && typeof result.job === "object") {
+	      next.job = { ...result.job, ...waitFields };
+	    }
+	    return next;
+	  }
+
+	  async function waitForLinkedInDetailDom(options = {}) {
+	    const doc = options.document || root.document;
+	    const url = options.url || currentUrl();
+	    const maxMs = Math.max(0, Number(options.maxMs || LINKEDIN_DETAIL_READINESS_WAIT_MAX_MS));
+	    const pollMs = Math.max(50, Number(options.pollMs || LINKEDIN_DETAIL_READINESS_POLL_MS));
+	    const reason = options.reason || "waiting_for_linkedin_detail_dom";
+	    const startedAt = Date.now();
+	    let retryCount = 0;
+	    let observer = null;
+	    let timer = null;
+	    let settled = false;
+
+	    const finish = (value) => ({
+	      reason,
+	      maxMs,
+	      elapsedMs: Math.max(0, Date.now() - startedAt),
+	      retryCount,
+	      ...value
+	    });
+
+	    const initial = evaluateLinkedInDetailDomReadiness(doc, url);
+	    if (initial.resolved) return finish(initial);
+
+	    return new Promise((resolve) => {
+	      const cleanup = () => {
+	        if (observer?.disconnect) {
+	          try { observer.disconnect(); } catch {}
+	        }
+	        if (timer) {
+	          try { linkedInClearTimeout(timer); } catch {}
+	        }
+	      };
+	      const complete = (value) => {
+	        if (settled) return;
+	        settled = true;
+	        cleanup();
+	        resolve(finish(value));
+	      };
+	      const check = () => {
+	        retryCount += 1;
+	        const evaluated = evaluateLinkedInDetailDomReadiness(doc, url);
+	        if (evaluated.resolved) {
+	          complete(evaluated);
+	          return;
+	        }
+	        if (Date.now() - startedAt >= maxMs) {
+	          complete({
+	            resolved: false,
+	            resolvedReason: "",
+	            lastReason: evaluated.lastReason || "linkedin-detail-dom-timeout"
+	          });
+	          return;
+	        }
+	        timer = linkedInSetTimeout(check, pollMs);
+	      };
+
+	      try {
+	        const Observer = root.MutationObserver || root.WebKitMutationObserver;
+	        const observedNode = doc?.body || doc?.documentElement || null;
+	        if (Observer && observedNode) {
+	          observer = new Observer(() => {
+	            if (settled) return;
+	            const evaluated = evaluateLinkedInDetailDomReadiness(doc, url);
+	            if (evaluated.resolved) complete(evaluated);
+	          });
+	          observer.observe(observedNode, { childList: true, subtree: true, characterData: true });
+	        }
+	      } catch {
+	        observer = null;
+	      }
+	      timer = linkedInSetTimeout(check, pollMs);
+	    });
+	  }
+
+	  function evaluateLinkedInDetailDomReadiness(doc = root.document, url = currentUrl()) {
+	    const route = resolveLinkedInJobRoute(url);
+	    const currentJobId = route.currentJobId || currentJobIdFromUrl(url);
+	    const anchor = findLinkedInAboutTheJobAnchor(doc, {
+	      directJobView: route.isDirectJobView,
+	      collectionOrSearchRoute: route.isCollectionOrSearchRoute
+	    });
+	    if (anchor.found) {
+	      return { resolved: true, resolvedReason: "about-the-job-anchor-visible" };
+	    }
+	    const candidates = collectLinkedInActiveColumnCandidates(doc, { currentJobId, route });
+	    const stats = linkedInCandidateStats(candidates);
+	    const sizeable = candidates
+	      .find((candidate) => {
+	        const text = cleanText(candidate.text || "");
+	        if (isLinkedInFooterOrPageChromeCandidate(candidate) || hasZeroSizeClientRect(candidate.node)) return false;
+	        if (rejectLinkedInListContainer({ node: candidate.node, selector: candidate.selector || candidate.path || "", text }).rejected) return false;
+	        if (candidate.aboutTheJobFound) return true;
+	        if (candidate.activeContainerType && candidate.activeContainerType !== "rejected" && text.length >= 180) return true;
+	        if (currentJobId && linkedInCandidateMatchesCurrentJobId(candidate.node, text, currentJobId) && text.length >= 180) return true;
+	        return text.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS && linkedInRoleSpecSignalScore(text) >= 5;
+	      });
+	    if (sizeable) {
+	      return {
+	        resolved: true,
+	        resolvedReason: sizeable.aboutTheJobFound
+	          ? "about-the-job-anchor-in-candidate"
+	          : "sizeable-linkedin-detail-candidate"
+	      };
+	    }
+	    return {
+	      resolved: false,
+	      resolvedReason: "",
+	      lastReason: stats.onlyFooterCandidatesDetected ? "only-footer-candidates-detected" : "linkedin-detail-dom-not-ready"
+	    };
+	  }
+
+	  function linkedInSetTimeout(callback, delay) {
+	    const fn = root.setTimeout || (typeof setTimeout === "function" ? setTimeout : null);
+	    if (!fn) {
+	      callback();
+	      return null;
+	    }
+	    return fn(callback, delay);
+	  }
+
+	  function linkedInClearTimeout(timer) {
+	    const fn = root.clearTimeout || (typeof clearTimeout === "function" ? clearTimeout : null);
+	    if (fn && timer) fn(timer);
+	  }
+
+	  function detectProvider(url = currentUrl(), doc = root.document) {
     const host = hostnameFromUrl(url);
     if (/linkedin\.com$/i.test(host) || host.endsWith(".linkedin.com")) return "linkedin";
     if (/indeed\./i.test(host)) return "indeed";
@@ -800,9 +1077,27 @@
       selectedExtractionPath: "rejected",
       broadDomFallbackUsed: false,
       finalValidationLayer: "content",
-      finalValidationCode: "ACTIVE_LINKEDIN_PANEL_NOT_FOUND",
-      finalValidationReason: [...new Set([...(containerResult.reasons || []), ...(containerResult.rejectionReasons || [])])].join(", "),
-      backendCallAttempted: false,
+	      finalValidationCode: "ACTIVE_LINKEDIN_PANEL_NOT_FOUND",
+	      finalValidationReason: [...new Set([...(containerResult.reasons || []), ...(containerResult.rejectionReasons || [])])].join(", "),
+	      documentContainsAboutJob: linkedInAboutJobExistsInDocument(doc),
+	      candidateContainerCount: Number(containerResult.candidateContainerCount || 0),
+	      initialCandidateCount: 0,
+	      initialOnlyFooterCandidatesDetected: false,
+	      initialDocumentContainsAboutJob: false,
+	      readinessWaitAttempted: false,
+	      readinessWaitReason: "",
+	      readinessWaitMaxMs: 0,
+	      readinessWaitElapsedMs: 0,
+	      readinessRetryCount: 0,
+	      readinessResolved: false,
+	      readinessResolvedReason: "",
+	      postWaitDocumentContainsAboutJob: false,
+	      postWaitCandidateCount: 0,
+	      postWaitOnlyFooterCandidatesDetected: false,
+	      postWaitActivePanelFound: false,
+	      postWaitAboutTheJobFound: false,
+	      finalFailureAfterReadiness: false,
+	      backendCallAttempted: false,
       creditReservationReached: false,
       cost: 0
     };
@@ -1035,12 +1330,14 @@
       zeroSizeCandidateCount: Number(containerResult.zeroSizeCandidateCount || 0),
       actionRequiredCode: "",
       userActionLabel: "",
-      activeColumnFound: true,
-      activePanelFound: true,
-      activeColumnReason: (containerResult.reasons || []).join(", "),
-      activeColumnDomPathPreview: containerResult.path || containerResult.selector || "",
-      activeColumnTextLength: Number(containerResult.textLength || containerResult.selectedCandidate?.textLength || 0),
-      finalValidationLayer: "content",
+	      activeColumnFound: true,
+	      activePanelFound: true,
+	      activeColumnReason: (containerResult.reasons || []).join(", "),
+	      activeColumnDomPathPreview: containerResult.path || containerResult.selector || "",
+	      activeColumnTextLength: Number(containerResult.textLength || containerResult.selectedCandidate?.textLength || 0),
+	      documentContainsAboutJob: linkedInAboutJobExistsInDocument(doc),
+	      candidateContainerCount: Number(containerResult.candidateContainerCount || 0),
+	      finalValidationLayer: "content",
       finalValidationCode: selectedPath === "rejected" ? (validation.ok ? "LOW_CONFIDENCE_EXTRACTION" : "LINKEDIN_ABOUT_JOB_VALIDATION_FAILED") : "accepted",
       finalValidationReason: selectedPath === "rejected" ? rejectionReason : "",
       backendCallAttempted: false,
@@ -1290,8 +1587,26 @@
       aboutTheJobContainerTextLength: Number(extracted?.aboutTheJobContainerTextLength || containerResult.aboutTheJobContainerTextLength || 0),
       extractedAboutJobLength: 0,
       extractedAboutJobPreview: "",
-      aboutJobStopBoundary: extracted?.aboutJobStopBoundary || "",
-      titleFound: Boolean(extracted?.jobTitle),
+	      aboutJobStopBoundary: extracted?.aboutJobStopBoundary || "",
+	      documentContainsAboutJob: Boolean(containerResult.aboutTheJobFound || aboutFound),
+	      candidateContainerCount: Number(containerResult.candidateContainerCount || 0),
+	      initialCandidateCount: 0,
+	      initialOnlyFooterCandidatesDetected: false,
+	      initialDocumentContainsAboutJob: false,
+	      readinessWaitAttempted: false,
+	      readinessWaitReason: "",
+	      readinessWaitMaxMs: 0,
+	      readinessWaitElapsedMs: 0,
+	      readinessRetryCount: 0,
+	      readinessResolved: false,
+	      readinessResolvedReason: "",
+	      postWaitDocumentContainsAboutJob: false,
+	      postWaitCandidateCount: 0,
+	      postWaitOnlyFooterCandidatesDetected: false,
+	      postWaitActivePanelFound: false,
+	      postWaitAboutTheJobFound: false,
+	      finalFailureAfterReadiness: false,
+	      titleFound: Boolean(extracted?.jobTitle),
       titleSource: extracted?.titleSource || "",
       companyFound: Boolean(extracted?.companyName),
       companySource: extracted?.companySource || "",
@@ -3320,9 +3635,10 @@
         rejectionReasons: [...new Set([...(anchorBounded.rejectionReasons || []), ...rejectionReasons])],
         collapsedControlDetected: Boolean(strongest?.node && findCollapsedExpansionControl(strongest.node)),
         selectedCandidate: summarizeLinkedInCandidate(strongest),
-        debugCandidates: summarizeLinkedInCandidates(candidates),
-        rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
-        onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
+	        debugCandidates: summarizeLinkedInCandidates(candidates),
+	        rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
+	        candidateContainerCount: candidates.length,
+	        onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
         zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
         topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
         topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
@@ -3355,9 +3671,10 @@
       reasons: best.reasons,
       rejectionReasons: best.rejectionReasons || [],
       selectedCandidate: summarizeLinkedInCandidate(best),
-      debugCandidates: summarizeLinkedInCandidates(candidates),
-      rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
-      onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
+	      debugCandidates: summarizeLinkedInCandidates(candidates),
+	      rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
+	      candidateContainerCount: candidates.length,
+	      onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
       zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
       topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
       topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
@@ -3406,10 +3723,11 @@
       aboutTheJobContainerTextLength: 0,
       reasons: anchor.found ? ["about-the-job-anchor-found"] : ["about-the-job-anchor-missing"],
       rejectionReasons: anchor.found ? [] : ["about-the-job-anchor-missing"],
-      selectedCandidate: null,
-      debugCandidates: [],
-      rejectedCandidateCount: 0,
-      onlyFooterCandidatesDetected: false,
+	      selectedCandidate: null,
+	      debugCandidates: [],
+	      rejectedCandidateCount: 0,
+	      candidateContainerCount: 0,
+	      onlyFooterCandidatesDetected: false,
       zeroSizeCandidateCount: 0,
       topRejectedCandidateReasons: anchor.found ? [] : ["about-the-job-anchor-missing"],
       topRejectedCandidatePreview: "",
@@ -3447,9 +3765,10 @@
         reasons: [...new Set([...(strongest?.reasons || []), "about-the-job-anchor-found"])],
         rejectionReasons: [...new Set(strongest?.rejectionReasons || ["direct-about-anchor-container-missing"])],
         selectedCandidate: summarizeLinkedInCandidate(strongest),
-        debugCandidates: summarizeLinkedInCandidates(candidates),
-        rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
-        onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
+	        debugCandidates: summarizeLinkedInCandidates(candidates),
+	        rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
+	        candidateContainerCount: candidates.length,
+	        onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
         zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
         topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
         topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
@@ -3500,9 +3819,10 @@
       reasons: best.reasons,
       rejectionReasons: best.rejectionReasons || [],
       selectedCandidate: summarizeLinkedInCandidate(best),
-      debugCandidates: summarizeLinkedInCandidates(candidates),
-      rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
-      onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
+	      debugCandidates: summarizeLinkedInCandidates(candidates),
+	      rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
+	      candidateContainerCount: candidates.length,
+	      onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
       zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
       topRejectedCandidateReasons: topLinkedInRejectedCandidateReasons(candidates),
       topRejectedCandidatePreview: topLinkedInRejectedCandidatePreview(candidates),
@@ -3681,8 +4001,11 @@
   }
 
   function collectLinkedInActiveColumnCandidates(doc = root.document, options = {}) {
-    const selectors = [
-      ".jobs-search__job-details--container",
+	    const selectors = [
+	      "main#workspace",
+	      "#workspace",
+	      "main[role='main']",
+	      ".jobs-search__job-details--container",
       ".jobs-search__job-details--wrapper",
       ".jobs-search__job-details",
       ".jobs-search__right-rail",
@@ -3697,8 +4020,14 @@
       "[class*='jobs-details' i]",
       "[class*='job-view-layout' i]",
       "main [class*='jobs-details' i]",
-      "main [class*='job-detail' i]",
-      "[data-job-id]",
+	      "main [class*='job-detail' i]",
+	      "main > div",
+	      "main article",
+	      "main section",
+	      "main div[class*='description' i]",
+	      "section[class*='jobs' i]",
+	      "article[class*='jobs' i]",
+	      "[data-job-id]",
       "[data-occludable-job-id]",
       "main",
       "[role='main']",
@@ -6490,10 +6819,21 @@
       sendResponse(getCurrentJobReadiness());
       return true;
     }
-    if (EXTRACTION_MESSAGE_TYPES.has(message.type)) {
-      sendResponse(extractCurrentJobForScan());
-      return true;
-    }
+	    if (EXTRACTION_MESSAGE_TYPES.has(message.type)) {
+	      extractCurrentJobForScanWithReadinessWait()
+	        .then((result) => sendResponse(result))
+	        .catch((error) => {
+	          sendResponse({
+	            ok: false,
+	            code: "CURRENT_JOB_EXTRACTION_FAILED",
+	            error: cleanText(error?.message || "Could not extract the active job."),
+	            backendCallAttempted: false,
+	            creditReservationReached: false,
+	            cost: 0
+	          });
+	        });
+	      return true;
+	    }
     if (DEBUG_MESSAGE_TYPES.has(message.type)) {
       if (!message.devDebug && !isScannerDebugEnabled()) {
         sendResponse({ ok: false, error: "LinkedIn extraction debug is disabled." });
@@ -6566,6 +6906,7 @@
     extractLocation,
     getCurrentJobReadiness,
     extractCurrentJobForScan,
+    extractCurrentJobForScanWithReadinessWait,
     debugLinkedInExtraction,
     findLinkedInActiveJobContainer,
     findLinkedInJobPostingContainer,
