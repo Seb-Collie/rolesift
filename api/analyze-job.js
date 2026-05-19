@@ -78,7 +78,7 @@ const MAX_PROMPT_CV_TEXT_CHARS = {
   full: 18_000,
   deep: 24_000
 };
-const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first"]);
+const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
 const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
 const ALLOWED_SOURCE_SITES = new Set([
   "linkedin",
@@ -1816,6 +1816,10 @@ function validateAnalysisPayload(payload) {
     aboutTheJobAnchorPreview: cleanCacheText(body.about_the_job_anchor_preview || body.aboutTheJobAnchorPreview || rawJobMetadata.aboutTheJobAnchorPreview || "").slice(0, 150),
     aboutTheJobAnchorBoundingBox: sanitizeRecord(body.about_the_job_anchor_bounding_box || body.aboutTheJobAnchorBoundingBox || rawJobMetadata.aboutTheJobAnchorBoundingBox || {}),
     aboutTheJobAnchorVisibility: cleanCacheText(body.about_the_job_anchor_visibility || body.aboutTheJobAnchorVisibility || rawJobMetadata.aboutTheJobAnchorVisibility || ""),
+    aboutAnchorOnlyNodeTextLength: Number(body.about_anchor_only_node_text_length || body.aboutAnchorOnlyNodeTextLength || rawJobMetadata.aboutAnchorOnlyNodeTextLength || 0),
+    aboutTheJobSelectedParentPath: cleanCacheText(body.about_the_job_selected_parent_path || body.aboutTheJobSelectedParentPath || rawJobMetadata.aboutTheJobSelectedParentPath || ""),
+    aboutTheJobSelectedParentTextLength: Number(body.about_the_job_selected_parent_text_length || body.aboutTheJobSelectedParentTextLength || rawJobMetadata.aboutTheJobSelectedParentTextLength || 0),
+    aboutTheJobParentCandidates: Array.isArray(rawJobMetadata.aboutTheJobParentCandidates) ? rawJobMetadata.aboutTheJobParentCandidates.slice(0, 12) : [],
     aboutTheJobContainerPath: cleanCacheText(body.about_the_job_container_path || body.aboutTheJobContainerPath || rawJobMetadata.aboutTheJobContainerPath || ""),
     aboutTheJobContainerTag: cleanCacheText(body.about_the_job_container_tag || body.aboutTheJobContainerTag || rawJobMetadata.aboutTheJobContainerTag || ""),
     aboutTheJobContainerTextLength: Number(body.about_the_job_container_text_length || body.aboutTheJobContainerTextLength || rawJobMetadata.aboutTheJobContainerTextLength || 0),
@@ -1826,6 +1830,7 @@ function validateAnalysisPayload(payload) {
     currentJobIdFromUrl: cleanCacheText(body.current_job_id_from_url || body.currentJobIdFromUrl || rawJobMetadata.currentJobIdFromUrl || ""),
     directJobUrl: cleanCacheText(body.direct_job_url || body.directJobUrl || rawJobMetadata.directJobUrl || ""),
     directJobOpenRequired: body.direct_job_open_required === true || body.directJobOpenRequired === true || rawJobMetadata.directJobOpenRequired === true,
+    directJobOpenIsOptional: body.direct_job_open_is_optional === true || body.directJobOpenIsOptional === true || rawJobMetadata.directJobOpenIsOptional === true,
     directJobOpenReason: cleanCacheText(body.direct_job_open_reason || body.directJobOpenReason || rawJobMetadata.directJobOpenReason || ""),
     isDirectJobView: body.is_direct_job_view === true || body.isDirectJobView === true || rawJobMetadata.isDirectJobView === true,
     isCollectionOrSearchRoute: body.is_collection_or_search_route === true || body.isCollectionOrSearchRoute === true || rawJobMetadata.isCollectionOrSearchRoute === true,
@@ -1933,30 +1938,35 @@ function validateAnalysisPayload(payload) {
       restrictedSource: sourceMetadata.restrictedSource,
       eligibleForSharedJobInventory: sourceMetadata.eligibleForSharedJobInventory,
       descriptionState: sourceMetadata.descriptionState,
-	      scanQuality: sourceMetadata.scanQuality,
-	      extractionMethod: sourceMetadata.extractionMethod,
-	      selectedExtractionPath: linkedInJobMetadata.selectedExtractionPath,
-	      fallbackExtractorUsed: linkedInJobMetadata.fallbackExtractorUsed,
-	      fallbackSourceType: linkedInJobMetadata.fallbackSourceType,
-	      broadDomFallbackUsed: linkedInJobMetadata.broadDomFallbackUsed,
-	      extractionMode: linkedInJobMetadata.extractionMode,
-	      aboutTheJobFound: linkedInJobMetadata.aboutTheJobFound,
-	      aboutAnchorSearchAttempted: linkedInJobMetadata.aboutAnchorSearchAttempted,
-	      aboutTheJobAnchorPath: linkedInJobMetadata.aboutTheJobAnchorPath,
-	      aboutTheJobAnchorPreview: linkedInJobMetadata.aboutTheJobAnchorPreview,
-	      aboutTheJobAnchorBoundingBox: linkedInJobMetadata.aboutTheJobAnchorBoundingBox,
-	      aboutTheJobAnchorVisibility: linkedInJobMetadata.aboutTheJobAnchorVisibility,
-	      aboutTheJobContainerPath: linkedInJobMetadata.aboutTheJobContainerPath,
-	      aboutTheJobContainerTag: linkedInJobMetadata.aboutTheJobContainerTag,
-	      aboutTheJobContainerTextLength: linkedInJobMetadata.aboutTheJobContainerTextLength,
-	      extractedAboutJobLength: linkedInJobMetadata.extractedAboutJobLength,
-	      extractedAboutJobPreview: linkedInJobMetadata.extractedAboutJobPreview,
-	      aboutJobStopBoundary: linkedInJobMetadata.aboutJobStopBoundary,
-	      routeType: linkedInJobMetadata.routeType,
-	      currentJobIdFromUrl: linkedInJobMetadata.currentJobIdFromUrl,
-	      directJobUrl: linkedInJobMetadata.directJobUrl,
-	      directJobOpenRequired: linkedInJobMetadata.directJobOpenRequired,
-	      directJobOpenReason: linkedInJobMetadata.directJobOpenReason,
+      scanQuality: sourceMetadata.scanQuality,
+      extractionMethod: sourceMetadata.extractionMethod,
+      selectedExtractionPath: linkedInJobMetadata.selectedExtractionPath,
+      fallbackExtractorUsed: linkedInJobMetadata.fallbackExtractorUsed,
+      fallbackSourceType: linkedInJobMetadata.fallbackSourceType,
+      broadDomFallbackUsed: linkedInJobMetadata.broadDomFallbackUsed,
+      extractionMode: linkedInJobMetadata.extractionMode,
+      aboutTheJobFound: linkedInJobMetadata.aboutTheJobFound,
+      aboutAnchorSearchAttempted: linkedInJobMetadata.aboutAnchorSearchAttempted,
+      aboutTheJobAnchorPath: linkedInJobMetadata.aboutTheJobAnchorPath,
+      aboutTheJobAnchorPreview: linkedInJobMetadata.aboutTheJobAnchorPreview,
+      aboutTheJobAnchorBoundingBox: linkedInJobMetadata.aboutTheJobAnchorBoundingBox,
+      aboutTheJobAnchorVisibility: linkedInJobMetadata.aboutTheJobAnchorVisibility,
+      aboutAnchorOnlyNodeTextLength: linkedInJobMetadata.aboutAnchorOnlyNodeTextLength,
+      aboutTheJobSelectedParentPath: linkedInJobMetadata.aboutTheJobSelectedParentPath,
+      aboutTheJobSelectedParentTextLength: linkedInJobMetadata.aboutTheJobSelectedParentTextLength,
+      aboutTheJobParentCandidates: linkedInJobMetadata.aboutTheJobParentCandidates,
+      aboutTheJobContainerPath: linkedInJobMetadata.aboutTheJobContainerPath,
+      aboutTheJobContainerTag: linkedInJobMetadata.aboutTheJobContainerTag,
+      aboutTheJobContainerTextLength: linkedInJobMetadata.aboutTheJobContainerTextLength,
+      extractedAboutJobLength: linkedInJobMetadata.extractedAboutJobLength,
+      extractedAboutJobPreview: linkedInJobMetadata.extractedAboutJobPreview,
+      aboutJobStopBoundary: linkedInJobMetadata.aboutJobStopBoundary,
+      routeType: linkedInJobMetadata.routeType,
+      currentJobIdFromUrl: linkedInJobMetadata.currentJobIdFromUrl,
+      directJobUrl: linkedInJobMetadata.directJobUrl,
+      directJobOpenRequired: linkedInJobMetadata.directJobOpenRequired,
+      directJobOpenIsOptional: linkedInJobMetadata.directJobOpenIsOptional,
+      directJobOpenReason: linkedInJobMetadata.directJobOpenReason,
 	      isDirectJobView: linkedInJobMetadata.isDirectJobView,
 	      isCollectionOrSearchRoute: linkedInJobMetadata.isCollectionOrSearchRoute,
 	      directJobLayoutMode: linkedInJobMetadata.directJobLayoutMode,
@@ -2210,12 +2220,13 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   if (!isLinkedInSource(sourceMetadata)) return "";
   const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
   if (analysis.contaminated) return "company_promo_or_recommended_content";
-  if (jobMetadata.directJobOpenRequired === true || jobMetadata.actionRequiredCode === "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED") return "linkedin_open_direct_job_required";
+  if (jobMetadata.directJobOpenRequired === true || /^LINKEDIN_OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)$/i.test(jobMetadata.actionRequiredCode || "")) return "linkedin_open_direct_job_required";
   if (jobMetadata.activePanelFound === false || jobMetadata.activeColumnFound === false) return "linkedin_active_panel_missing";
   const selectedExtractionPath = cleanText(jobMetadata.selectedExtractionPath || "").toLowerCase();
   if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true || jobMetadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
   if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
   if (jobMetadata.aboutTheJobFound !== true) return "linkedin_about_job_anchor_missing";
+  if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(jobMetadata.activeContainerType || "")) return "linkedin_unbounded_anchor_extraction";
   const clean = cleanText(jobDescription);
   const genericValidationShouldClassify =
     placeholderJobTextPattern().test(clean) ||
@@ -2260,11 +2271,17 @@ function isStrongLinkedInDirectAnchorBody(input = {}) {
   const activeContainerType = cleanText(input.activeContainerType || "").toLowerCase();
   const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
   const hasDirectJobId = Boolean(cleanText(input.currentJobIdFromUrl || "") || /\/jobs\/view\/\d+/i.test(sourceUrl));
-  return (routeType === "jobs-view" || input.isDirectJobView === true || /\/jobs\/view\/\d+/i.test(sourceUrl)) &&
+  const isLinkedInJobRoute = routeType === "jobs-view" ||
+    /^jobs-(?:collections|search|other)/i.test(routeType) ||
+    input.isDirectJobView === true ||
+    /\/jobs\/(?:view|collections|search)\b/i.test(sourceUrl);
+  const selectedAnchorPath = selectedPath === "linkedin_about_anchor_bounded" || selectedPath === "linkedin_about_anchor_first";
+  const boundedAnchorContainer = /(?:bounded_from_anchor|direct_job_main_container|collection_right_detail_column)/i.test(activeContainerType);
+  return isLinkedInJobRoute &&
     hasDirectJobId &&
-    selectedPath === "linkedin_about_anchor_first" &&
+    selectedAnchorPath &&
     input.aboutTheJobFound === true &&
-    activeContainerType === "direct_job_main_container" &&
+    boundedAnchorContainer &&
     text.length >= MIN_AUTO_JOB_DESCRIPTION_CHARS &&
     roleSpecSignalScore >= 5;
 }
@@ -2309,6 +2326,10 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     aboutTheJobAnchorPreview: cleanText(jobMetadata.aboutTheJobAnchorPreview || ""),
     aboutTheJobAnchorBoundingBox: jobMetadata.aboutTheJobAnchorBoundingBox || null,
     aboutTheJobAnchorVisibility: cleanText(jobMetadata.aboutTheJobAnchorVisibility || ""),
+    aboutAnchorOnlyNodeTextLength: Number(jobMetadata.aboutAnchorOnlyNodeTextLength || 0),
+    aboutTheJobSelectedParentPath: cleanText(jobMetadata.aboutTheJobSelectedParentPath || ""),
+    aboutTheJobSelectedParentTextLength: Number(jobMetadata.aboutTheJobSelectedParentTextLength || 0),
+    aboutTheJobParentCandidates: Array.isArray(jobMetadata.aboutTheJobParentCandidates) ? jobMetadata.aboutTheJobParentCandidates.slice(0, 12) : [],
     aboutTheJobContainerPath: cleanText(jobMetadata.aboutTheJobContainerPath || ""),
     aboutTheJobContainerTag: cleanText(jobMetadata.aboutTheJobContainerTag || ""),
     aboutTheJobContainerTextLength: Number(jobMetadata.aboutTheJobContainerTextLength || 0),
@@ -2319,6 +2340,7 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     currentJobIdFromUrl: cleanText(jobMetadata.currentJobIdFromUrl || ""),
     directJobUrl: cleanText(jobMetadata.directJobUrl || ""),
     directJobOpenRequired: Boolean(jobMetadata.directJobOpenRequired),
+    directJobOpenIsOptional: Boolean(jobMetadata.directJobOpenIsOptional),
     directJobOpenReason: cleanText(jobMetadata.directJobOpenReason || ""),
     isDirectJobView: Boolean(jobMetadata.isDirectJobView),
     isCollectionOrSearchRoute: Boolean(jobMetadata.isCollectionOrSearchRoute),

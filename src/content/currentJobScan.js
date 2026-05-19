@@ -4,7 +4,7 @@
   const Shared = root.RoleSiftShared || {};
   const Metadata = root.RoleSiftJobMetadata || {};
 
-  const HELPER_VERSION = "active-job-about-anchor-v4";
+  const HELPER_VERSION = "active-job-about-anchor-v5";
   const READINESS_MESSAGE_TYPES = new Set([
     "ROLESIFT_GET_CURRENT_JOB_READINESS",
     "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
@@ -39,6 +39,7 @@
   const LINKEDIN_ABOUT_JOB_MISSING_MESSAGE = "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.";
   const LINKEDIN_OPEN_DIRECT_JOB_MESSAGE = "Open the full LinkedIn job page, then scan again.";
   const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
+  const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
   const LINKEDIN_NOT_FOUND_MESSAGE = LINKEDIN_ABOUT_JOB_MISSING_MESSAGE;
   const LINKEDIN_UNSAFE_ISOLATION_MESSAGE = "RoleSift found LinkedIn job text but could not safely isolate the active posting. Try opening the job in its own page, or paste manually.";
   const LINKEDIN_HEADER_NO_DESCRIPTION_MESSAGE = "RoleSift found the job header but not the opened job description. Open the full About the job section, then try again.";
@@ -53,7 +54,8 @@
   const LINKEDIN_ABOUT_JOB_SELECTED_PATH = "linkedin_about_the_job_anchor";
   const LINKEDIN_DIRECT_ABOUT_JOB_SELECTED_PATH = "linkedin_direct_about_job_anchor";
   const LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH = "linkedin_about_anchor_first";
-  const LINKEDIN_ABOUT_JOB_STOP_BOUNDARY_PATTERN = /^(?:similar jobs(?:\b.*)?|recommended jobs(?:\b.*)?|people also viewed(?:\b.*)?|about the company(?:\b.*)?|company overview(?:\b.*)?|life at\b.*|meet the hiring team(?:\b.*)?|more jobs(?:\b.*)?|see more jobs(?:\b.*)?|explore jobs(?:\b.*)?|people you may know(?:\b.*)?|company insights(?:\b.*)?|alumni(?:\b.*)?|employees(?:\b.*)?|followers(?:\b.*)?|footer|get the app(?:\b.*)?|privacy\s*&\s*terms(?:\b.*)?)$/i;
+  const LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH = "linkedin_about_anchor_bounded";
+  const LINKEDIN_ABOUT_JOB_STOP_BOUNDARY_PATTERN = /^(?:similar jobs(?:\b.*)?|recommended jobs(?:\b.*)?|people also viewed(?:\b.*)?|about the company(?:\b.*)?|company overview(?:\b.*)?|life at\b.*|meet the hiring team(?:\b.*)?|people you can reach out to(?:\b.*)?|more jobs(?:\b.*)?|see more jobs(?:\b.*)?|explore jobs(?:\b.*)?|people you may know(?:\b.*)?|company insights(?:\b.*)?|alumni(?:\b.*)?|employees(?:\b.*)?|followers(?:\b.*)?|footer|get the app(?:\b.*)?|privacy\s*&\s*terms(?:\b.*)?)$/i;
   const LINKEDIN_DETAIL_SELECTOR_PATTERN = /(?:job-details|jobs-details|jobs-search__job-details|scaffold-layout__detail|jobdescription|job-description|description)/i;
   const LINKEDIN_LIST_SELECTOR_PATTERN = /(?:jobs-search-results|jobs-search-two-pane__results|scaffold-layout__list|job-card|job-list|results__list|job-card-container)/i;
   const LINKEDIN_LIST_CONTAMINATION_PATTERN = /\b(?:top job picks for you|based on your profile|jobs based on your profile|recommended jobs|similar jobs|people also viewed|jobs you may be interested in|viewed\s*[·.]?\s*promoted|actively reviewing applicants|easy apply\s+save|company alumni work here)\b/i;
@@ -262,17 +264,32 @@
   function isLinkedInAcceptedAboutJobPath(path = "") {
     return path === LINKEDIN_ABOUT_JOB_SELECTED_PATH ||
       path === LINKEDIN_DIRECT_ABOUT_JOB_SELECTED_PATH ||
-      path === LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH;
+      path === LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH ||
+      path === LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH;
   }
 
   function linkedInLayoutMode(route = {}) {
     if (route.isDirectJobView) return "direct_job_about_anchor";
-    if (route.isCollectionOrSearchRoute) return "collection_right_column";
+    if (route.isCollectionOrSearchRoute) return "collection_about_anchor";
     return "unknown";
   }
 
+  function linkedInAnchorBoundedContainerType(route = {}) {
+    if (route.isDirectJobView) return "direct_job_main_bounded_from_anchor";
+    if (route.isCollectionOrSearchRoute) return "collection_detail_bounded_from_anchor";
+    return "about_anchor_bounded_container";
+  }
+
   function linkedInExtractionMode(route = {}) {
-    return route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor";
+    return route.isDirectJobView || route.isCollectionOrSearchRoute
+      ? "linkedin_about_anchor_bounded"
+      : "linkedin_about_the_job_anchor";
+  }
+
+  function linkedInLegacyLayoutMode(route = {}) {
+    if (route.isDirectJobView) return "direct_job_about_anchor";
+    if (route.isCollectionOrSearchRoute) return "collection_right_column";
+    return "unknown";
   }
 
   function linkedInRightColumnRequired(route = {}) {
@@ -335,6 +352,7 @@
       currentJobIdFromUrl: extracted.currentJobIdFromUrl || "",
       directJobUrl: extracted.directJobUrl || "",
       directJobOpenRequired: Boolean(extracted.directJobOpenRequired),
+      directJobOpenIsOptional: Boolean(extracted.directJobOpenIsOptional),
       directJobOpenReason: extracted.directJobOpenReason || "",
       isDirectJobView: Boolean(extracted.isDirectJobView),
       isCollectionOrSearchRoute: Boolean(extracted.isCollectionOrSearchRoute),
@@ -358,6 +376,10 @@
       aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || 0),
@@ -446,14 +468,16 @@
     const doc = options.document || root.document;
     const readiness = getCurrentJobReadiness({ ...options, document: doc });
     if (!readiness.canScanCurrentJob) {
-      if (readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE) {
+      if (readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE || readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE) {
+        const optional = readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE;
         return {
           ok: false,
-          code: LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE,
-          actionRequiredCode: LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE,
-          error: readiness.warning || LINKEDIN_OPEN_DIRECT_JOB_MESSAGE,
+          code: readiness.actionRequiredCode,
+          actionRequiredCode: readiness.actionRequiredCode,
+          error: readiness.warning || (optional ? LINKEDIN_ABOUT_JOB_MISSING_MESSAGE : LINKEDIN_OPEN_DIRECT_JOB_MESSAGE),
           directJobUrl: readiness.directJobUrl || "",
-          directJobOpenRequired: true,
+          directJobOpenRequired: !optional,
+          directJobOpenIsOptional: optional,
           directJobOpenReason: readiness.directJobOpenReason || "",
           userActionLabel: readiness.userActionLabel || "Open full job page",
           backendCallAttempted: false,
@@ -552,6 +576,7 @@
         currentJobIdFromUrl: extracted.currentJobIdFromUrl || "",
         directJobUrl: extracted.directJobUrl || "",
         directJobOpenRequired: Boolean(extracted.directJobOpenRequired),
+        directJobOpenIsOptional: Boolean(extracted.directJobOpenIsOptional),
         directJobOpenReason: extracted.directJobOpenReason || "",
         isDirectJobView: Boolean(extracted.isDirectJobView),
         isCollectionOrSearchRoute: Boolean(extracted.isCollectionOrSearchRoute),
@@ -576,6 +601,10 @@
         aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
         aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || [],
         aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || "",
         aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || "",
         aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || 0),
@@ -726,10 +755,11 @@
       currentJobIdFromUrl: currentJobId,
       directJobUrl: route.directJobUrl,
       directJobOpenRequired: false,
+      directJobOpenIsOptional: false,
       directJobOpenReason: "",
       isDirectJobView: route.isDirectJobView,
       isCollectionOrSearchRoute: route.isCollectionOrSearchRoute,
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+      extractionMode: linkedInExtractionMode(route),
       directJobLayoutMode,
       activeContainerType: containerResult.activeContainerType || "rejected",
       rightColumnRequired,
@@ -750,6 +780,10 @@
       aboutTheJobAnchorPreview: "",
       aboutTheJobAnchorBoundingBox: null,
       aboutTheJobAnchorVisibility: "",
+      aboutAnchorOnlyNodeTextLength: Number(containerResult.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: containerResult.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(containerResult.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: containerResult.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: containerResult.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: containerResult.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(containerResult.aboutTheJobContainerTextLength || 0),
@@ -815,9 +849,9 @@
         containerResult,
         reason: directJobOpenReason(containerResult, null)
       });
-      debugScanner("linkedin-direct-job-open-required", {
+      debugScanner("linkedin-direct-job-open-optional", {
         provider: "linkedin",
-        strategy: "linkedin-about-the-job-anchor",
+        strategy: "linkedin-about-anchor-bounded",
         routeType,
         urlPath: urlPathFromUrl(url),
         currentJobId,
@@ -842,7 +876,7 @@
     if (!container) {
       debugScanner("linkedin-extraction-missing", {
         provider: "linkedin",
-        strategy: "linkedin-about-the-job-anchor",
+        strategy: "linkedin-about-anchor-bounded",
         routeType,
         urlPath: urlPathFromUrl(url),
         currentJobId,
@@ -890,7 +924,7 @@
         extracted: extractedFromContainer,
         reason: directJobOpenReason(containerResult, extractedFromContainer)
       });
-      debugScanner("linkedin-direct-job-open-required", {
+      debugScanner("linkedin-direct-job-open-optional", {
         provider: "linkedin",
         strategy: "linkedin-about-the-job-anchor",
         routeType,
@@ -930,8 +964,8 @@
     });
     const broadDomFallbackUsed = false;
     const selectedPath = validation.ok && scored.confidence !== "low"
-        ? (route.isDirectJobView ? LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH : LINKEDIN_ABOUT_JOB_SELECTED_PATH)
-        : "rejected";
+      ? linkedInSelectedExtractionPathForContainer(containerResult, route)
+      : "rejected";
     const rejectionReason = validation.ok
       ? (scored.confidence === "low" ? scored.confidenceReasons.join(", ") : "")
       : validation.reasons.join(", ");
@@ -940,8 +974,8 @@
       confidence: scored.confidence,
       confidenceReasons: [...new Set([...(containerResult.reasons || []), ...scored.confidenceReasons])],
       warnings: [...new Set([...scored.warnings, ...validation.warnings])],
-      extractionStrategy: "linkedin-about-the-job-anchor",
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+      extractionStrategy: "linkedin-about-anchor-bounded",
+      extractionMode: linkedInExtractionMode(route),
       selectedExtractionPath: selectedPath,
       broadDomFallbackUsed,
       fallbackExtractorStatus: "disabled",
@@ -965,6 +999,7 @@
       moduleContaminationScore: extractedFromContainer.moduleContaminationScore || 0,
       candidateAcceptanceGates: extractedFromContainer.candidateAcceptanceGates || [],
       failedAcceptanceGates: validation.reasons || [],
+      selectedCandidateAccepted: selectedPath !== "rejected",
       selectedCandidateWhy: isLinkedInAcceptedAboutJobPath(selectedPath) ? "accepted-about-the-job-anchor" : `rejected-${rejectionReason || "about-anchor-validation"}`,
       fallbackTextLength: 0,
       fallbackPreview: "",
@@ -976,10 +1011,11 @@
       currentJobIdFromUrl: currentJobId,
       directJobUrl: route.directJobUrl,
       directJobOpenRequired: false,
+      directJobOpenIsOptional: false,
       directJobOpenReason: "",
       isDirectJobView: route.isDirectJobView,
       isCollectionOrSearchRoute: route.isCollectionOrSearchRoute,
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+      extractionMode: linkedInExtractionMode(route),
       directJobLayoutMode,
       activeContainerType: containerResult.activeContainerType || "rejected",
       rightColumnRequired,
@@ -988,6 +1024,10 @@
       aboutAnchorSearchAttempted: Boolean(containerResult.aboutAnchorSearchAttempted),
       aboutTheJobAnchorBoundingBox: extractedFromContainer.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: extractedFromContainer.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(extractedFromContainer.aboutAnchorOnlyNodeTextLength || containerResult.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: extractedFromContainer.aboutTheJobSelectedParentPath || containerResult.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(extractedFromContainer.aboutTheJobSelectedParentTextLength || containerResult.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: extractedFromContainer.aboutTheJobParentCandidates || containerResult.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: extractedFromContainer.aboutTheJobContainerPath || containerResult.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: extractedFromContainer.aboutTheJobContainerTag || containerResult.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(extractedFromContainer.aboutTheJobContainerTextLength || containerResult.aboutTheJobContainerTextLength || 0),
@@ -1020,10 +1060,11 @@
       currentJobIdFromUrl: currentJobId,
       directJobUrl: route.directJobUrl,
       directJobOpenRequired: false,
+      directJobOpenIsOptional: false,
       directJobOpenReason: "",
       isDirectJobView: route.isDirectJobView,
       isCollectionOrSearchRoute: route.isCollectionOrSearchRoute,
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+      extractionMode: linkedInExtractionMode(route),
       directJobLayoutMode,
       activeContainerType: containerResult.activeContainerType || "rejected",
       rightColumnRequired,
@@ -1047,6 +1088,10 @@
       aboutTheJobAnchorPreview: extractedFromContainer.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: extractedFromContainer.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: extractedFromContainer.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(extractedFromContainer.aboutAnchorOnlyNodeTextLength || containerResult.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: extractedFromContainer.aboutTheJobSelectedParentPath || containerResult.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(extractedFromContainer.aboutTheJobSelectedParentTextLength || containerResult.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: extractedFromContainer.aboutTheJobParentCandidates || containerResult.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: extractedFromContainer.aboutTheJobContainerPath || containerResult.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: extractedFromContainer.aboutTheJobContainerTag || containerResult.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(extractedFromContainer.aboutTheJobContainerTextLength || containerResult.aboutTheJobContainerTextLength || 0),
@@ -1189,7 +1234,7 @@
       jobDescription: "",
       confidence: "low",
       confidenceReasons: [...new Set([finalReason, ...(containerResult.reasons || [])].filter(Boolean))],
-      warnings: [...new Set(["linkedin-open-direct-job-required", ...(containerResult.rejectionReasons || [])])],
+      warnings: [...new Set(["linkedin-open-direct-job-optional", ...(containerResult.rejectionReasons || [])])],
       collapsedControlDetected: Boolean(containerResult.collapsedControlDetected),
       containerSelector: containerResult.path || containerResult.selector || "",
       extractionStrategy: "linkedin-about-the-job-anchor",
@@ -1209,12 +1254,13 @@
       selectedCandidateNegativeReasons: [finalReason].filter(Boolean),
       selectedCandidateRejectionReasons: containerResult.selectedCandidate?.rejectionReasons || containerResult.rejectionReasons || [],
       selectedCandidateAccepted: false,
-      selectedCandidateWhy: `action-required-${LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE.toLowerCase()}`,
+      selectedCandidateWhy: `action-optional-${LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE.toLowerCase()}`,
       scanInputMode: "auto_current_job",
       routeType: route.routeType || linkedInRouteType(url),
       currentJobIdFromUrl: route.currentJobId || currentJobIdFromUrl(url),
       directJobUrl: route.directJobUrl || "",
-      directJobOpenRequired: true,
+      directJobOpenRequired: false,
+      directJobOpenIsOptional: true,
       directJobOpenReason: finalReason,
       isDirectJobView: Boolean(route.isDirectJobView),
       isCollectionOrSearchRoute: Boolean(route.isCollectionOrSearchRoute),
@@ -1225,7 +1271,7 @@
       aboutTheJobSearchScope: containerResult.aboutTheJobSearchScope || containerResult.path || containerResult.selector || "",
       onlyFooterCandidatesDetected,
       zeroSizeCandidateCount: Number(containerResult.zeroSizeCandidateCount || 0),
-      actionRequiredCode: LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE,
+      actionRequiredCode: LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE,
       userActionLabel: "Open full job page",
       activeColumnFound: activePanelFound,
       activePanelFound,
@@ -1261,14 +1307,22 @@
       moduleClassification: onlyFooterCandidatesDetected ? "page_shell" : "",
       moduleContaminationScore: 0,
       candidateAcceptanceGates: ["activeColumnFound", "aboutTheJobFound"],
-      failedAcceptanceGates: ["directJobOpenRequired"],
+      failedAcceptanceGates: ["directJobOpenOptional"],
       finalValidationLayer: "content",
-      finalValidationCode: LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE,
+      finalValidationCode: LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE,
       finalValidationReason: finalReason,
       backendCallAttempted: false,
       creditReservationReached: false,
       cost: 0
     };
+  }
+
+  function linkedInSelectedExtractionPathForContainer(containerResult = {}, route = {}) {
+    if (containerResult.candidateSourceType === "about-anchor-bounded" || /bounded_from_anchor/i.test(containerResult.activeContainerType || "")) {
+      return LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH;
+    }
+    if (route.isDirectJobView) return LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH;
+    return LINKEDIN_ABOUT_JOB_SELECTED_PATH;
   }
 
   function extractLinkedInJobFromContainer(container, url = currentUrl()) {
@@ -1292,8 +1346,8 @@
       provider: "linkedin",
       sourceUrl: url,
       routeType: route.routeType || "",
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
-      selectedExtractionPath: route.isDirectJobView ? LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH : LINKEDIN_ABOUT_JOB_SELECTED_PATH,
+      extractionMode: linkedInExtractionMode(route),
+      selectedExtractionPath: region.aboutAnchor?.found ? LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH : LINKEDIN_ABOUT_JOB_SELECTED_PATH,
       jobTitle: header.jobTitle || null,
       companyName: header.companyName || null,
       location: header.location || null,
@@ -1304,6 +1358,10 @@
       aboutTheJobAnchorPreview: body.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: body.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: body.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: body.aboutAnchorOnlyNodeTextLength || 0,
+      aboutTheJobSelectedParentPath: body.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(body.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: body.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: body.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: body.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(body.aboutTheJobContainerTextLength || 0),
@@ -1360,8 +1418,8 @@
     const companyPresent = Boolean(cleanText(result.companyName || ""));
     const roleSpecSignalScore = Number(result.roleSpecSignalScore || linkedInRoleSpecSignalScore(description));
     const boundedBodyEvidence = Boolean(result.aboutTheJobFound || result.aboutSectionFound);
-    const strongDirectAnchorBody = result.routeType === "jobs-view" &&
-      result.selectedExtractionPath === LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH &&
+    const strongAnchorBody = (result.routeType === "jobs-view" || result.isCollectionOrSearchRoute === true || /jobs-(?:collections|search)/i.test(result.routeType || "")) &&
+      result.selectedExtractionPath === LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH &&
       boundedBodyEvidence &&
       description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS &&
       roleSpecSignalScore >= 5;
@@ -1395,10 +1453,10 @@
       reasons.push("description-below-backend-minimum");
       warnings.push("open-full-description");
     }
-    if (!titlePresent && !strongDirectAnchorBody) {
+    if (!titlePresent && !strongAnchorBody) {
       reasons.push("missing-active-job-title");
     }
-    if (!companyPresent && !strongDirectAnchorBody) {
+    if (!companyPresent && !strongAnchorBody) {
       reasons.push("missing-active-job-company");
     }
     return {
@@ -1751,6 +1809,7 @@
       currentJobIdFromUrl: result.currentJobIdFromUrl || "",
       directJobUrl: result.directJobUrl || "",
       directJobOpenRequired: Boolean(result.directJobOpenRequired),
+      directJobOpenIsOptional: Boolean(result.directJobOpenIsOptional),
       directJobOpenReason: result.directJobOpenReason || "",
       isDirectJobView: Boolean(result.isDirectJobView),
       isCollectionOrSearchRoute: Boolean(result.isCollectionOrSearchRoute),
@@ -1774,6 +1833,10 @@
       aboutTheJobAnchorPreview: result.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: result.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: result.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(result.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: result.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(result.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: result.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: result.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: result.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(result.aboutTheJobContainerTextLength || 0),
@@ -1976,6 +2039,7 @@
         currentJobIdFromUrl: details.currentJobIdFromUrl || details.currentJobId || "",
         directJobUrl: details.directJobUrl || "",
         directJobOpenRequired: Boolean(details.directJobOpenRequired),
+        directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
         directJobOpenReason: details.directJobOpenReason || "",
         isDirectJobView: Boolean(details.isDirectJobView),
         isCollectionOrSearchRoute: Boolean(details.isCollectionOrSearchRoute),
@@ -1991,6 +2055,15 @@
         aboutTheJobFound: Boolean(details.aboutTheJobFound),
         aboutTheJobAnchorPath: details.aboutTheJobAnchorPath || "",
         aboutTheJobAnchorPreview: details.aboutTheJobAnchorPreview || "",
+        aboutTheJobAnchorBoundingBox: details.aboutTheJobAnchorBoundingBox || null,
+        aboutTheJobAnchorVisibility: details.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(details.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: details.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(details.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: Array.isArray(details.aboutTheJobParentCandidates) ? details.aboutTheJobParentCandidates.slice(0, 12) : [],
+        aboutTheJobContainerPath: details.aboutTheJobContainerPath || "",
+        aboutTheJobContainerTag: details.aboutTheJobContainerTag || "",
+        aboutTheJobContainerTextLength: Number(details.aboutTheJobContainerTextLength || 0),
         extractedAboutJobLength: Number(details.extractedAboutJobLength || 0),
         extractedAboutJobPreview: details.extractedAboutJobPreview || "",
         aboutJobStopBoundary: details.aboutJobStopBoundary || "",
@@ -2164,14 +2237,14 @@
       selectedCandidateWhy: validation.ok ? "accepted-about-the-job-anchor" : `rejected-${(validation.reasons || []).join("-") || "about-anchor-validation"}`
     };
     const selectedExtractionPath = located.container && validation.ok && scored.confidence !== "low"
-      ? (route.isDirectJobView ? LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH : LINKEDIN_ABOUT_JOB_SELECTED_PATH)
+      ? linkedInSelectedExtractionPathForContainer(located, route)
       : "rejected";
     const failureStatus = selectedExtractionPath === "rejected"
       ? linkedInDebugFailureStatus({ located, extracted, validation, scored })
       : { finalFailureLayer: "", finalFailureCode: "", finalFailureReason: "" };
     const aboutJobFound = Boolean(extracted.aboutTheJobFound || extracted.aboutSectionFound || linkedInAboutJobExistsInDocument(doc));
-    const directJobOpenRequired = shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null);
-    const directJobOpenReasonValue = directJobOpenRequired ? directJobOpenReason(located, located.container ? extracted : null) : "";
+    const directJobOpenOffered = shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null);
+    const directJobOpenReasonValue = directJobOpenOffered ? directJobOpenReason(located, located.container ? extracted : null) : "";
     const report = {
       contentScriptLoaded: true,
       helperVersion: HELPER_VERSION,
@@ -2181,11 +2254,12 @@
       currentJobIdFromUrl: currentJobId || null,
       routeType: route.routeType,
       directJobUrl: route.directJobUrl,
-      directJobOpenRequired,
+      directJobOpenRequired: false,
+      directJobOpenIsOptional: directJobOpenOffered,
       directJobOpenReason: directJobOpenReasonValue,
       isDirectJobView: route.isDirectJobView,
       isCollectionOrSearchRoute: route.isCollectionOrSearchRoute,
-      extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+      extractionMode: linkedInExtractionMode(route),
       directJobLayoutMode: linkedInLayoutMode(route),
       activeContainerType: located.activeContainerType || "rejected",
       rightColumnRequired: linkedInRightColumnRequired(route),
@@ -2194,8 +2268,8 @@
       aboutAnchorSearchAttempted: Boolean(located.aboutAnchorSearchAttempted),
       onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
       zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
-      actionRequiredCode: directJobOpenRequired ? LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE : "",
-      userActionLabel: directJobOpenRequired ? "Open full job page" : "",
+      actionRequiredCode: directJobOpenOffered ? LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE : "",
+      userActionLabel: directJobOpenOffered ? "Open full job page" : "",
       activeDomJobId: located.activeDomJobId || "",
       activeJobIdFromDom: located.activeDomJobId || "",
       activeJobIdMismatch: Boolean(located.activeJobIdMismatch),
@@ -2212,6 +2286,10 @@
       aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || located.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || located.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || located.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || located.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || located.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || located.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || located.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || located.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || located.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || located.aboutTheJobContainerTextLength || 0),
@@ -2303,6 +2381,10 @@
         aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
         aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || located.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || located.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || located.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || located.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || located.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || located.aboutTheJobParentCandidates || [],
         aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || located.aboutTheJobContainerPath || "",
         aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || located.aboutTheJobContainerTag || "",
         aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || located.aboutTheJobContainerTextLength || 0),
@@ -2313,9 +2395,9 @@
 	        companySource: extracted.companySource || ""
       }
     };
-    report.finalFailureLayer = directJobOpenRequired ? "content" : failureStatus.finalFailureLayer;
-    report.finalFailureCode = directJobOpenRequired ? LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE : failureStatus.finalFailureCode;
-    report.finalFailureReason = directJobOpenRequired ? directJobOpenReasonValue : failureStatus.finalFailureReason;
+    report.finalFailureLayer = directJobOpenOffered ? "content" : failureStatus.finalFailureLayer;
+    report.finalFailureCode = directJobOpenOffered ? LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE : failureStatus.finalFailureCode;
+    report.finalFailureReason = directJobOpenOffered ? directJobOpenReasonValue : failureStatus.finalFailureReason;
     if (report.aboutJobFound && !report.selectedContainerFound) {
       report.selectedContainerReason = cleanText([
         report.selectedContainerReason,
@@ -2332,6 +2414,7 @@
       routeType: report.routeType || "",
       directJobUrl: report.directJobUrl || "",
       directJobOpenRequired: Boolean(report.directJobOpenRequired),
+      directJobOpenIsOptional: Boolean(report.directJobOpenIsOptional),
       directJobOpenReason: report.directJobOpenReason || "",
       isDirectJobView: Boolean(report.isDirectJobView),
       isCollectionOrSearchRoute: Boolean(report.isCollectionOrSearchRoute),
@@ -2376,6 +2459,10 @@
       aboutTheJobAnchorPreview: report.extraction.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: report.extraction.aboutTheJobAnchorBoundingBox || report.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: report.extraction.aboutTheJobAnchorVisibility || report.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(report.extraction.aboutAnchorOnlyNodeTextLength || report.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: report.extraction.aboutTheJobSelectedParentPath || report.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(report.extraction.aboutTheJobSelectedParentTextLength || report.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: report.extraction.aboutTheJobParentCandidates || report.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: report.extraction.aboutTheJobContainerPath || report.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: report.extraction.aboutTheJobContainerTag || report.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(report.extraction.aboutTheJobContainerTextLength || report.aboutTheJobContainerTextLength || 0),
@@ -2494,6 +2581,7 @@
       companyName: extracted.companyName || "",
       location: extracted.location || ""
     };
+    const directJobOpenOffered = shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null);
     const snapshot = {
       schemaVersion: "rolesift_linkedin_extraction_snapshot_v1",
       build: {
@@ -2507,8 +2595,9 @@
         routeType: route.routeType,
         currentJobIdFromUrl: currentJobId,
         directJobUrl: route.directJobUrl,
-        directJobOpenRequired: shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null),
-        directJobOpenReason: shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null)
+        directJobOpenRequired: false,
+        directJobOpenIsOptional: directJobOpenOffered,
+        directJobOpenReason: directJobOpenOffered
           ? directJobOpenReason(located, located.container ? extracted : null)
           : "",
         isDirectJobView: route.isDirectJobView,
@@ -2518,19 +2607,23 @@
         rightColumnRequired: linkedInRightColumnRequired(route),
         rightColumnSkippedReason: linkedInRightColumnSkippedReason(route),
         aboutTheJobSearchScope: located.aboutTheJobSearchScope || located.path || located.selector || "",
-        extractionMode: route.isDirectJobView ? "linkedin_about_anchor_first" : "linkedin_about_the_job_anchor",
+        extractionMode: linkedInExtractionMode(route),
         aboutAnchorSearchAttempted: Boolean(located.aboutAnchorSearchAttempted),
         aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || located.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || located.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || located.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || located.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || located.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || located.aboutTheJobParentCandidates || [],
         aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || located.aboutTheJobContainerPath || "",
         aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || located.aboutTheJobContainerTag || "",
         aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || located.aboutTheJobContainerTextLength || 0),
         onlyFooterCandidatesDetected: candidateStats.onlyFooterCandidatesDetected,
         zeroSizeCandidateCount: candidateStats.zeroSizeCandidateCount,
-        actionRequiredCode: shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null)
-          ? LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE
+        actionRequiredCode: directJobOpenOffered
+          ? LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE
           : "",
-        userActionLabel: shouldRequireLinkedInDirectJobOpen(route, located, located.container ? extracted : null) ? "Open full job page" : "",
+        userActionLabel: directJobOpenOffered ? "Open full job page" : "",
         timestamp: new Date().toISOString()
       },
       viewport: linkedInSnapshotViewport(doc),
@@ -2580,13 +2673,17 @@
         aboutTheJobAnchorPreview: extracted.aboutTheJobAnchorPreview || "",
         aboutTheJobAnchorBoundingBox: extracted.aboutTheJobAnchorBoundingBox || located.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: extracted.aboutTheJobAnchorVisibility || located.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(extracted.aboutAnchorOnlyNodeTextLength || located.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: extracted.aboutTheJobSelectedParentPath || located.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(extracted.aboutTheJobSelectedParentTextLength || located.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: extracted.aboutTheJobParentCandidates || located.aboutTheJobParentCandidates || [],
         aboutTheJobContainerPath: extracted.aboutTheJobContainerPath || located.aboutTheJobContainerPath || "",
         aboutTheJobContainerTag: extracted.aboutTheJobContainerTag || located.aboutTheJobContainerTag || "",
         aboutTheJobContainerTextLength: Number(extracted.aboutTheJobContainerTextLength || located.aboutTheJobContainerTextLength || 0),
         extractedAboutJobLength: extracted.extractedAboutJobLength || selectedText.length,
         extractedAboutJobPreview: extracted.extractedAboutJobPreview || selectedText.slice(0, 150),
         aboutJobStopBoundary: extracted.aboutJobStopBoundary || "",
-        selectedExtractionPath: validation.ok ? (route.isDirectJobView ? LINKEDIN_ABOUT_ANCHOR_FIRST_SELECTED_PATH : LINKEDIN_ABOUT_JOB_SELECTED_PATH) : "rejected",
+        selectedExtractionPath: validation.ok ? linkedInSelectedExtractionPathForContainer(located, route) : "rejected",
         finalValidationCode: validation.ok ? "accepted" : "LINKEDIN_ABOUT_JOB_VALIDATION_FAILED",
         finalValidationReason: validation.ok ? "" : [...new Set([...(validation.reasons || []), ...(validation.warnings || [])])].join(", ")
       },
@@ -2932,7 +3029,7 @@
       };
     });
     const selected = enriched.find((candidate) => candidate.replayAccepted) || null;
-    const directJobOpenRequired = Boolean(
+    const directJobOpenOffered = Boolean(
       currentJobId &&
       isCollectionOrSearchRoute &&
       !activePanel.activePanelFound &&
@@ -2958,17 +3055,18 @@
       selectedCandidateStructuralJobBodyScore: Number(selected?.structuralJobBodyScore || headerBody.structuralJobBodyScore || 0),
       selectedCandidateEmployerOverviewScore: Number(headerBody.employerOverviewScore || 0),
       rejectedCandidateCount: enriched.filter((candidate) => !candidate.replayAccepted).length,
-      directJobOpenRequired,
-      directJobUrl: directJobOpenRequired ? directJobUrl : "",
-      actionRequiredCode: directJobOpenRequired ? LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE : "",
-      userActionLabel: directJobOpenRequired ? "Open full job page" : "",
+      directJobOpenRequired: false,
+      directJobOpenIsOptional: directJobOpenOffered,
+      directJobUrl: directJobOpenOffered ? directJobUrl : "",
+      actionRequiredCode: directJobOpenOffered ? LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE : "",
+      userActionLabel: directJobOpenOffered ? "Open full job page" : "",
       rejectionReasons: selected || selectedBodyValid
         ? []
         : [...new Set([
-            ...(directJobOpenRequired ? [LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE] : []),
+            ...(directJobOpenOffered ? [LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE] : []),
             ...enriched.flatMap((candidate) => candidate.replayFailedGates || [])
           ])].slice(0, 12),
-      backendCallAllowed: Boolean(!directJobOpenRequired && (selected || selectedBodyValid))
+      backendCallAllowed: Boolean(!directJobOpenOffered && (selected || selectedBodyValid))
     };
   }
 
@@ -3150,8 +3248,9 @@
 
     const route = resolveLinkedInJobRoute(url);
     const currentJobId = route.currentJobId || currentJobIdFromUrl(url);
-    if (route.isDirectJobView) {
-      return findLinkedInDirectAboutAnchorContainer(doc, url, route);
+    const anchorBounded = findLinkedInAboutAnchorBoundedContainer(doc, url, route);
+    if (anchorBounded.container || route.isDirectJobView) {
+      return anchorBounded;
     }
     const candidates = collectLinkedInActiveColumnCandidates(doc, { currentJobId, route });
     const candidateStats = linkedInCandidateStats(candidates);
@@ -3203,9 +3302,22 @@
         activeContainerType: "rejected",
         rightColumnRequired: linkedInRightColumnRequired(route),
         rightColumnSkippedReason: linkedInRightColumnSkippedReason(route),
-        aboutTheJobSearchScope: strongest?.path || strongest?.selector || "",
-        reasons: [...new Set(reasons)],
-        rejectionReasons: [...new Set(rejectionReasons)],
+        aboutTheJobSearchScope: anchorBounded.aboutTheJobSearchScope || strongest?.path || strongest?.selector || "",
+        aboutAnchorSearchAttempted: Boolean(anchorBounded.aboutAnchorSearchAttempted),
+        aboutTheJobFound: Boolean(anchorBounded.aboutTheJobFound || strongest?.aboutTheJobFound),
+        aboutTheJobAnchorPath: anchorBounded.aboutTheJobAnchorPath || "",
+        aboutTheJobAnchorPreview: anchorBounded.aboutTheJobAnchorPreview || "",
+        aboutTheJobAnchorBoundingBox: anchorBounded.aboutTheJobAnchorBoundingBox || null,
+        aboutTheJobAnchorVisibility: anchorBounded.aboutTheJobAnchorVisibility || "",
+        aboutAnchorOnlyNodeTextLength: Number(anchorBounded.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: anchorBounded.aboutTheJobSelectedParentPath || "",
+        aboutTheJobSelectedParentTextLength: Number(anchorBounded.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: anchorBounded.aboutTheJobParentCandidates || [],
+        aboutTheJobContainerPath: anchorBounded.aboutTheJobContainerPath || "",
+        aboutTheJobContainerTag: anchorBounded.aboutTheJobContainerTag || "",
+        aboutTheJobContainerTextLength: Number(anchorBounded.aboutTheJobContainerTextLength || 0),
+        reasons: [...new Set([...(anchorBounded.reasons || []), ...reasons])],
+        rejectionReasons: [...new Set([...(anchorBounded.rejectionReasons || []), ...rejectionReasons])],
         collapsedControlDetected: Boolean(strongest?.node && findCollapsedExpansionControl(strongest.node)),
         selectedCandidate: summarizeLinkedInCandidate(strongest),
         debugCandidates: summarizeLinkedInCandidates(candidates),
@@ -3256,14 +3368,22 @@
   }
 
   function findLinkedInDirectAboutAnchorContainer(doc = root.document, url = currentUrl(), route = resolveLinkedInJobRoute(url)) {
-    const anchor = findLinkedInAboutTheJobAnchor(doc, { directJobView: true });
+    return findLinkedInAboutAnchorBoundedContainer(doc, url, route);
+  }
+
+  function findLinkedInAboutAnchorBoundedContainer(doc = root.document, url = currentUrl(), route = resolveLinkedInJobRoute(url)) {
+    const anchor = findLinkedInAboutTheJobAnchor(doc, {
+      directJobView: route.isDirectJobView,
+      collectionOrSearchRoute: route.isCollectionOrSearchRoute
+    });
+    const anchorOnlyNodeTextLength = cleanText(anchor.node?.innerText || anchor.node?.textContent || "").length;
     const base = {
       container: null,
       selector: "",
       path: "",
       score: 0,
       textLength: 0,
-      candidateSourceType: "direct-about-anchor",
+      candidateSourceType: "about-anchor-bounded",
       activeDomJobId: "",
       activeJobIdMismatch: false,
       directJobLayoutMode: linkedInLayoutMode(route),
@@ -3277,6 +3397,10 @@
       aboutTheJobAnchorPreview: anchor.preview || "",
       aboutTheJobAnchorBoundingBox: anchor.boundingBox || null,
       aboutTheJobAnchorVisibility: anchor.visibility || "",
+      aboutAnchorOnlyNodeTextLength: anchorOnlyNodeTextLength,
+      aboutTheJobSelectedParentPath: "",
+      aboutTheJobSelectedParentTextLength: 0,
+      aboutTheJobParentCandidates: [],
       aboutTheJobContainerPath: "",
       aboutTheJobContainerTag: "",
       aboutTheJobContainerTextLength: 0,
@@ -3295,7 +3419,7 @@
     };
     if (!anchor.found || !anchor.node) return base;
 
-    const candidates = scoreLinkedInDirectAboutAnchorContainers(anchor, route);
+    const candidates = scoreLinkedInAboutAnchorParentCandidates(anchor, route);
     const accepted = candidates
       .filter((candidate) => !candidate.rejected)
       .sort((a, b) => {
@@ -3314,6 +3438,9 @@
         score: strongest?.score || 0,
         textLength: strongest?.textLength || 0,
         aboutTheJobSearchScope: anchor.path || "document",
+        aboutTheJobSelectedParentPath: strongest?.path || "",
+        aboutTheJobSelectedParentTextLength: Number(strongest?.textLength || 0),
+        aboutTheJobParentCandidates: summarizeLinkedInAboutAnchorParentCandidates(candidates),
         aboutTheJobContainerPath: strongest?.path || "",
         aboutTheJobContainerTag: strongest?.containerTag || "",
         aboutTheJobContainerTextLength: Number(strongest?.textLength || 0),
@@ -3338,26 +3465,35 @@
         headerNode: best.headerNode || best.node,
         descriptionNode: anchor.node,
         candidateNode: best.node,
-        aboutAnchor: anchor
+        aboutAnchor: {
+          ...anchor,
+          parentCandidates: summarizeLinkedInAboutAnchorParentCandidates(candidates),
+          selectedParentPath: best.path || "",
+          selectedParentTextLength: Number(best.textLength || 0)
+        }
       },
       selector: best.selector,
       path: best.path,
       score: best.score,
       textLength: best.textLength,
-      candidateSourceType: "direct-about-anchor",
+      candidateSourceType: "about-anchor-bounded",
       activeDomJobId: activeLinkedInJobIdFromNode(best.node),
       activeJobIdMismatch: false,
       directJobLayoutMode: linkedInLayoutMode(route),
-      activeContainerType: "direct_job_main_container",
+      activeContainerType: linkedInAnchorBoundedContainerType(route),
       rightColumnRequired: false,
       rightColumnSkippedReason: linkedInRightColumnSkippedReason(route),
-      aboutTheJobSearchScope: "direct_job_about_anchor",
+      aboutTheJobSearchScope: "about_job_bounded_parent",
       aboutAnchorSearchAttempted: true,
       aboutTheJobFound: true,
       aboutTheJobAnchorPath: anchor.path || "",
       aboutTheJobAnchorPreview: anchor.preview || "",
       aboutTheJobAnchorBoundingBox: anchor.boundingBox || null,
       aboutTheJobAnchorVisibility: anchor.visibility || "",
+      aboutAnchorOnlyNodeTextLength: anchorOnlyNodeTextLength,
+      aboutTheJobSelectedParentPath: best.path || "",
+      aboutTheJobSelectedParentTextLength: Number(best.textLength || 0),
+      aboutTheJobParentCandidates: summarizeLinkedInAboutAnchorParentCandidates(candidates),
       aboutTheJobContainerPath: best.path || "",
       aboutTheJobContainerTag: best.containerTag || "",
       aboutTheJobContainerTextLength: Number(best.textLength || 0),
@@ -3376,17 +3512,17 @@
     };
   }
 
-  function scoreLinkedInDirectAboutAnchorContainers(anchor = {}, route = {}) {
+  function scoreLinkedInAboutAnchorParentCandidates(anchor = {}, route = {}) {
     const candidates = [];
     const seen = new Set();
     let current = anchor.node || null;
     let depth = 0;
-    while (current && depth <= 9) {
+    while (current && depth <= 24) {
       if (current.nodeType === 1 && !seen.has(current)) {
         seen.add(current);
         const tagName = String(current.tagName || current.nodeName || "").toLowerCase();
         if (!isLinkedInRootLikeContainer(current, "") && tagName !== "body" && tagName !== "html") {
-          candidates.push(scoreLinkedInDirectAboutAnchorContainer(current, anchor, route, depth));
+          candidates.push(scoreLinkedInAboutAnchorParentCandidate(current, anchor, route, depth));
         }
       }
       current = current.parentElement || current.parentNode || null;
@@ -3395,12 +3531,13 @@
     return candidates;
   }
 
-  function scoreLinkedInDirectAboutAnchorContainer(node, anchor = {}, route = {}, depth = 0) {
-    const path = describeLinkedInNodePath(node, "direct-about-anchor-container");
+  function scoreLinkedInAboutAnchorParentCandidate(node, anchor = {}, route = {}, depth = 0) {
+    const path = describeLinkedInNodePath(node, "about-anchor-parent-candidate");
     const text = readLinkedInActiveContainerText(node);
     const header = extractLinkedInHeaderFieldsFromText(text);
     const prepared = trimLinkedInAboutTheJobDescriptionText(text, header);
     const bodyText = cleanJobText(prepared.text || "");
+    const anchorTextLength = cleanText(anchor.node?.innerText || anchor.node?.textContent || "").length;
     const roleSignals = linkedInRoleSpecSignals(bodyText);
     const roleSpecSignalScore = linkedInRoleSpecSignalScore(bodyText);
     const rect = safeClientRect(node);
@@ -3409,15 +3546,24 @@
     const directContainerSignal = /^(?:main|article|section)$/i.test(tagName) ||
       /\b(?:workspace|jobs-details|job-view-layout|jobs-description|main-content|job-details)\b/i.test(identity);
     const footerChrome = isLinkedInFooterOrPageChromeCandidate({ node, selector: path, text });
-    const fullListRejection = rejectLinkedInListContainer({ node, selector: path, text });
     const bodyListRejection = rejectLinkedInListContainer({ node, selector: path, text: bodyText });
     const employerOverview = linkedInEmployerOverviewAnalysis(bodyText, header);
-    const interactiveCount = safeQueryAll(node, "a, button, [role='button']").length;
+    const linkCount = safeQueryAll(node, "a").length;
+    const buttonCount = safeQueryAll(node, "button, [role='button']").length;
+    const interactiveCount = linkCount + buttonCount;
+    const jobLinkCount = safeQueryAll(node, "a[href*='/jobs/view/'], a[href*='currentJobId'], [data-job-id], [data-occludable-job-id]").length;
     const jobCardCount = linkedInJobCardCount(node);
-    const reasons = ["about-anchor-first"];
+    const anchorNodeLooksStandalone = anchorTextLength <= 80 && isLinkedInAboutTheJobAnchorText(cleanText(anchor.node?.innerText || anchor.node?.textContent || ""));
+    const anchorOnlyNode = (node === anchor.node && anchorNodeLooksStandalone) ||
+      (anchorTextLength <= 80 && text.length <= Math.max(24, anchorTextLength + 24));
+    const reasons = ["about-anchor-bounded-parent"];
     const rejectionReasons = [];
     let score = Math.min(bodyText.length, 9_000) / 90 + roleSpecSignalScore * 18;
 
+    if (anchorOnlyNode) {
+      score -= 160;
+      rejectionReasons.push("anchor-only-node-not-container");
+    }
     if (prepared.aboutSectionFound) {
       score += 70;
       reasons.push("about-the-job-anchor-found");
@@ -3457,9 +3603,9 @@
       score -= 180;
       rejectionReasons.push("footer-or-navigation-container");
     }
-    if (fullListRejection.rejected && !directContainerSignal && jobCardCount >= 3) {
+    if (jobCardCount >= 4 && !prepared.stopBoundary && roleSpecSignalScore < 6) {
       score -= 130;
-      rejectionReasons.push(...fullListRejection.reasons);
+      rejectionReasons.push("unbounded-job-card-container");
     }
     if (bodyListRejection.rejected || looksLikeLinkedInLeftListText(bodyText)) {
       score -= 160;
@@ -3473,7 +3619,7 @@
       score -= 110;
       rejectionReasons.push("employer-overview-only", ...employerOverview.reasons);
     }
-    if (interactiveCount >= 25 && roleSpecSignalScore < 6) {
+    if ((interactiveCount >= 35 || jobLinkCount >= 6) && !prepared.stopBoundary && roleSpecSignalScore < 6) {
       score -= 60;
       rejectionReasons.push("mostly-links-or-buttons");
     }
@@ -3484,7 +3630,7 @@
     const rejected = rejectionReasons.length > 0 || score < 90;
     return {
       node,
-      selector: "direct-about-anchor-container",
+      selector: "about-anchor-parent-candidate",
       path,
       text,
       depth,
@@ -3495,18 +3641,43 @@
       aboutTheJobFound: prepared.aboutSectionFound,
       aboutAnchorNode: anchor.node || null,
       headerNode: findLinkedInHeaderNode(node) || node,
-      candidateSourceType: "direct-about-anchor",
-      activeContainerType: "direct_job_main_container",
+      candidateSourceType: "about-anchor-bounded",
+      activeContainerType: linkedInAnchorBoundedContainerType(route),
       rightColumnRequired: false,
       rightColumnSkippedReason: linkedInRightColumnSkippedReason(route),
       textLength: text.length,
       containerTag: tagName,
+      extractedAfterAnchorLength: bodyText.length,
+      extractedAfterAnchorPreview: bodyText.slice(0, 150),
+      linkCount,
+      buttonCount,
+      jobLinkCount,
       roleSpecSignalScore,
       roleSpecSignals: roleSignals,
       positiveReasons: [...new Set(reasons)],
       negativeReasons: [],
       aboutJobStopBoundary: prepared.stopBoundary || ""
     };
+  }
+
+  function summarizeLinkedInAboutAnchorParentCandidates(candidates = []) {
+    return candidates
+      .slice()
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12)
+      .map((candidate) => ({
+        path: candidate.path || "",
+        textLength: Number(candidate.textLength || 0),
+        extractedAfterAnchorLength: Number(candidate.extractedAfterAnchorLength || 0),
+        roleSpecSignalScore: Number(candidate.roleSpecSignalScore || 0),
+        linkCount: Number(candidate.linkCount || 0),
+        jobLinkCount: Number(candidate.jobLinkCount || 0),
+        buttonCount: Number(candidate.buttonCount || 0),
+        stopBoundary: candidate.aboutJobStopBoundary || "",
+        accepted: !candidate.rejected,
+        reasons: (candidate.reasons || []).slice(0, 8),
+        rejectionReasons: (candidate.rejectionReasons || []).slice(0, 8)
+      }));
   }
 
   function collectLinkedInActiveColumnCandidates(doc = root.document, options = {}) {
@@ -5040,6 +5211,10 @@
       aboutTheJobAnchorPreview: anchor.preview || "",
       aboutTheJobAnchorBoundingBox: anchor.boundingBox || null,
       aboutTheJobAnchorVisibility: anchor.visibility || "",
+      aboutAnchorOnlyNodeTextLength: cleanText(anchor.node?.innerText || anchor.node?.textContent || "").length,
+      aboutTheJobSelectedParentPath: region.aboutAnchor?.selectedParentPath || describeLinkedInNodePath(rootNode, "active-detail-panel"),
+      aboutTheJobSelectedParentTextLength: Number(region.aboutAnchor?.selectedParentTextLength || cleanText(rawText).length),
+      aboutTheJobParentCandidates: region.aboutAnchor?.parentCandidates || [],
       aboutTheJobContainerPath: describeLinkedInNodePath(rootNode, "active-detail-panel"),
       aboutTheJobContainerTag: String(rootNode?.tagName || rootNode?.nodeName || "").toLowerCase(),
       aboutTheJobContainerTextLength: cleanText(rawText).length,
@@ -5591,6 +5766,9 @@
   function extractionFailureMessage(extracted = {}) {
     if (extracted.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE || extracted.directJobOpenRequired === true) {
       return LINKEDIN_OPEN_DIRECT_JOB_MESSAGE;
+    }
+    if (extracted.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE || extracted.directJobOpenIsOptional === true) {
+      return LINKEDIN_ABOUT_JOB_MISSING_MESSAGE;
     }
     const reasons = new Set([
       ...(Array.isArray(extracted.confidenceReasons) ? extracted.confidenceReasons : []),

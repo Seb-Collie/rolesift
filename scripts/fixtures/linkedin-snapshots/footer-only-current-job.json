@@ -43,8 +43,8 @@
   "expected": {
     "ok": false,
     "backendCallAllowed": false,
-    "actionRequiredCode": "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED",
+    "actionRequiredCode": "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL",
     "directJobUrl": "https://www.linkedin.com/jobs/view/4416085890/",
-    "rejectionReasonIncludes": "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED|moduleClassification"
+    "rejectionReasonIncludes": "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL|moduleClassification"
   }
 }

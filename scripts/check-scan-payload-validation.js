@@ -123,7 +123,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v16"
+        popupBundleVersion: "popup-debug-v17"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -916,20 +916,23 @@ function assertValidLinkedInDirectJobViewPayloadAccepted() {
     extractionMethod: "user_initiated_expanded_dom",
     provider: "linkedin",
     ...linkedInAboutAnchorEvidence({
-      selectedExtractionPath: "linkedin_about_anchor_first",
-      extractionMode: "linkedin_about_anchor_first",
+      selectedExtractionPath: "linkedin_about_anchor_bounded",
+      extractionMode: "linkedin_about_anchor_bounded",
       routeType: "jobs-view",
       isDirectJobView: true,
       isCollectionOrSearchRoute: false,
       directJobLayoutMode: "direct_job_about_anchor",
-      activeContainerType: "direct_job_main_container",
+      activeContainerType: "direct_job_main_bounded_from_anchor",
       rightColumnRequired: false,
       rightColumnSkippedReason: "direct_job_anchor_first",
-      aboutTheJobSearchScope: "direct_job_about_anchor",
+      aboutTheJobSearchScope: "about_job_bounded_parent",
       aboutAnchorSearchAttempted: true,
       aboutTheJobAnchorPath: "main#workspace section#job-details h2",
       aboutTheJobAnchorPreview: "About the job",
       aboutTheJobAnchorVisibility: "visible",
+      aboutAnchorOnlyNodeTextLength: 13,
+      aboutTheJobSelectedParentPath: "main#workspace section#job-details",
+      aboutTheJobSelectedParentTextLength: 1400,
       aboutTheJobContainerPath: "main#workspace section#job-details",
       aboutTheJobContainerTag: "section",
       aboutTheJobContainerTextLength: 1400,
@@ -940,15 +943,17 @@ function assertValidLinkedInDirectJobViewPayloadAccepted() {
     backendUrl: "https://rolesift.com",
     jobFitProfile: { summary: "Operations graduate with client support experience." }
   }, "quick");
-  assert.equal(payload.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_first");
-  assert.equal(payload.jobMetadata.extractionMode, "linkedin_about_anchor_first");
-  assert.equal(payload.jobMetadata.activeContainerType, "direct_job_main_container");
+  assert.equal(payload.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_bounded");
+  assert.equal(payload.jobMetadata.extractionMode, "linkedin_about_anchor_bounded");
+  assert.equal(payload.jobMetadata.activeContainerType, "direct_job_main_bounded_from_anchor");
   assert.equal(payload.jobMetadata.aboutAnchorSearchAttempted, true);
+  assert.equal(payload.jobMetadata.aboutAnchorOnlyNodeTextLength, 13);
+  assert.equal(payload.jobMetadata.aboutTheJobSelectedParentTextLength, 1400);
   const input = validateAnalysisPayload(payload);
   assert.equal(input.jobDescription, description);
-  assert.equal(input.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_first");
-  assert.equal(input.jobMetadata.extractionMode, "linkedin_about_anchor_first");
-  assert.equal(input.jobMetadata.activeContainerType, "direct_job_main_container");
+  assert.equal(input.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_bounded");
+  assert.equal(input.jobMetadata.extractionMode, "linkedin_about_anchor_bounded");
+  assert.equal(input.jobMetadata.activeContainerType, "direct_job_main_bounded_from_anchor");
 }
 
 function assertLinkedInDirectJobViewListSpoofRejected() {
@@ -973,19 +978,22 @@ function assertLinkedInDirectJobViewListSpoofRejected() {
     description_state: "expanded_likely",
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
-    selected_extraction_path: "linkedin_about_anchor_first",
-    extraction_mode: "linkedin_about_anchor_first",
+    selected_extraction_path: "linkedin_about_anchor_bounded",
+    extraction_mode: "linkedin_about_anchor_bounded",
     about_the_job_found: true,
     active_panel_found: true,
     active_column_found: true,
     route_type: "jobs-view",
     is_direct_job_view: true,
     direct_job_layout_mode: "direct_job_about_anchor",
-    active_container_type: "direct_job_main_container",
+    active_container_type: "direct_job_main_bounded_from_anchor",
     right_column_required: false,
     right_column_skipped_reason: "direct_job_anchor_first",
-    about_the_job_search_scope: "direct_job_about_anchor",
+    about_the_job_search_scope: "about_job_bounded_parent",
     about_anchor_search_attempted: true,
+    about_anchor_only_node_text_length: 13,
+    about_the_job_selected_parent_path: "main#workspace section#job-details",
+    about_the_job_selected_parent_text_length: 1400,
     about_the_job_anchor_visibility: "visible",
     role_spec_signal_score: 8,
     job_title: "Client Operations Associate",
@@ -1314,7 +1322,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v16"
+        popupBundleVersion: "popup-debug-v17"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },

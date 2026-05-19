@@ -1,6 +1,6 @@
 (function () {
   const root = typeof window !== "undefined" ? window : self;
-  const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first"]);
+  const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
   async function analyzeJob(job, profile, scanType, accessToken = "", requestId = "") {
     const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
     if (!backendUrl) {
@@ -252,9 +252,13 @@
       fallbackExtractorUsed: job.fallbackExtractorUsed,
       broadDomFallbackUsed: job.broadDomFallbackUsed,
       aboutTheJobFound: job.aboutTheJobFound,
+      aboutAnchorOnlyNodeTextLength: job.aboutAnchorOnlyNodeTextLength,
+      aboutTheJobSelectedParentPath: job.aboutTheJobSelectedParentPath,
+      aboutTheJobSelectedParentTextLength: job.aboutTheJobSelectedParentTextLength,
       activePanelFound: job.activePanelFound,
       activeColumnFound: job.activeColumnFound,
       directJobOpenRequired: job.directJobOpenRequired,
+      directJobOpenIsOptional: job.directJobOpenIsOptional,
       actionRequiredCode: job.actionRequiredCode,
       routeType: job.routeType,
       directJobLayoutMode: job.directJobLayoutMode,
@@ -292,6 +296,10 @@
       about_the_job_anchor_preview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
       about_the_job_anchor_bounding_box: job.aboutTheJobAnchorBoundingBox || null,
       about_the_job_anchor_visibility: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorVisibility || ""),
+      about_anchor_only_node_text_length: Number(job.aboutAnchorOnlyNodeTextLength || 0),
+      about_the_job_selected_parent_path: root.RoleSiftShared.cleanText(job.aboutTheJobSelectedParentPath || ""),
+      about_the_job_selected_parent_text_length: Number(job.aboutTheJobSelectedParentTextLength || 0),
+      about_the_job_parent_candidates: Array.isArray(job.aboutTheJobParentCandidates) ? job.aboutTheJobParentCandidates.slice(0, 12) : [],
       about_the_job_container_path: root.RoleSiftShared.cleanText(job.aboutTheJobContainerPath || ""),
       about_the_job_container_tag: root.RoleSiftShared.cleanText(job.aboutTheJobContainerTag || ""),
       about_the_job_container_text_length: Number(job.aboutTheJobContainerTextLength || 0),
@@ -302,6 +310,7 @@
       current_job_id_from_url: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
       direct_job_url: root.RoleSiftShared.cleanText(job.directJobUrl || ""),
       direct_job_open_required: Boolean(job.directJobOpenRequired),
+      direct_job_open_is_optional: Boolean(job.directJobOpenIsOptional),
       direct_job_open_reason: root.RoleSiftShared.cleanText(job.directJobOpenReason || ""),
       is_direct_job_view: Boolean(job.isDirectJobView),
       is_collection_or_search_route: Boolean(job.isCollectionOrSearchRoute),
@@ -334,53 +343,58 @@
         eligibleForSharedJobInventory: Boolean(job.eligibleForSharedJobInventory && sourceMode === "approved_direct_scan" && !restrictedSource),
         descriptionState,
         scanQuality,
-	        extractionMethod,
-	        selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
-	        fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
-	        fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || ""),
-	        broadDomFallbackUsed: Boolean(job.broadDomFallbackUsed),
-	        extractionMode: root.RoleSiftShared.cleanText(job.extractionMode || ""),
-	        aboutTheJobFound: Boolean(job.aboutTheJobFound),
-	        aboutTheJobAnchorPath: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPath || ""),
-	        aboutTheJobAnchorPreview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
-	        aboutAnchorSearchAttempted: Boolean(job.aboutAnchorSearchAttempted),
-	        aboutTheJobAnchorBoundingBox: job.aboutTheJobAnchorBoundingBox || null,
-	        aboutTheJobAnchorVisibility: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorVisibility || ""),
-	        aboutTheJobContainerPath: root.RoleSiftShared.cleanText(job.aboutTheJobContainerPath || ""),
-	        aboutTheJobContainerTag: root.RoleSiftShared.cleanText(job.aboutTheJobContainerTag || ""),
-	        aboutTheJobContainerTextLength: Number(job.aboutTheJobContainerTextLength || 0),
-	        extractedAboutJobLength: Number(job.extractedAboutJobLength || 0),
-	        extractedAboutJobPreview: root.RoleSiftShared.cleanText(job.extractedAboutJobPreview || "").slice(0, 150),
-	        aboutJobStopBoundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
-	        routeType: root.RoleSiftShared.cleanText(job.routeType || ""),
-	        currentJobIdFromUrl: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
-	        directJobUrl: root.RoleSiftShared.cleanText(job.directJobUrl || ""),
-	        directJobOpenRequired: Boolean(job.directJobOpenRequired),
-	        directJobOpenReason: root.RoleSiftShared.cleanText(job.directJobOpenReason || ""),
-	        isDirectJobView: Boolean(job.isDirectJobView),
-	        isCollectionOrSearchRoute: Boolean(job.isCollectionOrSearchRoute),
-	        directJobLayoutMode: root.RoleSiftShared.cleanText(job.directJobLayoutMode || ""),
-	        activeContainerType: root.RoleSiftShared.cleanText(job.activeContainerType || ""),
-	        rightColumnRequired: Boolean(job.rightColumnRequired),
-	        rightColumnSkippedReason: root.RoleSiftShared.cleanText(job.rightColumnSkippedReason || ""),
-	        aboutTheJobSearchScope: root.RoleSiftShared.cleanText(job.aboutTheJobSearchScope || ""),
-	        onlyFooterCandidatesDetected: Boolean(job.onlyFooterCandidatesDetected),
-	        zeroSizeCandidateCount: Number(job.zeroSizeCandidateCount || 0),
-	        actionRequiredCode: root.RoleSiftShared.cleanText(job.actionRequiredCode || ""),
-	        userActionLabel: root.RoleSiftShared.cleanText(job.userActionLabel || ""),
-	        activePanelFound: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
-	        activeColumnFound: Boolean(job.activeColumnFound),
-	        activeColumnReason: root.RoleSiftShared.cleanText(job.activeColumnReason || ""),
-	        activeColumnDomPathPreview: root.RoleSiftShared.cleanText(job.activeColumnDomPathPreview || ""),
-	        activeColumnTextLength: Number(job.activeColumnTextLength || 0),
-	        titleFound: Boolean(job.titleFound || jobTitle),
-	        titleSource: root.RoleSiftShared.cleanText(job.titleSource || ""),
-	        companyFound: Boolean(job.companyFound || companyName),
-	        companySource: root.RoleSiftShared.cleanText(job.companySource || ""),
-	        roleSpecSignalScore: Number(job.roleSpecSignalScore || 0),
-	        roleSpecSignals: Array.isArray(job.roleSpecSignals) ? job.roleSpecSignals.map(root.RoleSiftShared.cleanText).filter(Boolean).slice(0, 20) : [],
-	        employerOverviewScore: Number(job.employerOverviewScore || 0),
-	        selectedExtractionPathExpected: "linkedin_about_the_job_anchor|linkedin_direct_about_job_anchor|linkedin_about_anchor_first"
+        extractionMethod,
+        selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
+        fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
+        fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || ""),
+        broadDomFallbackUsed: Boolean(job.broadDomFallbackUsed),
+        extractionMode: root.RoleSiftShared.cleanText(job.extractionMode || ""),
+        aboutTheJobFound: Boolean(job.aboutTheJobFound),
+        aboutTheJobAnchorPath: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPath || ""),
+        aboutTheJobAnchorPreview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
+        aboutAnchorSearchAttempted: Boolean(job.aboutAnchorSearchAttempted),
+        aboutTheJobAnchorBoundingBox: job.aboutTheJobAnchorBoundingBox || null,
+        aboutTheJobAnchorVisibility: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorVisibility || ""),
+        aboutAnchorOnlyNodeTextLength: Number(job.aboutAnchorOnlyNodeTextLength || 0),
+        aboutTheJobSelectedParentPath: root.RoleSiftShared.cleanText(job.aboutTheJobSelectedParentPath || ""),
+        aboutTheJobSelectedParentTextLength: Number(job.aboutTheJobSelectedParentTextLength || 0),
+        aboutTheJobParentCandidates: Array.isArray(job.aboutTheJobParentCandidates) ? job.aboutTheJobParentCandidates.slice(0, 12) : [],
+        aboutTheJobContainerPath: root.RoleSiftShared.cleanText(job.aboutTheJobContainerPath || ""),
+        aboutTheJobContainerTag: root.RoleSiftShared.cleanText(job.aboutTheJobContainerTag || ""),
+        aboutTheJobContainerTextLength: Number(job.aboutTheJobContainerTextLength || 0),
+        extractedAboutJobLength: Number(job.extractedAboutJobLength || 0),
+        extractedAboutJobPreview: root.RoleSiftShared.cleanText(job.extractedAboutJobPreview || "").slice(0, 150),
+        aboutJobStopBoundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
+        routeType: root.RoleSiftShared.cleanText(job.routeType || ""),
+        currentJobIdFromUrl: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
+        directJobUrl: root.RoleSiftShared.cleanText(job.directJobUrl || ""),
+        directJobOpenRequired: Boolean(job.directJobOpenRequired),
+        directJobOpenIsOptional: Boolean(job.directJobOpenIsOptional),
+        directJobOpenReason: root.RoleSiftShared.cleanText(job.directJobOpenReason || ""),
+        isDirectJobView: Boolean(job.isDirectJobView),
+        isCollectionOrSearchRoute: Boolean(job.isCollectionOrSearchRoute),
+        directJobLayoutMode: root.RoleSiftShared.cleanText(job.directJobLayoutMode || ""),
+        activeContainerType: root.RoleSiftShared.cleanText(job.activeContainerType || ""),
+        rightColumnRequired: Boolean(job.rightColumnRequired),
+        rightColumnSkippedReason: root.RoleSiftShared.cleanText(job.rightColumnSkippedReason || ""),
+        aboutTheJobSearchScope: root.RoleSiftShared.cleanText(job.aboutTheJobSearchScope || ""),
+        onlyFooterCandidatesDetected: Boolean(job.onlyFooterCandidatesDetected),
+        zeroSizeCandidateCount: Number(job.zeroSizeCandidateCount || 0),
+        actionRequiredCode: root.RoleSiftShared.cleanText(job.actionRequiredCode || ""),
+        userActionLabel: root.RoleSiftShared.cleanText(job.userActionLabel || ""),
+        activePanelFound: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
+        activeColumnFound: Boolean(job.activeColumnFound),
+        activeColumnReason: root.RoleSiftShared.cleanText(job.activeColumnReason || ""),
+        activeColumnDomPathPreview: root.RoleSiftShared.cleanText(job.activeColumnDomPathPreview || ""),
+        activeColumnTextLength: Number(job.activeColumnTextLength || 0),
+        titleFound: Boolean(job.titleFound || jobTitle),
+        titleSource: root.RoleSiftShared.cleanText(job.titleSource || ""),
+        companyFound: Boolean(job.companyFound || companyName),
+        companySource: root.RoleSiftShared.cleanText(job.companySource || ""),
+        roleSpecSignalScore: Number(job.roleSpecSignalScore || 0),
+        roleSpecSignals: Array.isArray(job.roleSpecSignals) ? job.roleSpecSignals.map(root.RoleSiftShared.cleanText).filter(Boolean).slice(0, 20) : [],
+        employerOverviewScore: Number(job.employerOverviewScore || 0),
+        selectedExtractionPathExpected: "linkedin_about_the_job_anchor|linkedin_direct_about_job_anchor|linkedin_about_anchor_first|linkedin_about_anchor_bounded"
       },
       preferences: {
         targetSalary: root.RoleSiftShared.cleanText(profile.targetSalary || ""),
@@ -538,12 +552,13 @@
       company: metadata.company
     });
     if (analysis.contaminated) return "company_promo_or_recommended_content";
-    if (metadata.directJobOpenRequired === true || metadata.actionRequiredCode === "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED") return "linkedin_open_direct_job_required";
+    if (metadata.directJobOpenRequired === true || /^LINKEDIN_OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)$/i.test(metadata.actionRequiredCode || "")) return "linkedin_open_direct_job_required";
     if (metadata.activePanelFound === false || metadata.activeColumnFound === false) return "linkedin_active_panel_missing";
     const selectedExtractionPath = root.RoleSiftShared.cleanText(metadata.selectedExtractionPath || "").toLowerCase();
     if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true || metadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
     if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
     if (metadata.aboutTheJobFound !== true) return "linkedin_about_job_anchor_missing";
+    if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(metadata.activeContainerType || "")) return "linkedin_unbounded_anchor_extraction";
     const genericValidationShouldClassify =
       placeholderJobTextPattern().test(text) ||
       linkedInListContaminationPattern().test(text) ||
@@ -591,11 +606,17 @@
     const activeContainerType = root.RoleSiftShared.cleanText(input.activeContainerType || "").toLowerCase();
     const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
     const hasDirectJobId = Boolean(root.RoleSiftShared.cleanText(input.currentJobIdFromUrl || "") || /\/jobs\/view\/\d+/i.test(sourceUrl));
-    return (routeType === "jobs-view" || input.isDirectJobView === true || /\/jobs\/view\/\d+/i.test(sourceUrl)) &&
+    const isLinkedInJobRoute = routeType === "jobs-view" ||
+      /^jobs-(?:collections|search|other)/i.test(routeType) ||
+      input.isDirectJobView === true ||
+      /\/jobs\/(?:view|collections|search)\b/i.test(sourceUrl);
+    const selectedAnchorPath = selectedPath === "linkedin_about_anchor_bounded" || selectedPath === "linkedin_about_anchor_first";
+    const boundedAnchorContainer = /(?:bounded_from_anchor|direct_job_main_container|collection_right_detail_column)/i.test(activeContainerType);
+    return isLinkedInJobRoute &&
       hasDirectJobId &&
-      selectedPath === "linkedin_about_anchor_first" &&
+      selectedAnchorPath &&
       input.aboutTheJobFound === true &&
-      activeContainerType === "direct_job_main_container" &&
+      boundedAnchorContainer &&
       text.length >= 500 &&
       roleSpecSignalScore >= 5;
   }

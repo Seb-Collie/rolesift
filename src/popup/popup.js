@@ -53,14 +53,15 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v4";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v5";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v16";
+const POPUP_BUNDLE_VERSION = "popup-debug-v17";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
-const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first"]);
+const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
+const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const SCAN_LOADING_TITLE = "Scanning this role";
@@ -352,6 +353,9 @@ function renderScannerDebugPanel() {
     ["About anchor path", content.aboutTheJobAnchorPath || background.aboutTheJobAnchorPath || ""],
     ["About anchor preview", content.aboutTheJobAnchorPreview || background.aboutTheJobAnchorPreview || ""],
     ["About anchor visible", content.aboutTheJobAnchorVisibility || background.aboutTheJobAnchorVisibility || frontend.aboutTheJobAnchorVisibility || ""],
+    ["About anchor node chars", content.aboutAnchorOnlyNodeTextLength || background.aboutAnchorOnlyNodeTextLength || frontend.aboutAnchorOnlyNodeTextLength || 0],
+    ["About selected parent", content.aboutTheJobSelectedParentPath || background.aboutTheJobSelectedParentPath || frontend.aboutTheJobSelectedParentPath || ""],
+    ["About selected parent chars", content.aboutTheJobSelectedParentTextLength || background.aboutTheJobSelectedParentTextLength || frontend.aboutTheJobSelectedParentTextLength || 0],
     ["About container path", content.aboutTheJobContainerPath || background.aboutTheJobContainerPath || frontend.aboutTheJobContainerPath || ""],
     ["About container", content.aboutTheJobContainerTag || background.aboutTheJobContainerTag || frontend.aboutTheJobContainerTag || ""],
     ["About container chars", content.aboutTheJobContainerTextLength || background.aboutTheJobContainerTextLength || frontend.aboutTheJobContainerTextLength || 0],
@@ -396,6 +400,7 @@ function renderScannerDebugPanel() {
     ["LinkedIn job id", content.currentJobIdFromUrl || content.currentJobId || ""],
     ["Direct job URL", content.directJobUrl || frontend.directJobUrl || background.directJobUrl || ""],
     ["Direct open required", boolDebug(content.directJobOpenRequired || frontend.directJobOpenRequired || background.directJobOpenRequired)],
+    ["Direct open optional", boolDebug(content.directJobOpenIsOptional || frontend.directJobOpenIsOptional || background.directJobOpenIsOptional)],
     ["Direct open reason", content.directJobOpenReason || frontend.directJobOpenReason || background.directJobOpenReason || ""],
     ["Direct job view", boolDebug(content.isDirectJobView || background.isDirectJobView)],
     ["Collection/search route", boolDebug(content.isCollectionOrSearchRoute || background.isCollectionOrSearchRoute)],
@@ -609,6 +614,7 @@ function recordContentDebugReport(report = {}) {
     routeType: report.routeType || "",
     directJobUrl: report.directJobUrl || "",
     directJobOpenRequired: Boolean(report.directJobOpenRequired),
+    directJobOpenIsOptional: Boolean(report.directJobOpenIsOptional),
     directJobOpenReason: report.directJobOpenReason || "",
     isDirectJobView: Boolean(report.isDirectJobView),
     isCollectionOrSearchRoute: Boolean(report.isCollectionOrSearchRoute),
@@ -674,6 +680,10 @@ function recordContentDebugReport(report = {}) {
     aboutTheJobAnchorPreview: report.aboutTheJobAnchorPreview || extraction.aboutTheJobAnchorPreview || "",
     aboutTheJobAnchorBoundingBox: report.aboutTheJobAnchorBoundingBox || extraction.aboutTheJobAnchorBoundingBox || null,
     aboutTheJobAnchorVisibility: report.aboutTheJobAnchorVisibility || extraction.aboutTheJobAnchorVisibility || "",
+    aboutAnchorOnlyNodeTextLength: Number(report.aboutAnchorOnlyNodeTextLength || extraction.aboutAnchorOnlyNodeTextLength || 0),
+    aboutTheJobSelectedParentPath: report.aboutTheJobSelectedParentPath || extraction.aboutTheJobSelectedParentPath || "",
+    aboutTheJobSelectedParentTextLength: Number(report.aboutTheJobSelectedParentTextLength || extraction.aboutTheJobSelectedParentTextLength || 0),
+    aboutTheJobParentCandidates: report.aboutTheJobParentCandidates || extraction.aboutTheJobParentCandidates || [],
     aboutTheJobContainerPath: report.aboutTheJobContainerPath || extraction.aboutTheJobContainerPath || "",
     aboutTheJobContainerTag: report.aboutTheJobContainerTag || extraction.aboutTheJobContainerTag || "",
     aboutTheJobContainerTextLength: Number(report.aboutTheJobContainerTextLength || extraction.aboutTheJobContainerTextLength || 0),
@@ -732,6 +742,7 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     currentJobIdFromUrl: readiness.currentJobIdFromUrl || "",
     directJobUrl: readiness.directJobUrl || extracted?.directJobUrl || "",
     directJobOpenRequired: Boolean(readiness.directJobOpenRequired || extracted?.directJobOpenRequired),
+    directJobOpenIsOptional: Boolean(readiness.directJobOpenIsOptional || extracted?.directJobOpenIsOptional),
     directJobOpenReason: readiness.directJobOpenReason || extracted?.directJobOpenReason || "",
     isDirectJobView: Boolean(readiness.isDirectJobView),
     isCollectionOrSearchRoute: Boolean(readiness.isCollectionOrSearchRoute),
@@ -755,6 +766,10 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     aboutTheJobAnchorPreview: readiness.aboutTheJobAnchorPreview || "",
     aboutTheJobAnchorBoundingBox: readiness.aboutTheJobAnchorBoundingBox || null,
     aboutTheJobAnchorVisibility: readiness.aboutTheJobAnchorVisibility || "",
+    aboutAnchorOnlyNodeTextLength: Number(readiness.aboutAnchorOnlyNodeTextLength || 0),
+    aboutTheJobSelectedParentPath: readiness.aboutTheJobSelectedParentPath || "",
+    aboutTheJobSelectedParentTextLength: Number(readiness.aboutTheJobSelectedParentTextLength || 0),
+    aboutTheJobParentCandidates: readiness.aboutTheJobParentCandidates || [],
     aboutTheJobContainerPath: readiness.aboutTheJobContainerPath || "",
     aboutTheJobContainerTag: readiness.aboutTheJobContainerTag || "",
     aboutTheJobContainerTextLength: Number(readiness.aboutTheJobContainerTextLength || 0),
@@ -2040,15 +2055,21 @@ async function startCurrentJobScan(scanType) {
 
   if (!extracted?.ok || !extracted.job) {
     const message = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
-    const directJobOpenRequired = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase() === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
+    const responseCode = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase();
+    const directJobOpenRequired = responseCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
+    const directJobOpenIsOptional = responseCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE ||
+      Boolean(extracted?.directJobOpenIsOptional || extracted?.readiness?.directJobOpenIsOptional);
+    const directJobOpenOffered = directJobOpenRequired || directJobOpenIsOptional;
+    const directJobUrl = directJobOpenOffered ? (extracted?.directJobUrl || extracted?.readiness?.directJobUrl || "") : "";
     const linkedInActiveJobMessage = /opened LinkedIn job description|LinkedIn job-list content|LinkedIn job text|job header/i.test(message);
     const frontendValidationResult = (extracted?.readiness?.warnings || []).some((reason) => /company_promo|company-promo|employee-count|alumni|company-profile|recommended|similar/i.test(reason))
       ? "company_promo_or_recommended_content"
       : extracted?.code || "rejected";
     recordScannerDebugStage("frontend", {
       frontendValidationResult,
-      directJobUrl: extracted?.directJobUrl || extracted?.readiness?.directJobUrl || "",
+      directJobUrl,
       directJobOpenRequired,
+      directJobOpenIsOptional,
       directJobOpenReason: extracted?.directJobOpenReason || extracted?.readiness?.directJobOpenReason || "",
       actionRequiredCode: extracted?.actionRequiredCode || extracted?.readiness?.actionRequiredCode || "",
       userActionLabel: extracted?.userActionLabel || extracted?.readiness?.userActionLabel || "",
@@ -2064,6 +2085,10 @@ async function startCurrentJobScan(scanType) {
       aboutTheJobAnchorPreview: extracted?.readiness?.aboutTheJobAnchorPreview || "",
       aboutTheJobAnchorBoundingBox: extracted?.readiness?.aboutTheJobAnchorBoundingBox || null,
       aboutTheJobAnchorVisibility: extracted?.readiness?.aboutTheJobAnchorVisibility || "",
+      aboutAnchorOnlyNodeTextLength: Number(extracted?.readiness?.aboutAnchorOnlyNodeTextLength || 0),
+      aboutTheJobSelectedParentPath: extracted?.readiness?.aboutTheJobSelectedParentPath || "",
+      aboutTheJobSelectedParentTextLength: Number(extracted?.readiness?.aboutTheJobSelectedParentTextLength || 0),
+      aboutTheJobParentCandidates: extracted?.readiness?.aboutTheJobParentCandidates || [],
       aboutTheJobContainerPath: extracted?.readiness?.aboutTheJobContainerPath || "",
       aboutTheJobContainerTag: extracted?.readiness?.aboutTheJobContainerTag || "",
       aboutTheJobContainerTextLength: Number(extracted?.readiness?.aboutTheJobContainerTextLength || 0),
@@ -2079,6 +2104,9 @@ async function startCurrentJobScan(scanType) {
       extractorFunctionCalled: Boolean(extracted),
       currentUrl: targetUrl,
       confidence: extracted?.readiness?.confidence || "",
+      directJobOpenRequired,
+      directJobOpenIsOptional,
+      directJobUrl,
       rejectionReasons: extracted?.readiness?.confidenceReasons || [],
       contaminationReasons: extracted?.readiness?.warnings || [],
       finalFailureLayer: "content",
@@ -2103,16 +2131,17 @@ async function startCurrentJobScan(scanType) {
       backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
       backToListUrl: currentTabContext?.backToListUrl || "",
       descriptionState: extracted?.readiness?.descriptionState || currentTabContext.descriptionState || "unknown",
-      warning: directJobOpenRequired ? message : READ_MORE_QUALITY_HINT
+      warning: directJobOpenRequired ? message : linkedInActiveJobMessage ? message : READ_MORE_QUALITY_HINT
     };
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
+      title: directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
       message: message || "Open the full job description, then try again.",
-      helpText: directJobOpenRequired ? "" : "If this site blocks detection, paste the job description manually.",
+      helpText: directJobOpenRequired ? "" : directJobOpenIsOptional ? "You can paste manually, try again, or open the full LinkedIn job page as a secondary option." : "If this site blocks detection, paste the job description manually.",
       fallbackActions: !directJobOpenRequired,
-      directJobUrl: directJobOpenRequired ? (extracted?.directJobUrl || extracted?.readiness?.directJobUrl || "") : "",
+      directJobOpenIsOptional,
+      directJobUrl,
       backToListUrl: currentTabContext?.backToListUrl || ""
     });
     return;
@@ -2443,6 +2472,9 @@ function debugPopupScanner(event, details = {}) {
       locationFound: Boolean(details.locationFound),
       descriptionLength: Number(details.descriptionLength || 0),
       descriptionPreview: details.descriptionPreview || "",
+      directJobUrl: details.directJobUrl || "",
+      directJobOpenRequired: Boolean(details.directJobOpenRequired),
+      directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
       confidence: details.confidence || "",
       rejectionReasons: Array.isArray(details.rejectionReasons) ? details.rejectionReasons.slice(0, 12) : [],
       contaminationReasons: Array.isArray(details.contaminationReasons) ? details.contaminationReasons.slice(0, 12) : [],
@@ -3050,7 +3082,14 @@ function renderManualResult(state = {}) {
     ${state.helpText ? `<p>${escapeHtml(state.helpText)}</p>` : ""}
     ${state.meta ? `<p>${escapeHtml(state.meta)}</p>` : ""}
     ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
-    ${pendingDirectJobUrl ? `
+    ${pendingDirectJobUrl && state.directJobOpenIsOptional ? `
+      <div class="manual-result-actions">
+        <button type="button" class="manual-primary-action" data-manual-result-action="paste-manually">Paste manually</button>
+        <button type="button" data-manual-result-action="try-current-job">Try again</button>
+        <button type="button" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
+        ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
+      </div>
+    ` : pendingDirectJobUrl ? `
       <div class="manual-result-actions">
         <button type="button" class="manual-primary-action" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
         <button type="button" data-manual-result-action="paste-manually">Paste manually</button>
