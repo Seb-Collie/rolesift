@@ -1856,7 +1856,18 @@ function validateAnalysisPayload(payload) {
 	    postWaitOnlyFooterCandidatesDetected: body.post_wait_only_footer_candidates_detected === true || body.postWaitOnlyFooterCandidatesDetected === true || rawJobMetadata.postWaitOnlyFooterCandidatesDetected === true,
 	    postWaitActivePanelFound: body.post_wait_active_panel_found === true || body.postWaitActivePanelFound === true || rawJobMetadata.postWaitActivePanelFound === true,
 	    postWaitAboutTheJobFound: body.post_wait_about_the_job_found === true || body.postWaitAboutTheJobFound === true || rawJobMetadata.postWaitAboutTheJobFound === true,
+	    postWaitCandidateClassifications: Array.isArray(body.post_wait_candidate_classifications)
+	      ? body.post_wait_candidate_classifications.map(cleanCacheText).filter(Boolean).slice(0, 8)
+	      : Array.isArray(rawJobMetadata.postWaitCandidateClassifications)
+	        ? rawJobMetadata.postWaitCandidateClassifications.map(cleanCacheText).filter(Boolean).slice(0, 8)
+	        : [],
 	    finalFailureAfterReadiness: body.final_failure_after_readiness === true || body.finalFailureAfterReadiness === true || rawJobMetadata.finalFailureAfterReadiness === true,
+	    finalAutoScanState: cleanCacheText(body.final_auto_scan_state || body.finalAutoScanState || rawJobMetadata.finalAutoScanState || ""),
+	    fallbackPrimaryAction: cleanCacheText(body.fallback_primary_action || body.fallbackPrimaryAction || rawJobMetadata.fallbackPrimaryAction || ""),
+	    fallbackSecondaryAction: cleanCacheText(body.fallback_secondary_action || body.fallbackSecondaryAction || rawJobMetadata.fallbackSecondaryAction || ""),
+	    jobDescriptionUnavailableReason: cleanCacheText(body.job_description_unavailable_reason || body.jobDescriptionUnavailableReason || rawJobMetadata.jobDescriptionUnavailableReason || ""),
+	    clipboardPasteAvailable: body.clipboard_paste_available === true || body.clipboardPasteAvailable === true || rawJobMetadata.clipboardPasteAvailable === true,
+	    manualPasteCtaShown: body.manual_paste_cta_shown === true || body.manualPasteCtaShown === true || rawJobMetadata.manualPasteCtaShown === true,
 	    actionRequiredCode: cleanCacheText(body.action_required_code || body.actionRequiredCode || rawJobMetadata.actionRequiredCode || ""),
     activePanelFound: activePanelFoundRaw === undefined ? null : activePanelFoundRaw === true,
     activeColumnFound: activeColumnFoundRaw === undefined ? null : activeColumnFoundRaw === true,
@@ -2007,7 +2018,14 @@ function validateAnalysisPayload(payload) {
 	      postWaitOnlyFooterCandidatesDetected: linkedInJobMetadata.postWaitOnlyFooterCandidatesDetected,
 	      postWaitActivePanelFound: linkedInJobMetadata.postWaitActivePanelFound,
 	      postWaitAboutTheJobFound: linkedInJobMetadata.postWaitAboutTheJobFound,
+	      postWaitCandidateClassifications: linkedInJobMetadata.postWaitCandidateClassifications,
 	      finalFailureAfterReadiness: linkedInJobMetadata.finalFailureAfterReadiness,
+	      finalAutoScanState: linkedInJobMetadata.finalAutoScanState,
+	      fallbackPrimaryAction: linkedInJobMetadata.fallbackPrimaryAction,
+	      fallbackSecondaryAction: linkedInJobMetadata.fallbackSecondaryAction,
+	      jobDescriptionUnavailableReason: linkedInJobMetadata.jobDescriptionUnavailableReason,
+	      clipboardPasteAvailable: linkedInJobMetadata.clipboardPasteAvailable,
+	      manualPasteCtaShown: linkedInJobMetadata.manualPasteCtaShown,
 	      actionRequiredCode: linkedInJobMetadata.actionRequiredCode,
 	      activePanelFound: linkedInJobMetadata.activePanelFound,
 	      activeColumnFound: linkedInJobMetadata.activeColumnFound,
@@ -2252,7 +2270,7 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   if (!isLinkedInSource(sourceMetadata)) return "";
   const analysis = linkedInPromoOrRecommendedContentAnalysis(jobDescription, jobMetadata);
   if (analysis.contaminated) return "company_promo_or_recommended_content";
-  if (jobMetadata.directJobOpenRequired === true || /^LINKEDIN_OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)$/i.test(jobMetadata.actionRequiredCode || "")) return "linkedin_open_direct_job_required";
+  if (jobMetadata.directJobOpenRequired === true || /^LINKEDIN_(?:OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)|JOB_DESCRIPTION_UNAVAILABLE)$/i.test(jobMetadata.actionRequiredCode || "")) return "linkedin_job_description_unavailable";
   if (jobMetadata.activePanelFound === false || jobMetadata.activeColumnFound === false) return "linkedin_active_panel_missing";
   const selectedExtractionPath = cleanText(jobMetadata.selectedExtractionPath || "").toLowerCase();
   if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true || jobMetadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
@@ -2325,7 +2343,9 @@ function isLinkedInSource(sourceMetadata = {}) {
 
 function createLinkedInCurrentJobPayloadError(jobDescription = "", sourceMetadata = {}, jobMetadata = {}, reason = "company_promo_or_recommended_content") {
   const diagnostic = linkedInCurrentJobRejectionDiagnostic(jobDescription, sourceMetadata, jobMetadata);
-  const error = new Error(reason === "linkedin_open_direct_job_required"
+  const error = new Error(reason === "linkedin_job_description_unavailable"
+    ? "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page."
+    : reason === "linkedin_open_direct_job_required"
     ? "Open the full LinkedIn job page, then scan again."
     : "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.");
   error.statusCode = 400;

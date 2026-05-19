@@ -150,16 +150,16 @@ function validateSafeScanPackageGuards() {
   const popupPath = path.join(extensionDir, "src", "popup", "popup.js");
   const popupSource = readTextIfExists(popupPath);
   if (popupSource) {
-    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V6")) {
+    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V7")) {
       fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job readiness message");
     }
-    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6")) {
+    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7")) {
       fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job extraction message");
     }
     if (!popupSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {
       fail("src/popup/popup.js", "Packaged sidebar must support the LinkedIn extraction snapshot action");
     }
-    if (!popupSource.includes("active-job-about-anchor-v6")) {
+    if (!popupSource.includes("active-job-about-anchor-v7")) {
       fail("src/popup/popup.js", "Packaged sidebar must reject stale active-job helper responses");
     }
     if (popupSource.includes('title: "Full description needed"')) {
@@ -181,20 +181,20 @@ function validateSafeScanPackageGuards() {
 
   const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
   const buildInfoSource = readTextIfExists(buildInfoPath);
-  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v18")) {
+  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v19")) {
     fail("src/lib/buildInfo.js", "Packaged extension is missing the scanner build marker");
   }
 
   const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
   const currentJobScanSource = readTextIfExists(currentJobScanPath);
   if (currentJobScanSource) {
-    if (!currentJobScanSource.includes("active-job-about-anchor-v6")) {
+    if (!currentJobScanSource.includes("active-job-about-anchor-v7")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
     }
-    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V6")) {
+    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V7")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned readiness message");
     }
-    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6")) {
+    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned extraction message");
     }
     if (!currentJobScanSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {

@@ -1590,6 +1590,9 @@ function scanInputCounts(job = {}, profile = {}) {
 }
 
 function jobTextReadFailureMessage(reason = "") {
+  if (reason === "linkedin_job_description_unavailable") {
+    return "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.";
+  }
   if (reason === "linkedin_open_direct_job_required") {
     return "Open the full LinkedIn job page, then scan again.";
   }
@@ -1666,7 +1669,14 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
 	    postWaitOnlyFooterCandidatesDetected: Boolean(job.postWaitOnlyFooterCandidatesDetected),
 	    postWaitActivePanelFound: Boolean(job.postWaitActivePanelFound),
 	    postWaitAboutTheJobFound: Boolean(job.postWaitAboutTheJobFound),
+	    postWaitCandidateClassifications: Array.isArray(job.postWaitCandidateClassifications) ? job.postWaitCandidateClassifications.slice(0, 8) : [],
 	    finalFailureAfterReadiness: Boolean(job.finalFailureAfterReadiness),
+	    finalAutoScanState: Shared.cleanText(job.finalAutoScanState || ""),
+	    fallbackPrimaryAction: Shared.cleanText(job.fallbackPrimaryAction || ""),
+	    fallbackSecondaryAction: Shared.cleanText(job.fallbackSecondaryAction || ""),
+	    jobDescriptionUnavailableReason: Shared.cleanText(job.jobDescriptionUnavailableReason || ""),
+	    clipboardPasteAvailable: Boolean(job.clipboardPasteAvailable),
+	    manualPasteCtaShown: Boolean(job.manualPasteCtaShown),
 	    actionRequiredCode: Shared.cleanText(job.actionRequiredCode || ""),
     userActionLabel: Shared.cleanText(job.userActionLabel || ""),
     activePanelFound: Boolean(job.activePanelFound || job.activeColumnFound),
@@ -1864,7 +1874,7 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
   const selectedExtractionPath = Shared.cleanText(job.selectedExtractionPath || job.selected_extraction_path || "").toLowerCase();
   const activePanelExplicitlyMissing = job.activePanelFound === false || job.active_panel_found === false || job.activeColumnFound === false || job.active_column_found === false;
   if (activePanelExplicitlyMissing) return "linkedin_active_panel_missing";
-  if (/^LINKEDIN_OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)$/i.test(job.actionRequiredCode || "") || job.directJobOpenRequired === true) return "linkedin_open_direct_job_required";
+  if (/^LINKEDIN_(?:OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)|JOB_DESCRIPTION_UNAVAILABLE)$/i.test(job.actionRequiredCode || "") || job.directJobOpenRequired === true) return "linkedin_job_description_unavailable";
   if (selectedExtractionPath === "safe_legacy_fallback" || job.fallbackExtractorUsed === true || job.broadDomFallbackUsed === true || job.broad_dom_fallback_used === true) return "legacy_fallback_disabled";
   if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
   if (job.aboutTheJobFound !== true && job.about_the_job_found !== true) return "linkedin_about_job_anchor_missing";

@@ -29,6 +29,7 @@ async function main() {
   assertLinkedInRouteResolverAndDirectJobRequired();
   await assertLinkedInReadinessWaitRetriesFooterOnlyPage();
   await assertLinkedInReadinessWaitTimesOutFooterOnlyPage();
+  await assertLinkedInReadinessWaitCompanyPromoOnlyUnavailable();
   assertLinkedInAnchorOnlyNodeWalksToBoundedParent();
   assertLinkedInDirectSingleColumnMainWorkspaceScans();
   assertLinkedInDirectMissingAboutFailsWithoutOpenLoop();
@@ -116,9 +117,14 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /Scan this job/, "safe scan should be the standard restricted-site CTA");
   assert.doesNotMatch(popupSource, /!\s*currentJobAvailable/, "safe scan CTA should not be disabled by stale readiness");
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
-  assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
-  assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v6"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V7/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
+  assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v7"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE/, "sidebar should handle LinkedIn DOM-unavailable failures explicitly");
+  assert.match(popupSource, /Paste job description/, "LinkedIn unavailable fallback should make manual paste the primary action");
+  assert.match(popupSource, /clipboardPasteAvailable/, "sidebar should expose whether clipboard paste is available");
+  assert.equal((privateManifest.permissions || []).includes("clipboardRead"), false, "private test build should not add clipboardRead permission silently");
+  assert.equal((publicManifest.permissions || []).includes("clipboardRead"), false, "public build should not add clipboardRead permission silently");
   assert.match(popupSource, /Open full job page/, "sidebar should offer a user-triggered full LinkedIn job page action");
   assert.match(popupSource, /chrome\.tabs\.update\(tab\.id, \{ url \}\)/, "direct LinkedIn handoff should navigate only after an explicit popup button click");
   assert.match(popupSource, /LINKEDIN_DIRECT_JOB_HANDOFF_KEY/, "direct LinkedIn handoff should store original list navigation state");
@@ -462,7 +468,13 @@ async function assertLinkedInReadinessWaitTimesOutFooterOnlyPage() {
     readinessWaitPollMs: 10
   });
   assert.equal(extracted.ok, false);
-  assert.equal(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL");
+  assert.equal(extracted.code, "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE");
+  assert.equal(extracted.actionRequiredCode, "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE");
+  assert.equal(extracted.error, "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.");
+  assert.equal(extracted.finalAutoScanState, "job_description_unavailable");
+  assert.equal(extracted.fallbackPrimaryAction, "paste_job_description");
+  assert.equal(extracted.fallbackSecondaryAction, "open_full_job_page");
+  assert.equal(extracted.manualPasteCtaShown, true);
   assert.equal(extracted.directJobOpenIsOptional, true);
   assert.equal(extracted.backendCallAttempted, false);
   assert.equal(extracted.creditReservationReached, false);
@@ -471,6 +483,23 @@ async function assertLinkedInReadinessWaitTimesOutFooterOnlyPage() {
   assert.equal(extracted.readiness.readinessResolved, false);
   assert.equal(extracted.readiness.finalFailureAfterReadiness, true);
   assert.equal(extracted.readiness.postWaitOnlyFooterCandidatesDetected, true);
+}
+
+async function assertLinkedInReadinessWaitCompanyPromoOnlyUnavailable() {
+  const helper = loadHelper(makeLinkedInCompanyPromoOnlyDocument(), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4410135863&discover=recommended");
+  const extracted = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 45,
+    readinessWaitPollMs: 10
+  });
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.code, "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE");
+  assert.equal(extracted.directJobOpenIsOptional, true);
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+  assert.equal(extracted.readiness.fallbackPrimaryAction, "paste_job_description");
+  assert.equal(extracted.readiness.finalAutoScanState, "job_description_unavailable");
+  assert.equal((extracted.readiness.postWaitCandidateClassifications || []).some((item) => /company_promo|page_shell|zero_size/i.test(item)), true);
 }
 
 function assertLinkedInDirectSingleColumnMainWorkspaceScans() {
@@ -755,7 +784,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-about-anchor-v6");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v7");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -803,7 +832,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-about-anchor-v6");
+  assert.equal(debug.helperVersion, "active-job-about-anchor-v7");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -898,7 +927,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-about-anchor-v6");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v7");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -1501,8 +1530,8 @@ function assertReadableDomTextCanBeBelowViewport() {
 
 function assertReadinessMessageDoesNotExtract() {
   assert.match(source, /"ROLESIFT_GET_CURRENT_JOB_READINESS"/, "legacy readiness message should still be supported");
-  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V6"/, "latest versioned readiness message should be supported");
-  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6"/, "latest versioned extraction message should be supported");
+  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V7"/, "latest versioned readiness message should be supported");
+  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7"/, "latest versioned extraction message should be supported");
   assert.match(source, /"ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4"/, "latest versioned debug message should be supported");
   assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V4"/, "legacy v4 readiness message should still be supported");
   assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V4"/, "legacy v4 extraction message should still be supported");
@@ -2018,6 +2047,45 @@ function makeLinkedInFooterOnlyDocument() {
     title: "LinkedIn Jobs",
     readyState: "complete",
     body: footer,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    }
+  };
+}
+
+function makeLinkedInCompanyPromoOnlyDocument() {
+  const promo = fakeElement({
+    text: [
+      "HCA Healthcare UK",
+      "1001-5000 employees",
+      "Hospitals and Health Care",
+      "Overview",
+      "We do incredible things for patients across our world-class sites.",
+      "Our purpose and shared values guide how we shape a collaborative workplace.",
+      "Followers",
+      "Company alumni work here"
+    ].join("\n"),
+    attrs: { tag: "section", class: "org-company-card company-overview" },
+    rect: { left: 680, top: 80, width: 0, height: 0 }
+  });
+  const footer = fakeElement({
+    text: "AboutAccessibilityHelp CenterPrivacy & TermsAd ChoicesAdvertisingBusiness ServicesGet the LinkedIn appMore",
+    attrs: { tag: "footer", role: "contentinfo", class: "global-footer" },
+    rect: { left: 0, top: 900, width: 1200, height: 80 }
+  });
+  const selectorMap = {
+    "main": [promo, footer],
+    "[role='main']": [promo],
+    "section": [promo],
+    ".scaffold-layout": [promo, footer]
+  };
+  return {
+    title: "LinkedIn Jobs",
+    readyState: "complete",
+    body: promo,
     querySelector(selector) {
       return firstSelected(selector, selectorMap) || null;
     },

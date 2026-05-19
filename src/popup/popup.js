@@ -53,14 +53,16 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v6";
-const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6";
-const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v7";
+const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V7";
+const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v18";
+const POPUP_BUNDLE_VERSION = "popup-debug-v19";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
+const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
+const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.";
 const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
@@ -420,7 +422,14 @@ function renderScannerDebugPanel() {
     ["Post-wait footer only", boolDebug(content.postWaitOnlyFooterCandidatesDetected)],
     ["Post-wait panel", boolDebug(content.postWaitActivePanelFound)],
     ["Post-wait about", boolDebug(content.postWaitAboutTheJobFound)],
+    ["Post-wait classes", (content.postWaitCandidateClassifications || frontend.postWaitCandidateClassifications || []).join(", ")],
     ["Final after readiness", boolDebug(content.finalFailureAfterReadiness)],
+    ["Auto scan state", content.finalAutoScanState || frontend.finalAutoScanState || ""],
+    ["Fallback primary", content.fallbackPrimaryAction || frontend.fallbackPrimaryAction || ""],
+    ["Fallback secondary", content.fallbackSecondaryAction || frontend.fallbackSecondaryAction || ""],
+    ["Unavailable reason", content.jobDescriptionUnavailableReason || frontend.jobDescriptionUnavailableReason || ""],
+    ["Clipboard paste", boolDebug(content.clipboardPasteAvailable || frontend.clipboardPasteAvailable)],
+    ["Manual paste CTA", boolDebug(content.manualPasteCtaShown || frontend.manualPasteCtaShown)],
     ["Action required", content.actionRequiredCode || frontend.actionRequiredCode || background.actionRequiredCode || ""],
     ["User action", content.userActionLabel || frontend.userActionLabel || background.userActionLabel || ""],
     ["Active DOM id", content.activeJobIdFromDom || content.activeDomJobId || ""],
@@ -652,11 +661,18 @@ function recordContentDebugReport(report = {}) {
 	    readinessResolvedReason: report.readinessResolvedReason || "",
 	    postWaitDocumentContainsAboutJob: Boolean(report.postWaitDocumentContainsAboutJob),
 	    postWaitCandidateCount: Number(report.postWaitCandidateCount || 0),
-	    postWaitOnlyFooterCandidatesDetected: Boolean(report.postWaitOnlyFooterCandidatesDetected),
-	    postWaitActivePanelFound: Boolean(report.postWaitActivePanelFound),
-	    postWaitAboutTheJobFound: Boolean(report.postWaitAboutTheJobFound),
-	    finalFailureAfterReadiness: Boolean(report.finalFailureAfterReadiness),
-	    actionRequiredCode: report.actionRequiredCode || "",
+    postWaitOnlyFooterCandidatesDetected: Boolean(report.postWaitOnlyFooterCandidatesDetected),
+    postWaitActivePanelFound: Boolean(report.postWaitActivePanelFound),
+    postWaitAboutTheJobFound: Boolean(report.postWaitAboutTheJobFound),
+    postWaitCandidateClassifications: report.postWaitCandidateClassifications || [],
+    finalFailureAfterReadiness: Boolean(report.finalFailureAfterReadiness),
+    finalAutoScanState: report.finalAutoScanState || "",
+    fallbackPrimaryAction: report.fallbackPrimaryAction || "",
+    fallbackSecondaryAction: report.fallbackSecondaryAction || "",
+    jobDescriptionUnavailableReason: report.jobDescriptionUnavailableReason || "",
+    clipboardPasteAvailable: Boolean(report.clipboardPasteAvailable),
+    manualPasteCtaShown: Boolean(report.manualPasteCtaShown),
+    actionRequiredCode: report.actionRequiredCode || "",
     userActionLabel: report.userActionLabel || "",
     activeDomJobId: report.activeDomJobId || "",
     documentReadyState: report.documentReadyState || "",
@@ -796,11 +812,18 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
 	    readinessResolvedReason: readiness.readinessResolvedReason || extracted?.readinessResolvedReason || "",
 	    postWaitDocumentContainsAboutJob: Boolean(readiness.postWaitDocumentContainsAboutJob || extracted?.postWaitDocumentContainsAboutJob),
 	    postWaitCandidateCount: Number(readiness.postWaitCandidateCount || extracted?.postWaitCandidateCount || 0),
-	    postWaitOnlyFooterCandidatesDetected: Boolean(readiness.postWaitOnlyFooterCandidatesDetected || extracted?.postWaitOnlyFooterCandidatesDetected),
-	    postWaitActivePanelFound: Boolean(readiness.postWaitActivePanelFound || extracted?.postWaitActivePanelFound),
-	    postWaitAboutTheJobFound: Boolean(readiness.postWaitAboutTheJobFound || extracted?.postWaitAboutTheJobFound),
-	    finalFailureAfterReadiness: Boolean(readiness.finalFailureAfterReadiness || extracted?.finalFailureAfterReadiness),
-	    actionRequiredCode: readiness.actionRequiredCode || extracted?.actionRequiredCode || "",
+    postWaitOnlyFooterCandidatesDetected: Boolean(readiness.postWaitOnlyFooterCandidatesDetected || extracted?.postWaitOnlyFooterCandidatesDetected),
+    postWaitActivePanelFound: Boolean(readiness.postWaitActivePanelFound || extracted?.postWaitActivePanelFound),
+    postWaitAboutTheJobFound: Boolean(readiness.postWaitAboutTheJobFound || extracted?.postWaitAboutTheJobFound),
+    postWaitCandidateClassifications: readiness.postWaitCandidateClassifications || extracted?.postWaitCandidateClassifications || [],
+    finalFailureAfterReadiness: Boolean(readiness.finalFailureAfterReadiness || extracted?.finalFailureAfterReadiness),
+    finalAutoScanState: readiness.finalAutoScanState || extracted?.finalAutoScanState || "",
+    fallbackPrimaryAction: readiness.fallbackPrimaryAction || extracted?.fallbackPrimaryAction || "",
+    fallbackSecondaryAction: readiness.fallbackSecondaryAction || extracted?.fallbackSecondaryAction || "",
+    jobDescriptionUnavailableReason: readiness.jobDescriptionUnavailableReason || extracted?.jobDescriptionUnavailableReason || "",
+    clipboardPasteAvailable: clipboardPasteAvailable(),
+    manualPasteCtaShown: Boolean(readiness.manualPasteCtaShown || extracted?.manualPasteCtaShown),
+    actionRequiredCode: readiness.actionRequiredCode || extracted?.actionRequiredCode || "",
     userActionLabel: readiness.userActionLabel || extracted?.userActionLabel || "",
     activeColumnFound: Boolean(readiness.activeColumnFound),
     activeColumnReason: readiness.activeColumnReason || "",
@@ -1158,6 +1181,34 @@ function openManualScanFallback() {
   clearManualResultState({ clearInputs: false });
   renderPopupState();
   manualJobText?.focus();
+}
+
+function clipboardPasteAvailable() {
+  const manifest = typeof chrome !== "undefined" ? chrome.runtime?.getManifest?.() : null;
+  const declared = Boolean(manifest?.permissions?.includes("clipboardRead"));
+  return Boolean(declared && navigator?.clipboard?.readText);
+}
+
+async function pasteFromClipboardFallback() {
+  if (!clipboardPasteAvailable()) {
+    openManualScanFallback();
+    statusEl.textContent = "Paste the job description into the box, then scan.";
+    return;
+  }
+  try {
+    const text = RoleSiftShared.cleanText(await navigator.clipboard.readText());
+    openManualScanFallback();
+    if (manualJobText) manualJobText.value = text;
+    renderScanSelection();
+    if (text.length >= MIN_MANUAL_SCAN_TEXT_CHARS) {
+      await startManualScan(selectedScanType);
+      return;
+    }
+    statusEl.textContent = "Clipboard text was too short. Paste the full job description to scan.";
+  } catch {
+    openManualScanFallback();
+    statusEl.textContent = "Could not read the clipboard. Paste the job description into the box, then scan.";
+  }
 }
 
 async function loadInitialState() {
@@ -2101,8 +2152,11 @@ async function startCurrentJobScan(scanType) {
   }
 
   if (!extracted?.ok || !extracted.job) {
-    const message = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
+    const rawMessage = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const responseCode = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase();
+    const jobDescriptionUnavailable = responseCode === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE ||
+      String(extracted?.readiness?.actionRequiredCode || "").toUpperCase() === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE;
+    const message = jobDescriptionUnavailable ? LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE : rawMessage;
     const directJobOpenRequired = responseCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
     const directJobOpenIsOptional = responseCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE ||
       Boolean(extracted?.directJobOpenIsOptional || extracted?.readiness?.directJobOpenIsOptional);
@@ -2141,6 +2195,13 @@ async function startCurrentJobScan(scanType) {
       aboutTheJobContainerTextLength: Number(extracted?.readiness?.aboutTheJobContainerTextLength || 0),
       originalLinkedInListUrlStored: Boolean(currentTabContext?.originalLinkedInListUrlStored),
       backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
+      finalAutoScanState: extracted?.finalAutoScanState || extracted?.readiness?.finalAutoScanState || (jobDescriptionUnavailable ? "job_description_unavailable" : ""),
+      fallbackPrimaryAction: extracted?.fallbackPrimaryAction || extracted?.readiness?.fallbackPrimaryAction || (jobDescriptionUnavailable ? "paste_job_description" : ""),
+      fallbackSecondaryAction: extracted?.fallbackSecondaryAction || extracted?.readiness?.fallbackSecondaryAction || (directJobOpenOffered ? "open_full_job_page" : ""),
+      postWaitCandidateClassifications: extracted?.postWaitCandidateClassifications || extracted?.readiness?.postWaitCandidateClassifications || [],
+      jobDescriptionUnavailableReason: extracted?.jobDescriptionUnavailableReason || extracted?.readiness?.jobDescriptionUnavailableReason || "",
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      manualPasteCtaShown: true,
       frontendContaminationDetected: frontendValidationResult === "company_promo_or_recommended_content",
       frontendContaminationReasons: extracted?.readiness?.warnings || [],
       apiCallAttempted: false
@@ -2156,6 +2217,13 @@ async function startCurrentJobScan(scanType) {
       directJobUrl,
       rejectionReasons: extracted?.readiness?.confidenceReasons || [],
       contaminationReasons: extracted?.readiness?.warnings || [],
+      finalAutoScanState: extracted?.finalAutoScanState || extracted?.readiness?.finalAutoScanState || (jobDescriptionUnavailable ? "job_description_unavailable" : ""),
+      fallbackPrimaryAction: extracted?.fallbackPrimaryAction || extracted?.readiness?.fallbackPrimaryAction || "",
+      fallbackSecondaryAction: extracted?.fallbackSecondaryAction || extracted?.readiness?.fallbackSecondaryAction || "",
+      postWaitCandidateClassifications: extracted?.postWaitCandidateClassifications || extracted?.readiness?.postWaitCandidateClassifications || [],
+      jobDescriptionUnavailableReason: extracted?.jobDescriptionUnavailableReason || extracted?.readiness?.jobDescriptionUnavailableReason || "",
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      manualPasteCtaShown: true,
       finalFailureLayer: "content",
       finalFailureCode: extracted?.code || "",
       finalFailureReason: message,
@@ -2178,18 +2246,28 @@ async function startCurrentJobScan(scanType) {
       backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
       backToListUrl: currentTabContext?.backToListUrl || "",
       descriptionState: extracted?.readiness?.descriptionState || currentTabContext.descriptionState || "unknown",
-      warning: directJobOpenRequired ? message : linkedInActiveJobMessage ? message : READ_MORE_QUALITY_HINT
+      finalAutoScanState: extracted?.finalAutoScanState || extracted?.readiness?.finalAutoScanState || (jobDescriptionUnavailable ? "job_description_unavailable" : ""),
+      fallbackPrimaryAction: extracted?.fallbackPrimaryAction || extracted?.readiness?.fallbackPrimaryAction || (jobDescriptionUnavailable ? "paste_job_description" : ""),
+      fallbackSecondaryAction: extracted?.fallbackSecondaryAction || extracted?.readiness?.fallbackSecondaryAction || (directJobOpenOffered ? "open_full_job_page" : ""),
+      jobDescriptionUnavailableReason: extracted?.jobDescriptionUnavailableReason || extracted?.readiness?.jobDescriptionUnavailableReason || "",
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      manualPasteCtaShown: true,
+      warning: jobDescriptionUnavailable || directJobOpenRequired ? message : linkedInActiveJobMessage ? message : READ_MORE_QUALITY_HINT
     };
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
+      title: jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
       message: message || "Open the full job description, then try again.",
-      helpText: directJobOpenRequired ? "" : directJobOpenIsOptional ? "You can paste manually, try again, or open the full LinkedIn job page as a secondary option." : "If this site blocks detection, paste the job description manually.",
+      helpText: directJobOpenRequired ? "" : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually.",
       fallbackActions: !directJobOpenRequired,
       directJobOpenIsOptional,
       directJobUrl,
-      backToListUrl: currentTabContext?.backToListUrl || ""
+      backToListUrl: currentTabContext?.backToListUrl || "",
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      fallbackPrimaryAction: "paste_job_description",
+      fallbackSecondaryAction: directJobOpenOffered ? "open_full_job_page" : "",
+      manualPasteCtaShown: true
     });
     return;
   }
@@ -2522,6 +2600,13 @@ function debugPopupScanner(event, details = {}) {
       directJobUrl: details.directJobUrl || "",
       directJobOpenRequired: Boolean(details.directJobOpenRequired),
       directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
+      finalAutoScanState: details.finalAutoScanState || "",
+      fallbackPrimaryAction: details.fallbackPrimaryAction || "",
+      fallbackSecondaryAction: details.fallbackSecondaryAction || "",
+      postWaitCandidateClassifications: Array.isArray(details.postWaitCandidateClassifications) ? details.postWaitCandidateClassifications.slice(0, 8) : [],
+      jobDescriptionUnavailableReason: details.jobDescriptionUnavailableReason || "",
+      clipboardPasteAvailable: Boolean(details.clipboardPasteAvailable),
+      manualPasteCtaShown: Boolean(details.manualPasteCtaShown),
       confidence: details.confidence || "",
       rejectionReasons: Array.isArray(details.rejectionReasons) ? details.rejectionReasons.slice(0, 12) : [],
       contaminationReasons: Array.isArray(details.contaminationReasons) ? details.contaminationReasons.slice(0, 12) : [],
@@ -2768,6 +2853,12 @@ function handleManualResultAction(action) {
     renderPopupState();
     statusEl.textContent = "";
     manualJobText?.focus();
+    return;
+  }
+  if (action === "paste-from-clipboard") {
+    pasteFromClipboardFallback().catch((error) => {
+      statusEl.textContent = error?.message || "Could not paste from the clipboard.";
+    });
     return;
   }
   if (action === "open-direct-linkedin-job") {
@@ -3120,6 +3211,11 @@ function renderManualResult(state = {}) {
   pendingBackToLinkedInListUrl = isSafeLinkedInListUrl(state.backToListUrl || currentTabContext?.backToListUrl)
     ? (state.backToListUrl || currentTabContext?.backToListUrl)
     : "";
+  const showClipboardPaste = Boolean(state.clipboardPasteAvailable && clipboardPasteAvailable());
+  const pasteButton = `<button type="button" class="manual-primary-action" data-manual-result-action="paste-manually">Paste job description</button>`;
+  const clipboardButton = showClipboardPaste
+    ? `<button type="button" data-manual-result-action="paste-from-clipboard">Paste from clipboard</button>`
+    : "";
   manualResultPanel.hidden = false;
   manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
   manualResultPanel.dataset.resultMode = "inline";
@@ -3131,8 +3227,8 @@ function renderManualResult(state = {}) {
     ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
     ${pendingDirectJobUrl && state.directJobOpenIsOptional ? `
       <div class="manual-result-actions">
-        <button type="button" class="manual-primary-action" data-manual-result-action="paste-manually">Paste manually</button>
-        <button type="button" data-manual-result-action="try-current-job">Try again</button>
+        ${pasteButton}
+        ${clipboardButton}
         <button type="button" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
@@ -3143,14 +3239,15 @@ function renderManualResult(state = {}) {
       </div>
     ` : state.fallbackActions ? `
       <div class="manual-result-actions">
-        <button type="button" class="manual-primary-action" data-manual-result-action="try-current-job">Try again</button>
-        <button type="button" data-manual-result-action="paste-manually">Paste manually</button>
+        ${pasteButton}
+        ${clipboardButton}
+        <button type="button" data-manual-result-action="try-current-job">Try again</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
     ` : pendingBackToLinkedInListUrl ? `
       <div class="manual-result-actions">
         <button type="button" class="manual-primary-action" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>
-        <button type="button" data-manual-result-action="paste-manually">Paste manually</button>
+        <button type="button" data-manual-result-action="paste-manually">Paste job description</button>
       </div>
     ` : ""}
   `;

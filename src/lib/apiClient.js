@@ -336,7 +336,14 @@
 	      post_wait_only_footer_candidates_detected: Boolean(job.postWaitOnlyFooterCandidatesDetected),
 	      post_wait_active_panel_found: Boolean(job.postWaitActivePanelFound),
 	      post_wait_about_the_job_found: Boolean(job.postWaitAboutTheJobFound),
+	      post_wait_candidate_classifications: Array.isArray(job.postWaitCandidateClassifications) ? job.postWaitCandidateClassifications.slice(0, 8) : [],
 	      final_failure_after_readiness: Boolean(job.finalFailureAfterReadiness),
+	      final_auto_scan_state: root.RoleSiftShared.cleanText(job.finalAutoScanState || ""),
+	      fallback_primary_action: root.RoleSiftShared.cleanText(job.fallbackPrimaryAction || ""),
+	      fallback_secondary_action: root.RoleSiftShared.cleanText(job.fallbackSecondaryAction || ""),
+	      job_description_unavailable_reason: root.RoleSiftShared.cleanText(job.jobDescriptionUnavailableReason || ""),
+	      clipboard_paste_available: Boolean(job.clipboardPasteAvailable),
+	      manual_paste_cta_shown: Boolean(job.manualPasteCtaShown),
 	      action_required_code: root.RoleSiftShared.cleanText(job.actionRequiredCode || ""),
       active_panel_found: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
       active_column_found: Boolean(job.activeColumnFound),
@@ -411,7 +418,14 @@
 	        postWaitOnlyFooterCandidatesDetected: Boolean(job.postWaitOnlyFooterCandidatesDetected),
 	        postWaitActivePanelFound: Boolean(job.postWaitActivePanelFound),
 	        postWaitAboutTheJobFound: Boolean(job.postWaitAboutTheJobFound),
+	        postWaitCandidateClassifications: Array.isArray(job.postWaitCandidateClassifications) ? job.postWaitCandidateClassifications.slice(0, 8) : [],
 	        finalFailureAfterReadiness: Boolean(job.finalFailureAfterReadiness),
+	        finalAutoScanState: root.RoleSiftShared.cleanText(job.finalAutoScanState || ""),
+	        fallbackPrimaryAction: root.RoleSiftShared.cleanText(job.fallbackPrimaryAction || ""),
+	        fallbackSecondaryAction: root.RoleSiftShared.cleanText(job.fallbackSecondaryAction || ""),
+	        jobDescriptionUnavailableReason: root.RoleSiftShared.cleanText(job.jobDescriptionUnavailableReason || ""),
+	        clipboardPasteAvailable: Boolean(job.clipboardPasteAvailable),
+	        manualPasteCtaShown: Boolean(job.manualPasteCtaShown),
 	        actionRequiredCode: root.RoleSiftShared.cleanText(job.actionRequiredCode || ""),
         userActionLabel: root.RoleSiftShared.cleanText(job.userActionLabel || ""),
         activePanelFound: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
@@ -521,7 +535,9 @@
   function validateClientJobDescription(jobDescription = "", metadata = {}) {
     const reason = invalidClientJobDescriptionReason(jobDescription, metadata);
     if (!reason) return;
-    const message = reason === "linkedin_open_direct_job_required"
+    const message = reason === "linkedin_job_description_unavailable"
+      ? "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page."
+      : reason === "linkedin_open_direct_job_required"
       ? "Open the full LinkedIn job page, then scan again."
       : reason === "linkedin_about_job_anchor_missing" || reason === "missing_active_job_identity" || reason === "linkedin_active_panel_missing"
       ? "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually."
@@ -584,7 +600,7 @@
       company: metadata.company
     });
     if (analysis.contaminated) return "company_promo_or_recommended_content";
-    if (metadata.directJobOpenRequired === true || /^LINKEDIN_OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)$/i.test(metadata.actionRequiredCode || "")) return "linkedin_open_direct_job_required";
+    if (metadata.directJobOpenRequired === true || /^LINKEDIN_(?:OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)|JOB_DESCRIPTION_UNAVAILABLE)$/i.test(metadata.actionRequiredCode || "")) return "linkedin_job_description_unavailable";
     if (metadata.activePanelFound === false || metadata.activeColumnFound === false) return "linkedin_active_panel_missing";
     const selectedExtractionPath = root.RoleSiftShared.cleanText(metadata.selectedExtractionPath || "").toLowerCase();
     if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true || metadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
