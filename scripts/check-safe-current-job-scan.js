@@ -24,6 +24,10 @@ function main() {
   assertReadinessAndExtractionStates();
   assertLinkedInCollectionActiveDetailScans();
   assertLinkedInRouteResolverAndDirectJobRequired();
+  assertLinkedInDirectSingleColumnMainWorkspaceScans();
+  assertLinkedInDirectMissingAboutFailsWithoutOpenLoop();
+  assertLinkedInDirectHiddenAboutAnchorIgnored();
+  assertLinkedInDirectHandoffBackToListUxState();
   assertLinkedInTwoPaneRightPanelOnly();
   assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules();
   assertLinkedInBroadParentNarrowsToRightPanel();
@@ -72,7 +76,7 @@ function assertSidePanelTabContextCanBeResolved() {
     assert.equal((manifest.permissions || []).includes("tabs"), true, "side panel build needs tabs metadata permission to classify the active tab URL");
     assert.equal((manifest.permissions || []).includes("activeTab"), true, "side panel build should prefer activeTab for user-initiated active-job scans");
   }
-  assert.match(popupJs, /policy\.scanMode !== RoleSiftDomainPolicy\.SCAN_MODES\.approvedDirect\) \{\s*return safeCurrentJobFallbackContext\(tab, policy\);/, "restricted tabs should use URL-only sidebar context before the user scans");
+  assert.match(popupJs, /policy\.scanMode !== RoleSiftDomainPolicy\.SCAN_MODES\.approvedDirect\) \{\s*return await safeCurrentJobFallbackContext\(tab, policy\);/, "restricted tabs should use URL-only sidebar context before the user scans");
   assert.doesNotMatch(popupJs, /safeReadinessTimer = setTimeout/, "restricted tabs should not poll opened job text before the user scans");
 }
 
@@ -108,9 +112,11 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /if \(!currentTabContext\.scanCurrentJobAvailable\)/, "safe scan clicks should attempt extraction instead of returning before scan");
   assert.match(popupSource, /ROLESIFT_GET_ACTIVE_JOB_READINESS_V6/, "sidebar should use the latest versioned readiness message so stale injected helpers cannot answer");
   assert.match(popupSource, /ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6/, "sidebar should use the latest versioned extraction message so stale injected helpers cannot answer");
-  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v2"/, "sidebar should reject responses from older active-job helpers");
+  assert.match(popupSource, /SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v4"/, "sidebar should reject responses from older active-job helpers");
   assert.match(popupSource, /Open full job page/, "sidebar should offer a user-triggered full LinkedIn job page action");
   assert.match(popupSource, /chrome\.tabs\.update\(tab\.id, \{ url \}\)/, "direct LinkedIn handoff should navigate only after an explicit popup button click");
+  assert.match(popupSource, /LINKEDIN_DIRECT_JOB_HANDOFF_KEY/, "direct LinkedIn handoff should store original list navigation state");
+  assert.match(popupSource, /Back to LinkedIn job list/, "direct LinkedIn job pages should offer a popup route back to the list");
   assert.doesNotMatch(popupSource, /title: "Full description needed"/, "safe scan failure should not duplicate the open-full-description rejection copy");
   assert.doesNotMatch(popupSource, /could not read enough active job posting text/i, "helper reachability failures should not be mislabeled as low page text");
 }
@@ -415,6 +421,123 @@ function assertLinkedInRouteResolverAndDirectJobRequired() {
   assert.equal(zeroReport.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
 }
 
+function assertLinkedInDirectSingleColumnMainWorkspaceScans() {
+  const helper = loadHelper(makeLinkedInDirectSingleColumnDocument({
+    title: "Entry-Level Sales Role",
+    company: "Fresha",
+    location: "London, England, United Kingdom",
+    description: [
+      "About the job",
+      "Fresha is looking for an entry-level sales representative to support salons and wellness businesses across the UK.",
+      "Responsibilities include prospecting new accounts, qualifying opportunities, booking demos, updating CRM records, and working with account executives on handover notes.",
+      "Requirements include strong communication, resilience, attention to detail, curiosity, and interest in software sales or customer-facing work.",
+      "Skills include organisation, outbound email, phone confidence, pipeline management, and willingness to learn tools such as Salesforce and HubSpot.",
+      "This full-time London role offers structured training, salary, commission, benefits, hybrid working, and a clear graduate development path.",
+      "The application process includes an initial screening call, a practical task, and a final interview with the sales leadership team.",
+      "More jobs like this",
+      "Graduate Account Executive",
+      "Similar jobs"
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4402987230/");
+
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.canScanCurrentJob, true);
+  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.isDirectJobView, true);
+  assert.equal(readiness.extractionMode, "linkedin_about_anchor_first");
+  assert.equal(readiness.aboutAnchorSearchAttempted, true);
+  assert.equal(readiness.directJobLayoutMode, "direct_job_about_anchor");
+  assert.equal(readiness.activeContainerType, "direct_job_main_container");
+  assert.equal(readiness.rightColumnRequired, false);
+  assert.equal(readiness.rightColumnSkippedReason, "direct_job_anchor_first");
+  assert.equal(readiness.aboutTheJobSearchScope, "direct_job_about_anchor");
+  assert.equal(readiness.aboutTheJobFound, true);
+  assert.match(readiness.aboutTheJobAnchorPath, /job-details|workspace/);
+  assert.equal(readiness.aboutTheJobAnchorVisibility, "visible");
+  assert.match(readiness.aboutTheJobContainerTag, /^(?:main|section)$/);
+  assert.equal(readiness.aboutTheJobContainerTextLength > 500, true);
+  assert.equal(readiness.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(readiness.directJobOpenRequired, false);
+
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.extraction.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(report.activeContainerType, "direct_job_main_container");
+  assert.equal(report.rightColumnRequired, false);
+  assert.equal(report.rightColumnSkippedReason, "direct_job_anchor_first");
+  assert.equal(report.extraction.extractionMode, "linkedin_about_anchor_first");
+  assert.equal(report.aboutTheJobFound, true);
+  assert.equal(report.aboutTheJobAnchorVisibility, "visible");
+  assert.match(report.extraction.descriptionPreview, /entry-level sales representative|Responsibilities include/i);
+  assert.equal(report.extraction.descriptionPreview.includes("Similar jobs"), false);
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(extracted.job.extractionMode, "linkedin_about_anchor_first");
+  assert.equal(extracted.job.activeContainerType, "direct_job_main_container");
+  assert.equal(extracted.job.rightColumnRequired, false);
+  assert.equal(extracted.job.rightColumnSkippedReason, "direct_job_anchor_first");
+  assert.equal(extracted.job.aboutTheJobFound, true);
+  assert.equal(extracted.job.aboutTheJobAnchorVisibility, "visible");
+  assert.match(extracted.job.aboutTheJobContainerTag, /^(?:main|section)$/);
+  assert.equal(extracted.job.backendCallAttempted, false);
+  assert.match(extracted.job.description, /Responsibilities include prospecting new accounts/);
+  assert.equal(/More jobs|Similar jobs|Graduate Account Executive/.test(extracted.job.description), false);
+}
+
+function assertLinkedInDirectMissingAboutFailsWithoutOpenLoop() {
+  const helper = loadHelper(makeLinkedInDirectSingleColumnDocument({
+    title: "Entry-Level Sales Role",
+    company: "Fresha",
+    location: "London, England, United Kingdom",
+    description: [
+      "Role overview",
+      "This role supports sales teams with customer research, CRM updates, and outbound prospecting.",
+      "Responsibilities include pipeline updates, stakeholder communication, and weekly reporting.",
+      "Requirements include organisation, written communication, and curiosity about software sales."
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4402987230/");
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.isDirectJobView, true);
+  assert.equal(readiness.directJobOpenRequired, false);
+  assert.notEqual(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(readiness.aboutTheJobFound, false);
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.notEqual(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.cost, 0);
+}
+
+function assertLinkedInDirectHiddenAboutAnchorIgnored() {
+  const helper = loadHelper(makeLinkedInDirectHiddenAboutAnchorDocument(), "https://www.linkedin.com/jobs/view/4402987230/");
+  const readiness = helper.getCurrentJobReadiness();
+  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.isDirectJobView, true);
+  assert.equal(readiness.rightColumnRequired, false);
+  assert.equal(readiness.directJobOpenRequired, false);
+  assert.equal(readiness.aboutAnchorSearchAttempted, true);
+  assert.equal(readiness.aboutTheJobFound, false);
+  assert.equal(readiness.canScanCurrentJob, false);
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.cost, 0);
+  assert.notEqual(extracted.code, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
+}
+
+function assertLinkedInDirectHandoffBackToListUxState() {
+  assert.match(popupHtml, /id="backToLinkedInListButton"/, "popup should render a direct-page back-to-list button");
+  assert.match(popupJs, /saveLinkedInDirectJobHandoff\(/, "opening a direct job should store handoff state");
+  assert.match(popupJs, /originalLinkedInListUrl/, "handoff state should include the original list URL");
+  assert.match(popupJs, /backToLinkedInJobList\(/, "popup should navigate back to the stored list URL");
+  assert.match(popupJs, /backToListAvailable/, "direct page context should expose back-to-list availability");
+  assert.doesNotMatch(popupJs, /history\.back\(/, "popup should not rely on browser history for the back-to-list action");
+}
+
 function assertLinkedInTwoPaneRightPanelOnly() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -539,7 +662,7 @@ function assertLinkedInPanelBoundProseWithoutOldMeaningfulGateScans() {
     description: panelBoundReadableTextWithoutTidySignals()
   }), url);
   const report = helper.debugLinkedInExtraction();
-  assert.equal(report.helperVersion, "active-job-about-anchor-v2");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v4");
   assert.equal(report.selectedContainerFound, true);
   assert.equal(report.finalFailureCode, "");
   assert.equal(report.extraction.title, "Operations Coordinator");
@@ -585,7 +708,7 @@ function assertLinkedInHashedVisibleDetailPanelScans() {
   });
   const helper = loadHelper(document, url);
   const debug = helper.debugLinkedInExtraction(document, url);
-  assert.equal(debug.helperVersion, "active-job-about-anchor-v2");
+  assert.equal(debug.helperVersion, "active-job-about-anchor-v4");
   assert.equal(debug.routeType, "jobs-collections-recommended");
   assert.equal(debug.selectedContainerFound, true);
   assert.equal(debug.extraction.title, "Client Operations Associate");
@@ -679,7 +802,7 @@ function assertLinkedInDiagnosticsAvailable() {
   }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=12345");
   const report = helper.debugLinkedInExtraction();
   assert.equal(report.contentScriptLoaded, true);
-  assert.equal(report.helperVersion, "active-job-about-anchor-v2");
+  assert.equal(report.helperVersion, "active-job-about-anchor-v4");
   assert.equal(report.provider, "linkedin");
   assert.equal(report.currentJobId, "12345");
   assert.equal(report.aboutJobFound, true);
@@ -1555,6 +1678,216 @@ function makeLinkedInTwoPaneDocument({
     selectorMap,
     bodyText: mainText
   });
+}
+
+function makeLinkedInDirectSingleColumnDocument({
+  title,
+  company,
+  location,
+  description,
+  documentTitle = `${title} | LinkedIn`
+}) {
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h1" } });
+  const companyNode = fakeElement({ text: company, attrs: { tag: "a", href: "https://www.linkedin.com/company/fresha/" } });
+  const locationNode = fakeElement({ text: location });
+  const headerNode = fakeElement({
+    text: [title, company, location, "Apply", "Save"].filter(Boolean).join("\n"),
+    attrs: { class: "job-details-jobs-unified-top-card jobs-unified-top-card", tag: "section" },
+    children: [titleNode, companyNode, locationNode],
+    selectorMap: {
+      "h1": [titleNode],
+      "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__job-title h1": [titleNode],
+      ".job-details-jobs-unified-top-card__job-title": [titleNode],
+      ".jobs-unified-top-card__job-title": [titleNode],
+      ".jobs-details-top-card__job-title": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-details-top-card__company-url": [companyNode],
+      "a[href*='/company/']": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      ".job-details-jobs-unified-top-card__primary-description-container": [locationNode],
+      "[data-testid*='location' i]": [locationNode],
+      "[class*='location' i]": [locationNode]
+    },
+    rect: { left: 0, top: 0, width: 1200, height: 260 }
+  });
+  const descriptionNode = fakeElement({
+    text: description,
+    innerText: description,
+    cloneText: description,
+    cloneInnerText: description,
+    attrs: { id: "job-details", class: "jobs-description-content__text jobs-description", tag: "section" },
+    rect: { left: 0, top: 260, width: 900, height: 1100 }
+  });
+  const mainText = [title, company, location, description].filter(Boolean).join("\n");
+  const mainSelectorMap = {};
+  const mainNode = fakeElement({
+    text: mainText,
+    innerText: mainText,
+    cloneText: mainText,
+    cloneInnerText: mainText,
+    attrs: { id: "workspace", class: "workspace jobs-details job-view-layout jobs-details__main-content", tag: "main", role: "main" },
+    children: [headerNode, descriptionNode],
+    selectorMap: mainSelectorMap,
+    rect: { left: 0, top: 0, width: 1280, height: 1600 }
+  });
+  Object.assign(mainSelectorMap, {
+    ".job-details-jobs-unified-top-card": [headerNode],
+    ".jobs-unified-top-card": [headerNode],
+    ".job-details-jobs-unified-top-card__container": [headerNode],
+    "#job-details": [descriptionNode],
+    ".jobs-description-content__text": [descriptionNode],
+    ".jobs-description__content": [descriptionNode],
+    ".jobs-box__html-content": [descriptionNode],
+    ".jobs-description": [descriptionNode],
+    ".jobs-details__main-content": [mainNode],
+    ".jobs-details": [mainNode],
+    ".job-view-layout": [mainNode],
+    "[class*='jobs-details' i]": [mainNode],
+    "[class*='job-view-layout' i]": [mainNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode],
+    "section": [headerNode, descriptionNode],
+    "article": [mainNode],
+    "div": [descriptionNode]
+  });
+  const selectorMap = {
+    "main": [mainNode],
+    "[role='main']": [mainNode],
+    "article": [mainNode],
+    "section": [headerNode, descriptionNode],
+    "#workspace": [mainNode],
+    "#job-details": [descriptionNode],
+    ".jobs-description-content__text": [descriptionNode],
+    ".jobs-description__content": [descriptionNode],
+    ".jobs-box__html-content": [descriptionNode],
+    ".jobs-description": [descriptionNode],
+    ".jobs-details__main-content": [mainNode],
+    ".jobs-details": [mainNode],
+    ".job-view-layout": [mainNode],
+    "[class*='jobs-details' i]": [mainNode],
+    "[class*='job-view-layout' i]": [mainNode],
+    ".job-details-jobs-unified-top-card": [headerNode],
+    ".jobs-unified-top-card": [headerNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode],
+    ".jobs-unified-top-card__company-name a": [companyNode],
+    "a[href*='/company/']": [companyNode]
+  };
+  return {
+    title: documentTitle,
+    readyState: "complete",
+    body: mainNode,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    },
+    createTreeWalker() {
+      const nodes = [
+        { nodeValue: description, textContent: description, parentElement: descriptionNode, parentNode: descriptionNode }
+      ];
+      let index = -1;
+      return {
+        nextNode() {
+          index += 1;
+          return nodes[index] || null;
+        }
+      };
+    }
+  };
+}
+
+function makeLinkedInDirectHiddenAboutAnchorDocument() {
+  const title = "Entry-Level Sales Role";
+  const company = "Fresha";
+  const location = "London, England, United Kingdom";
+  const visibleBody = [
+    "Role overview",
+    "Fresha is looking for an entry-level sales representative to support salons and wellness businesses across the UK.",
+    "Responsibilities include prospecting new accounts, qualifying opportunities, booking demos, updating CRM records, and working with account executives on handover notes.",
+    "Requirements include strong communication, resilience, attention to detail, curiosity, and interest in software sales.",
+    "Skills include organisation, outbound email, phone confidence, pipeline management, and willingness to learn Salesforce and HubSpot."
+  ].join("\n\n");
+  const hiddenAnchor = fakeElement({
+    text: "About the job",
+    attrs: { hidden: true, tag: "span" },
+    rect: { left: 0, top: 0, width: 0, height: 0 }
+  });
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h1" } });
+  const companyNode = fakeElement({ text: company, attrs: { tag: "a", href: "https://www.linkedin.com/company/fresha/" } });
+  const locationNode = fakeElement({ text: location });
+  const headerNode = fakeElement({
+    text: [title, company, location].join("\n"),
+    attrs: { class: "job-details-jobs-unified-top-card jobs-unified-top-card", tag: "section" },
+    children: [titleNode, companyNode, locationNode],
+    rect: { left: 0, top: 0, width: 1200, height: 260 }
+  });
+  const descriptionNode = fakeElement({
+    text: visibleBody,
+    innerText: visibleBody,
+    cloneText: visibleBody,
+    cloneInnerText: visibleBody,
+    attrs: { id: "job-details", class: "jobs-description-content__text jobs-description", tag: "section" },
+    children: [hiddenAnchor],
+    rect: { left: 0, top: 260, width: 900, height: 900 }
+  });
+  const mainText = [title, company, location, visibleBody].join("\n");
+  const mainNode = fakeElement({
+    text: mainText,
+    innerText: mainText,
+    cloneText: mainText,
+    cloneInnerText: mainText,
+    attrs: { id: "workspace", class: "workspace jobs-details job-view-layout jobs-details__main-content", tag: "main", role: "main" },
+    children: [headerNode, descriptionNode],
+    rect: { left: 0, top: 0, width: 1280, height: 1300 }
+  });
+  const selectorMap = {
+    "main": [mainNode],
+    "[role='main']": [mainNode],
+    "section": [headerNode, descriptionNode],
+    "#workspace": [mainNode],
+    "#job-details": [descriptionNode],
+    ".jobs-description-content__text": [descriptionNode],
+    ".jobs-description": [descriptionNode],
+    ".jobs-details__main-content": [mainNode],
+    ".jobs-details": [mainNode],
+    ".job-view-layout": [mainNode],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode],
+    "span": [hiddenAnchor],
+    "div": [descriptionNode],
+    "a[href*='/company/']": [companyNode],
+    ".jobs-unified-top-card__company-name a": [companyNode],
+    ".jobs-unified-top-card__bullet": [locationNode],
+    ".job-details-jobs-unified-top-card__primary-description-container": [locationNode]
+  };
+  return {
+    title: `${title} | LinkedIn`,
+    readyState: "complete",
+    body: mainNode,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    },
+    createTreeWalker() {
+      const nodes = [
+        { nodeValue: "About the job", textContent: "About the job", parentElement: hiddenAnchor, parentNode: hiddenAnchor }
+      ];
+      let index = -1;
+      return {
+        nextNode() {
+          index += 1;
+          return nodes[index] || null;
+        }
+      };
+    }
+  };
 }
 
 function makeLinkedInFooterOnlyDocument() {

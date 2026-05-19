@@ -78,6 +78,7 @@ const MAX_PROMPT_CV_TEXT_CHARS = {
   full: 18_000,
   deep: 24_000
 };
+const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first"]);
 const ALLOWED_SCAN_TYPES = new Set(["quick", "full", "full_cv", "deep"]);
 const ALLOWED_SOURCE_SITES = new Set([
   "linkedin",
@@ -1808,7 +1809,19 @@ function validateAnalysisPayload(payload) {
     fallbackExtractorUsed: body.fallback_extractor_used === true || body.fallbackExtractorUsed === true || rawJobMetadata.fallbackExtractorUsed === true,
     fallbackSourceType: cleanCacheText(body.fallback_source_type || body.fallbackSourceType || rawJobMetadata.fallbackSourceType || ""),
     broadDomFallbackUsed: body.broad_dom_fallback_used === true || body.broadDomFallbackUsed === true || rawJobMetadata.broadDomFallbackUsed === true,
+    extractionMode: cleanCacheText(body.extraction_mode || body.extractionMode || rawJobMetadata.extractionMode || ""),
     aboutTheJobFound: body.about_the_job_found === true || body.aboutTheJobFound === true || rawJobMetadata.aboutTheJobFound === true,
+    aboutAnchorSearchAttempted: body.about_anchor_search_attempted === true || body.aboutAnchorSearchAttempted === true || rawJobMetadata.aboutAnchorSearchAttempted === true,
+    aboutTheJobAnchorPath: cleanCacheText(body.about_the_job_anchor_path || body.aboutTheJobAnchorPath || rawJobMetadata.aboutTheJobAnchorPath || ""),
+    aboutTheJobAnchorPreview: cleanCacheText(body.about_the_job_anchor_preview || body.aboutTheJobAnchorPreview || rawJobMetadata.aboutTheJobAnchorPreview || "").slice(0, 150),
+    aboutTheJobAnchorBoundingBox: sanitizeRecord(body.about_the_job_anchor_bounding_box || body.aboutTheJobAnchorBoundingBox || rawJobMetadata.aboutTheJobAnchorBoundingBox || {}),
+    aboutTheJobAnchorVisibility: cleanCacheText(body.about_the_job_anchor_visibility || body.aboutTheJobAnchorVisibility || rawJobMetadata.aboutTheJobAnchorVisibility || ""),
+    aboutTheJobContainerPath: cleanCacheText(body.about_the_job_container_path || body.aboutTheJobContainerPath || rawJobMetadata.aboutTheJobContainerPath || ""),
+    aboutTheJobContainerTag: cleanCacheText(body.about_the_job_container_tag || body.aboutTheJobContainerTag || rawJobMetadata.aboutTheJobContainerTag || ""),
+    aboutTheJobContainerTextLength: Number(body.about_the_job_container_text_length || body.aboutTheJobContainerTextLength || rawJobMetadata.aboutTheJobContainerTextLength || 0),
+    extractedAboutJobLength: Number(body.extracted_about_job_length || body.extractedAboutJobLength || rawJobMetadata.extractedAboutJobLength || 0),
+    extractedAboutJobPreview: cleanCacheText(body.extracted_about_job_preview || body.extractedAboutJobPreview || rawJobMetadata.extractedAboutJobPreview || "").slice(0, 150),
+    aboutJobStopBoundary: cleanCacheText(body.about_job_stop_boundary || body.aboutJobStopBoundary || rawJobMetadata.aboutJobStopBoundary || ""),
     routeType: cleanCacheText(body.route_type || body.routeType || rawJobMetadata.routeType || ""),
     currentJobIdFromUrl: cleanCacheText(body.current_job_id_from_url || body.currentJobIdFromUrl || rawJobMetadata.currentJobIdFromUrl || ""),
     directJobUrl: cleanCacheText(body.direct_job_url || body.directJobUrl || rawJobMetadata.directJobUrl || ""),
@@ -1816,6 +1829,11 @@ function validateAnalysisPayload(payload) {
     directJobOpenReason: cleanCacheText(body.direct_job_open_reason || body.directJobOpenReason || rawJobMetadata.directJobOpenReason || ""),
     isDirectJobView: body.is_direct_job_view === true || body.isDirectJobView === true || rawJobMetadata.isDirectJobView === true,
     isCollectionOrSearchRoute: body.is_collection_or_search_route === true || body.isCollectionOrSearchRoute === true || rawJobMetadata.isCollectionOrSearchRoute === true,
+    directJobLayoutMode: cleanCacheText(body.direct_job_layout_mode || body.directJobLayoutMode || rawJobMetadata.directJobLayoutMode || ""),
+    activeContainerType: cleanCacheText(body.active_container_type || body.activeContainerType || rawJobMetadata.activeContainerType || ""),
+    rightColumnRequired: body.right_column_required === true || body.rightColumnRequired === true || rawJobMetadata.rightColumnRequired === true,
+    rightColumnSkippedReason: cleanCacheText(body.right_column_skipped_reason || body.rightColumnSkippedReason || rawJobMetadata.rightColumnSkippedReason || ""),
+    aboutTheJobSearchScope: cleanCacheText(body.about_the_job_search_scope || body.aboutTheJobSearchScope || rawJobMetadata.aboutTheJobSearchScope || ""),
     onlyFooterCandidatesDetected: body.only_footer_candidates_detected === true || body.onlyFooterCandidatesDetected === true || rawJobMetadata.onlyFooterCandidatesDetected === true,
     zeroSizeCandidateCount: Number(body.zero_size_candidate_count || body.zeroSizeCandidateCount || rawJobMetadata.zeroSizeCandidateCount || 0),
     actionRequiredCode: cleanCacheText(body.action_required_code || body.actionRequiredCode || rawJobMetadata.actionRequiredCode || ""),
@@ -1921,7 +1939,19 @@ function validateAnalysisPayload(payload) {
 	      fallbackExtractorUsed: linkedInJobMetadata.fallbackExtractorUsed,
 	      fallbackSourceType: linkedInJobMetadata.fallbackSourceType,
 	      broadDomFallbackUsed: linkedInJobMetadata.broadDomFallbackUsed,
+	      extractionMode: linkedInJobMetadata.extractionMode,
 	      aboutTheJobFound: linkedInJobMetadata.aboutTheJobFound,
+	      aboutAnchorSearchAttempted: linkedInJobMetadata.aboutAnchorSearchAttempted,
+	      aboutTheJobAnchorPath: linkedInJobMetadata.aboutTheJobAnchorPath,
+	      aboutTheJobAnchorPreview: linkedInJobMetadata.aboutTheJobAnchorPreview,
+	      aboutTheJobAnchorBoundingBox: linkedInJobMetadata.aboutTheJobAnchorBoundingBox,
+	      aboutTheJobAnchorVisibility: linkedInJobMetadata.aboutTheJobAnchorVisibility,
+	      aboutTheJobContainerPath: linkedInJobMetadata.aboutTheJobContainerPath,
+	      aboutTheJobContainerTag: linkedInJobMetadata.aboutTheJobContainerTag,
+	      aboutTheJobContainerTextLength: linkedInJobMetadata.aboutTheJobContainerTextLength,
+	      extractedAboutJobLength: linkedInJobMetadata.extractedAboutJobLength,
+	      extractedAboutJobPreview: linkedInJobMetadata.extractedAboutJobPreview,
+	      aboutJobStopBoundary: linkedInJobMetadata.aboutJobStopBoundary,
 	      routeType: linkedInJobMetadata.routeType,
 	      currentJobIdFromUrl: linkedInJobMetadata.currentJobIdFromUrl,
 	      directJobUrl: linkedInJobMetadata.directJobUrl,
@@ -1929,6 +1959,11 @@ function validateAnalysisPayload(payload) {
 	      directJobOpenReason: linkedInJobMetadata.directJobOpenReason,
 	      isDirectJobView: linkedInJobMetadata.isDirectJobView,
 	      isCollectionOrSearchRoute: linkedInJobMetadata.isCollectionOrSearchRoute,
+	      directJobLayoutMode: linkedInJobMetadata.directJobLayoutMode,
+	      activeContainerType: linkedInJobMetadata.activeContainerType,
+	      rightColumnRequired: linkedInJobMetadata.rightColumnRequired,
+	      rightColumnSkippedReason: linkedInJobMetadata.rightColumnSkippedReason,
+	      aboutTheJobSearchScope: linkedInJobMetadata.aboutTheJobSearchScope,
 	      onlyFooterCandidatesDetected: linkedInJobMetadata.onlyFooterCandidatesDetected,
 	      zeroSizeCandidateCount: linkedInJobMetadata.zeroSizeCandidateCount,
 	      actionRequiredCode: linkedInJobMetadata.actionRequiredCode,
@@ -2179,7 +2214,7 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   if (jobMetadata.activePanelFound === false || jobMetadata.activeColumnFound === false) return "linkedin_active_panel_missing";
   const selectedExtractionPath = cleanText(jobMetadata.selectedExtractionPath || "").toLowerCase();
   if (selectedExtractionPath === "safe_legacy_fallback" || jobMetadata.fallbackExtractorUsed === true || jobMetadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
-  if (selectedExtractionPath !== "linkedin_about_the_job_anchor") return "linkedin_about_job_anchor_missing";
+  if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
   if (jobMetadata.aboutTheJobFound !== true) return "linkedin_about_job_anchor_missing";
   const clean = cleanText(jobDescription);
   const genericValidationShouldClassify =
@@ -2194,11 +2229,44 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
   const employerOverviewScore = Number(jobMetadata.employerOverviewScore || analysis.score || 0);
   const titleMissing = !title || /^unknown role$/i.test(title);
   const companyMissing = !company || /^unknown company$/i.test(company);
-  if (titleMissing || companyMissing) return "missing_active_job_identity";
+  const strongDirectAnchorBody = isStrongLinkedInDirectAnchorBody({
+    text: clean,
+    selectedExtractionPath,
+    routeType: jobMetadata.routeType,
+    isDirectJobView: jobMetadata.isDirectJobView,
+    sourceUrl: sourceMetadata.sourceUrl,
+    directJobUrl: jobMetadata.directJobUrl,
+    currentJobIdFromUrl: jobMetadata.currentJobIdFromUrl,
+    activeContainerType: jobMetadata.activeContainerType,
+    aboutTheJobFound: jobMetadata.aboutTheJobFound,
+    roleSpecSignalScore
+  });
+  if ((titleMissing || companyMissing) && !strongDirectAnchorBody) return "missing_active_job_identity";
   if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) return "company_promo_or_recommended_content";
   if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) return "weak_job_signals";
   if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) return "missing_active_job_identity";
   return "";
+}
+
+function isAcceptedLinkedInAboutJobPath(path = "") {
+  return LINKEDIN_ABOUT_JOB_SELECTED_PATHS.has(cleanText(path || "").toLowerCase());
+}
+
+function isStrongLinkedInDirectAnchorBody(input = {}) {
+  const text = cleanText(input.text || "");
+  const sourceUrl = cleanText(`${input.sourceUrl || ""} ${input.directJobUrl || ""}`);
+  const routeType = cleanText(input.routeType || "").toLowerCase();
+  const selectedPath = cleanText(input.selectedExtractionPath || "").toLowerCase();
+  const activeContainerType = cleanText(input.activeContainerType || "").toLowerCase();
+  const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
+  const hasDirectJobId = Boolean(cleanText(input.currentJobIdFromUrl || "") || /\/jobs\/view\/\d+/i.test(sourceUrl));
+  return (routeType === "jobs-view" || input.isDirectJobView === true || /\/jobs\/view\/\d+/i.test(sourceUrl)) &&
+    hasDirectJobId &&
+    selectedPath === "linkedin_about_anchor_first" &&
+    input.aboutTheJobFound === true &&
+    activeContainerType === "direct_job_main_container" &&
+    text.length >= MIN_AUTO_JOB_DESCRIPTION_CHARS &&
+    roleSpecSignalScore >= 5;
 }
 
 function isLinkedInSource(sourceMetadata = {}) {
@@ -2234,7 +2302,19 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     fallbackExtractorUsed: Boolean(jobMetadata.fallbackExtractorUsed),
     fallbackSourceType: cleanText(jobMetadata.fallbackSourceType || ""),
     broadDomFallbackUsed: Boolean(jobMetadata.broadDomFallbackUsed),
+    extractionMode: cleanText(jobMetadata.extractionMode || ""),
     aboutTheJobFound: Boolean(jobMetadata.aboutTheJobFound),
+    aboutAnchorSearchAttempted: Boolean(jobMetadata.aboutAnchorSearchAttempted),
+    aboutTheJobAnchorPath: cleanText(jobMetadata.aboutTheJobAnchorPath || ""),
+    aboutTheJobAnchorPreview: cleanText(jobMetadata.aboutTheJobAnchorPreview || ""),
+    aboutTheJobAnchorBoundingBox: jobMetadata.aboutTheJobAnchorBoundingBox || null,
+    aboutTheJobAnchorVisibility: cleanText(jobMetadata.aboutTheJobAnchorVisibility || ""),
+    aboutTheJobContainerPath: cleanText(jobMetadata.aboutTheJobContainerPath || ""),
+    aboutTheJobContainerTag: cleanText(jobMetadata.aboutTheJobContainerTag || ""),
+    aboutTheJobContainerTextLength: Number(jobMetadata.aboutTheJobContainerTextLength || 0),
+    extractedAboutJobLength: Number(jobMetadata.extractedAboutJobLength || text.length),
+    extractedAboutJobPreview: cleanText(jobMetadata.extractedAboutJobPreview || text.slice(0, 150)),
+    aboutJobStopBoundary: cleanText(jobMetadata.aboutJobStopBoundary || ""),
     routeType: cleanText(jobMetadata.routeType || ""),
     currentJobIdFromUrl: cleanText(jobMetadata.currentJobIdFromUrl || ""),
     directJobUrl: cleanText(jobMetadata.directJobUrl || ""),
@@ -2242,6 +2322,11 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     directJobOpenReason: cleanText(jobMetadata.directJobOpenReason || ""),
     isDirectJobView: Boolean(jobMetadata.isDirectJobView),
     isCollectionOrSearchRoute: Boolean(jobMetadata.isCollectionOrSearchRoute),
+    directJobLayoutMode: cleanText(jobMetadata.directJobLayoutMode || ""),
+    activeContainerType: cleanText(jobMetadata.activeContainerType || ""),
+    rightColumnRequired: Boolean(jobMetadata.rightColumnRequired),
+    rightColumnSkippedReason: cleanText(jobMetadata.rightColumnSkippedReason || ""),
+    aboutTheJobSearchScope: cleanText(jobMetadata.aboutTheJobSearchScope || ""),
     onlyFooterCandidatesDetected: Boolean(jobMetadata.onlyFooterCandidatesDetected),
     zeroSizeCandidateCount: Number(jobMetadata.zeroSizeCandidateCount || 0),
     actionRequiredCode: cleanText(jobMetadata.actionRequiredCode || ""),

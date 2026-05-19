@@ -55,6 +55,8 @@ function main() {
   assertReadableLinkedInMissingIdentityCurrentJobRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
+  assertValidLinkedInDirectJobViewPayloadAccepted();
+  assertLinkedInDirectJobViewListSpoofRejected();
   assertLinkedInSpoofMissingActivePanelRejected();
   assertLegacyRestrictedSourceWithoutModeRejected();
   assertLinkedInValidationRunsBeforeCreditReservation();
@@ -121,7 +123,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v14"
+        popupBundleVersion: "popup-debug-v16"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -448,7 +450,7 @@ function assertCurrentJobRecommendationsFeedRejected() {
 }
 
 function assertLinkedInCompanyPromoCurrentJobRejected() {
-  assertRejectsPayloadWithReason({
+  assertRejectsPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4413906714&discover=recommended",
@@ -477,7 +479,7 @@ function assertLinkedInExactBaePromoAlumniCurrentJobRejected() {
     ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
   }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
 
-  assertRejectsPayloadWithReason({
+  assertRejectsPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411324629&discover=recommended",
@@ -505,7 +507,7 @@ function assertLinkedInExactBaeCompanyCultureCurrentJobRejected() {
     extractionMethod: "user_initiated_expanded_dom"
   }, { backendUrl: "https://rolesift.com" }, "quick"), /capture enough of the job description/);
 
-  assertRejectsPayloadWithReason({
+  assertRejectsPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4411463110&discover=recommended",
@@ -897,6 +899,101 @@ function assertLinkedInSpoofMissingActivePanelRejected() {
   }, "NO_JOB_TEXT", 400, "linkedin_active_panel_missing");
 }
 
+function assertValidLinkedInDirectJobViewPayloadAccepted() {
+  const description = validLinkedInJobText();
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Client Operations Associate",
+    company: "Example Advisory",
+    location: "London, England, United Kingdom",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/view/4410613930/",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    ...linkedInAboutAnchorEvidence({
+      selectedExtractionPath: "linkedin_about_anchor_first",
+      extractionMode: "linkedin_about_anchor_first",
+      routeType: "jobs-view",
+      isDirectJobView: true,
+      isCollectionOrSearchRoute: false,
+      directJobLayoutMode: "direct_job_about_anchor",
+      activeContainerType: "direct_job_main_container",
+      rightColumnRequired: false,
+      rightColumnSkippedReason: "direct_job_anchor_first",
+      aboutTheJobSearchScope: "direct_job_about_anchor",
+      aboutAnchorSearchAttempted: true,
+      aboutTheJobAnchorPath: "main#workspace section#job-details h2",
+      aboutTheJobAnchorPreview: "About the job",
+      aboutTheJobAnchorVisibility: "visible",
+      aboutTheJobContainerPath: "main#workspace section#job-details",
+      aboutTheJobContainerTag: "section",
+      aboutTheJobContainerTextLength: 1400,
+      extractedAboutJobLength: description.length,
+      currentJobIdFromUrl: "4410613930"
+    })
+  }, {
+    backendUrl: "https://rolesift.com",
+    jobFitProfile: { summary: "Operations graduate with client support experience." }
+  }, "quick");
+  assert.equal(payload.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(payload.jobMetadata.extractionMode, "linkedin_about_anchor_first");
+  assert.equal(payload.jobMetadata.activeContainerType, "direct_job_main_container");
+  assert.equal(payload.jobMetadata.aboutAnchorSearchAttempted, true);
+  const input = validateAnalysisPayload(payload);
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(input.jobMetadata.extractionMode, "linkedin_about_anchor_first");
+  assert.equal(input.jobMetadata.activeContainerType, "direct_job_main_container");
+}
+
+function assertLinkedInDirectJobViewListSpoofRejected() {
+  const spoofText = [
+    "About the job",
+    "More jobs like this",
+    "Graduate Analyst",
+    "Example Employer",
+    "London, England, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    "Similar jobs",
+    "Sales Development Representative",
+    "Another Employer",
+    "London, United Kingdom",
+    "Viewed Promoted Easy Apply",
+    repeated("Recommended jobs\nAnalyst\nCompany\nViewed Promoted Easy Apply", 8)
+  ].join("\n");
+  assertRejectsPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/view/4410613930/",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    selected_extraction_path: "linkedin_about_anchor_first",
+    extraction_mode: "linkedin_about_anchor_first",
+    about_the_job_found: true,
+    active_panel_found: true,
+    active_column_found: true,
+    route_type: "jobs-view",
+    is_direct_job_view: true,
+    direct_job_layout_mode: "direct_job_about_anchor",
+    active_container_type: "direct_job_main_container",
+    right_column_required: false,
+    right_column_skipped_reason: "direct_job_anchor_first",
+    about_the_job_search_scope: "direct_job_about_anchor",
+    about_anchor_search_attempted: true,
+    about_the_job_anchor_visibility: "visible",
+    role_spec_signal_score: 8,
+    job_title: "Client Operations Associate",
+    company: "Example Advisory",
+    job_text: spoofText
+  }, "JOB_LISTING_PAGE", 400);
+}
+
 function assertLegacyRestrictedSourceWithoutModeRejected() {
   assertRejectsPayload({
     scan_type: "quick",
@@ -1217,7 +1314,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v14"
+        popupBundleVersion: "popup-debug-v16"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
