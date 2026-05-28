@@ -14,7 +14,7 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="manifest" href="/site.webmanifest">
   </head>
-  <body>
+  <body class="landing-page legal-doc-page">
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
@@ -24,7 +24,6 @@
         <div class="nav-desktop" aria-label="Primary navigation">
           <div class="nav-center">
             <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
-            <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
             <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
           </div>
           <div class="nav-actions" data-auth-nav>
@@ -33,11 +32,11 @@
           </div>
         </div>
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
-          <span></span><span></span><span></span>
+          <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          <svg class="menu-icon menu-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
         </button>
         <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
-          <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
           <div class="mobile-nav-actions" data-mobile-auth-nav>
             <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
@@ -47,43 +46,94 @@
       </nav>
     </header>
 
-    <main>
-      <section class="section">
-        <div class="section-head">
-          <span class="eyebrow">Support</span>
-          <h1>Contact RoleSift support.</h1>
-          <!-- TODO before public launch: replace the fallback beta Gmail mailbox with support@rolesift.com or another monitored RoleSift domain inbox. -->
-          <p>During the beta, email RoleSift at <a href="mailto:sebcolliedog@gmail.com">sebcolliedog@gmail.com</a> for access, account, extension, billing, privacy, or security support. Do not include passwords, card numbers, API keys, national ID numbers, or unnecessary CV details in support messages.</p>
-          <div class="hero-actions">
-            <a class="button primary dark" href="mailto:sebcolliedog@gmail.com?subject=RoleSift%20private%20beta%20access%20request">Request beta access</a>
-            <a class="button secondary light" href="mailto:sebcolliedog@gmail.com?subject=RoleSift%20beta%20issue%20report">Report a beta issue</a>
-          </div>
-        </div>
-        <div class="support-route-grid">
-          <article class="support-route-card" id="request-access"><strong>Beta/private access</strong><p>Use subject <code>RoleSift private beta access request</code>. Include the email you want to use, whether you have an invite code, and whether you are testing on desktop Google Chrome.</p></article>
-          <article class="support-route-card"><strong>Account/login/access codes</strong><p>Include your RoleSift account email, the page you were on, and the exact login or access-code issue. Do not send passwords or authentication tokens.</p></article>
-          <article class="support-route-card"><strong>Extension issues</strong><p>Include Chrome version, RoleSift extension version, affected job site URL, expected result, and actual result. Redact screenshots before sending them.</p></article>
-          <article class="support-route-card"><strong>Billing/payment</strong><p>For checkout, subscription, or refund questions, include your RoleSift account email and approximate charge date. Stripe handles card details, so never send card numbers.</p></article>
-          <article class="support-route-card"><strong>Privacy/security concerns</strong><p>Report suspicious behavior, unexpected redirects, permission concerns, or privacy requests. Redact CV details, passwords, tokens, and employer-confidential material.</p></article>
-        </div>
-        <div class="legal-callout">
-          <h2>Support messages are not a place for secrets.</h2>
-          <p>RoleSift support can investigate account, extension, billing, privacy, and security issues without passwords, bank details, national ID numbers, API keys, medical data, or full unredacted CVs.</p>
-        </div>
-      </section>
+        <main>
+      <div class="legal-doc-grid">
+        <aside class="legal-doc-toc" aria-label="On this page">
+          <span class="legal-doc-toc-label">On this page</span>
+          <ol class="legal-doc-toc-list">
+              <li><a href="#how-to-reach">01. How to reach us</a></li>
+              <li><a href="#where-to-send">02. Where to send what</a></li>
+              <li><a href="#no-secrets">03. Support messages are not a place for secrets</a></li>
+          </ol>
+          <div class="legal-doc-toc-meta">Updated for the private beta</div>
+        </aside>
+        <article class="legal-doc-content">
+          <header class="legal-doc-header">
+            <span class="legal-doc-eyebrow">Support</span>
+            <h1>Contact RoleSift support.</h1>
+            <p class="legal-doc-lede">Reach the RoleSift team during the private beta. This page covers what to include — and what to leave out — when you write in.</p>
+            <div class="legal-doc-meta">
+              <span>Updated for the private beta</span>
+              <span class="legal-doc-meta-sep">·</span>
+              <span>Applies to all RoleSift users</span>
+            </div>
+          </header>
+          <section id="how-to-reach" class="legal-doc-section">
+            <span class="legal-doc-section-num">01</span>
+            <h2>How to reach us</h2>
+            <p>During the beta, email RoleSift at <a href="mailto:sebcolliedog@gmail.com">sebcolliedog@gmail.com</a> for access, account, extension, billing, privacy, or security support. Do not include passwords, card numbers, API keys, national ID numbers, or unnecessary CV details in support messages.</p>
+            <div class="legal-doc-actions">
+              <a class="button primary" href="mailto:sebcolliedog@gmail.com?subject=RoleSift%20private%20beta%20access%20request">Request beta access</a>
+              <a class="button secondary" href="mailto:sebcolliedog@gmail.com?subject=RoleSift%20beta%20issue%20report">Report a beta issue</a>
+            </div>
+          </section>
+          <section id="where-to-send" class="legal-doc-section">
+            <span class="legal-doc-section-num">02</span>
+            <h2>Where to send what</h2>
+            <p>Use these subject lines so we can triage faster. Include only the details listed — no secrets, no full CVs.</p>
+            <div class="legal-doc-items">
+              <div class="legal-doc-item" id="request-access"><span class="legal-doc-item-label">Beta/private access</span><p>Use subject <code>RoleSift private beta access request</code>. Include the email you want to use, whether you have an invite code, and whether you are testing on desktop Google Chrome.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Account/login/access codes</span><p>Include your RoleSift account email, the page you were on, and the exact login or access-code issue. Do not send passwords or authentication tokens.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Extension issues</span><p>Include Chrome version, RoleSift extension version, affected job site URL, expected result, and actual result. Redact screenshots before sending them.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Billing/payment</span><p>For checkout, subscription, or refund questions, include your RoleSift account email and approximate charge date. Stripe handles card details, so never send card numbers.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Privacy/security concerns</span><p>Report suspicious behavior, unexpected redirects, permission concerns, or privacy requests. Redact CV details, passwords, tokens, and employer-confidential material.</p></div>
+            </div>
+          </section>
+          <section id="no-secrets" class="legal-doc-section">
+            <span class="legal-doc-section-num">03</span>
+            <h2>Support messages are not a place for secrets</h2>
+            <div class="legal-doc-callout">
+              <h3>Keep secrets out of support email.</h3>
+              <p>RoleSift support can investigate account, extension, billing, privacy, and security issues without passwords, bank details, national ID numbers, API keys, medical data, or full unredacted CVs.</p>
+            </div>
+          </section>
+        </article>
+      </div>
     </main>
 
-    <footer>
-      <strong>RoleSift</strong>
-      <p class="footer-assurance">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible, and review export or deletion controls in Settings.</p>
-      <a href="/site/privacy-policy.html">Privacy Policy</a>
-      <a href="/site/terms.html">Terms</a>
-      <a href="/site/cookie-policy.html">Cookie Policy</a>
-      <a href="/site/contact-support.html">Contact/Support</a>
-      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
-      <a href="/site/trust-security.html">Trust &amp; Security</a>
-      <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
+    
+
+
+    <footer class="site-footer">
+      <div class="site-footer-inner">
+        <div class="footer-brand-col">
+          <a href="/site/index.html" class="footer-brand" aria-label="RoleSift home">
+            <img src="/site/assets/brand/rolesift-logo-dark.png" alt="RoleSift" class="footer-brand-logo">
+          </a>
+          <p class="footer-tagline">AI job-fit scanner for students and graduates.</p>
+          <a class="footer-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" data-analytics-event="footer_add_to_chrome_clicked">Add to Chrome</a>
+          <div class="footer-socials" aria-label="Social links">
+            <a href="https://www.linkedin.com/company/rolesift/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"><svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3V9zm7 0h3.8v1.7h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5.4c0-1.3-.02-2.96-1.8-2.96-1.8 0-2.08 1.4-2.08 2.86V21h-4V9z"/></svg></a>
+            <a href="https://www.instagram.com/rolesift/" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg></a>
+            <a href="https://tiktok.com" target="_blank" rel="noopener noreferrer" aria-label="TikTok"><svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M16.6 5.82a4.28 4.28 0 0 1-3.77-3.82h-3.1v13.06a2.52 2.52 0 1 1-2.52-2.52c.18 0 .36.02.52.06v-3.16a5.6 5.6 0 1 0 5.1 5.58V8.95a7.3 7.3 0 0 0 3.77 1.04v-3.1c-.01 0-.01-.07 0-.07z"/></svg></a>
+          </div>
+          <a href="/site/cookie-policy.html" class="footer-cookie-link" data-cookie-settings>Cookie Preferences</a>
+        </div>
+        <div class="footer-col"><h4>Product</h4><a href="/site/features.html">Features</a><a href="/site/pricing.html">Pricing</a><a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer">Chrome Extension</a></div>
+        <div class="footer-col"><h4>Company</h4><a href="/site/our-story.html">Our Story</a><a href="/site/pricing.html">Pricing</a><a href="/site/contact-support.html">Contact</a><a href="/site/trust-security.html">Trust &amp; Security</a></div>
+        <div class="footer-col"><h4>Resources</h4><a href="/site/faq.html">FAQ</a><a href="/site/index.html#sample-scan">Sample scan</a><a href="/site/features.html#dashboard-preview">Dashboard preview</a><a href="/site/features.html#roletracker-preview">RoleTracker preview</a><a href="/site/contact-support.html">Help &amp; Support</a></div>
+        <div class="footer-col"><h4>Legal</h4><a href="/site/privacy-policy.html">Privacy Policy</a><a href="/site/terms.html">Terms</a><a href="/site/cookie-policy.html">Cookie Policy</a><a href="/site/cancellation-refund.html">Cancellation / Refund</a></div>
+      </div>
+      <div class="site-footer-bottom">
+        <span>© 2026 RoleSift. All rights reserved.</span>
+        <div class="site-footer-bottom-links"></div>
+      </div>
     </footer>
+
+    <button type="button" class="back-to-top" data-back-to-top aria-label="Back to top">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+      Back to top
+    </button>
 
     <script src="/site/supabase-client.js"></script>
     <script src="/site/site.js"></script>
