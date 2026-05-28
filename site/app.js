@@ -198,9 +198,340 @@
   };
   let publicPaidCheckoutEnabled = false;
 
+  function initCookieSettingsModal() {
+    const STORAGE_KEY = "rolesift_cookie_prefs_v1";
+    const defaults = { necessary: true, analytics: true, marketing: true };
+
+    const readPrefs = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        return raw && typeof raw === "object" ? Object.assign({}, defaults, raw) : Object.assign({}, defaults);
+      } catch (e) {
+        return Object.assign({}, defaults);
+      }
+    };
+
+    const savePrefs = (prefs) => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs)); } catch (e) {}
+    };
+
+    let modalEl = null;
+
+    const buildModal = () => {
+      const el = document.createElement("div");
+      el.className = "cookie-modal";
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-modal", "true");
+      el.setAttribute("aria-labelledby", "cookieSettingsTitle");
+      el.innerHTML = `
+        <div class="cookie-modal-backdrop" data-cookie-close></div>
+        <div class="cookie-modal-panel">
+          <div class="cookie-modal-head">
+            <h2 id="cookieSettingsTitle"><span aria-hidden="true">🍪</span> Cookie Settings</h2>
+            <button type="button" class="cookie-modal-back" data-cookie-close>Back</button>
+          </div>
+          <div class="cookie-modal-body">
+            <div class="cookie-row">
+              <div class="cookie-row-info">
+                <strong>Necessary</strong>
+                <span>Required for core site functionality.</span>
+              </div>
+              <label class="cookie-toggle is-locked" aria-label="Necessary cookies are always on">
+                <input type="checkbox" checked disabled>
+                <span class="cookie-toggle-track"></span>
+              </label>
+            </div>
+            <div class="cookie-row">
+              <div class="cookie-row-info">
+                <strong>Analytics</strong>
+                <span>Helps us understand product usage.</span>
+              </div>
+              <label class="cookie-toggle">
+                <input type="checkbox" data-cookie-pref="analytics">
+                <span class="cookie-toggle-track"></span>
+              </label>
+            </div>
+            <div class="cookie-row">
+              <div class="cookie-row-info">
+                <strong>Marketing</strong>
+                <span>Enables ad measurement and personalisation.</span>
+              </div>
+              <label class="cookie-toggle">
+                <input type="checkbox" data-cookie-pref="marketing">
+                <span class="cookie-toggle-track"></span>
+              </label>
+            </div>
+          </div>
+          <div class="cookie-modal-actions">
+            <button type="button" class="cookie-btn cookie-btn-primary" data-cookie-save>Save settings</button>
+            <button type="button" class="cookie-btn cookie-btn-ghost" data-cookie-reject>Reject non-essential</button>
+            <button type="button" class="cookie-btn cookie-btn-ghost" data-cookie-accept>Accept all</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(el);
+      return el;
+    };
+
+    const setToggles = (prefs) => {
+      if (!modalEl) return;
+      modalEl.querySelectorAll("[data-cookie-pref]").forEach((input) => {
+        const key = input.getAttribute("data-cookie-pref");
+        input.checked = !!prefs[key];
+      });
+    };
+
+    const collectFromToggles = () => {
+      const prefs = readPrefs();
+      modalEl.querySelectorAll("[data-cookie-pref]").forEach((input) => {
+        prefs[input.getAttribute("data-cookie-pref")] = !!input.checked;
+      });
+      prefs.necessary = true;
+      return prefs;
+    };
+
+    const open = () => {
+      if (!modalEl) {
+        modalEl = buildModal();
+        modalEl.addEventListener("click", (e) => {
+          const t = e.target;
+          if (t.matches("[data-cookie-close]")) close();
+          else if (t.matches("[data-cookie-save]")) { savePrefs(collectFromToggles()); close(); }
+          else if (t.matches("[data-cookie-reject]")) {
+            const p = { necessary: true, analytics: false, marketing: false };
+            setToggles(p); savePrefs(p); close();
+          } else if (t.matches("[data-cookie-accept]")) {
+            const p = { necessary: true, analytics: true, marketing: true };
+            setToggles(p); savePrefs(p); close();
+          }
+        });
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && modalEl?.classList.contains("is-open")) close();
+        });
+      }
+      setToggles(readPrefs());
+      modalEl.classList.add("is-open");
+      document.body.style.overflow = "hidden";
+    };
+
+    const close = () => {
+      if (!modalEl) return;
+      modalEl.classList.remove("is-open");
+      document.body.style.overflow = "";
+    };
+
+    // Intercept all cookie-preferences links in footer
+    const wire = () => {
+      document.querySelectorAll('.site-footer-bottom-links a[href*="cookie-policy"], a[data-cookie-settings]').forEach((link) => {
+        link.addEventListener("click", (e) => {
+          e.preventDefault();
+          open();
+        });
+      });
+    };
+    wire();
+  }
+
+  function initBackToTop() {
+    const btn = document.querySelector("[data-back-to-top]");
+    if (!btn) return;
+    const update = () => {
+      if (window.scrollY > 400) btn.classList.add("is-visible");
+      else btn.classList.remove("is-visible");
+    };
+    btn.addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+  }
+
+  function initScrolledNav() {
+    const nav = document.querySelector(".top-nav");
+    if (!nav) return;
+    const update = () => {
+      if (window.scrollY > 8) nav.classList.add("is-scrolled");
+      else nav.classList.remove("is-scrolled");
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+  }
+
+  function initDecisionTimeline() {
+    const timeline = document.querySelector(".decision-timeline");
+    if (!timeline) return;
+    const steps = Array.from(timeline.querySelectorAll(".timeline-step"));
+    timeline.style.setProperty("--timeline-progress", "0");
+
+    const update = () => {
+      const rect = timeline.getBoundingClientRect();
+      const vh = window.innerHeight;
+      // Start when the top of the timeline enters the bottom 80% of viewport,
+      // complete when it reaches the top 30% of viewport.
+      const start = vh * 0.8;
+      const end = vh * 0.3;
+      const raw = (start - rect.top) / (start - end);
+      const progress = Math.max(0, Math.min(1, raw));
+      timeline.style.setProperty("--timeline-progress", String(progress));
+
+      // Light up nodes proportionally
+      steps.forEach((step, i) => {
+        const threshold = (i + 1) / steps.length * 0.85;
+        if (progress >= threshold) step.classList.add("is-lit");
+        else step.classList.remove("is-lit");
+      });
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+  }
+
+  function initTrackerDemoFilters() {
+    const rail = document.querySelector(".tracker-filter-rail");
+    const tbody = document.querySelector("[data-tracker-tbody]");
+    if (!rail || !tbody) return;
+    const rows = Array.from(tbody.querySelectorAll("[data-tracker-row]"));
+    const buttons = Array.from(rail.querySelectorAll("[data-tracker-filter]"));
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.getAttribute("data-tracker-filter");
+        buttons.forEach((b) => {
+          b.classList.toggle("is-active", b === btn);
+          b.setAttribute("aria-selected", b === btn ? "true" : "false");
+        });
+        rows.forEach((row) => {
+          const cats = (row.getAttribute("data-tracker-cat") || "").split(/\s+/);
+          const matches = key === "all" || cats.includes(key);
+          row.style.display = matches ? "" : "none";
+        });
+      });
+    });
+  }
+
+  function initFloatOnScroll() {
+    const els = Array.from(document.querySelectorAll(".quick-fit-replica, .credit-budget-card"));
+    if (!els.length) return;
+    const startOffset = 120;
+    const update = () => {
+      const vh = window.innerHeight;
+      els.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        const fromBottom = vh - rect.top;
+        const revealRange = vh * 0.5;
+        const progress = Math.max(0, Math.min(1, fromBottom / revealRange));
+        const offset = startOffset * (1 - progress);
+        el.style.transform = `translateY(${offset}px)`;
+        el.style.opacity = String(progress);
+      });
+    };
+    els.forEach((el) => { el.style.willChange = "transform, opacity"; });
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+  }
+
+  function initLegalDocToc() {
+    const tocLinks = Array.from(document.querySelectorAll(".legal-doc-toc-list a[href^='#']"));
+    if (!tocLinks.length) return;
+    const sections = tocLinks
+      .map((link) => document.getElementById(link.getAttribute("href").slice(1)))
+      .filter(Boolean);
+    if (!sections.length) return;
+    const update = () => {
+      const offset = 140;
+      let activeId = sections[0].id;
+      for (const sec of sections) {
+        const rect = sec.getBoundingClientRect();
+        if (rect.top - offset <= 0) activeId = sec.id;
+      }
+      tocLinks.forEach((link) => {
+        link.classList.toggle("is-active", link.getAttribute("href") === "#" + activeId);
+      });
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    tocLinks.forEach((link) => {
+      link.addEventListener("click", (e) => {
+        const id = link.getAttribute("href").slice(1);
+        const target = document.getElementById(id);
+        if (!target) return;
+        e.preventDefault();
+        const top = target.getBoundingClientRect().top + window.pageYOffset - 96;
+        window.scrollTo({ top, behavior: "smooth" });
+        history.replaceState(null, "", "#" + id);
+      });
+    });
+  }
+
+  function initScrollTypewriter() {
+    const containers = document.querySelectorAll("[data-typewriter]");
+    if (!containers.length) return;
+    containers.forEach((container) => {
+      // Split each text node into word spans, preserving inline elements like <strong>
+      const wordSpans = [];
+      const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = node.textContent;
+          if (!text.trim()) return;
+          const frag = document.createDocumentFragment();
+          const tokens = text.split(/(\s+)/);
+          tokens.forEach((tok) => {
+            if (!tok) return;
+            if (/^\s+$/.test(tok)) {
+              frag.appendChild(document.createTextNode(tok));
+            } else {
+              const span = document.createElement("span");
+              span.className = "tw-word";
+              span.textContent = tok;
+              frag.appendChild(span);
+              wordSpans.push(span);
+            }
+          });
+          node.parentNode.replaceChild(frag, node);
+        } else if (node.nodeType === Node.ELEMENT_NODE) {
+          Array.from(node.childNodes).forEach(walk);
+        }
+      };
+      Array.from(container.childNodes).forEach(walk);
+      container._twWords = wordSpans;
+    });
+
+    const reveal = () => {
+      const vh = window.innerHeight;
+      containers.forEach((container) => {
+        const words = container._twWords;
+        if (!words || !words.length) return;
+        const rect = container.getBoundingClientRect();
+        // Progress: 0 when bottom of container is at bottom of viewport,
+        // 1 when top of container is at top of viewport.
+        const start = vh * 0.85; // start revealing when container enters 85% down
+        const end = vh * 0.15;   // fully revealed when its top hits 15% from top
+        const progress = Math.max(0, Math.min(1, (start - rect.top) / (start - end)));
+        const count = Math.floor(progress * words.length);
+        words.forEach((w, i) => {
+          if (i < count) w.classList.add("tw-revealed");
+          else w.classList.remove("tw-revealed");
+        });
+      });
+    };
+
+    reveal();
+    window.addEventListener("scroll", reveal, { passive: true });
+    window.addEventListener("resize", reveal);
+  }
+
   document.addEventListener("DOMContentLoaded", async () => {
     initLightweightAnalyticsHooks();
     renderTopNavigation();
+    initScrolledNav();
+    initBackToTop();
+    initCookieSettingsModal();
+    initScrollTypewriter();
+    initFloatOnScroll();
+    initDecisionTimeline();
+    initTrackerDemoFilters();
+    initLegalDocToc();
     hydrateChromeStoreLinks();
     initDropdowns();
     syncTopNavigationActiveState();
@@ -745,20 +1076,21 @@
       <div class="nav-desktop" aria-label="Primary navigation">
         <div class="nav-center">
           <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
-          <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          <a class="nav-link ${isCurrentPage("our-story.html") ? "active" : ""}" href="${routes.story}" data-analytics-event="nav_story_clicked">Our Story</a>
         </div>
         <div class="nav-actions" data-auth-nav>
           ${navAuthLinksMarkup({ authenticated: false })}
         </div>
       </div>
       <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
-        <span></span><span></span><span></span>
+        <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        <svg class="menu-icon menu-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
       </button>
       <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
         <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
-        <a class="nav-link ${isScanTypesSection() ? "active" : ""}" href="${routes.pricing}#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
         <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
+        <a class="nav-link ${isCurrentPage("our-story.html") ? "active" : ""}" href="${routes.story}" data-analytics-event="nav_story_clicked">Our Story</a>
         <div class="mobile-nav-actions" data-mobile-auth-nav>
           ${navAuthLinksMarkup({ authenticated: false }, true)}
         </div>
@@ -778,6 +1110,9 @@
     });
     document.querySelectorAll('.main-menu [data-analytics-event="nav_login_clicked"]').forEach((link) => {
       link.classList.toggle("active", isCurrentPage("login.html"));
+    });
+    document.querySelectorAll('.main-menu [data-analytics-event="nav_story_clicked"]').forEach((link) => {
+      link.classList.toggle("active", isCurrentPage("our-story.html"));
     });
   }
 
@@ -1969,6 +2304,7 @@
       return {
         home: "../site/index.html",
         features: "../site/features.html",
+        story: "../site/our-story.html",
         trust: "../site/trust-security.html",
         preview: "index.html",
         pricing: "../site/pricing.html",
@@ -1993,6 +2329,7 @@
       return {
         home: "../../site/index.html",
         features: "../../site/features.html",
+        story: "../../site/our-story.html",
         trust: "../../site/trust-security.html",
         preview: "../../preview/index.html",
         pricing: "../../site/pricing.html",
@@ -2016,6 +2353,7 @@
     return {
       home: "index.html",
       features: "features.html",
+      story: "our-story.html",
       trust: "trust-security.html",
       preview: "../preview/index.html",
       pricing: "pricing.html",
@@ -2042,6 +2380,7 @@
     const routes = {
       home: "/site/index.html",
       features: "/site/features.html",
+      story: "/site/our-story.html",
       trust: "/site/trust-security.html",
       preview: "/preview/index.html",
       pricing: "/site/pricing.html",
@@ -2498,13 +2837,6 @@
         desc: "Connect the RoleSift extension to your account and troubleshoot common issues.",
         icon: "helpSupport", id: "ig-help"
       },
-      {
-        test: () => fn.endsWith("pricing.html"),
-        selector: "main",
-        title: "Pricing / Plans",
-        desc: "Choose how deeply to check a role before you apply.",
-        icon: "pricing", id: "ig-pricing"
-      }
     ];
 
     for (const page of pages) {
