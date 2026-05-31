@@ -123,7 +123,7 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /function openManualScanFallback/, "manual scan option should open the full manual fallback system");
   assert.match(popupSource, /SAFE_SCAN_PERMISSION_RATIONALE/, "sidebar should show a clear permission rationale before runtime injection");
   assert.match(popupSource, /It only scans the page you choose after you click Scan\./, "permission rationale should describe activeTab-scoped user-initiated scanning");
-  assert.doesNotMatch(popupSource, /chrome\.permissions\.request/, "safe current-job scan should not request persistent optional host access");
+  assert.match(popupSource, /chrome\.permissions\.request\(\{\s*origins:\s*\[pattern\]\s*\}\)/, "safe current-job scan should request optional host access only after explicit user approval");
   assert.doesNotMatch(popupSource, /chrome\.permissions\.contains/, "safe current-job scan should rely on activeTab rather than persistent host grants");
   assert.equal(popupSource.includes("https://*.linkedin.com/*"), false, "popup should not request wildcard LinkedIn host access at runtime");
   assert.match(popupSource, /RoleSift can only scan normal web pages\. Paste the job description instead\./, "unsupported browser pages should show manual paste fallback copy");
@@ -178,9 +178,9 @@ function assertLeastPrivilegeManifestPermissions() {
     assert.equal((manifest.permissions || []).includes("debugger"), false, "manifest must not request debugger permission");
     const hostPatterns = [...(manifest.host_permissions || []), ...(manifest.optional_host_permissions || [])];
     assert.equal(hostPatterns.includes("<all_urls>"), false, "manifest must not request all URLs");
-    assert.equal(hostPatterns.includes("https://*/*"), false, "manifest must not request all HTTPS URLs");
-    assert.equal(hostPatterns.includes("http://*/*"), false, "manifest must not request all HTTP URLs");
-    assert.equal((manifest.optional_host_permissions || []).length, 0, "manifest should not request persistent optional job-board access");
+    assert.equal((manifest.host_permissions || []).includes("https://*/*"), false, "manifest must not request all HTTPS URLs as permanent access");
+    assert.equal((manifest.host_permissions || []).includes("http://*/*"), false, "manifest must not request all HTTP URLs as permanent access");
+    assert.deepEqual((manifest.optional_host_permissions || []).slice().sort(), ["http://*/*", "https://*/*"], "manifest should support scan-anywhere only as optional current-site host access");
   }
 }
 
@@ -188,10 +188,20 @@ function assertRuntimeInjectionPermissionWiring() {
   assert.match(popupJs, /tryExtractActiveJobWithTemporaryAccess\(tab\.id,\s*targetUrl\)/, "scan click should trigger active-tab extraction");
   assert.match(popupJs, /function tryExtractActiveJobAcrossFrames/, "scan click should use runtime frame-aware injection");
   assert.match(popupJs, /chrome\.scripting\.executeScript\(\{\s*target:\s*\{\s*tabId,\s*allFrames:\s*true\s*\}/, "runtime injection should target all accessible frames");
-  assert.match(popupJs, /code:\s*"ACTIVE_TAB_ACCESS_FAILED"[\s\S]*manualPasteFallbackShown:\s*true/, "injection failure should show manual paste fallback instead of scanning");
+  assert.match(popupJs, /code:\s*"ACTIVE_TAB_ACCESS_FAILED"/, "host injection failure should return a controlled active-tab access error");
+  assert.match(popupJs, /optionalHostPermissionRequired:\s*hostPermissionError[\s\S]*manualPasteFallbackShown:\s*true/, "host injection failure should show permission recovery and manual paste fallback instead of scanning");
   assert.match(popupJs, /job\.backendScanAttempted = true;[\s\S]*type:\s*"SCAN_JOB"/, "backend scan should be attempted only after a single validated popup payload is built");
-  assert.doesNotMatch(popupJs, /ensureOptionalSafeScanHostAccess/, "popup should not request optional host access after activeTab extraction failure");
-  assert.doesNotMatch(popupJs, /shouldRequestOptionalHostAccessAfterExtractionFailure/, "popup should not branch into persistent host permissions");
+  assert.match(popupJs, /requestOptionalHostPermissionAndRetry/, "popup should expose an explicit user-approved optional host permission retry");
+  assert.match(popupJs, /chrome\.permissions\.request\(\{\s*origins:\s*\[pattern\]\s*\}\)/, "popup should request only the current site origin pattern");
+  assert.match(popupJs, /data-manual-result-action="allow-site-permission"/, "permission fallback should offer an allow-scan button");
+  assert.match(popupJs, /Allow scan on this site/, "permission fallback should use clear allow button copy");
+  assert.match(popupJs, /SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE/, "host access errors should use a safe RoleSift message instead of raw Chrome errors");
+  assert.match(popupJs, /injectionErrorCode:\s*hostPermissionError \? "HOST_PERMISSION_REQUIRED"/, "host permission failures should get a stable debug code");
+  assert.match(popupJs, /optionalHostPermissionPatternForUrl[\s\S]*return `\$\{parsed\.protocol\}\/\/\$\{host\}\/\*`/, "permission fallback should derive exact current-origin patterns such as https://www.linkedin.com/*");
+  assert.match(popupJs, /optionalHostPermissionGranted:\s*true[\s\S]*injectionRetriedAfterPermission:\s*true[\s\S]*startCurrentJobScan\(selectedScanType,\s*\{\s*retriedAfterPermission:\s*true/, "granted optional permission should retry injection once through the normal scan path");
+  assert.match(popupJs, /optionalHostPermissionPatternForUrl/, "permission fallback should derive the current origin pattern");
+  assert.doesNotMatch(popupJs, /ensureOptionalSafeScanHostAccess/, "popup should not use broad old optional-host access helper");
+  assert.doesNotMatch(popupJs, /shouldRequestOptionalHostAccessAfterExtractionFailure/, "popup should not branch into the old optional permission helper");
 }
 
 function assertTargetJobsRegressionExtraction() {

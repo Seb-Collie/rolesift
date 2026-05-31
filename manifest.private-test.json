@@ -25,6 +25,10 @@
     "https://www.rolesift.com/*",
     "https://*.rolesift.com/*"
   ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "web_accessible_resources": [
     {
       "resources": [

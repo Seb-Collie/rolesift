@@ -108,13 +108,14 @@ function validateManifest(manifest) {
     fail("manifest.json", "Missing scripting permission for runtime extractor injection");
   }
   const broadHostPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
-  for (const pattern of [...(manifest.host_permissions || []), ...(manifest.optional_host_permissions || [])]) {
+  for (const pattern of manifest.host_permissions || []) {
     if (broadHostPatterns.has(pattern)) {
-      fail("manifest.json", `Broad host access is not allowed for user-initiated scans: ${pattern}`);
+      fail("manifest.json", `Broad permanent host access is not allowed for user-initiated scans: ${pattern}`);
     }
   }
-  if ((manifest.optional_host_permissions || []).length > 0) {
-    fail("manifest.json", "User-initiated job-board scans should rely on activeTab instead of persistent optional host permissions");
+  const optionalHosts = (manifest.optional_host_permissions || []).slice().sort();
+  if (JSON.stringify(optionalHosts) !== JSON.stringify(["http://*/*", "https://*/*"])) {
+    fail("manifest.json", "User-initiated scan-anywhere fallback should expose only optional current-site host permissions");
   }
   if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern))) {
     fail("manifest.json", "Job boards must not be listed in always-on host_permissions");

@@ -53,6 +53,8 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page so it can read the visible job description and generate your scan. It only scans the page you choose after you click Scan.";
+const SAFE_SCAN_HOST_PERMISSION_MESSAGE = "RoleSift needs permission to read the visible job description on this site. It only scans the page you choose after you click Scan.";
+const SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE = "RoleSift needs your permission to scan this site. Allow access for this job page, or paste the description manually.";
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
@@ -117,6 +119,7 @@ let currentJobScanInProgress = false;
 let manualFallbackActive = false;
 let pendingDirectJobUrl = "";
 let pendingBackToLinkedInListUrl = "";
+let pendingOptionalHostPermissionPattern = "";
 let manualResultState = null;
 let manualResultActiveTab = "decision";
 let activeManualScanRequestId = "";
@@ -818,7 +821,7 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
 	    readinessResolved: Boolean(readiness.readinessResolved || extracted?.readinessResolved),
 	    readinessResolvedReason: readiness.readinessResolvedReason || extracted?.readinessResolvedReason || "",
 	    postWaitDocumentContainsAboutJob: Boolean(readiness.postWaitDocumentContainsAboutJob || extracted?.postWaitDocumentContainsAboutJob),
-	    postWaitCandidateCount: Number(readiness.postWaitCandidateCount || extracted?.postWaitCandidateCount || 0),
+    postWaitCandidateCount: Number(readiness.postWaitCandidateCount || extracted?.postWaitCandidateCount || 0),
     postWaitOnlyFooterCandidatesDetected: Boolean(readiness.postWaitOnlyFooterCandidatesDetected || extracted?.postWaitOnlyFooterCandidatesDetected),
     postWaitActivePanelFound: Boolean(readiness.postWaitActivePanelFound || extracted?.postWaitActivePanelFound),
     postWaitAboutTheJobFound: Boolean(readiness.postWaitAboutTheJobFound || extracted?.postWaitAboutTheJobFound),
@@ -827,13 +830,22 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     permissionMode: readiness.permissionMode || extracted?.permissionMode || "activeTab",
     scanUserInitiated: readiness.scanUserInitiated !== undefined ? Boolean(readiness.scanUserInitiated) : true,
     activeTabAvailable: readiness.activeTabAvailable !== undefined ? Boolean(readiness.activeTabAvailable) : Boolean(extracted?.activeTabAvailable),
+    activeTabInjectionAttempted: Boolean(readiness.activeTabInjectionAttempted || extracted?.activeTabInjectionAttempted),
+    activeTabInjectionSucceeded: Boolean(readiness.activeTabInjectionSucceeded || extracted?.activeTabInjectionSucceeded),
     runtimeInjectionAttempted: Boolean(readiness.runtimeInjectionAttempted || extracted?.runtimeInjectionAttempted),
     runtimeInjectionSucceeded: Boolean(readiness.runtimeInjectionSucceeded || extracted?.runtimeInjectionSucceeded),
     allFramesInjectionAttempted: Boolean(readiness.allFramesInjectionAttempted || extracted?.allFramesInjectionAttempted),
     frameResultCount: Number(readiness.frameResultCount || extracted?.frameResultCount || readiness.frameResponseCount || extracted?.frameResponseCount || 0),
     pageAccessGranted: Boolean(readiness.pageAccessGranted || extracted?.pageAccessGranted),
     injectionMode: readiness.injectionMode || extracted?.injectionMode || "runtime_scripting",
+    injectionErrorCode: readiness.injectionErrorCode || extracted?.injectionErrorCode || "",
+    injectionErrorMessage: readiness.injectionErrorMessage || extracted?.injectionErrorMessage || "",
     permissionOrInjectionError: readiness.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
+    optionalHostPermissionRequired: Boolean(readiness.optionalHostPermissionRequired || extracted?.optionalHostPermissionRequired),
+    optionalHostPermissionPattern: readiness.optionalHostPermissionPattern || extracted?.optionalHostPermissionPattern || "",
+    optionalHostPermissionRequested: Boolean(readiness.optionalHostPermissionRequested || extracted?.optionalHostPermissionRequested),
+    optionalHostPermissionGranted: Boolean(readiness.optionalHostPermissionGranted || extracted?.optionalHostPermissionGranted),
+    injectionRetriedAfterPermission: Boolean(readiness.injectionRetriedAfterPermission || extracted?.injectionRetriedAfterPermission),
     manualPasteFallbackShown: Boolean(readiness.manualPasteFallbackShown || extracted?.manualPasteFallbackShown || readiness.manualPasteCtaShown || extracted?.manualPasteCtaShown),
     scanHistorySaveAttempted: false,
     scanHistorySaveSucceeded: false,
@@ -2145,7 +2157,7 @@ function handleScanClick(scanType) {
     });
 }
 
-async function startCurrentJobScan(scanType) {
+async function startCurrentJobScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
   clearManualResultState({ clearInputs: false });
@@ -2185,12 +2197,21 @@ async function startCurrentJobScan(scanType) {
     permissionMode: "activeTab",
     scanUserInitiated: true,
     activeTabAvailable: Boolean(tab.id),
+    activeTabInjectionAttempted: false,
+    activeTabInjectionSucceeded: false,
     runtimeInjectionAttempted: false,
     runtimeInjectionSucceeded: false,
     allFramesInjectionAttempted: false,
     frameResultCount: 0,
     pageAccessGranted: false,
+    injectionErrorCode: "",
+    injectionErrorMessage: "",
     permissionOrInjectionError: "",
+    optionalHostPermissionRequired: false,
+    optionalHostPermissionPattern: options.optionalHostPermissionPattern || "",
+    optionalHostPermissionRequested: Boolean(options.retriedAfterPermission),
+    optionalHostPermissionGranted: Boolean(options.retriedAfterPermission),
+    injectionRetriedAfterPermission: Boolean(options.retriedAfterPermission),
     manualPasteFallbackShown: false,
     backendScanAttempted: false,
     scanHistorySaveAttempted: false,
@@ -2214,9 +2235,14 @@ async function startCurrentJobScan(scanType) {
   if (!extracted?.ok || !extracted.job) {
     const rawMessage = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const responseCode = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase();
+    const hostPermissionRequired = Boolean(extracted?.optionalHostPermissionRequired || extracted?.readiness?.optionalHostPermissionRequired);
+    const hostPermissionCanPrompt = hostPermissionRequired && !options.retriedAfterPermission;
+    const optionalHostPermissionPattern = extracted?.optionalHostPermissionPattern || extracted?.readiness?.optionalHostPermissionPattern || optionalHostPermissionPatternForUrl(targetUrl);
     const jobDescriptionUnavailable = responseCode === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE ||
       String(extracted?.readiness?.actionRequiredCode || "").toUpperCase() === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE;
-    const message = jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
+    const message = hostPermissionRequired
+      ? SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE
+      : jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
     const directJobOpenRequired = responseCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
     const directJobOpenIsOptional = responseCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE ||
       Boolean(extracted?.directJobOpenIsOptional || extracted?.readiness?.directJobOpenIsOptional);
@@ -2265,7 +2291,16 @@ async function startCurrentJobScan(scanType) {
       frameResultCount: Number(extracted?.readiness?.frameResultCount || extracted?.frameResultCount || extracted?.readiness?.frameResponseCount || extracted?.frameResponseCount || 0),
       pageAccessGranted: Boolean(extracted?.readiness?.pageAccessGranted || extracted?.pageAccessGranted),
       injectionMode: extracted?.readiness?.injectionMode || extracted?.injectionMode || "runtime_scripting",
+      activeTabInjectionAttempted: Boolean(extracted?.readiness?.activeTabInjectionAttempted || extracted?.activeTabInjectionAttempted),
+      activeTabInjectionSucceeded: Boolean(extracted?.readiness?.activeTabInjectionSucceeded || extracted?.activeTabInjectionSucceeded),
+      injectionErrorCode: extracted?.readiness?.injectionErrorCode || extracted?.injectionErrorCode || "",
+      injectionErrorMessage: extracted?.readiness?.injectionErrorMessage || extracted?.injectionErrorMessage || "",
       permissionOrInjectionError: extracted?.readiness?.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
+      optionalHostPermissionRequired: hostPermissionRequired,
+      optionalHostPermissionPattern,
+      optionalHostPermissionRequested: Boolean(extracted?.readiness?.optionalHostPermissionRequested || extracted?.optionalHostPermissionRequested || options.retriedAfterPermission),
+      optionalHostPermissionGranted: Boolean(extracted?.readiness?.optionalHostPermissionGranted || extracted?.optionalHostPermissionGranted || options.retriedAfterPermission),
+      injectionRetriedAfterPermission: Boolean(extracted?.readiness?.injectionRetriedAfterPermission || extracted?.injectionRetriedAfterPermission || options.retriedAfterPermission),
       manualPasteFallbackShown: true,
       scanHistorySaveAttempted: false,
       scanHistorySaveSucceeded: false,
@@ -2325,6 +2360,24 @@ async function startCurrentJobScan(scanType) {
       jobDescriptionUnavailableReason: extracted?.jobDescriptionUnavailableReason || extracted?.readiness?.jobDescriptionUnavailableReason || "",
       clipboardPasteAvailable: clipboardPasteAvailable(),
       manualPasteCtaShown: true,
+      permissionModel: extracted?.readiness?.permissionModel || extracted?.permissionModel || "activeTab",
+      scanUserInitiated: true,
+      activeTabAvailable: Boolean(tab.id),
+      activeTabInjectionAttempted: Boolean(extracted?.readiness?.activeTabInjectionAttempted || extracted?.activeTabInjectionAttempted),
+      activeTabInjectionSucceeded: Boolean(extracted?.readiness?.activeTabInjectionSucceeded || extracted?.activeTabInjectionSucceeded),
+      runtimeInjectionAttempted: Boolean(extracted?.readiness?.runtimeInjectionAttempted || extracted?.runtimeInjectionAttempted),
+      runtimeInjectionSucceeded: Boolean(extracted?.readiness?.runtimeInjectionSucceeded || extracted?.runtimeInjectionSucceeded),
+      allFramesInjectionAttempted: Boolean(extracted?.readiness?.allFramesInjectionAttempted || extracted?.allFramesInjectionAttempted),
+      frameResultCount: Number(extracted?.readiness?.frameResultCount || extracted?.frameResultCount || extracted?.readiness?.frameResponseCount || extracted?.frameResponseCount || 0),
+      pageAccessGranted: Boolean(extracted?.readiness?.pageAccessGranted || extracted?.pageAccessGranted),
+      injectionErrorCode: extracted?.readiness?.injectionErrorCode || extracted?.injectionErrorCode || "",
+      injectionErrorMessage: extracted?.readiness?.injectionErrorMessage || extracted?.injectionErrorMessage || "",
+      permissionOrInjectionError: extracted?.readiness?.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
+      optionalHostPermissionRequired: hostPermissionRequired,
+      optionalHostPermissionPattern,
+      optionalHostPermissionRequested: Boolean(extracted?.readiness?.optionalHostPermissionRequested || extracted?.optionalHostPermissionRequested),
+      optionalHostPermissionGranted: Boolean(extracted?.readiness?.optionalHostPermissionGranted || extracted?.optionalHostPermissionGranted),
+      injectionRetriedAfterPermission: Boolean(extracted?.readiness?.injectionRetriedAfterPermission || extracted?.injectionRetriedAfterPermission),
       finalFailureLayer: "content",
       finalFailureCode: extracted?.code || "",
       finalFailureReason: message,
@@ -2358,16 +2411,18 @@ async function startCurrentJobScan(scanType) {
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
+      title: hostPermissionRequired ? "Permission needed to scan this site" : jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
       message: message || "Open the full job description, then try again.",
-      helpText: linkedInRecoveryIdentityText(extracted) || (directJobOpenRequired ? "" : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually."),
+      helpText: hostPermissionRequired ? SAFE_SCAN_HOST_PERMISSION_MESSAGE : linkedInRecoveryIdentityText(extracted) || (directJobOpenRequired ? "" : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually."),
       fallbackActions: !directJobOpenRequired,
       directJobOpenIsOptional,
       directJobUrl,
       backToListUrl: currentTabContext?.backToListUrl || "",
       clipboardPasteAvailable: clipboardPasteAvailable(),
-      fallbackPrimaryAction: "paste_job_description",
+      fallbackPrimaryAction: hostPermissionCanPrompt ? "allow_scan_on_site" : "paste_job_description",
       fallbackSecondaryAction: directJobOpenOffered ? "open_full_job_page" : "",
+      allowSitePermission: hostPermissionCanPrompt,
+      optionalHostPermissionPattern,
       showFindOriginalListing: jobDescriptionUnavailable,
       manualPasteCtaShown: true
     });
@@ -2392,13 +2447,22 @@ async function startCurrentJobScan(scanType) {
     permissionModel: extracted.job.permissionModel || extracted.readiness?.permissionModel || "activeTab",
     scanUserInitiated: extracted.job.scanUserInitiated !== undefined ? Boolean(extracted.job.scanUserInitiated) : true,
     activeTabAvailable: extracted.job.activeTabAvailable !== undefined ? Boolean(extracted.job.activeTabAvailable) : Boolean(tab.id),
+    activeTabInjectionAttempted: Boolean(extracted.job.activeTabInjectionAttempted || extracted.readiness?.activeTabInjectionAttempted),
+    activeTabInjectionSucceeded: Boolean(extracted.job.activeTabInjectionSucceeded || extracted.readiness?.activeTabInjectionSucceeded),
     runtimeInjectionAttempted: Boolean(extracted.job.runtimeInjectionAttempted || extracted.readiness?.runtimeInjectionAttempted),
     runtimeInjectionSucceeded: Boolean(extracted.job.runtimeInjectionSucceeded || extracted.readiness?.runtimeInjectionSucceeded),
     allFramesInjectionAttempted: Boolean(extracted.job.allFramesInjectionAttempted || extracted.readiness?.allFramesInjectionAttempted),
     frameResultCount: Number(extracted.job.frameResultCount || extracted.readiness?.frameResultCount || extracted.job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
     pageAccessGranted: Boolean(extracted.job.pageAccessGranted || extracted.readiness?.pageAccessGranted),
     injectionMode: extracted.job.injectionMode || extracted.readiness?.injectionMode || "runtime_scripting",
+    injectionErrorCode: extracted.job.injectionErrorCode || extracted.readiness?.injectionErrorCode || "",
+    injectionErrorMessage: extracted.job.injectionErrorMessage || extracted.readiness?.injectionErrorMessage || "",
     permissionOrInjectionError: extracted.job.permissionOrInjectionError || extracted.readiness?.permissionOrInjectionError || "",
+    optionalHostPermissionRequired: Boolean(extracted.job.optionalHostPermissionRequired || extracted.readiness?.optionalHostPermissionRequired),
+    optionalHostPermissionPattern: extracted.job.optionalHostPermissionPattern || extracted.readiness?.optionalHostPermissionPattern || "",
+    optionalHostPermissionRequested: Boolean(extracted.job.optionalHostPermissionRequested || extracted.readiness?.optionalHostPermissionRequested),
+    optionalHostPermissionGranted: Boolean(extracted.job.optionalHostPermissionGranted || extracted.readiness?.optionalHostPermissionGranted),
+    injectionRetriedAfterPermission: Boolean(extracted.job.injectionRetriedAfterPermission || extracted.readiness?.injectionRetriedAfterPermission),
     manualPasteFallbackShown: false,
     backendScanAttempted: false,
     scanHistorySaveAttempted: false,
@@ -2540,13 +2604,22 @@ async function startCurrentJobScan(scanType) {
     permissionMode: job.permissionMode || extracted.readiness?.permissionMode || "activeTab",
     scanUserInitiated: job.scanUserInitiated !== undefined ? Boolean(job.scanUserInitiated) : true,
     activeTabAvailable: job.activeTabAvailable !== undefined ? Boolean(job.activeTabAvailable) : Boolean(tab.id),
+    activeTabInjectionAttempted: Boolean(job.activeTabInjectionAttempted || extracted.readiness?.activeTabInjectionAttempted),
+    activeTabInjectionSucceeded: Boolean(job.activeTabInjectionSucceeded || extracted.readiness?.activeTabInjectionSucceeded),
     runtimeInjectionAttempted: Boolean(job.runtimeInjectionAttempted || extracted.readiness?.runtimeInjectionAttempted),
     runtimeInjectionSucceeded: Boolean(job.runtimeInjectionSucceeded || extracted.readiness?.runtimeInjectionSucceeded),
     allFramesInjectionAttempted: Boolean(job.allFramesInjectionAttempted || extracted.readiness?.allFramesInjectionAttempted),
     frameResultCount: Number(job.frameResultCount || extracted.readiness?.frameResultCount || job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
     pageAccessGranted: Boolean(job.pageAccessGranted || extracted.readiness?.pageAccessGranted),
     injectionMode: job.injectionMode || extracted.readiness?.injectionMode || "runtime_scripting",
+    injectionErrorCode: job.injectionErrorCode || extracted.readiness?.injectionErrorCode || "",
+    injectionErrorMessage: job.injectionErrorMessage || extracted.readiness?.injectionErrorMessage || "",
     permissionOrInjectionError: job.permissionOrInjectionError || extracted.readiness?.permissionOrInjectionError || "",
+    optionalHostPermissionRequired: Boolean(job.optionalHostPermissionRequired || extracted.readiness?.optionalHostPermissionRequired),
+    optionalHostPermissionPattern: job.optionalHostPermissionPattern || extracted.readiness?.optionalHostPermissionPattern || "",
+    optionalHostPermissionRequested: Boolean(job.optionalHostPermissionRequested || extracted.readiness?.optionalHostPermissionRequested),
+    optionalHostPermissionGranted: Boolean(job.optionalHostPermissionGranted || extracted.readiness?.optionalHostPermissionGranted),
+    injectionRetriedAfterPermission: Boolean(job.injectionRetriedAfterPermission || extracted.readiness?.injectionRetriedAfterPermission),
     manualPasteFallbackShown: Boolean(job.manualPasteFallbackShown || extracted.readiness?.manualPasteFallbackShown),
     scanHistorySaveAttempted: false,
     scanHistorySaveSucceeded: false,
@@ -2589,6 +2662,23 @@ async function startCurrentJobScan(scanType) {
     descriptionLength: RoleSiftShared.cleanText(job.description || job.rawText || "").length,
     descriptionPreview: RoleSiftShared.cleanText(job.description || job.rawText || "").slice(0, 120),
     confidence: job.confidence || "",
+    permissionModel: job.permissionModel || "activeTab",
+    scanUserInitiated: Boolean(job.scanUserInitiated),
+    activeTabAvailable: Boolean(job.activeTabAvailable),
+    activeTabInjectionAttempted: Boolean(job.activeTabInjectionAttempted),
+    activeTabInjectionSucceeded: Boolean(job.activeTabInjectionSucceeded),
+    runtimeInjectionAttempted: Boolean(job.runtimeInjectionAttempted),
+    runtimeInjectionSucceeded: Boolean(job.runtimeInjectionSucceeded),
+    allFramesInjectionAttempted: Boolean(job.allFramesInjectionAttempted),
+    frameResultCount: Number(job.frameResultCount || job.frameResponseCount || 0),
+    pageAccessGranted: Boolean(job.pageAccessGranted),
+    injectionErrorCode: job.injectionErrorCode || "",
+    injectionErrorMessage: job.injectionErrorMessage || "",
+    optionalHostPermissionRequired: Boolean(job.optionalHostPermissionRequired),
+    optionalHostPermissionPattern: job.optionalHostPermissionPattern || "",
+    optionalHostPermissionRequested: Boolean(job.optionalHostPermissionRequested),
+    optionalHostPermissionGranted: Boolean(job.optionalHostPermissionGranted),
+    injectionRetriedAfterPermission: Boolean(job.injectionRetriedAfterPermission),
     apiCallAttempted: false
   });
 
@@ -2604,6 +2694,12 @@ async function startCurrentJobScan(scanType) {
     debugPopupScanner("scan-api-call-attempted", {
       currentUrl: sourceUrl,
       backendScanAttempted: true,
+      permissionModel: job.permissionModel || "activeTab",
+      activeTabInjectionAttempted: Boolean(job.activeTabInjectionAttempted),
+      activeTabInjectionSucceeded: Boolean(job.activeTabInjectionSucceeded),
+      optionalHostPermissionRequested: Boolean(job.optionalHostPermissionRequested),
+      optionalHostPermissionGranted: Boolean(job.optionalHostPermissionGranted),
+      injectionRetriedAfterPermission: Boolean(job.injectionRetriedAfterPermission),
       scanHistorySaveAttempted: false,
       scanHistorySaveSucceeded: false,
       apiCallAttempted: true,
@@ -2686,6 +2782,7 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
   const provider = options.provider || (/linkedin\.com/i.test(targetUrl || activeTabUrl || "") ? "linkedin" : "generic");
   const baseDebug = activeTabPermissionDebugFields({
     activeTabAvailable: Boolean(tabId),
+    activeTabInjectionAttempted: true,
     runtimeInjectionAttempted: true,
     allFramesInjectionAttempted: true
   });
@@ -2696,6 +2793,7 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
     }), 6000, null);
     recordScannerDebugStage("frontend", {
       ...baseDebug,
+      activeTabInjectionSucceeded: true,
       runtimeInjectionSucceeded: true,
       pageAccessGranted: true,
       frameAwareExtractionAttempted: true,
@@ -2714,6 +2812,7 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
       : aggregateGenericFrameExtractions(frameResults || [], targetUrl);
     recordScannerDebugStage("frontend", {
       ...baseDebug,
+      activeTabInjectionSucceeded: true,
       runtimeInjectionSucceeded: true,
       pageAccessGranted: true,
       frameResultCount: Array.isArray(frameResults) ? frameResults.length : 0,
@@ -2722,17 +2821,29 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
     if (aggregation.selected) return aggregation.selected;
     if (aggregation.blocked) return aggregation.blocked;
   } catch (error) {
+    const injectionErrorMessage = error?.message || "frame-aware extraction failed";
+    const hostPermissionError = isHostPermissionInjectionError(error);
+    const optionalHostPermissionPattern = hostPermissionError ? optionalHostPermissionPatternForUrl(targetUrl || activeTabUrl || "") : "";
     const debug = activeTabPermissionDebugFields({
       activeTabAvailable: Boolean(tabId),
+      activeTabInjectionAttempted: true,
+      activeTabInjectionSucceeded: false,
       runtimeInjectionAttempted: true,
       runtimeInjectionSucceeded: false,
       allFramesInjectionAttempted: true,
       allFramesInjectionEnabled: false,
       pageAccessGranted: false,
-      permissionOrInjectionError: error?.message || "frame-aware extraction failed",
+      injectionErrorCode: hostPermissionError ? "HOST_PERMISSION_REQUIRED" : "RUNTIME_INJECTION_FAILED",
+      injectionErrorMessage,
+      permissionOrInjectionError: injectionErrorMessage,
+      optionalHostPermissionRequired: hostPermissionError,
+      optionalHostPermissionPattern,
+      optionalHostPermissionRequested: false,
+      optionalHostPermissionGranted: false,
+      injectionRetriedAfterPermission: false,
       manualPasteFallbackShown: true,
       frameAggregationStatus: "failed",
-      frameAggregationRejectionReasons: [error?.message || "frame-aware extraction failed"]
+      frameAggregationRejectionReasons: [injectionErrorMessage]
     });
     recordScannerDebugStage("frontend", {
       ...debug,
@@ -2741,7 +2852,9 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
     return {
       ok: false,
       code: "ACTIVE_TAB_ACCESS_FAILED",
-      error: error?.message || "Chrome did not allow access to this active job page.",
+      error: hostPermissionError
+        ? SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE
+        : injectionErrorMessage || "Chrome did not allow access to this active job page.",
       backendCallAttempted: false,
       creditReservationReached: false,
       cost: 0,
@@ -2749,7 +2862,9 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
       readiness: {
         ...debug,
         helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
-        warning: error?.message || "Chrome did not allow access to this active job page.",
+        warning: hostPermissionError
+          ? SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE
+          : injectionErrorMessage || "Chrome did not allow access to this active job page.",
         scanCurrentJobAvailable: false,
         canScanCurrentJob: false
       }
@@ -2757,6 +2872,8 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = 
   }
   const debug = activeTabPermissionDebugFields({
     activeTabAvailable: Boolean(tabId),
+    activeTabInjectionAttempted: true,
+    activeTabInjectionSucceeded: true,
     runtimeInjectionAttempted: true,
     runtimeInjectionSucceeded: true,
     allFramesInjectionAttempted: true,
@@ -2831,6 +2948,8 @@ function activeTabPermissionDebugFields(overrides = {}) {
     permissionMode: "activeTab",
     scanUserInitiated: true,
     activeTabAvailable: false,
+    activeTabInjectionAttempted: false,
+    activeTabInjectionSucceeded: false,
     runtimeInjectionAttempted: false,
     runtimeInjectionSucceeded: false,
     allFramesInjectionAttempted: false,
@@ -2838,7 +2957,14 @@ function activeTabPermissionDebugFields(overrides = {}) {
     frameResultCount: 0,
     pageAccessGranted: false,
     injectionMode: "runtime_scripting",
+    injectionErrorCode: "",
+    injectionErrorMessage: "",
     permissionOrInjectionError: "",
+    optionalHostPermissionRequired: false,
+    optionalHostPermissionPattern: "",
+    optionalHostPermissionRequested: false,
+    optionalHostPermissionGranted: false,
+    injectionRetriedAfterPermission: false,
     manualPasteFallbackShown: false,
     backendScanAttempted: false,
     backendResolveAttempted: false,
@@ -2859,6 +2985,8 @@ function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
     frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
   const debugBase = activeTabPermissionDebugFields({
     activeTabAvailable: true,
+    activeTabInjectionAttempted: true,
+    activeTabInjectionSucceeded: true,
     runtimeInjectionAttempted: true,
     runtimeInjectionSucceeded: true,
     allFramesInjectionAttempted: true,
@@ -3028,6 +3156,8 @@ function aggregateLinkedInFrameExtractions(frameResults = [], targetUrl = "") {
   const debugBase = {
     ...activeTabPermissionDebugFields({
       activeTabAvailable: true,
+      activeTabInjectionAttempted: true,
+      activeTabInjectionSucceeded: true,
       runtimeInjectionAttempted: true,
       runtimeInjectionSucceeded: true,
       allFramesInjectionAttempted: true,
@@ -3287,6 +3417,23 @@ function targetSafeSourceUrl(value = "") {
   return url || activeTabUrl || currentTabContext?.url || "";
 }
 
+function isHostPermissionInjectionError(error) {
+  const message = String(error?.message || error || "");
+  return /cannot access contents of url|extension manifest must request permission|missing host permission|cannot access a chrome|not allowed to access/i.test(message);
+}
+
+function optionalHostPermissionPatternForUrl(url = "") {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    const host = parsed.hostname || "";
+    if (!host) return "";
+    return `${parsed.protocol}//${host}/*`;
+  } catch {
+    return "";
+  }
+}
+
 async function readSafeCurrentJobDebug(tabId) {
   try {
     const response = await promiseWithTimeout(
@@ -3360,12 +3507,21 @@ function debugPopupScanner(event, details = {}) {
       permissionModel: details.permissionModel || "",
       scanUserInitiated: Boolean(details.scanUserInitiated),
       activeTabAvailable: Boolean(details.activeTabAvailable),
+      activeTabInjectionAttempted: Boolean(details.activeTabInjectionAttempted),
+      activeTabInjectionSucceeded: Boolean(details.activeTabInjectionSucceeded),
       runtimeInjectionAttempted: Boolean(details.runtimeInjectionAttempted),
       runtimeInjectionSucceeded: Boolean(details.runtimeInjectionSucceeded),
       allFramesInjectionAttempted: Boolean(details.allFramesInjectionAttempted),
       frameResultCount: Number(details.frameResultCount || 0),
       pageAccessGranted: Boolean(details.pageAccessGranted),
+      injectionErrorCode: details.injectionErrorCode || "",
+      injectionErrorMessage: details.injectionErrorMessage || "",
       permissionOrInjectionError: details.permissionOrInjectionError || "",
+      optionalHostPermissionRequired: Boolean(details.optionalHostPermissionRequired),
+      optionalHostPermissionPattern: details.optionalHostPermissionPattern || "",
+      optionalHostPermissionRequested: Boolean(details.optionalHostPermissionRequested),
+      optionalHostPermissionGranted: Boolean(details.optionalHostPermissionGranted),
+      injectionRetriedAfterPermission: Boolean(details.injectionRetriedAfterPermission),
       manualPasteFallbackShown: Boolean(details.manualPasteFallbackShown),
       scanHistorySaveAttempted: Boolean(details.scanHistorySaveAttempted),
       scanHistorySaveSucceeded: Boolean(details.scanHistorySaveSucceeded),
@@ -3632,6 +3788,14 @@ function handleManualResultAction(action) {
     });
     return;
   }
+  if (action === "allow-site-permission") {
+    requestOptionalHostPermissionAndRetry().catch((error) => {
+      currentJobScanInProgress = false;
+      renderPopupState();
+      statusEl.textContent = error?.message || SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE;
+    });
+    return;
+  }
   if (action === "open-direct-linkedin-job") {
     openDirectLinkedInJobPage(pendingDirectJobUrl).catch((error) => {
       statusEl.textContent = error?.message || "Could not open the full LinkedIn job page.";
@@ -3682,6 +3846,93 @@ function handleManualResultAction(action) {
   if (action === "edit-profile") {
     openProfilePage();
   }
+}
+
+async function requestOptionalHostPermissionAndRetry() {
+  const url = currentTabContext?.url || activeTabUrl || "";
+  const pattern = pendingOptionalHostPermissionPattern || optionalHostPermissionPatternForUrl(url);
+  if (!pattern || !chrome.permissions?.request) {
+    recordScannerDebugStage("frontend", {
+      optionalHostPermissionRequired: true,
+      optionalHostPermissionPattern: pattern,
+      optionalHostPermissionRequested: false,
+      optionalHostPermissionGranted: false,
+      manualPasteFallbackShown: true,
+      backendScanAttempted: false,
+      apiCallAttempted: false
+    });
+    renderManualResult({
+      ok: false,
+      title: "Paste the job description",
+      message: SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE,
+      helpText: "Chrome did not offer a site permission prompt for this page.",
+      fallbackActions: true,
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      manualPasteCtaShown: true
+    });
+    return;
+  }
+  statusEl.textContent = SAFE_SCAN_HOST_PERMISSION_MESSAGE;
+  recordScannerDebugStage("frontend", {
+    optionalHostPermissionRequired: true,
+    optionalHostPermissionPattern: pattern,
+    optionalHostPermissionRequested: true,
+    optionalHostPermissionGranted: false,
+    backendScanAttempted: false,
+    apiCallAttempted: false
+  });
+  let granted = false;
+  try {
+    granted = Boolean(await chrome.permissions.request({ origins: [pattern] }));
+  } catch (error) {
+    recordScannerDebugStage("frontend", {
+      optionalHostPermissionRequired: true,
+      optionalHostPermissionPattern: pattern,
+      optionalHostPermissionRequested: true,
+      optionalHostPermissionGranted: false,
+      injectionRetriedAfterPermission: false,
+      permissionOrInjectionError: error?.message || "Chrome permission request failed.",
+      manualPasteFallbackShown: true,
+      backendScanAttempted: false,
+      apiCallAttempted: false
+    });
+  }
+  if (!granted) {
+    statusEl.textContent = "";
+    recordScannerDebugStage("frontend", {
+      optionalHostPermissionRequired: true,
+      optionalHostPermissionPattern: pattern,
+      optionalHostPermissionRequested: true,
+      optionalHostPermissionGranted: false,
+      injectionRetriedAfterPermission: false,
+      manualPasteFallbackShown: true,
+      backendScanAttempted: false,
+      apiCallAttempted: false
+    });
+    renderManualResult({
+      ok: false,
+      title: "Paste the job description",
+      message: "RoleSift was not allowed to scan this site.",
+      helpText: "No credits were used. Paste the job description manually to scan it.",
+      fallbackActions: true,
+      clipboardPasteAvailable: clipboardPasteAvailable(),
+      manualPasteCtaShown: true
+    });
+    return;
+  }
+  recordScannerDebugStage("frontend", {
+    optionalHostPermissionRequired: true,
+    optionalHostPermissionPattern: pattern,
+    optionalHostPermissionRequested: true,
+    optionalHostPermissionGranted: true,
+    injectionRetriedAfterPermission: true,
+    manualPasteFallbackShown: false,
+    backendScanAttempted: false,
+    apiCallAttempted: false
+  });
+  clearManualResultState({ clearInputs: false });
+  renderPopupState();
+  await startCurrentJobScan(selectedScanType, { retriedAfterPermission: true, optionalHostPermissionPattern: pattern });
 }
 
 function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
@@ -3996,12 +4247,20 @@ function renderManualResult(state = {}) {
     ? (state.backToListUrl || currentTabContext?.backToListUrl)
     : "";
   const showClipboardPaste = Boolean(state.clipboardPasteAvailable && clipboardPasteAvailable());
-  const pasteButton = `<button type="button" class="manual-primary-action" data-manual-result-action="paste-manually">Paste job description</button>`;
+  const pasteButton = state.allowSitePermission
+    ? `<button type="button" data-manual-result-action="paste-manually">Paste job description</button>`
+    : `<button type="button" class="manual-primary-action" data-manual-result-action="paste-manually">Paste job description</button>`;
   const clipboardButton = showClipboardPaste
     ? `<button type="button" data-manual-result-action="paste-from-clipboard">Paste from clipboard</button>`
     : "";
   const findOriginalButton = state.showFindOriginalListing
     ? `<button type="button" data-manual-result-action="find-original-listing">Find original listing</button>`
+    : "";
+  const allowSitePermissionButton = state.allowSitePermission
+    ? `<button type="button" class="manual-primary-action" data-manual-result-action="allow-site-permission">Allow scan on this site</button>`
+    : "";
+  pendingOptionalHostPermissionPattern = state.allowSitePermission
+    ? RoleSiftShared.cleanText(state.optionalHostPermissionPattern || optionalHostPermissionPatternForUrl(currentTabContext?.url || activeTabUrl || ""))
     : "";
   manualResultPanel.hidden = false;
   manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
@@ -4027,6 +4286,7 @@ function renderManualResult(state = {}) {
       </div>
     ` : state.fallbackActions ? `
       <div class="manual-result-actions">
+        ${allowSitePermissionButton}
         ${pasteButton}
         ${clipboardButton}
         ${findOriginalButton}

@@ -128,11 +128,11 @@ function assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts() {
     assert.equal((manifest.permissions || []).includes("bookmarks"), false, `${manifestName} must not request bookmarks permission`);
     assert.equal((manifest.permissions || []).includes("debugger"), false, `${manifestName} must not request debugger permission`);
     const broadPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
-    for (const pattern of [...(manifest.host_permissions || []), ...(manifest.optional_host_permissions || [])]) {
-      assert.equal(broadPatterns.has(pattern), false, `${manifestName} must not request broad host access ${pattern}`);
+    for (const pattern of manifest.host_permissions || []) {
+      assert.equal(broadPatterns.has(pattern), false, `${manifestName} must not request broad permanent host access ${pattern}`);
     }
     const optionalHosts = manifest.optional_host_permissions || [];
-    assert.equal(optionalHosts.length, 0, `${manifestName} should not request persistent optional job-board host access`);
+    assert.deepEqual(optionalHosts.sort(), ["http://*/*", "https://*/*"], `${manifestName} should support user-approved current-site host access only as optional permissions`);
     assert.equal((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern)), false, `${manifestName} must not include job boards in always-on host_permissions`);
     assert.equal(optionalHosts.includes("https://*.linkedin.com/*"), false, `${manifestName} must not request wildcard LinkedIn host access`);
   });
