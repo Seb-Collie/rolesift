@@ -317,6 +317,24 @@ function applicationRowFromManual(input = {}, userId = "") {
 
 function buildApplicationPatch(input = {}) {
   const patch = {};
+  if (Object.prototype.hasOwnProperty.call(input, "job_title") || Object.prototype.hasOwnProperty.call(input, "jobTitle")) {
+    const title = sanitizeJobTitle(input.job_title ?? input.jobTitle);
+    if (!title) {
+      const error = new Error("Enter a valid job title for this application.");
+      error.statusCode = 400;
+      error.code = "APPLICATION_TITLE_REQUIRED";
+      throw error;
+    }
+    patch.job_title = title;
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "company") || Object.prototype.hasOwnProperty.call(input, "companyName")) {
+    patch.company = sanitizeCompanyName(input.company ?? input.companyName) || null;
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "source_url") || Object.prototype.hasOwnProperty.call(input, "sourceUrl") || Object.prototype.hasOwnProperty.call(input, "job_url") || Object.prototype.hasOwnProperty.call(input, "jobUrl")) {
+    const sourceUrl = cleanUrl(input.source_url ?? input.sourceUrl ?? input.job_url ?? input.jobUrl);
+    patch.source_url = sourceUrl || null;
+    patch.source_domain = cleanDomain(input.source_domain ?? input.sourceDomain ?? domainFromUrl(sourceUrl)) || null;
+  }
   if (Object.prototype.hasOwnProperty.call(input, "current_stage") || Object.prototype.hasOwnProperty.call(input, "currentStage")) {
     const stage = normalizeApplicationStage(input.current_stage ?? input.currentStage);
     if (!stage) {

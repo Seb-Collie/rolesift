@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Recommendations Heavy Page</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "recommendations-heavy-page",
+        sourceUrl: "https://jobs.example.test/recommendations-heavy",
+        expected: {
+          ok: true,
+          title: "Customer Success Graduate",
+          company: "Orbit Learning",
+          mustContain: "support new education customers through onboarding",
+          mustNotContain: "Similar jobs"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic recommendations-heavy page</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="single-column generic-detail">
+      <article itemscope itemtype="https://schema.org/JobPosting">
+        <h1 itemprop="title">Customer Success Graduate</h1>
+        <p><span itemprop="hiringOrganization">Orbit Learning</span> - Bristol, hybrid</p>
+        <section class="job-description" itemprop="description">
+          <h2>About the role</h2>
+          <p>You will support new education customers through onboarding, answer product questions, and help account managers spot risks before renewals.</p>
+          <p>Responsibilities include running setup checklists, writing clear follow-up emails, maintaining CRM notes, and escalating product feedback to the right team.</p>
+          <p>Requirements include empathy, organisation, strong written communication, curiosity about education technology, and confidence learning new software.</p>
+          <p>The role is full-time, entry-level, and includes coaching, shadowing, and hybrid working.</p>
+        </section>
+      </article>
+      <aside class="side-panel">
+        <h2>Similar jobs</h2>
+        <p>Account Executive at Sales Peak. Requirements include cold outreach, demos, and pipeline generation.</p>
+        <p>Marketing Coordinator at North Campaigns. Responsibilities include social calendars and brand reporting.</p>
+      </aside>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

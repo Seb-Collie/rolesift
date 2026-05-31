@@ -5782,7 +5782,7 @@ footer a:hover {
 
 .applications-table {
   width: 100%;
-  min-width: 1842px;
+  min-width: 1180px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -5862,43 +5862,25 @@ footer a:hover {
 .applications-table tr.is-expanded td:nth-child(3) { background: #f8fbff; }
 /* Source URL */
 .applications-table th:nth-child(4),
-.applications-table td:nth-child(4) { width: 120px; }
+.applications-table td:nth-child(4) { width: 128px; }
 /* RoleSync? */
 .applications-table th:nth-child(5),
 .applications-table td:nth-child(5) { width: 90px; text-align: center; }
-/* Location */
+/* Stage */
 .applications-table th:nth-child(6),
-.applications-table td:nth-child(6) { width: 90px; }
-/* Start date */
+.applications-table td:nth-child(6) { width: 170px; }
+/* Deadline */
 .applications-table th:nth-child(7),
-.applications-table td:nth-child(7) { width: 80px; }
-/* Job type */
+.applications-table td:nth-child(7) { width: 104px; }
+/* Next step */
 .applications-table th:nth-child(8),
-.applications-table td:nth-child(8) { width: 120px; }
-/* Salary */
-.applications-table th:nth-child(9),
-.applications-table td:nth-child(9) { width: 110px; }
-/* Status date */
-.applications-table th:nth-child(10),
-.applications-table td:nth-child(10) { width: 100px; }
-/* Status */
-.applications-table th:nth-child(11),
-.applications-table td:nth-child(11) { width: 180px; }
-/* Status deadline */
-.applications-table th:nth-child(12),
-.applications-table td:nth-child(12) { width: 100px; }
-/* CV? */
-.applications-table th:nth-child(13),
-.applications-table td:nth-child(13) { width: 90px; text-align: center; }
-/* Cover letter? */
-.applications-table th:nth-child(14),
-.applications-table td:nth-child(14) { width: 90px; text-align: center; }
+.applications-table td:nth-child(8) { width: 180px; }
 /* Notes */
-.applications-table th:nth-child(15),
-.applications-table td:nth-child(15) { width: 138px; }
+.applications-table th:nth-child(9),
+.applications-table td:nth-child(9) { width: 190px; }
 /* Delete */
-.applications-table th:nth-child(16),
-.applications-table td:nth-child(16) { width: 44px; text-align: center; }
+.applications-table th:nth-child(10),
+.applications-table td:nth-child(10) { width: 44px; text-align: center; }
 
 .applications-bool-cell { text-align: center; font-size: 11px; color: #344256; }
 
@@ -6236,7 +6218,7 @@ footer a:hover {
   max-height: min(760px, 72vh);
   overflow: auto;
   border-top: 1px solid #dbe3ee;
-  border-left: none;
+  border-left: 3px solid #3465e8;
   background-color: #f8fafc;
   background-image: repeating-linear-gradient(to bottom, #22d3ee, #6366f1, #a855f7, #22d3ee);
   background-size: 3px 300px;

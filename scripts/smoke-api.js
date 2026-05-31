@@ -113,6 +113,31 @@ async function run() {
     }
   });
 
+  await test("sensitive API routes use shared production CORS policy", async () => {
+    const sensitiveRoutes = [
+      "api/admin-validation.js",
+      "api/beta-feedback.js",
+      "api/generate-image.js"
+    ];
+    for (const route of sensitiveRoutes) {
+      const source = fs.readFileSync(path.join(PROJECT_ROOT, route), "utf8");
+      if (!source.includes('require("./cors")')) {
+        throw new Error(`${route} should import the shared API CORS helper.`);
+      }
+      if (/function\s+allowedCorsOrigin\s*\(/.test(source)) {
+        throw new Error(`${route} should not define a local allowedCorsOrigin helper.`);
+      }
+    }
+    for (const fileName of fs.readdirSync(path.join(PROJECT_ROOT, "api"))) {
+      if (!fileName.endsWith(".js") || fileName === "cors.js") continue;
+      const route = path.join("api", fileName);
+      const source = fs.readFileSync(path.join(PROJECT_ROOT, route), "utf8");
+      if (/function\s+allowedCorsOrigin\s*\(/.test(source)) {
+        throw new Error(`${route} should use api/cors.js instead of defining a local allowedCorsOrigin helper.`);
+      }
+    }
+  });
+
   await test("static server blocks backend, repo, and dotfile paths", async () => {
     const blockedPaths = [
       "/.env.local",
@@ -123,6 +148,8 @@ async function run() {
       "/api/analyze-job.js",
       "/server.js",
       "/scripts/smoke-api.js",
+      "/site/dev-dashboard.html",
+      "/site/dev-setup.html",
       "/src/background/index.js",
       "/src/prompts/jobAnalysisPrompt.js",
       "/supabase/migrations/20260514110000_private_scan_history_metadata.sql"

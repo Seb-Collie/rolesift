@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Wrong Sidebar Strong Signals</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "wrong-sidebar-strong-signals",
+        sourceUrl: "https://jobs.example.test/wrong-sidebar-strong-signals",
+        expected: {
+          ok: true,
+          title: "Graduate Implementation Consultant",
+          company: "Maple Systems",
+          mustContain: "help new customers configure workflow templates",
+          mustNotContain: "Junior Finance Analyst"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic wrong-sidebar strong signals</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="fixture-shell">
+      <aside class="job-list side-panel">
+        <h2>Junior Finance Analyst</h2>
+        <p>Responsibilities include reconciliations, budget tracking, month-end reporting, variance analysis, and stakeholder reporting.</p>
+        <p>Requirements include Excel, finance coursework, attention to detail, and accounting curiosity.</p>
+      </aside>
+      <article class="job-detail generic-detail" itemscope itemtype="https://schema.org/JobPosting">
+        <h1 itemprop="title">Graduate Implementation Consultant</h1>
+        <p><span itemprop="hiringOrganization">Maple Systems</span> - Birmingham, hybrid</p>
+        <section class="job-description" itemprop="description">
+          <h2>About the role</h2>
+          <p>You will help new customers configure workflow templates, document onboarding decisions, and translate customer questions into clear setup notes.</p>
+          <p>Responsibilities include joining discovery calls, updating implementation trackers, preparing simple training notes, and escalating technical issues to senior consultants.</p>
+          <p>Requirements include strong communication, organised follow-through, interest in SaaS products, spreadsheet confidence, and comfort learning configuration tools.</p>
+          <p>This graduate role includes training, mentoring, hybrid working, and a structured application process.</p>
+        </section>
+      </article>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

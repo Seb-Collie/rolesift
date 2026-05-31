@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Split Layout Active Left Panel</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "split-layout-active-left-panel",
+        sourceUrl: "https://jobs.example.test/split-left-active",
+        expected: {
+          ok: true,
+          title: "Junior Product Operations Associate",
+          company: "Elm Product Studio",
+          mustContain: "coordinate release notes and customer feedback summaries",
+          mustNotContain: "Finance Graduate at Beacon Bank"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic split layout - active left panel</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="fixture-shell left-active">
+      <article class="job-detail generic-detail" itemscope itemtype="https://schema.org/JobPosting">
+        <h1 itemprop="title">Junior Product Operations Associate</h1>
+        <p><span itemprop="hiringOrganization">Elm Product Studio</span> - Manchester, hybrid</p>
+        <section class="job-description" itemprop="description">
+          <h2>About the role</h2>
+          <p>You will coordinate release notes and customer feedback summaries, maintain a tidy product operations tracker, and prepare short weekly updates for product managers.</p>
+          <p>Responsibilities include checking support trends, grouping customer problems, reviewing launch checklists, and helping teams understand what changed after each release.</p>
+          <p>Requirements include strong written communication, spreadsheet confidence, curiosity about SaaS products, organised follow-through, and comfort asking clarifying questions.</p>
+          <p>The role is designed for an early-career candidate and includes mentoring, structured onboarding, and exposure to product, support, and engineering teams.</p>
+        </section>
+      </article>
+      <aside class="job-list recommendation-rail" aria-label="Synthetic recommendations">
+        <article class="recommendation-card"><h2>Finance Graduate at Beacon Bank</h2><p>Responsibilities include audit sampling, compliance checks, and financial reporting.</p></article>
+        <article class="recommendation-card"><h2>Sales Development Representative at Finch CRM</h2><p>Requirements include prospecting, booking demos, and updating pipeline notes.</p></article>
+      </aside>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

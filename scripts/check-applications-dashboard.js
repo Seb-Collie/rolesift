@@ -107,11 +107,20 @@ function testApplicationPatch() {
     status: "withdrawn"
   });
   assert.deepEqual(__test.buildApplicationPatch({
+    job_title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    source_url: "https://www.example.com/jobs/123",
     nextStep: "Complete online test",
     nextStepDate: "2026-06-01",
+    application_date: "2026-05-30",
     deadline: "",
     notes: "Follow up"
   }), {
+    job_title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    source_url: "https://www.example.com/jobs/123",
+    source_domain: "example.com",
+    application_date: "2026-05-30",
     next_step: "Complete online test",
     next_step_date: "2026-06-01",
     deadline: null,
@@ -119,6 +128,7 @@ function testApplicationPatch() {
   });
   assert.throws(() => __test.buildApplicationPatch({ current_stage: "custom" }), /valid application stage/);
   assert.throws(() => __test.buildApplicationPatch({ deadline: "tomorrow" }), /YYYY-MM-DD/);
+  assert.throws(() => __test.buildApplicationPatch({ job_title: "0 notifications" }), /job title/);
 }
 
 function testManualApplicationRow() {
@@ -127,7 +137,8 @@ function testManualApplicationRow() {
     company: "Example Analytics",
     source_url: "https://jobs.example.com/role",
     current_stage: "online_tests",
-    next_step: "Complete online test"
+    next_step: "Complete online test",
+    next_step_date: "2026-06-01"
   }, "11111111-1111-4111-8111-111111111111");
   assert.equal(manual.user_id, "11111111-1111-4111-8111-111111111111");
   assert.equal(manual.scan_result_id, null);
@@ -136,6 +147,7 @@ function testManualApplicationRow() {
   assert.equal(manual.current_stage, "online_tests");
   assert.equal(manual.status, "active");
   assert.equal(manual.next_step, "Complete online test");
+  assert.equal(manual.next_step_date, "2026-06-01");
   assert.throws(
     () => __test.applicationRowFromManual({ job_title: "0 notifications" }, "11111111-1111-4111-8111-111111111111"),
     /job title/

@@ -50,6 +50,7 @@
     { "src": "/account/settings/?", "dest": "/site/settings.html" },
     { "src": "/dashboard/scans/?", "dest": "/site/scan-history.html" },
     { "src": "/dashboard/applications/?", "dest": "/site/applications.html" },
+    { "src": "/site/dev-(.*)", "status": 404 },
     {
       "src": "/site/(.*\\.html)",
       "headers": {

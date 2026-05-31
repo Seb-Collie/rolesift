@@ -53,19 +53,21 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
-const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-about-anchor-v7";
-const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V7";
-const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7";
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
+const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8";
+const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v19";
+const POPUP_BUNDLE_VERSION = "popup-debug-v20";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.";
-const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
+const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
+const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 9500;
+const SCAN_LONG_RUNNING_NOTICE_MS = 12000;
 const SCAN_LOADING_TITLE = "Scanning this role";
 const SCAN_LOADING_SUBTITLE = "We're reading the job description, comparing it to your profile, and building your fit report.";
 const SCAN_LOADING_STEPS = [
@@ -130,6 +132,8 @@ let pendingBackToLinkedInListUrl = "";
 let manualResultState = null;
 let manualResultActiveTab = "decision";
 let activeManualScanRequestId = "";
+let scanLongRunningTimer = null;
+let scanLoadingLongRunning = false;
 let refreshTimer = null;
 let safeReadinessTimer = null;
 let accountRefreshTimer = null;
@@ -647,6 +651,21 @@ function recordContentDebugReport(report = {}) {
     rightColumnRequired: Boolean(report.rightColumnRequired),
     rightColumnSkippedReason: report.rightColumnSkippedReason || "",
     aboutTheJobSearchScope: report.aboutTheJobSearchScope || "",
+    rawDocumentTextContainsAboutJob: Boolean(report.rawDocumentTextContainsAboutJob),
+    treeWalkerTextContainsAboutJob: Boolean(report.treeWalkerTextContainsAboutJob),
+    visibleTextNodeAboutJobCount: Number(report.visibleTextNodeAboutJobCount || 0),
+    visibleAboutJobAnchors: report.visibleAboutJobAnchors || [],
+    rejectedAboutJobAnchors: report.rejectedAboutJobAnchors || [],
+    anchorSearchRoot: report.anchorSearchRoot || "",
+    anchorSearchMethod: report.anchorSearchMethod || "",
+    textNodesScannedCount: Number(report.textNodesScannedCount || 0),
+    textNodesVisibleCount: Number(report.textNodesVisibleCount || 0),
+    candidateDiscoveryCountBeforeFiltering: Number(report.candidateDiscoveryCountBeforeFiltering || 0),
+    candidateDiscoveryCountAfterFiltering: Number(report.candidateDiscoveryCountAfterFiltering || 0),
+    filteredOutVisiblePanelReasons: report.filteredOutVisiblePanelReasons || [],
+    possibleRightPanelTextPreview: report.possibleRightPanelTextPreview || "",
+    elementFromPointSamples: report.elementFromPointSamples || [],
+    viewportRightPanelProbe: report.viewportRightPanelProbe || {},
 	    onlyFooterCandidatesDetected: Boolean(report.onlyFooterCandidatesDetected),
 	    zeroSizeCandidateCount: Number(report.zeroSizeCandidateCount || 0),
 	    initialCandidateCount: Number(report.initialCandidateCount || 0),
@@ -2099,6 +2118,7 @@ async function startCurrentJobScan(scanType) {
   manualResultActiveTab = "decision";
   const requestId = createPopupRequestId();
   activeManualScanRequestId = requestId;
+  startScanLongRunningNotice(requestId);
   setCurrentJobScanBusy(true, normalizedScanType);
   statusEl.textContent = "";
   renderPopupState();
@@ -2349,6 +2369,7 @@ async function startCurrentJobScan(scanType) {
     activeManualScanRequestId = "";
     currentJobScanInProgress = false;
     setCurrentJobScanBusy(false, normalizedScanType);
+    renderPopupState();
     renderManualResult({
       ok: false,
       title: "Job description not captured",
@@ -2502,7 +2523,7 @@ async function tryExtractActiveJobWithTemporaryAccess(tabId) {
     });
     const extracted = await promiseWithTimeout(
       chrome.tabs.sendMessage(tabId, { type: SAFE_CURRENT_JOB_EXTRACT_MESSAGE }),
-      5000,
+      SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS,
       null
     );
     const helperVersion = extracted?.helperVersion || extracted?.readiness?.helperVersion || "";
@@ -2533,8 +2554,8 @@ async function tryExtractActiveJobWithTemporaryAccess(tabId) {
     }
     return extracted || {
       ok: false,
-      code: "NO_ACTIVE_JOB_TEXT",
-      error: "RoleSift could not read opened job description text from this page."
+      code: "ACTIVE_JOB_EXTRACTION_TIMEOUT",
+      error: "RoleSift is still waiting for the opened job description. Make sure the job detail panel is visible, then try again or paste the description manually."
     };
   } catch (error) {
     return {
@@ -2572,6 +2593,21 @@ async function readSafeCurrentJobDebug(tabId) {
 
 function waitForPaint() {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+}
+
+function startScanLongRunningNotice(requestId) {
+  clearScanLongRunningNotice();
+  scanLongRunningTimer = setTimeout(() => {
+    if (!requestId || activeManualScanRequestId !== requestId) return;
+    scanLoadingLongRunning = true;
+    renderPopupState();
+  }, SCAN_LONG_RUNNING_NOTICE_MS);
+}
+
+function clearScanLongRunningNotice() {
+  if (scanLongRunningTimer) clearTimeout(scanLongRunningTimer);
+  scanLongRunningTimer = null;
+  scanLoadingLongRunning = false;
 }
 
 function isPopupScannerDebugEnabled() {
@@ -2666,6 +2702,7 @@ async function startManualScan(scanType) {
   manualResultActiveTab = "decision";
   const requestId = createPopupRequestId();
   activeManualScanRequestId = requestId;
+  startScanLongRunningNotice(requestId);
   setManualScanBusy(true, normalizedScanType);
   statusEl.textContent = "";
   renderPopupState();
@@ -2809,16 +2846,20 @@ async function startManualScan(scanType) {
 }
 
 function setManualScanBusy(isBusy, scanType) {
+  if (!isBusy) clearScanLongRunningNotice();
   if (!scanButton || !shouldUseManualScanMode(currentTabContext)) return;
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
+  scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
   scanButton.textContent = isBusy ? "Scanning..." : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
 function setCurrentJobScanBusy(isBusy, scanType) {
   if (!scanButton) return;
+  if (!isBusy) clearScanLongRunningNotice();
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
+  scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
   scanButton.textContent = isBusy ? "Scanning..." : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
@@ -2826,6 +2867,7 @@ function setDirectScanLaunchBusy(isBusy, scanType) {
   if (!scanButton) return;
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
+  scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
   scanButton.textContent = isBusy ? "Opening scan..." : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
@@ -2905,6 +2947,7 @@ function handleManualResultAction(action) {
 }
 
 function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
+  clearScanLongRunningNotice();
   manualScanInProgress = false;
   currentJobScanInProgress = false;
   manualResultState = null;
@@ -3123,6 +3166,9 @@ function renderManualLoadingResult() {
   if (!manualResultPanel) return;
   const firstStep = currentJobScanInProgress ? SCAN_LOADING_STEPS[0] : "Checking the pasted job details";
   const steps = [firstStep, ...SCAN_LOADING_STEPS.slice(1)];
+  const loadingNote = scanLoadingLongRunning
+    ? "Still working. Larger job descriptions and account refreshes can take a little longer; RoleSift will recover cleanly if the scan cannot finish."
+    : "Hang tight. If this page blocks extraction, RoleSift will show a retry or paste option.";
   manualResultPanel.hidden = false;
   manualResultPanel.className = "manual-result manual-result-view manual-result-loading-view";
   manualResultPanel.dataset.resultMode = "full";
@@ -3138,7 +3184,7 @@ function renderManualLoadingResult() {
       <ul class="manual-loading-steps" aria-label="Scan steps">
         ${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("")}
       </ul>
-      <p class="manual-loading-note">Hang tight. If this page blocks extraction, RoleSift will show a retry or paste option.</p>
+      <p class="manual-loading-note ${scanLoadingLongRunning ? "is-long-running" : ""}">${escapeHtml(loadingNote)}</p>
     </section>
   `;
 }
