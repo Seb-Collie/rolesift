@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Generic Job Page</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "generic-job-page",
+        sourceUrl: "https://jobs.example.test/graduate-support-analyst",
+        expected: {
+          ok: true,
+          title: "Graduate Support Analyst",
+          company: "Pioneer SaaS",
+          mustContain: "You will triage support tickets, reproduce customer issues"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic generic job page</h1></header>
+    <div class="fixture-controls">
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <article class="single-column generic-detail" itemscope itemtype="https://schema.org/JobPosting">
+      <h1 itemprop="title">Graduate Support Analyst</h1>
+      <p><span itemprop="hiringOrganization">Pioneer SaaS</span> - Leeds, hybrid</p>
+      <section class="job-description" itemprop="description">
+        <h2>Job description</h2>
+        <p>You will triage support tickets, reproduce customer issues, document product behaviour, and share clear notes with engineering and success teams.</p>
+        <p>Responsibilities include maintaining help-centre drafts, checking release notes, running simple SQL lookups with supervision, and spotting recurring customer pain points.</p>
+        <p>Requirements include strong written communication, patience, curiosity about software products, attention to detail, and confidence asking careful follow-up questions.</p>
+        <p>Benefits include mentoring, structured onboarding, hybrid working, and a clear progression path into product operations or customer success.</p>
+      </section>
+    </article>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

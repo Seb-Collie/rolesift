@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Careers page</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "missing-title-company",
+        sourceUrl: "https://jobs.example.test/missing-title-company",
+        expected: {
+          ok: true,
+          title: "Unknown role",
+          company: "Unknown company",
+          mustContain: "maintain a weekly project tracker and prepare concise status notes"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Careers page</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="single-column generic-detail">
+      <section class="job-description">
+        <h2>Job description</h2>
+        <p>You will maintain a weekly project tracker and prepare concise status notes for a small delivery team.</p>
+        <p>Responsibilities include checking actions after meetings, updating spreadsheet fields, organising shared files, and asking stakeholders for missing information.</p>
+        <p>Requirements include strong written communication, attention to detail, basic spreadsheet confidence, reliability, and willingness to learn project coordination practices.</p>
+        <p>This entry-level role includes mentoring, hybrid working, structured onboarding, and a clear application deadline.</p>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

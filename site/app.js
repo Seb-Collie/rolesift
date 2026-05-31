@@ -950,7 +950,6 @@
       "settings.html",
       "setup.html",
       "plans.html",
-      "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
@@ -959,7 +958,6 @@
       "dev-plans.html",
       "dev-pricing.html",
       "dev-setup.html",
-      "dev-extension-options.html",
       "dev-feedback.html"
     ].includes(page);
   }
@@ -2051,7 +2049,7 @@
       scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
       applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
       developer: "/site/developer-dashboard.html",
-      settings: dev ? "/site/dev-settings.html" : "/settings",
+      settings: "/settings",
       setup: dev ? "/site/dev-setup.html" : "/site/setup.html",
       feedback: dev ? "/site/dev-feedback.html" : "/site/feedback.html",
       options: "/src/options/options.html",
@@ -2061,6 +2059,7 @@
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
     };
+    if (dev) routes.settings = "/site/dev-settings.html";
     if (!dev) return routes;
     return {
       ...routes,
@@ -4382,7 +4381,7 @@
     const rows = applications.map((app) => {
       const stageTone = applicationStageTone(app.current_stage || "");
       const stageLabel = APPLICATION_STAGE_OPTIONS.find((o) => o.value === app.current_stage)?.label || (app.current_stage || "--");
-      const statusDate = app.status_date ? escapeHtml(formatDate(app.status_date)) : "--";
+      const nextStep = app.next_step || (app.deadline ? `Deadline ${formatDate(app.deadline)}` : "--");
       return `
         <tr>
           <td>${escapeHtml(formatDate(app.application_date || app.created_at))}</td>
@@ -4390,7 +4389,7 @@
             <span>${escapeHtml(app.company || "--")}</span>
             <strong>${escapeHtml(app.job_title || "Untitled role")}</strong>
           </td>
-          <td>${statusDate}</td>
+          <td>${escapeHtml(nextStep)}</td>
           <td><span class="application-stage-pill tone-${escapeHtml(stageTone)}">${escapeHtml(stageLabel)}</span></td>
         </tr>
       `;
@@ -4398,7 +4397,7 @@
     return `
       <div class="dashboard-table-wrap">
         <table class="dashboard-mini-table">
-          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Status date</th><th scope="col">Stage</th></tr></thead>
+          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Next step</th><th scope="col">Stage</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
@@ -4805,23 +4804,19 @@
         "Company": a.company || "",
         "Job Title": a.job_title || "",
         "Source URL": a.source_url || "",
-        "RoleSync Score": a.scan_overall_score != null ? a.scan_overall_score : "",
-        "Location": a.location || "",
-        "Start Date": a.start_date || "",
-        "Job Type": a.job_type || "",
-        "Salary": a.salary || "",
-        "Status Date": a.status_date || "",
-        "Status": a.status || "",
-        "Status Deadline": a.status_deadline || "",
-        "CV": a.cv ? "Yes" : "",
-        "Cover Letter": a.cover_letter ? "Yes" : "",
+        "RoleSync Score": a.score != null ? a.score : "",
+        "Stage": applicationStageLabel(a.current_stage),
+        "Status": applicationStatusLabel(a.status),
+        "Deadline": a.deadline || "",
+        "Next Step": a.next_step || "",
+        "Next Step Date": a.next_step_date || "",
         "Notes": a.notes || "",
       }));
 
       const ws = window.XLSX.utils.json_to_sheet(rows);
       const wb = window.XLSX.utils.book_new();
       window.XLSX.utils.book_append_sheet(wb, ws, "Applications");
-      window.XLSX.writeFile(wb, "rolecheck-applications.xlsx");
+      window.XLSX.writeFile(wb, "rolesift-applications.xlsx");
     } catch (err) {
       console.error("XLSX export failed", err);
       alert("Export failed. Please check your connection and try again.");
@@ -4847,7 +4842,7 @@
     if (sortOrder === "alpha") {
       filtered = [...filtered].sort((a, b) => (a.company || a.job_title || "").localeCompare(b.company || b.job_title || ""));
     } else if (sortOrder === "score") {
-      filtered = [...filtered].sort((a, b) => (b.scan_overall_score || 0) - (a.scan_overall_score || 0));
+      filtered = [...filtered].sort((a, b) => Number(b.score ?? b.scan_overall_score ?? 0) - Number(a.score ?? a.scan_overall_score ?? 0));
     }
     syncApplicationsTabs(state.activeTab);
     renderManualApplicationPanel();
@@ -4885,7 +4880,7 @@
         if (!filters.years.includes(year)) return false;
       }
       if (filters.score) {
-        const score = application.scan_overall_score || 0;
+        const score = Number(application.score ?? application.scan_overall_score ?? 0);
         if (filters.score === "80" && score < 80) return false;
         if (filters.score === "60" && score < 60) return false;
         if (filters.score === "0-59" && score >= 60) return false;
@@ -4956,55 +4951,20 @@
           <label class="wide">Source URL
             <input name="source_url" type="url" maxlength="2000" placeholder="https://...">
           </label>
-          <label>Location
-            <input name="location" maxlength="200" placeholder="e.g. London">
-          </label>
-          <label>Start date
-            <input name="start_date" type="date">
-          </label>
-          <label>Job type
-            <select name="job_type">
-              <option value="">--</option>
-              ${APPLICATION_JOB_TYPES.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("")}
-            </select>
-          </label>
-          <label>Salary
-            <select name="salary">
-              <option value="">--</option>
-              ${APPLICATION_SALARY_RANGES.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
-            </select>
-          </label>
           <label>Stage
             <select name="current_stage">${renderApplicationStageOptions("applied")}</select>
           </label>
-          <label>Status
-            <select name="status">
-              <option value="active" selected>Active</option>
-              <option value="successful">Successful</option>
-              <option value="rejected">Rejected</option>
-              <option value="withdrawn">Withdrawn</option>
-              <option value="archived">Archived</option>
-            </select>
+          <label>Application date
+            <input name="application_date" type="date">
           </label>
-          <label>Status date
-            <input name="status_date" type="date">
-          </label>
-          <label>Status deadline
+          <label>Deadline
             <input name="deadline" type="date">
           </label>
-          <label>CV
-            <select name="has_cv">
-              <option value="">--</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
+          <label>Next step date
+            <input name="next_step_date" type="date">
           </label>
-          <label>Cover letter
-            <select name="has_cover_letter">
-              <option value="">--</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" placeholder="Follow up, prep online test, book interview slot">
           </label>
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="3" placeholder="Application notes, prep ideas, follow-up reminders"></textarea>
@@ -5029,10 +4989,10 @@
         return `
           <div class="empty-state">
             <strong>No applications yet.</strong>
-            <p>Add a job from Scan History after you apply. RoleSift will copy the title, company, source, score, and recommendation for private tracking.</p>
+            <p>Add a job from Scan History after you apply, or create a manual row for applications you already have in progress.</p>
             <div class="hero-actions">
               <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
-              <a class="button secondary light" href="${routes.download}">Use extension</a>
+              <button class="button secondary light" type="button" data-application-manual-toggle>Add manually</button>
             </div>
           </div>
         `;
@@ -5054,15 +5014,9 @@
               <th scope="col">Job title</th>
               <th scope="col">Source</th>
               <th scope="col">RoleSync</th>
-              <th scope="col">Location</th>
-              <th scope="col">Start date</th>
-              <th scope="col">Job type</th>
-              <th scope="col">Salary</th>
-              <th scope="col">Status date</th>
-              <th scope="col">Status</th>
-              <th scope="col">Status deadline</th>
-              <th scope="col">CV</th>
-              <th scope="col">Cover letter</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Deadline</th>
+              <th scope="col">Next step</th>
               <th scope="col">Notes</th>
               <th scope="col"></th>
             </tr>
@@ -5096,24 +5050,18 @@
         <td data-label="Source">${(() => { const sourceHref = safeHttpHref(application.source_url); const domain = application.source_domain || (sourceHref ? (() => { try { return new URL(application.source_url).hostname.replace(/^www\./, ""); } catch { return ""; } })() : ""); return sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(application.source_url)}">${escapeHtml(domain || "Job page")}</a>` : domain ? `<span class="scan-history-source-link">${escapeHtml(domain)}</span>` : "--"; })()}</td>
         <td data-label="RoleSync?" class="applications-bool-cell">${(() => {
           if (!application.scan_result_id) return "--";
-          if (!application.scan_overall_score || application.scan_quality === "manual_paste") return "--";
-          const score = application.scan_overall_score;
+          const score = Number(application.score ?? application.scan_overall_score);
+          if (!Number.isFinite(score) || application.scan_quality === "manual_paste") return "--";
           const tone = score >= 70 ? "green" : score >= 50 ? "amber" : "red";
           return `<span class="rolesync-score-pill rolesync-score-${tone}">${score}</span>`;
         })()}</td>
-        <td data-label="Location" title="${escapeHtml(application.location || "")}">${application.location ? `<span class="app-value-pill">${escapeHtml(application.location)}</span>` : "--"}</td>
-        <td data-label="Start date">${renderAppDateInput(id, "start_date", application.start_date || "")}</td>
-        <td data-label="Job type">${renderAppSelect(id, "job_type", application.job_type || "", APPLICATION_JOB_TYPES)}</td>
-        <td data-label="Salary">${renderAppSelect(id, "salary", application.salary || "", APPLICATION_SALARY_RANGES)}</td>
-        <td data-label="Status date">${renderAppDateInput(id, "status_date", application.status_date || "")}</td>
-        <td data-label="Status">
+        <td data-label="Stage">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Status deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
-        <td data-label="CV?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cv", application.has_cv || "")}</td>
-        <td data-label="Cover letter?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cover_letter", application.has_cover_letter || "")}</td>
+        <td data-label="Deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
+        <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
         <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
         <td data-label="" class="scan-history-delete-cell">
           <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}" aria-label="Delete application">&#x2715;</button>
@@ -5130,7 +5078,7 @@
       : renderApplicationEditForm(application);
     return `
       <tr class="applications-expanded-row">
-        <td colspan="16">
+        <td colspan="10">
           <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -5162,6 +5110,18 @@
             <input name="source_url" type="url" maxlength="2000" value="${escapeHtml(application.source_url || "")}" placeholder="https://...">
           </label>
           ` : ""}
+          <label>Application date
+            <input name="application_date" type="date" value="${escapeHtml(application.application_date || "")}">
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date" value="${escapeHtml(application.deadline || "")}">
+          </label>
+          <label>Next step date
+            <input name="next_step_date" type="date" value="${escapeHtml(application.next_step_date || "")}">
+          </label>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" value="${escapeHtml(application.next_step || "")}" placeholder="Follow up, prep test, book interview slot">
+          </label>
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="4" placeholder="Interview notes, prep ideas, follow-up reminders">${escapeHtml(application.notes || "")}</textarea>
           </label>
@@ -5239,15 +5199,27 @@
 
   function handleApplicationFieldChange(applicationId, field, value) {
     const state = window.__rolesiftApplicationsState;
-    if (!state || !applicationId || !field) return;
+    if (!state?.token || !applicationId || !field) return;
     const previous = state.applications.find((a) => a.id === applicationId);
     if (!previous) return;
     updateApplicationInState({ ...previous, [field]: value || "" });
     refreshApplicationsList();
-    updateApplication(state.token, applicationId, { [field]: value || "" }).catch(() => {
-      updateApplicationInState(previous);
-      refreshApplicationsList();
-    });
+    updateApplication(state.token, applicationId, { [field]: value || "" })
+      .then((payload) => {
+        if (!payload?.ok || !payload.application) {
+          updateApplicationInState(previous);
+          refreshApplicationsList();
+          showApplicationsStatus(payload?.message || "Could not update application field.", true);
+          return;
+        }
+        updateApplicationInState(payload.application);
+        refreshApplicationsList();
+      })
+      .catch(() => {
+        updateApplicationInState(previous);
+        refreshApplicationsList();
+        showApplicationsStatus("Could not reach the RoleSift backend.", true);
+      });
   }
 
   async function handleApplicationStageChange(applicationId, nextStage, select) {
@@ -5287,6 +5259,10 @@
     if (data.has("company")) patch.company = String(data.get("company") || "").trim();
     if (data.has("job_title")) patch.job_title = String(data.get("job_title") || "").trim();
     if (data.has("source_url")) patch.source_url = String(data.get("source_url") || "").trim() || null;
+    if (data.has("application_date")) patch.application_date = String(data.get("application_date") || "").trim() || null;
+    if (data.has("deadline")) patch.deadline = String(data.get("deadline") || "").trim() || null;
+    if (data.has("next_step")) patch.next_step = String(data.get("next_step") || "").trim() || null;
+    if (data.has("next_step_date")) patch.next_step_date = String(data.get("next_step_date") || "").trim() || null;
     const submit = form.querySelector('button[type="submit"]');
     const originalText = submit?.textContent || "Save details";
     if (submit) {
@@ -5315,16 +5291,11 @@
       job_title: String(data.get("job_title") || "").trim(),
       company: String(data.get("company") || "").trim(),
       source_url: String(data.get("source_url") || "").trim() || null,
-      location: String(data.get("location") || "").trim() || null,
-      start_date: String(data.get("start_date") || "").trim() || null,
-      job_type: String(data.get("job_type") || "").trim() || null,
-      salary: String(data.get("salary") || "").trim() || null,
       current_stage: String(data.get("current_stage") || "applied").trim(),
-      status: String(data.get("status") || "active").trim(),
-      status_date: String(data.get("status_date") || "").trim() || null,
+      application_date: String(data.get("application_date") || "").trim() || null,
       deadline: String(data.get("deadline") || "").trim() || null,
-      has_cv: String(data.get("has_cv") || "").trim() || null,
-      has_cover_letter: String(data.get("has_cover_letter") || "").trim() || null,
+      next_step: String(data.get("next_step") || "").trim() || null,
+      next_step_date: String(data.get("next_step_date") || "").trim() || null,
       notes: String(data.get("notes") || "").trim()
     };
     const submit = form.querySelector('button[type="submit"]');
@@ -5395,19 +5366,6 @@
     return APPLICATION_STAGE_OPTIONS.map((stage) => `
       <option value="${escapeHtml(stage.value)}" ${stage.value === selectedStage ? "selected" : ""}>${escapeHtml(stage.label)}</option>
     `).join("");
-  }
-
-  const APPLICATION_JOB_TYPES = ["Spring", "Summer", "Vacation", "Grad", "Off-cycle", "Full Time", "Part Time"];
-  const APPLICATION_SALARY_RANGES = ["<£20k", "£20-25k", "£25-30k", "£30-35k", "£35-40k", "£40-50k", "£50-60k", "£60-75k", "£75-100k", "£100k+"];
-
-  function renderAppSelect(id, field, currentValue, options) {
-    const opts = options.map((o) => `<option value="${escapeHtml(o)}" ${o === currentValue ? "selected" : ""}>${escapeHtml(o)}</option>`).join("");
-    return `<select class="application-stage-select" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option>${opts}</select>`;
-  }
-
-  function renderAppBoolSelect(id, field, currentValue) {
-    const isYes = currentValue === "yes";
-    return `<select class="application-stage-select app-field-select${isYes ? " app-select-yes" : ""}" data-val="${escapeHtml(currentValue || "")}" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option><option value="yes" ${isYes ? "selected" : ""}>Yes</option></select>`;
   }
 
   function renderAppDateInput(id, field, value) {
@@ -6000,7 +5958,7 @@
             <p>Scans will appear here after you scan a job with the extension or paste a job description.</p>
             <div class="hero-actions">
               <a class="button primary dark" href="${routes.download}">Use extension</a>
-              <a class="button secondary light" href="${routes.preview}">Paste a job description</a>
+              <button class="button secondary light" type="button" data-paste-job-open>Paste a job description</button>
             </div>
           </div>
         `;
@@ -6086,7 +6044,7 @@
     }
     return `
       <tr class="scan-history-expanded-row" data-scan-expanded-row>
-        <td colspan="9">
+        <td colspan="8">
           <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -6106,9 +6064,9 @@
         ? `<button class="scan-history-action success" type="button" data-scan-remove-application="${escapeHtml(scanId)}">Applied</button>`
         : `<a class="button secondary light" href="${applicationsRoute}">View in Applications</a>`;
     }
-    const label = isLoading ? "Adding..." : "--";
+    const label = isLoading ? "Adding..." : "Add";
     const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
-    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""}>${escapeHtml(label)}</button>`;
+    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to RoleTracker">${escapeHtml(label)}</button>`;
   }
 
   function scanHistoryDetailDomId(scanId) {
@@ -6421,7 +6379,7 @@
     const privateCopy = scan.restricted_source || scan.private_to_user
       ? `<p class="dashboard-note">This scan is private to your account.${sourceHref ? " The original job link is kept as a private reference." : ""}</p>`
       : "";
-    const qualityWarning = "";
+    const qualityWarning = renderScanHistoryQualityWarning(scan);
     return `
       <div class="scan-history-detail-head">
         <div>
@@ -6452,6 +6410,14 @@
       ${qualityWarning}
       ${renderFullScanResult(scan.full_scan_result, scan)}
     `;
+  }
+
+  function renderScanHistoryQualityWarning(scan = {}) {
+    const quality = String(scan.scan_quality || scan.description_state || "").toLowerCase();
+    const isIncomplete = /partial|uncertain|incomplete|missing|truncated/.test(quality);
+    return isIncomplete
+      ? `<p class="dashboard-note warning scan-history-warning">This scan may be based on an incomplete job description.</p>`
+      : "";
   }
 
   function renderFullScanResult(result, scan = {}) {

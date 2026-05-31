@@ -34,7 +34,8 @@ const STORAGE_KEYS = {
   cache: "rolesift_scan_cache",
   accountStatus: "rolesift_account_status"
 };
-const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded"]);
+const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
+const LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH = "linkedin_active_detail_panel";
 const LEGACY_STORAGE_KEYS = {
   [STORAGE_KEYS.profile]: "role" + "check_profile",
   [STORAGE_KEYS.credits]: "role" + "check_credits",
@@ -1877,7 +1878,19 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
   if (/^LINKEDIN_(?:OPEN_DIRECT_JOB_(?:REQUIRED|OPTIONAL)|JOB_DESCRIPTION_UNAVAILABLE)$/i.test(job.actionRequiredCode || "") || job.directJobOpenRequired === true) return "linkedin_job_description_unavailable";
   if (selectedExtractionPath === "safe_legacy_fallback" || job.fallbackExtractorUsed === true || job.broadDomFallbackUsed === true || job.broad_dom_fallback_used === true) return "legacy_fallback_disabled";
   if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
-  if (job.aboutTheJobFound !== true && job.about_the_job_found !== true) return "linkedin_about_job_anchor_missing";
+  const strongActiveDetailBody = isStrongLinkedInActiveDetailBody({
+    ...job,
+    text,
+    selectedExtractionPath,
+    sourceUrl: job.sourceUrl || job.source_url,
+    directJobUrl: job.directJobUrl || job.direct_job_url,
+    routeType: job.routeType || job.route_type,
+    activeContainerType: job.activeContainerType || job.active_container_type,
+    activePanelFound: job.activePanelFound ?? job.active_panel_found,
+    activeColumnFound: job.activeColumnFound ?? job.active_column_found,
+    roleSpecSignalScore: job.roleSpecSignalScore || job.role_spec_signal_score
+  }, text);
+  if (job.aboutTheJobFound !== true && job.about_the_job_found !== true && !strongActiveDetailBody) return "linkedin_about_job_anchor_missing";
   if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(job.activeContainerType || job.active_container_type || "")) return "linkedin_unbounded_anchor_extraction";
   const genericValidationShouldClassify =
     placeholderJobTextPattern().test(text) ||
@@ -1903,7 +1916,7 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
     aboutTheJobFound: job.aboutTheJobFound === true || job.about_the_job_found === true,
     roleSpecSignalScore
   });
-  if ((titleMissing || companyMissing) && !strongDirectAnchorBody) {
+  if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody) {
     return "missing_active_job_identity";
   }
   if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) {
@@ -1920,6 +1933,32 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
 
 function isAcceptedLinkedInAboutJobPath(path = "") {
   return LINKEDIN_ABOUT_JOB_SELECTED_PATHS.has(Shared.cleanText(path || "").toLowerCase());
+}
+
+function isStrongLinkedInActiveDetailBody(input = {}, textValue = "") {
+  const text = Shared.cleanText(textValue || input.text || "");
+  const selectedPath = Shared.cleanText(input.selectedExtractionPath || input.selected_extraction_path || "").toLowerCase();
+  const activeContainerType = Shared.cleanText(input.activeContainerType || input.active_container_type || "").toLowerCase();
+  const routeType = Shared.cleanText(input.routeType || input.route_type || "").toLowerCase();
+  const roleSpecSignalScore = Number(input.roleSpecSignalScore || input.role_spec_signal_score || linkedInRoleSpecSignalScore(text));
+  const sourceUrl = Shared.cleanText(`${input.sourceUrl || input.source_url || ""} ${input.directJobUrl || input.direct_job_url || ""}`);
+  const supportedRoute = routeType === "jobs-view" ||
+    /^jobs-(?:collections|search|other)/i.test(routeType) ||
+    input.isDirectJobView === true ||
+    input.is_direct_job_view === true ||
+    input.isCollectionOrSearchRoute === true ||
+    input.is_collection_or_search_route === true ||
+    /\/jobs\/(?:view|collections|search)\b/i.test(sourceUrl);
+  return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
+    supportedRoute &&
+    /(?:direct_job_main_container|collection_right_detail_column)/i.test(activeContainerType) &&
+    input.activePanelFound !== false &&
+    input.active_panel_found !== false &&
+    input.activeColumnFound !== false &&
+    input.active_column_found !== false &&
+    text.length >= 500 &&
+    roleSpecSignalScore >= 5 &&
+    looksLikeReadableCurrentJobScanText(text, input);
 }
 
 function isStrongLinkedInDirectAnchorBody(input = {}) {

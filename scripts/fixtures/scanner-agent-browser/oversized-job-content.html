@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Oversized Job Content</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "oversized-job-content",
+        sourceUrl: "https://jobs.example.test/oversized-operations-role-v2",
+        expected: {
+          ok: true,
+          title: "Operations Graduate",
+          company: "Longform Logistics",
+          mustContain: "maintaining operating procedures",
+          maxDescriptionLength: 26000
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic oversized job content</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <article class="single-column generic-detail">
+      <h1>Operations Graduate</h1>
+      <p class="company">Longform Logistics</p>
+      <section id="oversized-content-description" class="job-description">
+        <h2>Job description</h2>
+        <p>Responsibilities include maintaining operating procedures, updating workflow documents, coordinating handovers, checking data quality, and communicating risks to supervisors.</p>
+        <p>Requirements include attention to detail, strong written communication, spreadsheet confidence, resilience, and interest in operations improvement.</p>
+      </section>
+    </article>
+    <script>
+      const target = document.getElementById("oversized-content-description");
+      const paragraph = " This repeated local fixture paragraph describes responsibilities, requirements, qualifications, benefits, team context, hybrid location, application process, and careful stakeholder communication for an operations graduate role.";
+      const longText = document.createElement("p");
+      longText.textContent = paragraph.repeat(280);
+      target.appendChild(longText);
+    </script>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

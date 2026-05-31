@@ -318,8 +318,13 @@ function isAllowedStaticPath(relativePath) {
   if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith("."))) {
     return false;
   }
+  if (isBlockedPublicStaticPath(cleanPath)) return false;
   if (STATIC_ROOT_FILES.has(cleanPath)) return true;
   return STATIC_ALLOWED_PREFIXES.some((prefix) => cleanPath.startsWith(prefix));
+}
+
+function isBlockedPublicStaticPath(cleanPath) {
+  return /^site\/dev-[^/]+\.html$/i.test(cleanPath);
 }
 
 function safePath(pathname) {

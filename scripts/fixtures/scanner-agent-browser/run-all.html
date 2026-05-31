@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture Runner</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <style>
+      .runner-frame {
+        width: 100%;
+        height: 420px;
+        border: 1px solid #cfd7e3;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="fixture-header">
+      <h1>RoleSift Scanner Fixture Runner</h1>
+      <p>Synthetic local fixtures only. This page does not load LinkedIn or any third-party site.</p>
+    </header>
+    <main class="single-column">
+      <button type="button" data-run-all-fixtures>Run all scanner fixtures</button>
+      <p data-runner-status>Ready.</p>
+      <iframe class="runner-frame" title="Fixture under test" data-fixture-frame></iframe>
+      <pre class="fixture-output" data-runner-output>Click the runner button to start.</pre>
+    </main>
+    <script>
+      const fixtureFiles = [
+        "split-layout-active-right-panel.html",
+        "split-layout-active-left-panel.html",
+        "company-promo-before-job-description.html",
+        "linkedin-style-split-layout.html",
+        "linkedin-style-company-promo-before-job.html",
+        "linkedin-style-collapsed-description.html",
+        "generic-job-page.html",
+        "minimal-but-valid-job.html",
+        "weak-no-job-description.html",
+        "recommendations-heavy-page.html",
+        "collapsed-description.html",
+        "malicious-job-text.html",
+        "malicious-job-content.html",
+        "oversized-job-description.html",
+        "oversized-job-content.html",
+        "missing-title-company.html",
+        "wrong-sidebar-strong-signals.html"
+      ];
+
+      function wait(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      }
+
+      function loadFixture(frame, file) {
+        return new Promise((resolve) => {
+          frame.addEventListener("load", () => resolve(), { once: true });
+          frame.src = file;
+        });
+      }
+
+      async function runAllFixtures() {
+        const frame = document.querySelector("[data-fixture-frame]");
+        const output = document.querySelector("[data-runner-output]");
+        const status = document.querySelector("[data-runner-status]");
+        const button = document.querySelector("[data-run-all-fixtures]");
+        const results = [];
+        button.disabled = true;
+        document.body.dataset.qaRunning = "true";
+        for (const file of fixtureFiles) {
+          status.textContent = `Running ${file}`;
+          await loadFixture(frame, file);
+          await wait(80);
+          const win = frame.contentWindow;
+          const doc = frame.contentDocument;
+          const fixtureButton = doc.querySelector("[data-run-scanner-fixture]");
+          if (fixtureButton) fixtureButton.click();
+          else if (win.runScannerFixture) win.runScannerFixture();
+          await wait(120);
+          let summary;
+          try {
+            summary = JSON.parse(doc.querySelector("[data-fixture-output]")?.textContent || "{}");
+          } catch (error) {
+            summary = { fixture: file, ok: false, code: "RUNNER_PARSE_ERROR", error: error.message || "Could not parse fixture output." };
+          }
+          summary.file = file;
+          summary.xssExecuted = win.__rolesiftFixtureXssExecuted === true;
+          results.push(summary);
+          output.textContent = JSON.stringify(results, null, 2);
+        }
+        const passed = results.filter((item) => item.expectationPassed && !item.backendCallAttempted && !item.creditReservationReached && !item.xssExecuted).length;
+        status.textContent = `${passed}/${results.length} fixtures met local expectations.`;
+        document.body.dataset.qaRunning = "false";
+        document.body.dataset.qaPassed = String(passed);
+        document.body.dataset.qaTotal = String(results.length);
+        button.disabled = false;
+      }
+
+      document.querySelector("[data-run-all-fixtures]").addEventListener("click", () => {
+        runAllFixtures().catch((error) => {
+          document.querySelector("[data-runner-status]").textContent = error.message || "Fixture runner failed.";
+        });
+      });
+    </script>
+  </body>
+</html>

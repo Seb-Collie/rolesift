@@ -1,0 +1,132 @@
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  color: #172033;
+  background: #f4f6f8;
+}
+
+header.fixture-header {
+  padding: 16px 24px;
+  background: #10213f;
+  color: #fff;
+}
+
+.fixture-shell {
+  display: grid;
+  grid-template-columns: minmax(260px, 34vw) 1fr;
+  min-height: calc(100vh - 76px);
+}
+
+.fixture-shell.left-active {
+  grid-template-columns: 1fr minmax(260px, 34vw);
+}
+
+.job-list {
+  padding: 16px;
+  border-right: 1px solid #cfd7e3;
+  background: #fff;
+}
+
+.fixture-shell.left-active .job-list {
+  border-right: 0;
+  border-left: 1px solid #cfd7e3;
+}
+
+.job-card {
+  margin-bottom: 12px;
+  padding: 12px;
+  border: 1px solid #d7deea;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.job-card.is-selected {
+  border-color: #2d6cdf;
+  background: #eef5ff;
+}
+
+.job-detail,
+.generic-detail {
+  padding: 28px 36px 80px;
+  background: #fff;
+}
+
+.jobs-description,
+.job-description,
+.about-role {
+  max-width: 760px;
+  line-height: 1.55;
+}
+
+.company-promo,
+.side-panel,
+.footer-copy {
+  padding: 14px;
+  border: 1px solid #ead8a4;
+  border-radius: 6px;
+  background: #fff8dd;
+  color: #594515;
+}
+
+.recommendation-rail {
+  padding: 16px;
+  background: #fbfcff;
+}
+
+.recommendation-card {
+  margin-bottom: 10px;
+  padding: 10px;
+  border: 1px solid #d7deea;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.fixture-controls {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 12px 24px;
+  border-bottom: 1px solid #d7deea;
+  background: #ffffff;
+}
+
+.fixture-controls button {
+  padding: 9px 13px;
+  border: 1px solid #1f4f99;
+  border-radius: 6px;
+  color: #fff;
+  background: #1f4f99;
+  cursor: pointer;
+}
+
+.fixture-output {
+  white-space: pre-wrap;
+  margin: 16px 24px;
+  padding: 16px;
+  border: 1px solid #cfd7e3;
+  border-radius: 6px;
+  background: #0d1628;
+  color: #d8e6ff;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.collapsed-fade {
+  max-height: 150px;
+  overflow: hidden;
+  border-bottom: 1px dashed #a4afbf;
+}
+
+.read-more-control {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #9aa7ba;
+  border-radius: 5px;
+  background: #fff;
+}
+
+.single-column {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 28px;
+  background: #fff;
+}

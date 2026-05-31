@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Weak No Job Description</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "weak-no-job-description",
+        sourceUrl: "https://jobs.example.test/company-overview",
+        expected: {
+          ok: false,
+          code: "LOW_CONFIDENCE_EXTRACTION",
+          mustNotContain: "Recommended jobs"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic weak page without a real job description</h1></header>
+    <div class="fixture-controls">
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="fixture-shell">
+      <aside class="job-list">
+        <h2>Recommended jobs</h2>
+        <article class="job-card"><h3>Office Assistant</h3><p>Promoted. Save. Apply now.</p></article>
+        <article class="job-card"><h3>Business Intern</h3><p>People also viewed this job.</p></article>
+      </aside>
+      <section class="job-detail">
+        <h1>Company overview</h1>
+        <p>Bright Road Group creates opportunities for challenge and innovation. Our team stories, alumni updates, office photos, and culture awards show what makes us different.</p>
+        <p>Explore similar jobs, company insights, employee count, followers, locations, and news. This page intentionally has no responsibilities, requirements, salary, application process, or role overview.</p>
+        <footer class="footer-copy">Privacy, terms, advertising, business services, help centre, accessibility.</footer>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

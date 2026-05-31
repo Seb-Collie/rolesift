@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Collapsed Description</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "linkedin-style-collapsed-description",
+        sourceUrl: "https://www.linkedin.com/jobs/view/10003/",
+        expected: {
+          ok: false,
+          code: "LOW_CONFIDENCE_EXTRACTION"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic collapsed LinkedIn-style description</h1></header>
+    <div class="fixture-controls">
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="single-column jobs-details__main-content job-view-layout" data-job-id="10003">
+      <section class="job-details-jobs-unified-top-card">
+        <h1>Project Coordinator Intern</h1>
+        <p class="jobs-unified-top-card__company-name">Harbour Works</p>
+        <p class="jobs-unified-top-card__bullet">Bristol, on-site</p>
+      </section>
+      <section id="job-details" class="jobs-description jobs-description-content__text">
+        <h2>About the job</h2>
+        <div class="collapsed-fade">
+          <p>This visible summary of a project coordinator role says the successful candidate will help maintain task boards, organise notes, chase missing updates, and communicate progress to a small operations team.</p>
+          <p>Responsibilities include scheduling, document control, stakeholder updates, and basic spreadsheet reporting.</p>
+        </div>
+        <button class="read-more-control" type="button" aria-expanded="false">See more</button>
+        <p class="footer-copy">More role details are hidden in this synthetic fixture until a human expands them.</p>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

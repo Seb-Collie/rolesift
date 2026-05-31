@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Collapsed Description</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "collapsed-description",
+        sourceUrl: "https://www.linkedin.com/jobs/view/20003/",
+        expected: {
+          ok: false,
+          code: "LOW_CONFIDENCE_EXTRACTION"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic collapsed description</h1></header>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="single-column job-detail jobs-details__main-content">
+      <h1>Project Coordinator Intern</h1>
+      <p class="jobs-unified-top-card__company-name">Harbour Works</p>
+      <section id="job-details" class="jobs-description collapsed-fade">
+        <h2>About the job</h2>
+        <p>You will help maintain project trackers and prepare short updates for delivery teams.</p>
+        <p>More content is hidden until the user manually expands the description.</p>
+      </section>
+      <button class="read-more-control" type="button">Show more</button>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>
