@@ -399,6 +399,7 @@ async function handleAnalyzeJob(req, res) {
     );
     recordScannerDebugStage(req, timing, "persistence", {
       scanHistorySaveAttempted: true,
+      scanHistorySaveSucceeded: Boolean(storedScan?.id),
       savedJobTitle: cacheKey.jobTitle || "",
       savedCompanyName: cacheKey.company || "",
       savedSourceUrl: cacheKey.sourceUrl || cacheKey.jobUrl || "",

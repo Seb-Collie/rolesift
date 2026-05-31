@@ -1159,6 +1159,7 @@ function assertBackendDebugRoundTripIsGated() {
   assert.match(source, /debugScanner: scannerDebug/, "backend responses should include scanner debug only through the gated debug payload");
   assert.match(source, /recordScannerDebugStage\(req, timing, "backend"/, "backend should record received payload diagnostics");
   assert.match(source, /recordScannerDebugStage\(\{ headers: \{ "x-rolesift-debug-scanner": input\.debugScanner/, "model stage should only record when the explicit debug flag reached validation");
+  assert.match(source, /scanHistorySaveSucceeded:\s*Boolean\(storedScan\?\.id\)/, "backend scanner debug should state whether scan history save succeeded");
   assert.match(source, /rawJobDescriptionPersisted:\s*false/, "persistence diagnostics should state raw job text is not stored");
 }
 

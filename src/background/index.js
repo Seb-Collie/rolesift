@@ -14,6 +14,7 @@ const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
+const SCAN_SELECTION_CONTEXT_MENU_ID = "rolesift-scan-selection";
 const contentScriptTabIds = new Set();
 let lastActiveWebTab = { tabId: 0, windowId: 0, url: "", updatedAt: 0 };
 const FULL_CONTENT_SCRIPT_FILES = [
@@ -50,19 +51,52 @@ trackActiveWebTabs();
 chrome.runtime.onInstalled.addListener(() => {
   migrateStoredBackendUrl().catch(() => {});
   configureSidePanel().catch(() => {});
+  setupContextMenus();
+});
+
+chrome.runtime.onStartup?.addListener?.(() => {
+  configureSidePanel().catch(() => {});
+  setupContextMenus();
+});
+
+function setupContextMenus() {
+  if (!chrome.contextMenus?.create || !chrome.contextMenus?.remove) return;
+  chrome.contextMenus.remove(SCAN_SELECTION_CONTEXT_MENU_ID, () => {
+    const removeError = chrome.runtime.lastError;
+    if (removeError && !isExpectedMissingContextMenuError(removeError)) {
+      console.warn("RoleSift context menu removal failed:", removeError.message || removeError);
+    }
+    createScanSelectionContextMenu();
+  });
+}
+
+function createScanSelectionContextMenu() {
   chrome.contextMenus.create({
-    id: "rolesift-scan-selection",
+    id: SCAN_SELECTION_CONTEXT_MENU_ID,
     title: "RoleSift: Scan selected job text",
     contexts: ["selection"],
     documentUrlPatterns: [
       "http://*/*",
       "https://*/*"
     ]
+  }, () => {
+    const createError = chrome.runtime.lastError;
+    if (!createError) return;
+    if (isDuplicateContextMenuError(createError)) return;
+    console.warn("RoleSift context menu creation failed:", createError.message || createError);
   });
-});
+}
+
+function isExpectedMissingContextMenuError(error) {
+  return /cannot find|not found|does not exist|no menu item/i.test(String(error?.message || error || ""));
+}
+
+function isDuplicateContextMenuError(error) {
+  return /duplicate id|already exists/i.test(String(error?.message || error || ""));
+}
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId !== "rolesift-scan-selection" || !tab?.id) return;
+  if (info.menuItemId !== SCAN_SELECTION_CONTEXT_MENU_ID || !tab?.id) return;
   if (!canUseDirectScanForUrl(tab.url || info.pageUrl || "")) {
     openManualScanSurface(tab).catch(() => {});
     return;

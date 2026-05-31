@@ -101,15 +101,23 @@ function validateManifest(manifest) {
   ].filter(Boolean);
   for (const htmlPath of htmlPaths) validateHtmlAssetReferences(htmlPath);
 
-  const optionalHosts = manifest.optional_host_permissions || [];
-  if (!optionalHosts.includes("https://www.linkedin.com/*") || !optionalHosts.includes("https://jobs.linkedin.com/*")) {
-    fail("manifest.json", "Missing exact optional LinkedIn job host access for user-initiated active-job scans");
+  if (!(manifest.permissions || []).includes("activeTab")) {
+    fail("manifest.json", "Missing activeTab permission for user-initiated active-page scans");
   }
-  if (optionalHosts.includes("https://*.linkedin.com/*")) {
-    fail("manifest.json", "LinkedIn wildcard host access is broader than needed for user-initiated scans");
+  if (!(manifest.permissions || []).includes("scripting")) {
+    fail("manifest.json", "Missing scripting permission for runtime extractor injection");
   }
-  if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com/i.test(pattern))) {
-    fail("manifest.json", "LinkedIn must not be listed in always-on host_permissions");
+  const broadHostPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
+  for (const pattern of [...(manifest.host_permissions || []), ...(manifest.optional_host_permissions || [])]) {
+    if (broadHostPatterns.has(pattern)) {
+      fail("manifest.json", `Broad host access is not allowed for user-initiated scans: ${pattern}`);
+    }
+  }
+  if ((manifest.optional_host_permissions || []).length > 0) {
+    fail("manifest.json", "User-initiated job-board scans should rely on activeTab instead of persistent optional host permissions");
+  }
+  if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern))) {
+    fail("manifest.json", "Job boards must not be listed in always-on host_permissions");
   }
 }
 

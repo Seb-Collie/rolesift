@@ -21,7 +21,7 @@ function main() {
   assertSourceModeCannotUpgradeRestrictedDomains();
   assertSubdomainHandlingIsSafe();
   assertManifestsDoNotAutoInjectRestrictedDomains();
-  assertManifestsUseOptionalRestrictedHostAccessOnly();
+  assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts();
 
   console.log("PASS domain policy checks");
 }
@@ -119,13 +119,21 @@ function assertManifestsDoNotAutoInjectRestrictedDomains() {
   });
 }
 
-function assertManifestsUseOptionalRestrictedHostAccessOnly() {
+function assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts() {
   ["manifest.json", "manifest.private-test.json"].forEach((manifestName) => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", manifestName), "utf8"));
+    assert.equal((manifest.permissions || []).includes("activeTab"), true, `${manifestName} must request activeTab for user-initiated page scans`);
+    assert.equal((manifest.permissions || []).includes("scripting"), true, `${manifestName} must request scripting for runtime extractor injection`);
+    assert.equal((manifest.permissions || []).includes("history"), false, `${manifestName} must not request history permission`);
+    assert.equal((manifest.permissions || []).includes("bookmarks"), false, `${manifestName} must not request bookmarks permission`);
+    assert.equal((manifest.permissions || []).includes("debugger"), false, `${manifestName} must not request debugger permission`);
+    const broadPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
+    for (const pattern of [...(manifest.host_permissions || []), ...(manifest.optional_host_permissions || [])]) {
+      assert.equal(broadPatterns.has(pattern), false, `${manifestName} must not request broad host access ${pattern}`);
+    }
     const optionalHosts = manifest.optional_host_permissions || [];
-    assert.equal(optionalHosts.includes("https://www.linkedin.com/*"), true, `${manifestName} should request the main LinkedIn job host only as optional user-granted access`);
-    assert.equal(optionalHosts.includes("https://jobs.linkedin.com/*"), true, `${manifestName} should request LinkedIn jobs host only as optional user-granted access`);
+    assert.equal(optionalHosts.length, 0, `${manifestName} should not request persistent optional job-board host access`);
+    assert.equal((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern)), false, `${manifestName} must not include job boards in always-on host_permissions`);
     assert.equal(optionalHosts.includes("https://*.linkedin.com/*"), false, `${manifestName} must not request wildcard LinkedIn host access`);
-    assert.equal((manifest.host_permissions || []).some((pattern) => /linkedin\.com/i.test(pattern)), false, `${manifestName} must not include LinkedIn in always-on host_permissions`);
   });
 }

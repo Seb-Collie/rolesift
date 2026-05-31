@@ -52,7 +52,7 @@ const LISTING_PAGE_MESSAGE = "This looks like a list of jobs rather than one job
 const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from this page. Try opening the full job advert.";
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
-const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page to read the opened job description and generate your scan. We do not read messages, profiles, feeds, or store raw page text.";
+const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page so it can read the visible job description and generate your scan. It only scans the page you choose after you click Scan.";
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
@@ -62,7 +62,9 @@ const POPUP_BUNDLE_VERSION = "popup-debug-v20";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
-const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.";
+const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "RoleSift could not find a visible job description on this page.";
+const LINKEDIN_JOB_DESCRIPTION_FRAME_ACCESS_MESSAGE = "RoleSift can see that LinkedIn is displaying the job, but could not access the frame containing the job description. Try opening the full job page or paste the job description.";
+const LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE = "RoleSift found employer/company information, but not the actual job description.";
 const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
@@ -93,20 +95,6 @@ const SAFE_CURRENT_JOB_SCRIPT_FILES = [
   "src/lib/shared.js",
   "src/content/currentJobScan.js"
 ];
-const OPTIONAL_SAFE_SCAN_HOSTS = [
-  "linkedin.com",
-  "indeed.com",
-  "glassdoor.com",
-  "reed.co.uk",
-  "totaljobs.com",
-  "milkround.com",
-  "gradcracker.com",
-  "brightnetwork.co.uk",
-  "targetjobs.co.uk",
-  "groupgti.com",
-  "prospects.ac.uk"
-];
-
 let currentProfile = null;
 let currentAuth = null;
 let currentAccountStatus = null;
@@ -835,6 +823,46 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     postWaitActivePanelFound: Boolean(readiness.postWaitActivePanelFound || extracted?.postWaitActivePanelFound),
     postWaitAboutTheJobFound: Boolean(readiness.postWaitAboutTheJobFound || extracted?.postWaitAboutTheJobFound),
     postWaitCandidateClassifications: readiness.postWaitCandidateClassifications || extracted?.postWaitCandidateClassifications || [],
+    permissionModel: readiness.permissionModel || extracted?.permissionModel || "activeTab",
+    permissionMode: readiness.permissionMode || extracted?.permissionMode || "activeTab",
+    scanUserInitiated: readiness.scanUserInitiated !== undefined ? Boolean(readiness.scanUserInitiated) : true,
+    activeTabAvailable: readiness.activeTabAvailable !== undefined ? Boolean(readiness.activeTabAvailable) : Boolean(extracted?.activeTabAvailable),
+    runtimeInjectionAttempted: Boolean(readiness.runtimeInjectionAttempted || extracted?.runtimeInjectionAttempted),
+    runtimeInjectionSucceeded: Boolean(readiness.runtimeInjectionSucceeded || extracted?.runtimeInjectionSucceeded),
+    allFramesInjectionAttempted: Boolean(readiness.allFramesInjectionAttempted || extracted?.allFramesInjectionAttempted),
+    frameResultCount: Number(readiness.frameResultCount || extracted?.frameResultCount || readiness.frameResponseCount || extracted?.frameResponseCount || 0),
+    pageAccessGranted: Boolean(readiness.pageAccessGranted || extracted?.pageAccessGranted),
+    injectionMode: readiness.injectionMode || extracted?.injectionMode || "runtime_scripting",
+    permissionOrInjectionError: readiness.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
+    manualPasteFallbackShown: Boolean(readiness.manualPasteFallbackShown || extracted?.manualPasteFallbackShown || readiness.manualPasteCtaShown || extracted?.manualPasteCtaShown),
+    scanHistorySaveAttempted: false,
+    scanHistorySaveSucceeded: false,
+    frameAwareExtractionAttempted: Boolean(readiness.frameAwareExtractionAttempted || extracted?.frameAwareExtractionAttempted),
+    allFramesInjectionEnabled: Boolean(readiness.allFramesInjectionEnabled || extracted?.allFramesInjectionEnabled),
+    frameResponsesReceived: Boolean(readiness.frameResponsesReceived || extracted?.frameResponsesReceived),
+    frameResponseCount: Number(readiness.frameResponseCount || extracted?.frameResponseCount || 0),
+    topFrameContainsAboutJob: Boolean(readiness.topFrameContainsAboutJob || extracted?.topFrameContainsAboutJob),
+    childFrameContainsAboutJob: Boolean(readiness.childFrameContainsAboutJob || extracted?.childFrameContainsAboutJob),
+    iframeProbeDetected: Boolean(readiness.iframeProbeDetected || extracted?.iframeProbeDetected),
+    iframeProbeCount: Number(readiness.iframeProbeCount || extracted?.iframeProbeCount || 0),
+    selectedFrameId: readiness.selectedFrameId || extracted?.selectedFrameId || "",
+    selectedFrameUrl: readiness.selectedFrameUrl || extracted?.selectedFrameUrl || "",
+    selectedFrameReason: readiness.selectedFrameReason || extracted?.selectedFrameReason || "",
+    frameAggregationStatus: readiness.frameAggregationStatus || extracted?.frameAggregationStatus || "",
+    frameAggregationRejectionReasons: readiness.frameAggregationRejectionReasons || extracted?.frameAggregationRejectionReasons || [],
+    selectedCardExtractionAttempted: Boolean(readiness.selectedCardExtractionAttempted || extracted?.selectedCardExtractionAttempted),
+    selectedCardTitle: readiness.selectedCardTitle || extracted?.selectedCardTitle || "",
+    selectedCardCompany: readiness.selectedCardCompany || extracted?.selectedCardCompany || "",
+    selectedCardLocation: readiness.selectedCardLocation || extracted?.selectedCardLocation || "",
+    selectedCardJobId: readiness.selectedCardJobId || extracted?.selectedCardJobId || "",
+    selectedCardCurrentJobIdMismatch: Boolean(readiness.selectedCardCurrentJobIdMismatch || extracted?.selectedCardCurrentJobIdMismatch),
+    finalMergedTitle: readiness.finalMergedTitle || extracted?.finalMergedTitle || "",
+    finalMergedCompany: readiness.finalMergedCompany || extracted?.finalMergedCompany || "",
+    finalMergedLocation: readiness.finalMergedLocation || extracted?.finalMergedLocation || "",
+    finalMergedDescriptionLength: Number(readiness.finalMergedDescriptionLength || extracted?.finalMergedDescriptionLength || 0),
+    backendScanAttempted: Boolean(readiness.backendScanAttempted || extracted?.backendScanAttempted),
+    backendResolveAttempted: Boolean(readiness.backendResolveAttempted || extracted?.backendResolveAttempted),
+    recoveryUiShown: Boolean(readiness.recoveryUiShown || extracted?.recoveryUiShown),
     finalFailureAfterReadiness: Boolean(readiness.finalFailureAfterReadiness || extracted?.finalFailureAfterReadiness),
     finalAutoScanState: readiness.finalAutoScanState || extracted?.finalAutoScanState || "",
     fallbackPrimaryAction: readiness.fallbackPrimaryAction || extracted?.fallbackPrimaryAction || "",
@@ -893,6 +921,37 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
 
 function isAcceptedLinkedInAboutJobPath(path = "") {
   return LINKEDIN_ABOUT_JOB_SELECTED_PATHS.has(RoleSiftShared.cleanText(path).toLowerCase());
+}
+
+function linkedInUnavailableMessageForExtraction(extracted = {}, fallback = "") {
+  const readiness = extracted?.readiness || {};
+  const reasons = [
+    extracted?.jobDescriptionUnavailableReason,
+    readiness.jobDescriptionUnavailableReason,
+    readiness.finalValidationReason,
+    readiness.primaryExtractorRejectionReason,
+    ...(readiness.frameAggregationRejectionReasons || []),
+    ...(readiness.postWaitCandidateClassifications || []),
+    ...(readiness.warnings || []),
+    ...(readiness.topRejectedCandidateReasons || [])
+  ].filter(Boolean).join(" ");
+  if (readiness.iframeProbeDetected || extracted?.iframeProbeDetected) return LINKEDIN_JOB_DESCRIPTION_FRAME_ACCESS_MESSAGE;
+  if (/company_promo|employer|company-profile|employee-count|alumni|followers/i.test(reasons)) {
+    return LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE;
+  }
+  const raw = RoleSiftShared.cleanText(fallback || extracted?.message || extracted?.error || "");
+  if (raw && !/LinkedIn has not made the job description available/i.test(raw)) return raw;
+  return LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE;
+}
+
+function linkedInRecoveryIdentityText(extracted = {}) {
+  const readiness = extracted?.readiness || {};
+  const title = RoleSiftShared.cleanText(readiness.selectedCardTitle || readiness.finalMergedTitle || "");
+  const company = RoleSiftShared.cleanText(readiness.selectedCardCompany || readiness.finalMergedCompany || "");
+  const location = RoleSiftShared.cleanText(readiness.selectedCardLocation || readiness.finalMergedLocation || "");
+  if (!title && !company && !location) return "";
+  const role = [title, company ? `at ${company}` : "", location].filter(Boolean).join(", ").replace(", at ", " at ");
+  return `RoleSift can see the selected role, but could not access the full LinkedIn job description. I found this role: ${role}.`;
 }
 
 function detectLinkedInFrontendContamination(description = "", job = {}) {
@@ -1343,10 +1402,24 @@ async function loadActiveTabScanContext() {
     activeTabUrl = tab.url || tab.pendingUrl || "";
     if (!activeTabUrl) return { detected: false, reachable: false };
     if (/^https?:\/\/(?:chrome\.google\.com|chromewebstore\.google\.com)\//i.test(activeTabUrl)) {
-      return { detected: false, reachable: false, url: activeTabUrl, manualRequired: false };
+      return {
+        detected: false,
+        reachable: false,
+        url: activeTabUrl,
+        manualRequired: false,
+        rejectionCode: "UNSUPPORTED_PAGE",
+        rejectionReason: "RoleSift can only scan normal web pages. Paste the job description instead."
+      };
     }
     if (!/^https?:\/\//i.test(activeTabUrl)) {
-      return { detected: false, reachable: false, url: activeTabUrl, manualRequired: false };
+      return {
+        detected: false,
+        reachable: false,
+        url: activeTabUrl,
+        manualRequired: false,
+        rejectionCode: "UNSUPPORTED_PAGE",
+        rejectionReason: "RoleSift can only scan normal web pages. Paste the job description instead."
+      };
     }
     policy = scanPolicyForUrl(activeTabUrl);
     if (policy.scanMode !== RoleSiftDomainPolicy.SCAN_MODES.approvedDirect) {
@@ -1500,50 +1573,6 @@ async function ensureSafeCurrentJobScript(tabId) {
   } catch {
     // The caller will attempt extraction and show a safe fallback if the page cannot be reached.
   }
-}
-
-async function ensureOptionalSafeScanHostAccess(url = "") {
-  const origins = optionalSafeScanOriginsForUrl(url);
-  if (!origins.length || !chrome.permissions?.request) {
-    return { ok: true, origins: [] };
-  }
-  try {
-    if (chrome.permissions?.contains) {
-      const alreadyGranted = await chrome.permissions.contains({ origins });
-      if (alreadyGranted) return { ok: true, origins, alreadyGranted: true };
-    }
-    const granted = await chrome.permissions.request({ origins });
-    return {
-      ok: Boolean(granted),
-      origins,
-      code: granted ? "" : "HOST_PERMISSION_DENIED"
-    };
-  } catch {
-    return {
-      ok: false,
-      origins,
-      code: "HOST_PERMISSION_UNAVAILABLE"
-    };
-  }
-}
-
-function optionalSafeScanOriginsForUrl(url = "") {
-  let parsed;
-  try {
-    parsed = new URL(String(url || ""));
-  } catch {
-    return [];
-  }
-  if (parsed.protocol !== "https:") return [];
-  const host = RoleSiftDomainPolicy.hostnameFromUrl(parsed.href);
-  const rootHost = OPTIONAL_SAFE_SCAN_HOSTS.find((domain) => host === domain || host.endsWith(`.${domain}`));
-  if (!rootHost) return [];
-  if (rootHost === "linkedin.com") {
-    if (["linkedin.com", "www.linkedin.com", "jobs.linkedin.com"].includes(host)) return [`https://${host}/*`];
-    return [];
-  }
-  if (host === rootHost) return [`https://${rootHost}/*`];
-  return [`https://*.${rootHost}/*`];
 }
 
 function isDirectScanAllowedUrl(url = "") {
@@ -1784,6 +1813,12 @@ function scheduleSafeReadinessPolling() {
 function renderNoJobCopy(context = {}) {
   const code = String(context.rejectionCode || "").toUpperCase();
   const reason = context.rejectionReason || "";
+  if (code === "UNSUPPORTED_PAGE") {
+    if (noJobTitle) noJobTitle.textContent = "Paste the job description";
+    if (noJobBody) noJobBody.textContent = reason || "RoleSift can only scan normal web pages. Paste the job description instead.";
+    if (noJobMicrocopy) noJobMicrocopy.textContent = "Extension pages, files, browser settings, and web store pages cannot be scanned.";
+    return;
+  }
   if (code === "LISTING_PAGE") {
     if (noJobTitle) noJobTitle.textContent = "Open one job advert";
     if (noJobBody) noJobBody.textContent = reason || LISTING_PAGE_MESSAGE;
@@ -2146,6 +2181,20 @@ async function startCurrentJobScan(scanType) {
   recordScannerDebugStage("frontend", {
     scanButtonClicked: true,
     activeTabIdPresent: Boolean(tab.id),
+    permissionModel: "activeTab",
+    permissionMode: "activeTab",
+    scanUserInitiated: true,
+    activeTabAvailable: Boolean(tab.id),
+    runtimeInjectionAttempted: false,
+    runtimeInjectionSucceeded: false,
+    allFramesInjectionAttempted: false,
+    frameResultCount: 0,
+    pageAccessGranted: false,
+    permissionOrInjectionError: "",
+    manualPasteFallbackShown: false,
+    backendScanAttempted: false,
+    scanHistorySaveAttempted: false,
+    scanHistorySaveSucceeded: false,
     currentUrl: targetUrl,
     sourceUrl: targetUrl,
     provider: RoleSiftDomainPolicy.hostnameFromUrl(targetUrl || ""),
@@ -2160,23 +2209,14 @@ async function startCurrentJobScan(scanType) {
     providerDetected: RoleSiftDomainPolicy.hostnameFromUrl(targetUrl || ""),
     apiCallAttempted: false
   });
-  let extracted = await tryExtractActiveJobWithTemporaryAccess(tab.id);
-  if (shouldRequestOptionalHostAccessAfterExtractionFailure(extracted)) {
-    statusEl.textContent = SAFE_SCAN_PERMISSION_RATIONALE;
-    if (privateScanStatus) privateScanStatus.textContent = SAFE_SCAN_PERMISSION_RATIONALE;
-    await waitForPaint();
-    const hostAccess = await ensureOptionalSafeScanHostAccess(targetUrl);
-    if (hostAccess.ok) {
-      extracted = await tryExtractActiveJobWithTemporaryAccess(tab.id);
-    }
-  }
+  let extracted = await tryExtractActiveJobWithTemporaryAccess(tab.id, targetUrl);
 
   if (!extracted?.ok || !extracted.job) {
     const rawMessage = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const responseCode = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase();
     const jobDescriptionUnavailable = responseCode === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE ||
       String(extracted?.readiness?.actionRequiredCode || "").toUpperCase() === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE;
-    const message = jobDescriptionUnavailable ? LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE : rawMessage;
+    const message = jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
     const directJobOpenRequired = responseCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
     const directJobOpenIsOptional = responseCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE ||
       Boolean(extracted?.directJobOpenIsOptional || extracted?.readiness?.directJobOpenIsOptional);
@@ -2215,6 +2255,47 @@ async function startCurrentJobScan(scanType) {
       aboutTheJobContainerTextLength: Number(extracted?.readiness?.aboutTheJobContainerTextLength || 0),
       originalLinkedInListUrlStored: Boolean(currentTabContext?.originalLinkedInListUrlStored),
       backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
+      permissionModel: extracted?.readiness?.permissionModel || extracted?.permissionModel || "activeTab",
+      permissionMode: extracted?.readiness?.permissionMode || extracted?.permissionMode || "activeTab",
+      scanUserInitiated: extracted?.readiness?.scanUserInitiated !== undefined ? Boolean(extracted.readiness.scanUserInitiated) : true,
+      activeTabAvailable: extracted?.readiness?.activeTabAvailable !== undefined ? Boolean(extracted.readiness.activeTabAvailable) : Boolean(tab.id),
+      runtimeInjectionAttempted: Boolean(extracted?.readiness?.runtimeInjectionAttempted || extracted?.runtimeInjectionAttempted),
+      runtimeInjectionSucceeded: Boolean(extracted?.readiness?.runtimeInjectionSucceeded || extracted?.runtimeInjectionSucceeded),
+      allFramesInjectionAttempted: Boolean(extracted?.readiness?.allFramesInjectionAttempted || extracted?.allFramesInjectionAttempted),
+      frameResultCount: Number(extracted?.readiness?.frameResultCount || extracted?.frameResultCount || extracted?.readiness?.frameResponseCount || extracted?.frameResponseCount || 0),
+      pageAccessGranted: Boolean(extracted?.readiness?.pageAccessGranted || extracted?.pageAccessGranted),
+      injectionMode: extracted?.readiness?.injectionMode || extracted?.injectionMode || "runtime_scripting",
+      permissionOrInjectionError: extracted?.readiness?.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
+      manualPasteFallbackShown: true,
+      scanHistorySaveAttempted: false,
+      scanHistorySaveSucceeded: false,
+      frameAwareExtractionAttempted: Boolean(extracted?.readiness?.frameAwareExtractionAttempted || extracted?.frameAwareExtractionAttempted),
+      allFramesInjectionEnabled: Boolean(extracted?.readiness?.allFramesInjectionEnabled || extracted?.allFramesInjectionEnabled),
+      frameResponsesReceived: Boolean(extracted?.readiness?.frameResponsesReceived || extracted?.frameResponsesReceived),
+      frameResponseCount: Number(extracted?.readiness?.frameResponseCount || extracted?.frameResponseCount || 0),
+      topFrameContainsAboutJob: Boolean(extracted?.readiness?.topFrameContainsAboutJob || extracted?.topFrameContainsAboutJob),
+      childFrameContainsAboutJob: Boolean(extracted?.readiness?.childFrameContainsAboutJob || extracted?.childFrameContainsAboutJob),
+      iframeProbeDetected: Boolean(extracted?.readiness?.iframeProbeDetected || extracted?.iframeProbeDetected),
+      iframeProbeCount: Number(extracted?.readiness?.iframeProbeCount || extracted?.iframeProbeCount || 0),
+      selectedFrameId: extracted?.readiness?.selectedFrameId || extracted?.selectedFrameId || "",
+      selectedFrameUrl: extracted?.readiness?.selectedFrameUrl || extracted?.selectedFrameUrl || "",
+      selectedFrameReason: extracted?.readiness?.selectedFrameReason || extracted?.selectedFrameReason || "",
+      frameAggregationStatus: extracted?.readiness?.frameAggregationStatus || extracted?.frameAggregationStatus || "",
+      frameAggregationRejectionReasons: extracted?.readiness?.frameAggregationRejectionReasons || extracted?.frameAggregationRejectionReasons || [],
+      selectedCardExtractionAttempted: Boolean(extracted?.readiness?.selectedCardExtractionAttempted || extracted?.selectedCardExtractionAttempted),
+      selectedCardTitle: extracted?.readiness?.selectedCardTitle || extracted?.selectedCardTitle || "",
+      selectedCardCompany: extracted?.readiness?.selectedCardCompany || extracted?.selectedCardCompany || "",
+      selectedCardLocation: extracted?.readiness?.selectedCardLocation || extracted?.selectedCardLocation || "",
+      selectedCardJobId: extracted?.readiness?.selectedCardJobId || extracted?.selectedCardJobId || "",
+      currentJobIdFromUrl: extracted?.readiness?.currentJobIdFromUrl || extracted?.currentJobIdFromUrl || "",
+      selectedCardCurrentJobIdMismatch: Boolean(extracted?.readiness?.selectedCardCurrentJobIdMismatch || extracted?.selectedCardCurrentJobIdMismatch),
+      finalMergedTitle: extracted?.readiness?.finalMergedTitle || extracted?.finalMergedTitle || "",
+      finalMergedCompany: extracted?.readiness?.finalMergedCompany || extracted?.finalMergedCompany || "",
+      finalMergedLocation: extracted?.readiness?.finalMergedLocation || extracted?.finalMergedLocation || "",
+      finalMergedDescriptionLength: Number(extracted?.readiness?.finalMergedDescriptionLength || extracted?.finalMergedDescriptionLength || 0),
+      backendScanAttempted: Boolean(extracted?.readiness?.backendScanAttempted || extracted?.backendScanAttempted),
+      backendResolveAttempted: Boolean(extracted?.readiness?.backendResolveAttempted || extracted?.backendResolveAttempted),
+      recoveryUiShown: true,
       finalAutoScanState: extracted?.finalAutoScanState || extracted?.readiness?.finalAutoScanState || (jobDescriptionUnavailable ? "job_description_unavailable" : ""),
       fallbackPrimaryAction: extracted?.fallbackPrimaryAction || extracted?.readiness?.fallbackPrimaryAction || (jobDescriptionUnavailable ? "paste_job_description" : ""),
       fallbackSecondaryAction: extracted?.fallbackSecondaryAction || extracted?.readiness?.fallbackSecondaryAction || (directJobOpenOffered ? "open_full_job_page" : ""),
@@ -2279,7 +2360,7 @@ async function startCurrentJobScan(scanType) {
       ok: false,
       title: jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
       message: message || "Open the full job description, then try again.",
-      helpText: directJobOpenRequired ? "" : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually.",
+      helpText: linkedInRecoveryIdentityText(extracted) || (directJobOpenRequired ? "" : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually."),
       fallbackActions: !directJobOpenRequired,
       directJobOpenIsOptional,
       directJobUrl,
@@ -2287,6 +2368,7 @@ async function startCurrentJobScan(scanType) {
       clipboardPasteAvailable: clipboardPasteAvailable(),
       fallbackPrimaryAction: "paste_job_description",
       fallbackSecondaryAction: directJobOpenOffered ? "open_full_job_page" : "",
+      showFindOriginalListing: jobDescriptionUnavailable,
       manualPasteCtaShown: true
     });
     return;
@@ -2306,6 +2388,21 @@ async function startCurrentJobScan(scanType) {
     descriptionState: extracted.job.descriptionState || extracted.job.description_state || extracted.readiness?.descriptionState || "unknown",
     scanQuality: extracted.job.scanQuality || extracted.job.scan_quality || extracted.readiness?.scanQuality || "partial_or_uncertain",
     extractionMethod: extracted.job.extractionMethod || extracted.job.extraction_method || "user_initiated_expanded_dom",
+    permissionMode: extracted.job.permissionMode || extracted.job.permissionModel || extracted.readiness?.permissionMode || "activeTab",
+    permissionModel: extracted.job.permissionModel || extracted.readiness?.permissionModel || "activeTab",
+    scanUserInitiated: extracted.job.scanUserInitiated !== undefined ? Boolean(extracted.job.scanUserInitiated) : true,
+    activeTabAvailable: extracted.job.activeTabAvailable !== undefined ? Boolean(extracted.job.activeTabAvailable) : Boolean(tab.id),
+    runtimeInjectionAttempted: Boolean(extracted.job.runtimeInjectionAttempted || extracted.readiness?.runtimeInjectionAttempted),
+    runtimeInjectionSucceeded: Boolean(extracted.job.runtimeInjectionSucceeded || extracted.readiness?.runtimeInjectionSucceeded),
+    allFramesInjectionAttempted: Boolean(extracted.job.allFramesInjectionAttempted || extracted.readiness?.allFramesInjectionAttempted),
+    frameResultCount: Number(extracted.job.frameResultCount || extracted.readiness?.frameResultCount || extracted.job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
+    pageAccessGranted: Boolean(extracted.job.pageAccessGranted || extracted.readiness?.pageAccessGranted),
+    injectionMode: extracted.job.injectionMode || extracted.readiness?.injectionMode || "runtime_scripting",
+    permissionOrInjectionError: extracted.job.permissionOrInjectionError || extracted.readiness?.permissionOrInjectionError || "",
+    manualPasteFallbackShown: false,
+    backendScanAttempted: false,
+    scanHistorySaveAttempted: false,
+    scanHistorySaveSucceeded: false,
     ...(isPopupScannerDebugEnabled() ? { debugScanner: scannerDebugEnvelope() } : {})
   };
   const canonicalDescription = RoleSiftShared.cleanText(job.description || job.rawText || "");
@@ -2361,6 +2458,20 @@ async function startCurrentJobScan(scanType) {
       aboutTheJobContainerTextLength: Number(job.aboutTheJobContainerTextLength || extracted.readiness?.aboutTheJobContainerTextLength || 0),
       originalLinkedInListUrlStored: Boolean(currentTabContext?.originalLinkedInListUrlStored),
       backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
+      permissionModel: job.permissionModel || extracted.readiness?.permissionModel || "activeTab",
+      permissionMode: job.permissionMode || extracted.readiness?.permissionMode || "activeTab",
+      scanUserInitiated: job.scanUserInitiated !== undefined ? Boolean(job.scanUserInitiated) : true,
+      activeTabAvailable: job.activeTabAvailable !== undefined ? Boolean(job.activeTabAvailable) : Boolean(tab.id),
+      runtimeInjectionAttempted: Boolean(job.runtimeInjectionAttempted || extracted.readiness?.runtimeInjectionAttempted),
+      runtimeInjectionSucceeded: Boolean(job.runtimeInjectionSucceeded || extracted.readiness?.runtimeInjectionSucceeded),
+      allFramesInjectionAttempted: Boolean(job.allFramesInjectionAttempted || extracted.readiness?.allFramesInjectionAttempted),
+      frameResultCount: Number(job.frameResultCount || extracted.readiness?.frameResultCount || job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
+      pageAccessGranted: Boolean(job.pageAccessGranted || extracted.readiness?.pageAccessGranted),
+      injectionMode: job.injectionMode || extracted.readiness?.injectionMode || "runtime_scripting",
+      permissionOrInjectionError: job.permissionOrInjectionError || extracted.readiness?.permissionOrInjectionError || "",
+      manualPasteFallbackShown: true,
+      scanHistorySaveAttempted: false,
+      scanHistorySaveSucceeded: false,
       finalFailureLayer: "frontend",
       finalFailureCode: "LINKEDIN_FRONTEND_CONTAMINATION",
       finalFailureReason: frontendContamination.reasons.join(", "),
@@ -2425,6 +2536,44 @@ async function startCurrentJobScan(scanType) {
     aboutTheJobContainerPath: job.aboutTheJobContainerPath || extracted.readiness?.aboutTheJobContainerPath || "",
     aboutTheJobContainerTag: job.aboutTheJobContainerTag || extracted.readiness?.aboutTheJobContainerTag || "",
     aboutTheJobContainerTextLength: Number(job.aboutTheJobContainerTextLength || extracted.readiness?.aboutTheJobContainerTextLength || 0),
+    permissionModel: job.permissionModel || extracted.readiness?.permissionModel || "activeTab",
+    permissionMode: job.permissionMode || extracted.readiness?.permissionMode || "activeTab",
+    scanUserInitiated: job.scanUserInitiated !== undefined ? Boolean(job.scanUserInitiated) : true,
+    activeTabAvailable: job.activeTabAvailable !== undefined ? Boolean(job.activeTabAvailable) : Boolean(tab.id),
+    runtimeInjectionAttempted: Boolean(job.runtimeInjectionAttempted || extracted.readiness?.runtimeInjectionAttempted),
+    runtimeInjectionSucceeded: Boolean(job.runtimeInjectionSucceeded || extracted.readiness?.runtimeInjectionSucceeded),
+    allFramesInjectionAttempted: Boolean(job.allFramesInjectionAttempted || extracted.readiness?.allFramesInjectionAttempted),
+    frameResultCount: Number(job.frameResultCount || extracted.readiness?.frameResultCount || job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
+    pageAccessGranted: Boolean(job.pageAccessGranted || extracted.readiness?.pageAccessGranted),
+    injectionMode: job.injectionMode || extracted.readiness?.injectionMode || "runtime_scripting",
+    permissionOrInjectionError: job.permissionOrInjectionError || extracted.readiness?.permissionOrInjectionError || "",
+    manualPasteFallbackShown: Boolean(job.manualPasteFallbackShown || extracted.readiness?.manualPasteFallbackShown),
+    scanHistorySaveAttempted: false,
+    scanHistorySaveSucceeded: false,
+    frameAwareExtractionAttempted: Boolean(job.frameAwareExtractionAttempted || extracted.readiness?.frameAwareExtractionAttempted),
+    allFramesInjectionEnabled: Boolean(job.allFramesInjectionEnabled || extracted.readiness?.allFramesInjectionEnabled),
+    frameResponsesReceived: Boolean(job.frameResponsesReceived || extracted.readiness?.frameResponsesReceived),
+    frameResponseCount: Number(job.frameResponseCount || extracted.readiness?.frameResponseCount || 0),
+    topFrameContainsAboutJob: Boolean(job.topFrameContainsAboutJob || extracted.readiness?.topFrameContainsAboutJob),
+    childFrameContainsAboutJob: Boolean(job.childFrameContainsAboutJob || extracted.readiness?.childFrameContainsAboutJob),
+    iframeProbeDetected: Boolean(job.iframeProbeDetected || extracted.readiness?.iframeProbeDetected),
+    iframeProbeCount: Number(job.iframeProbeCount || extracted.readiness?.iframeProbeCount || 0),
+    selectedFrameId: job.selectedFrameId || extracted.readiness?.selectedFrameId || "",
+    selectedFrameUrl: job.selectedFrameUrl || extracted.readiness?.selectedFrameUrl || "",
+    selectedFrameReason: job.selectedFrameReason || extracted.readiness?.selectedFrameReason || "",
+    frameAggregationStatus: job.frameAggregationStatus || extracted.readiness?.frameAggregationStatus || "",
+    frameAggregationRejectionReasons: job.frameAggregationRejectionReasons || extracted.readiness?.frameAggregationRejectionReasons || [],
+    selectedCardExtractionAttempted: Boolean(job.selectedCardExtractionAttempted || extracted.readiness?.selectedCardExtractionAttempted),
+    selectedCardTitle: job.selectedCardTitle || extracted.readiness?.selectedCardTitle || "",
+    selectedCardCompany: job.selectedCardCompany || extracted.readiness?.selectedCardCompany || "",
+    selectedCardLocation: job.selectedCardLocation || extracted.readiness?.selectedCardLocation || "",
+    selectedCardJobId: job.selectedCardJobId || extracted.readiness?.selectedCardJobId || "",
+    currentJobIdFromUrl: job.currentJobIdFromUrl || extracted.readiness?.currentJobIdFromUrl || "",
+    selectedCardCurrentJobIdMismatch: Boolean(job.selectedCardCurrentJobIdMismatch || extracted.readiness?.selectedCardCurrentJobIdMismatch),
+    finalMergedTitle: job.finalMergedTitle || extracted.readiness?.finalMergedTitle || "",
+    finalMergedCompany: job.finalMergedCompany || extracted.readiness?.finalMergedCompany || "",
+    finalMergedLocation: job.finalMergedLocation || extracted.readiness?.finalMergedLocation || "",
+    finalMergedDescriptionLength: Number(job.finalMergedDescriptionLength || extracted.readiness?.finalMergedDescriptionLength || 0),
     originalLinkedInListUrlStored: Boolean(currentTabContext?.originalLinkedInListUrlStored),
     backToListAvailable: Boolean(currentTabContext?.backToListAvailable),
     apiCallAttempted: false
@@ -2445,8 +2594,18 @@ async function startCurrentJobScan(scanType) {
 
   let response;
   try {
+    job.backendScanAttempted = true;
+    recordScannerDebugStage("frontend", {
+      backendScanAttempted: true,
+      apiCallAttempted: true,
+      scanHistorySaveAttempted: false,
+      scanHistorySaveSucceeded: false
+    });
     debugPopupScanner("scan-api-call-attempted", {
       currentUrl: sourceUrl,
+      backendScanAttempted: true,
+      scanHistorySaveAttempted: false,
+      scanHistorySaveSucceeded: false,
       apiCallAttempted: true,
       finalPayloadKeys: Object.keys(job).sort()
     });
@@ -2515,55 +2674,617 @@ async function startCurrentJobScan(scanType) {
   renderPopupState();
 }
 
-async function tryExtractActiveJobWithTemporaryAccess(tabId) {
+async function tryExtractActiveJobWithTemporaryAccess(tabId, targetUrl = "") {
+  return tryExtractActiveJobAcrossFrames(tabId, targetUrl || activeTabUrl || "");
+}
+
+async function tryExtractLinkedInActiveJobAcrossFrames(tabId, targetUrl = "") {
+  return tryExtractActiveJobAcrossFrames(tabId, targetUrl || activeTabUrl || "", { provider: "linkedin" });
+}
+
+async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = {}) {
+  const provider = options.provider || (/linkedin\.com/i.test(targetUrl || activeTabUrl || "") ? "linkedin" : "generic");
+  const baseDebug = activeTabPermissionDebugFields({
+    activeTabAvailable: Boolean(tabId),
+    runtimeInjectionAttempted: true,
+    allFramesInjectionAttempted: true
+  });
   try {
-    await ensureSafeCurrentJobScript(tabId);
+    const injected = await promiseWithTimeout(chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      files: SAFE_CURRENT_JOB_SCRIPT_FILES
+    }), 6000, null);
     recordScannerDebugStage("frontend", {
-      extractionMessageSent: true
+      ...baseDebug,
+      runtimeInjectionSucceeded: true,
+      pageAccessGranted: true,
+      frameAwareExtractionAttempted: true,
+      allFramesInjectionEnabled: true,
+      extractionMessageSent: true,
+      allFramesInjectionFrameCount: Array.isArray(injected) ? injected.length : 0,
+      frameResultCount: Array.isArray(injected) ? injected.length : 0
     });
-    const extracted = await promiseWithTimeout(
-      chrome.tabs.sendMessage(tabId, { type: SAFE_CURRENT_JOB_EXTRACT_MESSAGE }),
-      SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS,
-      null
-    );
-    const helperVersion = extracted?.helperVersion || extracted?.readiness?.helperVersion || "";
+    const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: rolesiftExtractCurrentJobFrame,
+      args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
+    }), SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS, null);
+    const aggregation = provider === "linkedin"
+      ? aggregateLinkedInFrameExtractions(frameResults || [], targetUrl)
+      : aggregateGenericFrameExtractions(frameResults || [], targetUrl);
     recordScannerDebugStage("frontend", {
-      extractionResponseReceived: Boolean(extracted),
-      helperVersion,
-      responseKeys: extracted && typeof extracted === "object" ? Object.keys(extracted).sort() : []
+      ...baseDebug,
+      runtimeInjectionSucceeded: true,
+      pageAccessGranted: true,
+      frameResultCount: Array.isArray(frameResults) ? frameResults.length : 0,
+      ...(aggregation.debug || {})
     });
-    if (helperVersion && helperVersion !== SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION) {
-      recordScannerDebugStage("frontend", {
-        staleHelperVersion: helperVersion,
-        requiredHelperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
-        apiCallAttempted: false
-      });
-      return {
-        ok: false,
-        code: "STALE_ACTIVE_JOB_HELPER",
-        error: "RoleSift is still using an older LinkedIn scanner helper. Reload the extension and refresh LinkedIn, then try again.",
-        readiness: extracted?.readiness || {}
-      };
-    }
-    if (extracted && isPopupScannerDebugEnabled()) {
-      const debugResponse = await readSafeCurrentJobDebug(tabId);
-      if (debugResponse?.debug) {
-        extracted.debug = debugResponse.debug;
-        recordContentDebugReport(debugResponse.debug);
-      }
-    }
-    return extracted || {
-      ok: false,
-      code: "ACTIVE_JOB_EXTRACTION_TIMEOUT",
-      error: "RoleSift is still waiting for the opened job description. Make sure the job detail panel is visible, then try again or paste the description manually."
-    };
+    if (aggregation.selected) return aggregation.selected;
+    if (aggregation.blocked) return aggregation.blocked;
   } catch (error) {
+    const debug = activeTabPermissionDebugFields({
+      activeTabAvailable: Boolean(tabId),
+      runtimeInjectionAttempted: true,
+      runtimeInjectionSucceeded: false,
+      allFramesInjectionAttempted: true,
+      allFramesInjectionEnabled: false,
+      pageAccessGranted: false,
+      permissionOrInjectionError: error?.message || "frame-aware extraction failed",
+      manualPasteFallbackShown: true,
+      frameAggregationStatus: "failed",
+      frameAggregationRejectionReasons: [error?.message || "frame-aware extraction failed"]
+    });
+    recordScannerDebugStage("frontend", {
+      ...debug,
+      frameAwareExtractionAttempted: true
+    });
     return {
       ok: false,
       code: "ACTIVE_TAB_ACCESS_FAILED",
-      error: error?.message || "Chrome did not allow access to this active job page."
+      error: error?.message || "Chrome did not allow access to this active job page.",
+      backendCallAttempted: false,
+      creditReservationReached: false,
+      cost: 0,
+      ...debug,
+      readiness: {
+        ...debug,
+        helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+        warning: error?.message || "Chrome did not allow access to this active job page.",
+        scanCurrentJobAvailable: false,
+        canScanCurrentJob: false
+      }
     };
   }
+  const debug = activeTabPermissionDebugFields({
+    activeTabAvailable: Boolean(tabId),
+    runtimeInjectionAttempted: true,
+    runtimeInjectionSucceeded: true,
+    allFramesInjectionAttempted: true,
+    pageAccessGranted: true,
+    manualPasteFallbackShown: true,
+    frameAggregationStatus: "blocked_no_frame_result",
+    frameAggregationRejectionReasons: ["no-frame-extraction-result"]
+  });
+  return {
+    ok: false,
+    code: "ACTIVE_JOB_EXTRACTION_TIMEOUT",
+    error: "RoleSift is still waiting for the opened job description. Make sure the job detail panel is visible, then try again or paste the description manually.",
+    backendCallAttempted: false,
+    creditReservationReached: false,
+    cost: 0,
+    ...debug,
+    readiness: {
+      ...debug,
+      helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+      warning: "RoleSift is still waiting for the opened job description. Make sure the job detail panel is visible, then try again or paste the description manually.",
+      scanCurrentJobAvailable: false,
+      canScanCurrentJob: false
+    }
+  };
+}
+
+async function rolesiftExtractCurrentJobFrame(targetUrl, requiredHelperVersion) {
+  const clean = (value) => String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  const bodyText = clean(document?.body?.innerText || document?.body?.textContent || "");
+  const api = window.RoleSiftCurrentJobScan || null;
+  const frameContext = {
+    isTopFrame: window.top === window,
+    url: String(window.location?.href || ""),
+    documentReadyState: String(document?.readyState || ""),
+    textContainsAboutJob: /\babout\s+the\s+job\b/i.test(bodyText),
+    rawTextLength: bodyText.length,
+    iframeProbeDetected: Boolean(document?.querySelector?.("iframe")),
+    iframeProbeCount: Number(document?.querySelectorAll?.("iframe")?.length || 0)
+  };
+  if (!api?.extractCurrentJobForScanWithReadinessWait) {
+    return {
+      ok: false,
+      helperVersion: "",
+      code: "FRAME_HELPER_UNAVAILABLE",
+      error: "RoleSift frame helper was not available.",
+      frameContext,
+      backendCallAttempted: false,
+      creditReservationReached: false,
+      cost: 0
+    };
+  }
+  const selectedCard = api.extractLinkedInSelectedCardIdentity?.(document, targetUrl) || {};
+  const result = await api.extractCurrentJobForScanWithReadinessWait({
+    url: targetUrl || String(window.location?.href || ""),
+    readinessWaitMaxMs: frameContext.isTopFrame ? 1200 : 2200,
+    readinessWaitPollMs: 120
+  });
+  return {
+    ...result,
+    helperVersion: result?.helperVersion || result?.readiness?.helperVersion || requiredHelperVersion,
+    frameContext,
+    selectedCard,
+    backendCallAttempted: false,
+    creditReservationReached: false,
+    cost: 0
+  };
+}
+
+function activeTabPermissionDebugFields(overrides = {}) {
+  return {
+    permissionModel: "activeTab",
+    permissionMode: "activeTab",
+    scanUserInitiated: true,
+    activeTabAvailable: false,
+    runtimeInjectionAttempted: false,
+    runtimeInjectionSucceeded: false,
+    allFramesInjectionAttempted: false,
+    allFramesInjectionEnabled: false,
+    frameResultCount: 0,
+    pageAccessGranted: false,
+    injectionMode: "runtime_scripting",
+    permissionOrInjectionError: "",
+    manualPasteFallbackShown: false,
+    backendScanAttempted: false,
+    backendResolveAttempted: false,
+    scanHistorySaveAttempted: false,
+    scanHistorySaveSucceeded: false,
+    ...overrides
+  };
+}
+
+function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
+  const frames = (Array.isArray(frameResults) ? frameResults : [])
+    .map(normalizeSafeCurrentJobFrameExtraction)
+    .filter(Boolean);
+  const topFrame = frames.find((frame) => frame.isTopFrame) || null;
+  const validFrames = frames.filter(isValidGenericFrameExtraction).sort(compareGenericFrameExtractions);
+  const selectedFrame = validFrames[0] || null;
+  const iframeDetected = frames.some((frame) => frame.iframeProbeDetected) ||
+    frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
+  const debugBase = activeTabPermissionDebugFields({
+    activeTabAvailable: true,
+    runtimeInjectionAttempted: true,
+    runtimeInjectionSucceeded: true,
+    allFramesInjectionAttempted: true,
+    allFramesInjectionEnabled: true,
+    pageAccessGranted: true,
+    frameAwareExtractionAttempted: true,
+    frameResponsesReceived: frames.length > 0,
+    frameResponseCount: frames.length,
+    frameResultCount: frames.length,
+    topFrameContainsAboutJob: Boolean(topFrame?.textContainsAboutJob),
+    childFrameContainsAboutJob: frames.some((frame) => !frame.isTopFrame && frame.textContainsAboutJob),
+    iframeProbeDetected: iframeDetected,
+    iframeProbeCount: Math.max(0, ...frames.map((frame) => Number(frame.iframeProbeCount || 0))),
+    backendScanAttempted: false,
+    backendResolveAttempted: false,
+    recoveryUiShown: false
+  });
+  if (selectedFrame?.raw?.ok && selectedFrame.raw.job) {
+    const description = RoleSiftShared.cleanText(selectedFrame.raw.job.description || selectedFrame.raw.job.rawText || "");
+    const fields = {
+      ...debugBase,
+      selectedFrameId: String(selectedFrame.frameId),
+      selectedFrameUrl: selectedFrame.url,
+      selectedFrameReason: selectedFrame.selectedExtractionPath || "valid-frame-description",
+      frameAggregationStatus: "selected_valid_frame",
+      frameAggregationRejectionReasons: [],
+      finalMergedTitle: selectedFrame.title || "",
+      finalMergedCompany: selectedFrame.company || "",
+      finalMergedLocation: selectedFrame.location || "",
+      finalMergedDescriptionLength: description.length
+    };
+    return {
+      selected: mergeGenericFrameExtractionWithPermissionFields(selectedFrame.raw, selectedFrame, targetUrl, fields),
+      debug: fields
+    };
+  }
+  const rejectionReasons = genericFrameAggregationRejectionReasons(frames);
+  const fields = {
+    ...debugBase,
+    selectedFrameId: "",
+    selectedFrameUrl: "",
+    selectedFrameReason: "",
+    frameAggregationStatus: "blocked_no_valid_frame",
+    frameAggregationRejectionReasons: rejectionReasons,
+    finalMergedTitle: "",
+    finalMergedCompany: "",
+    finalMergedLocation: "",
+    finalMergedDescriptionLength: 0,
+    manualPasteFallbackShown: true,
+    recoveryUiShown: true
+  };
+  return {
+    blocked: {
+      ok: false,
+      helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+      code: "NO_USABLE_ACTIVE_JOB_DESCRIPTION",
+      error: "RoleSift could not extract a visible job description from this page. Paste the job description instead.",
+      backendCallAttempted: false,
+      creditReservationReached: false,
+      cost: 0,
+      ...fields,
+      readiness: {
+        ...fields,
+        helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+        sourceUrl: targetUrl,
+        warning: "RoleSift could not extract a visible job description from this page. Paste the job description instead.",
+        scanCurrentJobAvailable: false,
+        canScanCurrentJob: false
+      }
+    },
+    debug: fields
+  };
+}
+
+function normalizeSafeCurrentJobFrameExtraction(entry = {}) {
+  const raw = entry?.result || entry;
+  if (!raw || typeof raw !== "object") return null;
+  const frameContext = raw.frameContext || {};
+  const readiness = raw.readiness || {};
+  const job = raw.job || {};
+  const description = RoleSiftShared.cleanText(job.description || job.rawText || "");
+  return {
+    raw,
+    frameId: Number(entry.frameId ?? raw.frameId ?? frameContext.frameId ?? 0),
+    isTopFrame: Boolean(frameContext.isTopFrame),
+    url: frameContext.url || readiness.url || readiness.sourceUrl || job.sourceUrl || "",
+    documentReadyState: frameContext.documentReadyState || "",
+    textContainsAboutJob: Boolean(frameContext.textContainsAboutJob || readiness.aboutTheJobFound || job.aboutTheJobFound),
+    rawTextLength: Number(frameContext.rawTextLength || 0),
+    visibleTextNodeCount: Number(readiness.visibleTextNodeAboutJobCount || readiness.postWaitVisibleTextNodeAboutJobCount || 0),
+    candidateCount: Number(readiness.candidateContainerCount || readiness.candidateCount || readiness.postWaitCandidateCount || 0),
+    selectedExtractionPath: job.selectedExtractionPath || readiness.selectedExtractionPath || "",
+    title: job.title || job.jobTitle || readiness.title || readiness.jobTitle || "",
+    company: job.company || job.companyName || readiness.company || readiness.companyName || "",
+    location: job.location || readiness.location || "",
+    descriptionLength: description.length,
+    descriptionPreview: description.slice(0, 180),
+    confidence: job.confidence || readiness.confidence || "",
+    rejectionReasons: [
+      ...(readiness.confidenceReasons || []),
+      ...(readiness.frameAggregationRejectionReasons || []),
+      ...(readiness.topRejectedCandidateReasons || [])
+    ],
+    contaminationReasons: [...(job.warnings || []), ...(readiness.warnings || [])],
+    iframeProbeDetected: Boolean(frameContext.iframeProbeDetected || readiness.iframeProbeDetected),
+    iframeProbeCount: Number(frameContext.iframeProbeCount || readiness.iframeProbeCount || 0)
+  };
+}
+
+function isValidGenericFrameExtraction(frame = {}) {
+  if (!frame.raw?.ok || !frame.raw?.job) return false;
+  if (frame.descriptionLength < MIN_MANUAL_SCAN_TEXT_CHARS) return false;
+  if (/company_promo|employer-overview|recommended|similar|page_shell_footer/i.test([...(frame.contaminationReasons || []), ...(frame.rejectionReasons || [])].join(" "))) return false;
+  return true;
+}
+
+function compareGenericFrameExtractions(a = {}, b = {}) {
+  const confidenceRank = { high: 3, medium: 2, low: 1 };
+  const confidenceDiff = (confidenceRank[b.confidence] || 0) - (confidenceRank[a.confidence] || 0);
+  if (confidenceDiff) return confidenceDiff;
+  return b.descriptionLength - a.descriptionLength || Number(Boolean(a.isTopFrame)) - Number(Boolean(b.isTopFrame));
+}
+
+function mergeGenericFrameExtractionWithPermissionFields(extracted = {}, frame = {}, targetUrl = "", fields = {}) {
+  const job = extracted.job || {};
+  const readiness = extracted.readiness || {};
+  return {
+    ...extracted,
+    ok: true,
+    helperVersion: extracted.helperVersion || SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+    readiness: { ...readiness, ...fields },
+    job: {
+      ...job,
+      sourceUrl: targetSafeSourceUrl(targetUrl || job.sourceUrl || readiness.sourceUrl || activeTabUrl),
+      applicationUrl: targetSafeSourceUrl(targetUrl || job.applicationUrl || job.sourceUrl || readiness.sourceUrl || activeTabUrl),
+      ...fields
+    }
+  };
+}
+
+function genericFrameAggregationRejectionReasons(frames = []) {
+  const reasons = [];
+  if (!frames.length) reasons.push("no-frame-responses");
+  if (!frames.some((frame) => frame.descriptionLength >= MIN_MANUAL_SCAN_TEXT_CHARS)) reasons.push("no-valid-description-text");
+  frames.flatMap((frame) => [...(frame.rejectionReasons || []), ...(frame.contaminationReasons || [])])
+    .slice(0, 12)
+    .forEach((reason) => {
+      const cleanReason = RoleSiftShared.cleanText(reason || "");
+      if (cleanReason && !reasons.includes(cleanReason)) reasons.push(cleanReason);
+    });
+  return reasons.slice(0, 16);
+}
+
+function aggregateLinkedInFrameExtractions(frameResults = [], targetUrl = "") {
+  const frames = (Array.isArray(frameResults) ? frameResults : [])
+    .map(normalizeLinkedInFrameExtraction)
+    .filter(Boolean);
+  const topFrame = frames.find((frame) => frame.isTopFrame) || null;
+  const selectedCard = bestLinkedInSelectedCard(frames);
+  const currentJobId = selectedCard.currentJobIdFromUrl || resolveLinkedInJobRoute(targetUrl).currentJobId || "";
+  const mismatch = Boolean(selectedCard.selectedCardJobId && currentJobId && selectedCard.selectedCardJobId !== currentJobId);
+  const validFrames = frames.filter(isValidLinkedInFrameExtraction).sort(compareLinkedInFrameExtractions);
+  const selectedFrame = validFrames[0] || null;
+  const iframeDetected = frames.some((frame) => frame.iframeProbeDetected) ||
+    frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
+  const childContainsAbout = frames.some((frame) => !frame.isTopFrame && frame.textContainsAboutJob);
+  const debugBase = {
+    ...activeTabPermissionDebugFields({
+      activeTabAvailable: true,
+      runtimeInjectionAttempted: true,
+      runtimeInjectionSucceeded: true,
+      allFramesInjectionAttempted: true,
+      allFramesInjectionEnabled: true,
+      pageAccessGranted: true,
+      frameResultCount: frames.length
+    }),
+    frameAwareExtractionAttempted: true,
+    allFramesInjectionEnabled: true,
+    frameResponsesReceived: frames.length > 0,
+    frameResponseCount: frames.length,
+    topFrameContainsAboutJob: Boolean(topFrame?.textContainsAboutJob),
+    childFrameContainsAboutJob: childContainsAbout,
+    iframeProbeDetected: iframeDetected,
+    iframeProbeCount: Math.max(0, ...frames.map((frame) => Number(frame.iframeProbeCount || 0))),
+    selectedCardExtractionAttempted: frames.some((frame) => frame.selectedCardExtractionAttempted),
+    selectedCardTitle: selectedCard.selectedCardTitle || "",
+    selectedCardCompany: selectedCard.selectedCardCompany || "",
+    selectedCardLocation: selectedCard.selectedCardLocation || "",
+    selectedCardJobId: selectedCard.selectedCardJobId || "",
+    currentJobIdFromUrl: currentJobId,
+    selectedCardCurrentJobIdMismatch: mismatch,
+    backendResolveAttempted: false
+  };
+  if (selectedFrame?.raw?.ok && selectedFrame.raw.job) {
+    const selected = mergeLinkedInFrameExtractionWithSelectedCard(selectedFrame.raw, selectedCard, {
+      mismatch,
+      currentJobId,
+      frame: selectedFrame,
+      targetUrl,
+      debugBase
+    });
+    if (selected) {
+      return {
+        selected,
+        debug: {
+          ...debugBase,
+          selectedFrameId: String(selectedFrame.frameId),
+          selectedFrameUrl: selectedFrame.url,
+          selectedFrameReason: selectedFrame.selectedExtractionPath || "valid-frame-description",
+          frameAggregationStatus: "selected_valid_frame",
+          frameAggregationRejectionReasons: [],
+          finalMergedTitle: selected.job?.title || "",
+          finalMergedCompany: selected.job?.company || "",
+          finalMergedLocation: selected.job?.location || "",
+          finalMergedDescriptionLength: RoleSiftShared.cleanText(selected.job?.description || selected.job?.rawText || "").length,
+          backendScanAttempted: false,
+          recoveryUiShown: false
+        }
+      };
+    }
+  }
+  const rejectionReasons = linkedInFrameAggregationRejectionReasons(frames, mismatch);
+  const message = linkedInUnavailableMessageForFrameAggregation({ iframeDetected, rejectionReasons });
+  const blocked = {
+    ok: false,
+    helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+    code: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
+    actionRequiredCode: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
+    error: message,
+    message,
+    finalAutoScanState: selectedCard.selectedCardFound ? "selected_card_identity_only" : "job_description_unavailable",
+    fallbackPrimaryAction: "paste_job_description",
+    fallbackSecondaryAction: "open_full_job_page",
+    fallbackTertiaryAction: "find_original_listing",
+    jobDescriptionUnavailableReason: iframeDetected ? "frame-access-or-frame-extraction-unavailable" : "frame-aware-description-unavailable",
+    directJobUrl: resolveLinkedInJobRoute(targetUrl).directJobUrl,
+    directJobOpenIsOptional: true,
+    backendCallAttempted: false,
+    creditReservationReached: false,
+    cost: 0,
+    readiness: {
+      helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+      sourceUrl: targetUrl,
+      provider: "linkedin",
+      warning: message,
+      descriptionState: "unknown",
+      scanQuality: "partial_or_uncertain",
+      scanCurrentJobAvailable: false,
+      canScanCurrentJob: false,
+      actionRequiredCode: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
+      finalValidationCode: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
+      finalValidationReason: rejectionReasons.join(", "),
+      frameAggregationRejectionReasons: rejectionReasons,
+      recoveryUiShown: true,
+      ...debugBase,
+      selectedFrameId: "",
+      selectedFrameUrl: "",
+      selectedFrameReason: "",
+      frameAggregationStatus: "blocked_no_valid_frame",
+      finalMergedTitle: selectedCard.selectedCardTitle || "",
+      finalMergedCompany: selectedCard.selectedCardCompany || "",
+      finalMergedLocation: selectedCard.selectedCardLocation || "",
+      finalMergedDescriptionLength: 0,
+      manualPasteFallbackShown: true,
+      backendScanAttempted: false
+    }
+  };
+  return {
+    blocked,
+    debug: {
+      ...debugBase,
+      selectedFrameId: "",
+      selectedFrameUrl: "",
+      selectedFrameReason: "",
+      frameAggregationStatus: "blocked_no_valid_frame",
+      frameAggregationRejectionReasons: rejectionReasons,
+      finalMergedTitle: selectedCard.selectedCardTitle || "",
+      finalMergedCompany: selectedCard.selectedCardCompany || "",
+      finalMergedLocation: selectedCard.selectedCardLocation || "",
+      finalMergedDescriptionLength: 0,
+      backendScanAttempted: false,
+      manualPasteFallbackShown: true,
+      recoveryUiShown: true
+    }
+  };
+}
+
+function normalizeLinkedInFrameExtraction(entry = {}) {
+  const raw = entry?.result || entry;
+  if (!raw || typeof raw !== "object") return null;
+  const frameContext = raw.frameContext || {};
+  const readiness = raw.readiness || {};
+  const job = raw.job || {};
+  const selectedCard = raw.selectedCard || {};
+  const description = RoleSiftShared.cleanText(job.description || job.rawText || "");
+  return {
+    raw,
+    frameId: Number(entry.frameId ?? raw.frameId ?? frameContext.frameId ?? 0),
+    isTopFrame: Boolean(frameContext.isTopFrame),
+    url: frameContext.url || readiness.url || readiness.sourceUrl || job.sourceUrl || "",
+    documentReadyState: frameContext.documentReadyState || "",
+    textContainsAboutJob: Boolean(frameContext.textContainsAboutJob || readiness.aboutTheJobFound || job.aboutTheJobFound),
+    rawTextLength: Number(frameContext.rawTextLength || 0),
+    visibleTextNodeCount: Number(readiness.visibleTextNodeAboutJobCount || readiness.postWaitVisibleTextNodeAboutJobCount || 0),
+    candidateCount: Number(readiness.candidateContainerCount || readiness.candidateCount || readiness.postWaitCandidateCount || 0),
+    selectedExtractionPath: job.selectedExtractionPath || readiness.selectedExtractionPath || "",
+    title: job.title || job.jobTitle || readiness.title || readiness.jobTitle || "",
+    company: job.company || job.companyName || readiness.company || readiness.companyName || "",
+    location: job.location || readiness.location || "",
+    descriptionLength: description.length,
+    descriptionPreview: description.slice(0, 180),
+    confidence: job.confidence || readiness.confidence || "",
+    rejectionReasons: [
+      ...(readiness.confidenceReasons || []),
+      ...(readiness.frameAggregationRejectionReasons || []),
+      ...(readiness.topRejectedCandidateReasons || [])
+    ],
+    contaminationReasons: [...(job.warnings || []), ...(readiness.warnings || [])],
+    iframeProbeDetected: Boolean(frameContext.iframeProbeDetected || readiness.iframeProbeDetected),
+    iframeProbeCount: Number(frameContext.iframeProbeCount || readiness.iframeProbeCount || 0),
+    selectedCardExtractionAttempted: Boolean(selectedCard.selectedCardExtractionAttempted),
+    selectedCard
+  };
+}
+
+function isValidLinkedInFrameExtraction(frame = {}) {
+  if (!frame.raw?.ok || !frame.raw?.job) return false;
+  if (frame.descriptionLength < MIN_MANUAL_SCAN_TEXT_CHARS) return false;
+  if (!isAcceptedLinkedInAboutJobPath(frame.selectedExtractionPath)) return false;
+  if (/company_promo|employer-overview|recommended|similar|page_shell_footer/i.test([...(frame.contaminationReasons || []), ...(frame.rejectionReasons || [])].join(" "))) return false;
+  return true;
+}
+
+function compareLinkedInFrameExtractions(a = {}, b = {}) {
+  const aboutDiff = Number(Boolean(b.textContainsAboutJob)) - Number(Boolean(a.textContainsAboutJob));
+  if (aboutDiff) return aboutDiff;
+  const pathDiff = Number(b.selectedExtractionPath === "linkedin_about_anchor_bounded") - Number(a.selectedExtractionPath === "linkedin_about_anchor_bounded");
+  if (pathDiff) return pathDiff;
+  const confidenceRank = { high: 3, medium: 2, low: 1 };
+  return (confidenceRank[b.confidence] || 0) - (confidenceRank[a.confidence] || 0) || b.descriptionLength - a.descriptionLength;
+}
+
+function bestLinkedInSelectedCard(frames = []) {
+  return frames
+    .map((frame) => frame.selectedCard || {})
+    .filter((card) => card.selectedCardFound || card.selectedCardTitle || card.selectedCardCompany || card.selectedCardLocation || card.selectedCardJobId)
+    .sort((a, b) => Number(b.selectedCardScore || 0) - Number(a.selectedCardScore || 0))[0] || {
+      selectedCardExtractionAttempted: frames.some((frame) => frame.selectedCardExtractionAttempted),
+      selectedCardTitle: "",
+      selectedCardCompany: "",
+      selectedCardLocation: "",
+      selectedCardJobId: "",
+      currentJobIdFromUrl: resolveLinkedInJobRoute(activeTabUrl || "").currentJobId || "",
+      selectedCardCurrentJobIdMismatch: false,
+      selectedCardFound: false
+    };
+}
+
+function mergeLinkedInFrameExtractionWithSelectedCard(extracted = {}, selectedCard = {}, context = {}) {
+  const job = extracted.job || {};
+  const readiness = extracted.readiness || {};
+  const description = RoleSiftShared.cleanText(job.description || job.rawText || "");
+  const hasIdentity = Boolean(job.title && (job.company || job.location));
+  if (context.mismatch && !hasIdentity) return null;
+  const mergedTitle = job.title || selectedCard.selectedCardTitle || "";
+  const mergedCompany = job.company || selectedCard.selectedCardCompany || "";
+  const mergedLocation = job.location || selectedCard.selectedCardLocation || "";
+  const fields = {
+    ...context.debugBase,
+    selectedFrameId: String(context.frame?.frameId ?? ""),
+    selectedFrameUrl: context.frame?.url || "",
+    selectedFrameReason: context.frame?.selectedExtractionPath || "valid-frame-description",
+    frameAggregationStatus: "selected_valid_frame",
+    frameAggregationRejectionReasons: [],
+    selectedCardCurrentJobIdMismatch: Boolean(context.mismatch),
+    finalMergedTitle: mergedTitle,
+    finalMergedCompany: mergedCompany,
+    finalMergedLocation: mergedLocation,
+    finalMergedDescriptionLength: description.length,
+    backendScanAttempted: false,
+    recoveryUiShown: false
+  };
+  return {
+    ...extracted,
+    ok: true,
+    helperVersion: extracted.helperVersion || SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
+    readiness: { ...readiness, ...fields },
+    job: {
+      ...job,
+      title: mergedTitle,
+      company: mergedCompany,
+      location: mergedLocation,
+      sourceUrl: targetSafeSourceUrl(context.targetUrl || job.sourceUrl || readiness.sourceUrl || activeTabUrl),
+      applicationUrl: targetSafeSourceUrl(context.targetUrl || job.applicationUrl || job.sourceUrl || readiness.sourceUrl || activeTabUrl),
+      ...fields
+    }
+  };
+}
+
+function linkedInFrameAggregationRejectionReasons(frames = [], mismatch = false) {
+  const reasons = [];
+  if (!frames.length) reasons.push("no-frame-responses");
+  if (mismatch) reasons.push("current-job-id-mismatch");
+  if (!frames.some((frame) => frame.descriptionLength >= MIN_MANUAL_SCAN_TEXT_CHARS)) reasons.push("no-valid-description-text");
+  if (!frames.some((frame) => frame.textContainsAboutJob)) reasons.push("about-the-job-anchor-missing");
+  frames.flatMap((frame) => [...(frame.rejectionReasons || []), ...(frame.contaminationReasons || [])])
+    .slice(0, 12)
+    .forEach((reason) => {
+      const cleanReason = RoleSiftShared.cleanText(reason || "");
+      if (cleanReason && !reasons.includes(cleanReason)) reasons.push(cleanReason);
+    });
+  return reasons.slice(0, 16);
+}
+
+function linkedInUnavailableMessageForFrameAggregation({ iframeDetected = false, rejectionReasons = [] } = {}) {
+  const combined = rejectionReasons.join(" ");
+  if (iframeDetected) return LINKEDIN_JOB_DESCRIPTION_FRAME_ACCESS_MESSAGE;
+  if (/company_promo|employer|company-profile|employee-count|alumni|followers/i.test(combined)) {
+    return LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE;
+  }
+  return LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE;
+}
+
+function targetSafeSourceUrl(value = "") {
+  const url = RoleSiftShared.cleanText(value || "");
+  return url || activeTabUrl || currentTabContext?.url || "";
 }
 
 async function readSafeCurrentJobDebug(tabId) {
@@ -2636,6 +3357,18 @@ function debugPopupScanner(event, details = {}) {
       directJobUrl: details.directJobUrl || "",
       directJobOpenRequired: Boolean(details.directJobOpenRequired),
       directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
+      permissionModel: details.permissionModel || "",
+      scanUserInitiated: Boolean(details.scanUserInitiated),
+      activeTabAvailable: Boolean(details.activeTabAvailable),
+      runtimeInjectionAttempted: Boolean(details.runtimeInjectionAttempted),
+      runtimeInjectionSucceeded: Boolean(details.runtimeInjectionSucceeded),
+      allFramesInjectionAttempted: Boolean(details.allFramesInjectionAttempted),
+      frameResultCount: Number(details.frameResultCount || 0),
+      pageAccessGranted: Boolean(details.pageAccessGranted),
+      permissionOrInjectionError: details.permissionOrInjectionError || "",
+      manualPasteFallbackShown: Boolean(details.manualPasteFallbackShown),
+      scanHistorySaveAttempted: Boolean(details.scanHistorySaveAttempted),
+      scanHistorySaveSucceeded: Boolean(details.scanHistorySaveSucceeded),
       finalAutoScanState: details.finalAutoScanState || "",
       fallbackPrimaryAction: details.fallbackPrimaryAction || "",
       fallbackSecondaryAction: details.fallbackSecondaryAction || "",
@@ -2655,10 +3388,6 @@ function debugPopupScanner(event, details = {}) {
   } catch {
     // Debugging must never affect scan behaviour.
   }
-}
-
-function shouldRequestOptionalHostAccessAfterExtractionFailure(extracted) {
-  return String(extracted?.code || "").toUpperCase() === "ACTIVE_TAB_ACCESS_FAILED";
 }
 
 async function startManualScan(scanType) {
@@ -2906,6 +3635,15 @@ function handleManualResultAction(action) {
   if (action === "open-direct-linkedin-job") {
     openDirectLinkedInJobPage(pendingDirectJobUrl).catch((error) => {
       statusEl.textContent = error?.message || "Could not open the full LinkedIn job page.";
+    });
+    return;
+  }
+  if (action === "find-original-listing") {
+    statusEl.textContent = "Original listing search is not available yet. Open the full LinkedIn job page or paste the job description to scan safely.";
+    recordScannerDebugStage("frontend", {
+      backendResolveAttempted: false,
+      originalListingResolverUnavailable: true,
+      apiCallAttempted: false
     });
     return;
   }
@@ -3262,6 +4000,9 @@ function renderManualResult(state = {}) {
   const clipboardButton = showClipboardPaste
     ? `<button type="button" data-manual-result-action="paste-from-clipboard">Paste from clipboard</button>`
     : "";
+  const findOriginalButton = state.showFindOriginalListing
+    ? `<button type="button" data-manual-result-action="find-original-listing">Find original listing</button>`
+    : "";
   manualResultPanel.hidden = false;
   manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
   manualResultPanel.dataset.resultMode = "inline";
@@ -3275,6 +4016,7 @@ function renderManualResult(state = {}) {
       <div class="manual-result-actions">
         ${pasteButton}
         ${clipboardButton}
+        ${findOriginalButton}
         <button type="button" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
@@ -3287,6 +4029,7 @@ function renderManualResult(state = {}) {
       <div class="manual-result-actions">
         ${pasteButton}
         ${clipboardButton}
+        ${findOriginalButton}
         <button type="button" data-manual-result-action="try-current-job">Try again</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>

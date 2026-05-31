@@ -42,7 +42,9 @@
   const LINKEDIN_LIST_FALLBACK_MESSAGE = "RoleSift found LinkedIn job-list content instead of the opened job description. Click the job posting on the right, open the full description, then try again.";
   const LINKEDIN_ABOUT_JOB_MISSING_MESSAGE = "Could not confidently detect the LinkedIn 'About the job' section. Please paste the job description manually.";
   const LINKEDIN_OPEN_DIRECT_JOB_MESSAGE = "Open the full LinkedIn job page, then scan again.";
-  const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "LinkedIn has not made the job description available on this page. Paste the job description to scan it, or open the full job page.";
+  const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE = "RoleSift could not find a visible job description on this page.";
+  const LINKEDIN_JOB_DESCRIPTION_FRAME_ACCESS_MESSAGE = "RoleSift can see that LinkedIn is displaying the job, but could not access the frame containing the job description. Try opening the full job page or paste the job description.";
+  const LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE = "RoleSift found employer/company information, but not the actual job description.";
   const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
   const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
   const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
@@ -806,6 +808,7 @@
 	      ? linkedInAboutAnchorSearchDiagnostics(doc, url)
 	      : linkedInAboutAnchorSearchDiagnostics(doc, url, { skipViewportProbe: true });
 	    const postDocumentContainsAboutJob = Boolean(readiness.documentContainsAboutJob || anchorDiagnostics.visibleTextNodeAboutJobCount > 0 || anchorDiagnostics.viewportProbeAboutJobCount > 0 || linkedInAboutJobExistsInDocument(doc));
+	    const iframeEvidence = linkedInIframeEvidence(doc, anchorDiagnostics);
 	    return {
 	      initialCandidateCount: Number(initialSnapshot.candidateCount || 0),
 	      initialOnlyFooterCandidatesDetected: Boolean(initialSnapshot.onlyFooterCandidatesDetected),
@@ -832,6 +835,33 @@
 	      postWaitTextNodesVisibleCount: anchorDiagnostics.textNodesVisibleCount,
 	      postWaitElementFromPointSamples: anchorDiagnostics.elementFromPointSamples,
 	      postWaitViewportRightPanelProbe: anchorDiagnostics.viewportRightPanelProbe,
+	      iframeProbeDetected: iframeEvidence.iframeProbeDetected,
+	      iframeProbeCount: iframeEvidence.iframeProbeCount,
+	      frameAwareExtractionAttempted: false,
+	      allFramesInjectionEnabled: false,
+	      frameResponsesReceived: false,
+	      frameResponseCount: 0,
+	      topFrameContainsAboutJob: postDocumentContainsAboutJob,
+	      childFrameContainsAboutJob: false,
+	      selectedFrameId: "",
+	      selectedFrameUrl: "",
+	      selectedFrameReason: "",
+	      frameAggregationStatus: "",
+	      frameAggregationRejectionReasons: [],
+	      selectedCardExtractionAttempted: false,
+	      selectedCardTitle: "",
+	      selectedCardCompany: "",
+	      selectedCardLocation: "",
+	      selectedCardJobId: "",
+	      currentJobIdFromUrl: readiness.currentJobIdFromUrl || currentJobIdFromUrl(url),
+	      selectedCardCurrentJobIdMismatch: false,
+	      finalMergedTitle: "",
+	      finalMergedCompany: "",
+	      finalMergedLocation: "",
+	      finalMergedDescriptionLength: 0,
+	      backendScanAttempted: false,
+	      backendResolveAttempted: false,
+	      recoveryUiShown: retried?.ok !== true,
 	      postWaitCandidateCount: Number(readiness.candidateContainerCount || readiness.candidateCount || 0),
 	      postWaitOnlyFooterCandidatesDetected: Boolean(readiness.onlyFooterCandidatesDetected),
 	      postWaitActivePanelFound: Boolean(readiness.activePanelFound || readiness.activeColumnFound),
@@ -2694,11 +2724,12 @@
   function markLinkedInJobDescriptionUnavailable(result = {}, waitFields = {}) {
     const readiness = result?.readiness || {};
     const reason = "post-wait-linkedin-detail-dom-unavailable";
+    const message = linkedInUnavailableMessageForEvidence(waitFields);
     const unavailableFields = {
       code: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
       actionRequiredCode: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE,
-      error: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE,
-      message: LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE,
+      error: message,
+      message,
       finalAutoScanState: "job_description_unavailable",
       fallbackPrimaryAction: "paste_job_description",
       fallbackSecondaryAction: result.directJobUrl || readiness.directJobUrl ? "open_full_job_page" : "",
@@ -2775,6 +2806,36 @@
     if (/\b(?:employees|followers|alumni|company overview|about the company)\b/i.test(value)) return "company_promo";
     if (LINKEDIN_LIST_CONTAMINATION_PATTERN.test(value) || /\b(?:similar jobs|recommended jobs|more jobs)\b/i.test(value)) return "recommended_jobs";
     return "";
+  }
+
+  function linkedInIframeEvidence(doc = root.document, anchorDiagnostics = {}) {
+    const iframeCount = safeQueryAll(doc, "iframe").filter((frame) => !isHidden(frame)).length;
+    const samples = Array.isArray(anchorDiagnostics.elementFromPointSamples)
+      ? anchorDiagnostics.elementFromPointSamples
+      : [];
+    const sampleIframeCount = samples.filter((sample) =>
+      /^iframe$/i.test(sample?.tag || sample?.tagName || "") ||
+      /^iframe$/i.test(sample?.elementPath || "")
+    ).length;
+    return {
+      iframeProbeDetected: iframeCount > 0 || sampleIframeCount > 0,
+      iframeProbeCount: Math.max(iframeCount, sampleIframeCount)
+    };
+  }
+
+  function linkedInUnavailableMessageForEvidence(fields = {}) {
+    const classifications = fields.postWaitCandidateClassifications || fields.frameAggregationRejectionReasons || [];
+    const combined = cleanText([
+      fields.finalValidationReason,
+      fields.primaryExtractorRejectionReason,
+      fields.jobDescriptionUnavailableReason,
+      ...(Array.isArray(classifications) ? classifications : [])
+    ].filter(Boolean).join(" "));
+    if (fields.iframeProbeDetected) return LINKEDIN_JOB_DESCRIPTION_FRAME_ACCESS_MESSAGE;
+    if (/company_promo|employer|company-profile|employee-count|alumni|followers/i.test(combined)) {
+      return LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE;
+    }
+    return LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_MESSAGE;
   }
 
   function debugLinkedInExtraction(doc = root.document, url = currentUrl()) {
@@ -6231,7 +6292,133 @@
     if (/^\d{4,}$/.test(direct)) return direct;
     const nested = safeQuery(node, "[data-job-id], [data-occludable-job-id]");
     const nestedId = cleanText(nested?.getAttribute?.("data-job-id") || nested?.getAttribute?.("data-occludable-job-id") || "");
-    return /^\d{4,}$/.test(nestedId) ? nestedId : "";
+    if (/^\d{4,}$/.test(nestedId)) return nestedId;
+    const href = cleanText(node.getAttribute?.("href") || safeQuery(node, "a[href*='/jobs/view/'], a[href*='currentJobId']")?.getAttribute?.("href") || "");
+    return (href.match(/(?:currentJobId=|\/jobs\/view\/)(\d{4,})/i) || [])[1] || "";
+  }
+
+  function extractLinkedInSelectedCardIdentity(doc = root.document, url = currentUrl()) {
+    const route = resolveLinkedInJobRoute(url);
+    const currentJobId = route.currentJobId || currentJobIdFromUrl(url);
+    const candidates = collectLinkedInSelectedCardCandidates(doc, currentJobId);
+    const best = candidates[0] || null;
+    if (!best) {
+      return {
+        selectedCardExtractionAttempted: true,
+        selectedCardTitle: "",
+        selectedCardCompany: "",
+        selectedCardLocation: "",
+        selectedCardJobId: "",
+        currentJobIdFromUrl: currentJobId,
+        selectedCardCurrentJobIdMismatch: false,
+        selectedCardFound: false,
+        selectedCardConfidence: "none",
+        selectedCardRejectionReasons: ["selected-card-not-found"]
+      };
+    }
+    const parsed = parseLinkedInSelectedCardText(best.text);
+    const selectedCardJobId = activeLinkedInJobIdFromNode(best.node);
+    const mismatch = Boolean(currentJobId && selectedCardJobId && currentJobId !== selectedCardJobId);
+    return {
+      selectedCardExtractionAttempted: true,
+      selectedCardTitle: parsed.title,
+      selectedCardCompany: parsed.company,
+      selectedCardLocation: parsed.location,
+      selectedCardJobId,
+      currentJobIdFromUrl: currentJobId,
+      selectedCardCurrentJobIdMismatch: mismatch,
+      selectedCardFound: Boolean(parsed.title || parsed.company || parsed.location || selectedCardJobId),
+      selectedCardConfidence: parsed.title && parsed.company ? (mismatch ? "conflict" : "high") : "partial",
+      selectedCardSource: best.source,
+      selectedCardPath: describeLinkedInNodePath(best.node, "selected-job-card"),
+      selectedCardTextPreview: best.text.slice(0, 180),
+      selectedCardScore: Math.round(best.score),
+      selectedCardRejectionReasons: mismatch ? ["current-job-id-mismatch"] : []
+    };
+  }
+
+  function collectLinkedInSelectedCardCandidates(doc = root.document, currentJobId = "") {
+    const selectors = [
+      "[aria-selected='true']",
+      "[aria-current='true']",
+      "[class*='selected' i]",
+      "[class*='active' i]",
+      "[data-job-id]",
+      "[data-occludable-job-id]",
+      "a[href*='/jobs/view/']",
+      "a[href*='currentJobId']",
+      ".job-card-container",
+      "[class*='job-card' i]"
+    ];
+    const seen = new Set();
+    const candidates = [];
+    const addNode = (node, source) => {
+      if (!node || seen.has(node) || isHidden(node)) return;
+      seen.add(node);
+      const card = linkedInClosestJobCardNode(node);
+      const target = card || node;
+      if (!target || seen.has(target) && target !== node) return;
+      seen.add(target);
+      const text = readLinkedInLocatorText(target);
+      if (text.length < 20 || text.length > 1_200) return;
+      const parsed = parseLinkedInSelectedCardText(text);
+      const jobId = activeLinkedInJobIdFromNode(target);
+      const rect = safeClientRect(target);
+      const identity = cleanText([source, classAndIdText(target), target.getAttribute?.("role") || ""].join(" "));
+      let score = 0;
+      if (/aria-selected|aria-current|selected|active/i.test(identity)) score += 45;
+      if (currentJobId && jobId === currentJobId) score += 35;
+      if (parsed.title) score += 28;
+      if (parsed.company) score += 16;
+      if (parsed.location) score += 10;
+      if (rect && Number(rect.width || 0) > 0 && Number(rect.height || 0) > 0) score += 8;
+      if (rect && Number(rect.left || 0) < Math.max(620, Number(root.innerWidth || 1200) * 0.55)) score += 10;
+      if (/\b(?:viewed|promoted|easy apply|applicant|reposted)\b/i.test(text)) score += 8;
+      if (LINKEDIN_ACTIVE_JOB_ANCHOR_PATTERN.test(text)) score -= 90;
+      if (LINKEDIN_DETAIL_SELECTOR_PATTERN.test(identity)) score -= 40;
+      if (looksLikeLinkedInCollectionChrome(text) && !parsed.title) score -= 30;
+      candidates.push({ node: target, text, score, source, parsed });
+    };
+    selectors.forEach((selector) => safeQueryAll(doc, selector).forEach((node) => addNode(node, selector)));
+    return candidates
+      .filter((candidate) => candidate.score >= 35)
+      .sort((a, b) => b.score - a.score || b.text.length - a.text.length)
+      .slice(0, 10);
+  }
+
+  function linkedInClosestJobCardNode(node) {
+    let current = node;
+    let depth = 0;
+    while (current && depth < 6) {
+      const identity = classAndIdText(current);
+      if (
+        activeLinkedInJobIdFromNode(current) ||
+        /\b(?:job-card|jobs-search-results|scaffold-layout__list)\b/i.test(identity) ||
+        current.getAttribute?.("aria-selected") === "true" ||
+        current.getAttribute?.("aria-current") === "true"
+      ) {
+        return current;
+      }
+      current = current.parentElement || current.parentNode || null;
+      depth += 1;
+    }
+    return node;
+  }
+
+  function parseLinkedInSelectedCardText(text = "") {
+    const lines = cleanText(text)
+      .split(/\n+/)
+      .map(cleanText)
+      .filter(Boolean)
+      .filter((line) => !isLinkedInUiLine(line))
+      .filter((line) => !/^(?:viewed|promoted|easy apply|actively recruiting|be an early applicant|reposted|responses managed|save|apply)\b/i.test(line))
+      .slice(0, 10);
+    const titleIndex = lines.findIndex((line) => looksLikeLinkedInActiveTitleLine(line));
+    const jobTitle = usefulJobTitle(titleIndex >= 0 ? lines[titleIndex] : lines[0] || "");
+    const afterTitle = titleIndex >= 0 ? lines.slice(titleIndex + 1) : lines.slice(1);
+    const companyName = usefulCompanyName(afterTitle.find((line) => isPlausibleCompanyLine(line, jobTitle)) || "");
+    const location = cleanLocation(afterTitle.find((line) => line !== companyName && isLocationLine(line)) || "");
+    return { title: jobTitle, company: companyName, location };
   }
 
   function resolveLinkedInJobRoute(url = currentUrl()) {
@@ -8002,7 +8189,12 @@
   }
 
   try {
+    const previousListener = root.__ROLESIFT_CURRENT_JOB_SCAN_MESSAGE_LISTENER__;
+    if (previousListener && root.chrome?.runtime?.onMessage?.removeListener) {
+      root.chrome.runtime.onMessage.removeListener(previousListener);
+    }
     root.chrome?.runtime?.onMessage?.addListener?.(handleMessage);
+    root.__ROLESIFT_CURRENT_JOB_SCAN_MESSAGE_LISTENER__ = handleMessage;
   } catch {
     // Readiness/extraction can still be exercised by tests through the exported API.
   }
@@ -8025,6 +8217,7 @@
     getCurrentJobReadiness,
     extractCurrentJobForScan,
     extractCurrentJobForScanWithReadinessWait,
+    extractLinkedInSelectedCardIdentity,
     debugLinkedInExtraction,
     findLinkedInActiveJobContainer,
     findLinkedInJobPostingContainer,
