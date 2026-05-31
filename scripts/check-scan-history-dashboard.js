@@ -208,7 +208,8 @@ function testDashboardAssets() {
   assert.match(app, /function renderScanHistoryDashboard/);
   assert.match(app, /function initDashboardShell/);
   assert.match(app, /dashboard-sidebar-link/);
-  assert.match(app, /Pricing \/ Plans/);
+  assert.match(app, /function renderPlansDashboard/);
+  assert.match(app, /dashboard-head-title-with-icon[\s\S]*>Plans<\/h1>/);
   assert.match(app, /function renderScanHistoryTable/);
   assert.match(app, /function renderFullScanResult/);
   assert.match(app, /function toggleScanHistoryDetail/);

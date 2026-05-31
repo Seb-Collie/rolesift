@@ -1285,7 +1285,6 @@
       "settings.html",
       "setup.html",
       "plans.html",
-      "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
@@ -1294,7 +1293,6 @@
       "dev-plans.html",
       "dev-pricing.html",
       "dev-setup.html",
-      "dev-extension-options.html",
       "dev-feedback.html"
     ].includes(page);
   }
@@ -6753,7 +6751,7 @@
     const privateCopy = scan.restricted_source || scan.private_to_user
       ? `<p class="dashboard-note">This scan is private to your account.${sourceHref ? " The original job link is kept as a private reference." : ""}</p>`
       : "";
-    const qualityWarning = "";
+    const qualityWarning = renderScanHistoryQualityWarning(scan);
     return `
       <div class="scan-history-detail-head">
         <div>
@@ -6784,6 +6782,14 @@
       ${qualityWarning}
       ${renderFullScanResult(scan.full_scan_result, scan)}
     `;
+  }
+
+  function renderScanHistoryQualityWarning(scan = {}) {
+    const quality = String(scan.scan_quality || scan.description_state || "").toLowerCase();
+    const isIncomplete = /partial|uncertain|incomplete|missing|truncated/.test(quality);
+    return isIncomplete
+      ? `<p class="dashboard-note warning scan-history-warning">This scan may be based on an incomplete job description.</p>`
+      : "";
   }
 
   function renderFullScanResult(result, scan = {}) {

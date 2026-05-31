@@ -399,6 +399,12 @@ main > .landing-section:nth-child(even) {
   display: contents;
 }
 
+.nav-desktop[hidden],
+.mobile-menu-toggle[hidden],
+.mobile-nav-panel[hidden] {
+  display: none !important;
+}
+
 .nav-center,
 .nav-actions {
   display: flex;

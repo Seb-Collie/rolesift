@@ -1831,6 +1831,7 @@ async function run() {
   });
 
   await test("POST /api/create-checkout-session blocks paid checkout when launch switch is disabled", async () => {
+    const { PAID_CHECKOUT_DISABLED_MESSAGE } = require("../api/paid-checkout-config");
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv(stripeBillingEnvKeys());
     try {
@@ -1842,7 +1843,7 @@ async function run() {
       const response = await harness.postCheckout({ plan: "starter" });
       expectStatus(response, 403);
       expectError(response, "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS");
-      if (response.json?.message !== "Paid checkout is not available yet. Use an invite code or contact support.") {
+      if (response.json?.message !== PAID_CHECKOUT_DISABLED_MESSAGE) {
         throw new Error(`Expected safe disabled checkout message, received ${JSON.stringify(response.json)}.`);
       }
       if (harness.stripeCalls.keys.length || harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
