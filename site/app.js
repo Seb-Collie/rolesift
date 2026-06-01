@@ -555,6 +555,7 @@
     await renderUserDashboard();
     await renderScanHistoryDashboard();
     await renderApplicationsDashboard();
+    await renderApplicationPlaybookDashboard();
     await renderPlansDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
@@ -1282,6 +1283,7 @@
       "dashboard.html",
       "scan-history.html",
       "applications.html",
+      "playbook.html",
       "settings.html",
       "setup.html",
       "plans.html",
@@ -1289,6 +1291,7 @@
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
+      "dev-playbook.html",
       "dev-settings.html",
       "dev-plans.html",
       "dev-pricing.html",
@@ -1348,6 +1351,7 @@
     dashboard: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>`,
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
     applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/><line x1="4.5" y1="8" x2="10.5" y2="8"/><line x1="4.5" y1="10.5" x2="7.5" y2="10.5"/></svg>`,
+    playbook: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h6.5A2.5 2.5 0 0 1 12 5v7.5H4.5A1.5 1.5 0 0 1 3 11V2.5z"/><path d="M3 10.5h7.5"/><path d="M5 5h4"/><path d="M5 7.2h3"/></svg>`,
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
     pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
     settings: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.15 1.14L8.85 1.14L9.05 2.75L10.85 3.79L12.33 3.15L13.68 5.49L12.39 6.46L12.39 8.54L13.68 9.51L12.33 11.85L10.85 11.22L9.05 12.26L8.85 13.86L6.15 13.86L5.96 12.26L4.16 11.22L2.67 11.85L1.32 9.51L2.61 8.54L2.61 6.46L1.32 5.49L2.67 3.15L4.16 3.79L5.96 2.75Z"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>`,
@@ -1370,6 +1374,7 @@
       { label: "Dashboard", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
+      { label: "Playbook", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
       { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
@@ -1525,6 +1530,7 @@
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
         <a class="nav-login ${isCurrentPage("scan-history.html") ? "active" : ""}" href="${routes.scanHistory}" data-analytics-event="nav_scan_history_clicked">Scan History</a>
+        <a class="nav-login ${isCurrentPage("playbook.html") ? "active" : ""}" href="${routes.playbook}" data-analytics-event="nav_playbook_clicked">Playbook</a>
         <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_settings_clicked">Settings</a>
         ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
       `;
@@ -1775,6 +1781,84 @@
           ok: false,
           error: "APPLICATIONS_ERROR",
           message: "Could not load applications."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function fetchApplicationPlaybookContext(token, contextType, contextId) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to open an Application Playbook."
+      };
+    }
+    const params = new URLSearchParams({
+      contextType: String(contextType || ""),
+      contextId: String(contextId || "")
+    });
+    try {
+      const response = await fetch(`/api/application-playbook?${params.toString()}`, {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_PLAYBOOK_ERROR",
+          message: "Could not load the Application Playbook."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function updateApplicationPlaybookStep(token, contextType, contextId, stepKey, status) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before saving playbook progress."
+      };
+    }
+    try {
+      const response = await fetch("/api/application-playbook", {
+        method: "PATCH",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          contextType,
+          contextId,
+          stepKey,
+          status
+        })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_PLAYBOOK_UPDATE_ERROR",
+          message: "Could not save playbook progress."
         };
       }
       return payload;
@@ -2311,6 +2395,7 @@
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
         applications: "../site/applications.html",
+        playbook: "../site/playbook.html",
         developer: "../site/developer-dashboard.html",
         settings: "../site/settings.html",
         setup: "../site/setup.html",
@@ -2336,6 +2421,7 @@
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
         applications: "../../site/applications.html",
+        playbook: "../../site/playbook.html",
         developer: "../../site/developer-dashboard.html",
         settings: "../../site/settings.html",
         setup: "../../site/setup.html",
@@ -2360,6 +2446,7 @@
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
       applications: "applications.html",
+      playbook: "playbook.html",
       developer: "developer-dashboard.html",
       settings: "settings.html",
       setup: "setup.html",
@@ -2387,6 +2474,7 @@
       dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
       scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
       applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
+      playbook: dev ? "/site/dev-playbook.html" : "/dashboard/playbook",
       developer: "/site/developer-dashboard.html",
       settings: "/settings",
       setup: dev ? "/site/dev-setup.html" : "/site/setup.html",
@@ -2407,6 +2495,7 @@
       dashboard: "/site/dev-dashboard.html",
       scanHistory: "/site/dev-scan-history.html",
       applications: "/site/dev-applications.html",
+      playbook: "/site/dev-playbook.html",
       settings: "/site/dev-settings.html",
       setup: "/site/dev-setup.html",
       feedback: "/site/dev-feedback.html",
@@ -2425,6 +2514,7 @@
     if (pathname === "/settings" || pathname === "/account/settings") return "settings.html";
     if (pathname === "/dashboard/scans") return "scan-history.html";
     if (pathname === "/dashboard/applications") return "applications.html";
+    if (pathname === "/dashboard/playbook") return "playbook.html";
     return pathname.split("/").pop() || "index.html";
   }
 
@@ -2461,6 +2551,7 @@
       isCurrentPage("create-account.html") ||
       isCurrentPage("confirm-email.html") ||
       isCurrentPage("dashboard.html") ||
+      isCurrentPage("playbook.html") ||
       isCurrentPage("feedback.html") ||
       isCurrentPage("settings.html") ||
       isCurrentPage("extension-options.html");
@@ -5915,6 +6006,765 @@
     }).join("");
   }
 
+  const PLAYBOOK_CONFIG = window.RoleSiftPlaybookConfig || {};
+  const PLAYBOOK_STEPS = Array.isArray(PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_STEPS)
+    ? PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_STEPS
+    : [];
+  const PLAYBOOK_CREDIT_COSTS = PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_CREDIT_COSTS || {};
+  const PLAYBOOK_ACTION_LABELS = PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_ACTION_LABELS || {};
+  const PLAYBOOK_STEP_STATUS_LABELS = {
+    not_started: "Not Started",
+    in_progress: "In Progress",
+    done: "Done",
+    optional: "Optional"
+  };
+
+  async function renderApplicationPlaybookDashboard() {
+    const dashboard = document.getElementById("applicationPlaybookDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    renderDashboardLoadingSkeleton(dashboard, "Loading Application Playbook.", {
+      metricCount: 4,
+      panelCount: 4,
+      widePanels: [1, 2]
+    });
+
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to open your Application Playbook.</h1>
+          <p>Playbooks are built from your saved scans and applications, and only load after a private session is available.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to Login</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Playbook unavailable</span>
+          <h1>No active Supabase user session is loaded.</h1>
+          <p>Log in again to build a playbook from private scan and application records.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in as a User</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const [scanPayload, applicationPayload] = await Promise.all([
+      fetchScanHistory(token, { limit: 100 }),
+      fetchApplications(token, { limit: 100 })
+    ]);
+
+    if (!scanPayload?.ok && !applicationPayload?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Playbook unavailable</span>
+          <h1>RoleSift could not load your saved roles.</h1>
+          <p>${escapeHtml(scanPayload?.message || applicationPayload?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.dashboard}">Back to Dashboard</a>
+            <a class="button secondary light" href="${routes.contact}">Contact Support</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const scans = scanPayload?.ok && Array.isArray(scanPayload.scans) ? scanPayload.scans : [];
+    const applications = applicationPayload?.ok && Array.isArray(applicationPayload.applications) ? applicationPayload.applications : [];
+    const options = playbookContextOptions(scans, applications);
+    window.__rolesiftPlaybookState = {
+      token,
+      scans,
+      applications,
+      options,
+      selectedValue: options[0]?.value || "",
+      payload: null,
+      loadingContext: false,
+      playbookAvailable: true,
+      statusMessage: "",
+      statusError: false
+    };
+
+    dashboard.innerHTML = `
+      <section class="dashboard-head playbook-head">
+        <div>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.playbook, "ig-playbook")}</span>Application Playbook</h1>
+          <p>Pick one saved role and turn the scan result into a clear application plan.</p>
+        </div>
+        <div class="dashboard-head-actions" aria-label="Application Playbook actions">
+          <a class="button primary blue" href="${routes.scanHistory}">Open Scan History</a>
+          <a class="button secondary light ghost" href="${routes.applications}">Open RoleTracker</a>
+        </div>
+      </section>
+
+      <section class="playbook-selector-card dashboard-card">
+        <div class="playbook-selector-copy">
+          <span class="eyebrow">Selected role</span>
+          <h2>Choose a scan or application</h2>
+          <p>The guidance below stays tied to one role, so it can tell you what to do next instead of giving generic career advice.</p>
+        </div>
+        ${options.length ? renderPlaybookSelector(options, window.__rolesiftPlaybookState.selectedValue) : ""}
+      </section>
+
+      <p id="playbookStatus" class="dashboard-note playbook-status" role="status" aria-live="polite" hidden></p>
+      <div id="playbookDetail" class="playbook-detail" aria-live="polite"></div>
+    `;
+
+    bindApplicationPlaybookControls(dashboard);
+    if (!options.length) {
+      renderApplicationPlaybookEmptyState();
+      return;
+    }
+    await loadSelectedApplicationPlaybook();
+  }
+
+  function playbookContextOptions(scans = [], applications = []) {
+    const applicationOptions = applications
+      .filter((application) => application?.id)
+      .map((application) => ({
+        type: "application",
+        id: application.id,
+        value: `application:${application.id}`,
+        label: `${application.job_title || "Untitled role"}${application.company ? ` - ${application.company}` : ""}`,
+        meta: `RoleTracker · ${applicationStageLabel(application.current_stage)}`
+      }));
+    const scanOptions = scans
+      .filter((scan) => scan?.id)
+      .map((scan) => ({
+        type: "scan",
+        id: scan.id,
+        value: `scan:${scan.id}`,
+        label: `${getDisplayJobTitle(scan)}${getDisplayCompany(scan) ? ` - ${getDisplayCompany(scan)}` : ""}`,
+        meta: `Scan · ${recommendationLabel(scan.recommended_action || scan.recommendation)}`
+      }));
+    return [...applicationOptions, ...scanOptions];
+  }
+
+  function renderPlaybookSelector(options = [], selectedValue = "") {
+    const applicationOptions = options.filter((option) => option.type === "application");
+    const scanOptions = options.filter((option) => option.type === "scan");
+    return `
+      <label class="playbook-selector-label" for="playbookContextSelect">
+        Saved role
+        <select id="playbookContextSelect" name="playbook_context" data-playbook-context-select autocomplete="off">
+          ${applicationOptions.length ? `
+            <optgroup label="Applications">
+              ${applicationOptions.map((option) => renderPlaybookOption(option, selectedValue)).join("")}
+            </optgroup>
+          ` : ""}
+          ${scanOptions.length ? `
+            <optgroup label="Saved scans">
+              ${scanOptions.map((option) => renderPlaybookOption(option, selectedValue)).join("")}
+            </optgroup>
+          ` : ""}
+        </select>
+      </label>
+    `;
+  }
+
+  function renderPlaybookOption(option, selectedValue) {
+    return `<option value="${escapeHtml(option.value)}" ${option.value === selectedValue ? "selected" : ""}>${escapeHtml(option.label)} (${escapeHtml(option.meta)})</option>`;
+  }
+
+  function bindApplicationPlaybookControls(root) {
+    root.addEventListener("change", async (event) => {
+      const select = event.target.closest("[data-playbook-context-select]");
+      if (select) {
+        const state = window.__rolesiftPlaybookState;
+        if (state) state.selectedValue = select.value;
+        await loadSelectedApplicationPlaybook();
+        return;
+      }
+      const statusSelect = event.target.closest("[data-playbook-status-select]");
+      if (statusSelect) {
+        await saveApplicationPlaybookStepStatus(statusSelect.dataset.playbookStatusSelect, statusSelect.value);
+      }
+    });
+
+    root.addEventListener("submit", async (event) => {
+      const form = event.target.closest("[data-playbook-application-form]");
+      if (!form) return;
+      event.preventDefault();
+      await handlePlaybookApplicationFormSubmit(form);
+    });
+
+    root.addEventListener("click", async (event) => {
+      const statusButton = event.target.closest("[data-playbook-step-status]");
+      if (statusButton) {
+        await saveApplicationPlaybookStepStatus(statusButton.dataset.playbookStepStatus, statusButton.dataset.playbookStatus || "done");
+        return;
+      }
+      const addApplicationButton = event.target.closest("[data-playbook-add-application]");
+      if (addApplicationButton) {
+        await handlePlaybookAddApplication(addApplicationButton.dataset.playbookAddApplication, addApplicationButton);
+        return;
+      }
+      const comingSoon = event.target.closest("[data-playbook-generation-action]");
+      if (comingSoon) {
+        showPlaybookStatus("Detailed generation is planned for Phase 2. No credits have been charged.", false);
+      }
+    });
+  }
+
+  function parsePlaybookSelectedValue(value = "") {
+    const [type, id] = String(value || "").split(":");
+    if (!["scan", "application"].includes(type) || !id) return null;
+    return { type, id };
+  }
+
+  async function loadSelectedApplicationPlaybook() {
+    const state = window.__rolesiftPlaybookState;
+    const detail = document.getElementById("playbookDetail");
+    if (!state || !detail) return;
+    const selected = parsePlaybookSelectedValue(state.selectedValue);
+    if (!selected) {
+      renderApplicationPlaybookEmptyState();
+      return;
+    }
+    state.loadingContext = true;
+    detail.innerHTML = `<section class="dashboard-note" role="status" aria-live="polite">Loading this Application Playbook…</section>`;
+    const payload = await fetchApplicationPlaybookContext(state.token, selected.type, selected.id);
+    state.loadingContext = false;
+    if (!payload?.ok) {
+      state.payload = null;
+      detail.innerHTML = `
+        <section class="empty-state">
+          <strong>Could not load this playbook.</strong>
+          <p>${escapeHtml(payload?.message || "Try another saved role or refresh the page.")}</p>
+        </section>
+      `;
+      return;
+    }
+    state.payload = payload;
+    state.playbookAvailable = payload.playbook_available !== false;
+    renderApplicationPlaybookDetail();
+  }
+
+  function renderApplicationPlaybookEmptyState() {
+    const detail = document.getElementById("playbookDetail");
+    if (!detail) return;
+    const routes = getNavRoutes();
+    detail.innerHTML = `
+      <section class="empty-state playbook-empty">
+        <strong>No saved roles yet.</strong>
+        <p>Scan a job or add an application first. Then RoleSift can turn that specific role into a practical playbook.</p>
+        <div class="hero-actions">
+          <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
+          <a class="button secondary light" href="${routes.applications}">Open RoleTracker</a>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderApplicationPlaybookDetail() {
+    const state = window.__rolesiftPlaybookState;
+    const detail = document.getElementById("playbookDetail");
+    if (!state?.payload?.context || !detail) return;
+    const view = buildPlaybookViewModel(state.payload.context);
+    const statuses = playbookStatusMap(state.payload.step_statuses);
+    const nextStep = getPlaybookNextBestStep(view, statuses);
+    detail.innerHTML = `
+      ${state.playbookAvailable ? "" : `
+        <section class="dashboard-note warning playbook-migration-note">
+          Progress saving is disabled until the Application Playbook migration is applied. You can still use the guidance below.
+        </section>
+      `}
+      <section class="playbook-top-grid">
+        ${renderPlaybookJobSummary(view)}
+        ${renderPlaybookNextBestStep(view, nextStep)}
+      </section>
+      ${renderPlaybookApplicationControls(view)}
+      <section class="playbook-steps-card dashboard-card wide">
+        <div class="scan-history-card-head">
+          <div>
+            <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.playbook}</span>Guided Steps</h2>
+            <p>Open each section when you are ready. The free guidance tells you what to do; detailed draft generation comes later.</p>
+          </div>
+        </div>
+        <div class="playbook-steps">
+          ${PLAYBOOK_STEPS.map((step, index) => renderPlaybookStep(step, view, statuses[step.key] || "not_started", index === 0, !state.playbookAvailable)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  function buildPlaybookViewModel(context = {}) {
+    const scan = context.scan || null;
+    const application = context.application || null;
+    const title = application?.job_title || scan?.job_title || "Untitled role";
+    const company = application?.company || scan?.company || "Unknown company";
+    const score = application?.score ?? scan?.score ?? null;
+    const verdict = scan?.verdict || application?.recommendation || "";
+    const sourceUrl = application?.source_url || scan?.source_url || scan?.job_url || "";
+    const deadline = application?.deadline || null;
+    const stage = application?.current_stage || "";
+    const status = application?.status || "";
+    const requirements = uniqueDisplayList([
+      ...(scan?.key_requirements || []),
+      ...(scan?.missing_skills || [])
+    ]).slice(0, 5);
+    const tailoring = uniqueDisplayList([
+      ...(scan?.tailoring_advice || []),
+      ...(scan?.matched_skills || [])
+    ]).slice(0, 6);
+    return {
+      contextType: context.context_type,
+      contextId: context.context_id,
+      scan,
+      application,
+      title,
+      company,
+      score,
+      verdict,
+      sourceUrl,
+      sourceDomain: application?.source_domain || scan?.source_domain || shortSourceDomain(sourceUrl),
+      deadline,
+      stage,
+      status,
+      notes: application?.notes || "",
+      nextStep: application?.next_step || "",
+      nextStepDate: application?.next_step_date || null,
+      summary: scan?.result_summary || "",
+      biggestBlocker: scan?.biggest_blocker || "",
+      requirements,
+      tailoring,
+      matchedSkills: scan?.matched_skills || [],
+      missingSkills: scan?.missing_skills || []
+    };
+  }
+
+  function playbookStatusMap(statuses = []) {
+    return (Array.isArray(statuses) ? statuses : []).reduce((map, item) => {
+      if (item?.step_key && item?.status) map[item.step_key] = item.status;
+      return map;
+    }, {});
+  }
+
+  function renderPlaybookJobSummary(view) {
+    const routes = getNavRoutes();
+    const sourceHref = safeHttpHref(view.sourceUrl);
+    return `
+      <article class="dashboard-card playbook-summary-card">
+        <div class="dashboard-card-header">
+          <h2>Selected Job</h2>
+          ${view.contextType === "application" ? `<span class="application-stage-pill tone-${escapeHtml(applicationStageTone(view.stage))}">${escapeHtml(applicationStageLabel(view.stage))}</span>` : `<span class="scan-history-mini-badge private">Saved scan</span>`}
+        </div>
+        <h3>${escapeHtml(view.title)}</h3>
+        <p>${escapeHtml(view.company)}${view.sourceDomain ? ` · ${escapeHtml(view.sourceDomain)}` : ""}</p>
+        <div class="stack-list playbook-summary-list">
+          <div><span>Verdict</span><b>${escapeHtml(view.verdict ? recommendationLabel(view.verdict) : "Not recorded")}</b></div>
+          <div><span>Score</span><b><span class="scan-history-score-pill tone-${scoreTone(view.score)}">${escapeHtml(formatScanHistoryScore(view.score))}</span></b></div>
+          <div><span>Status</span><b>${escapeHtml(view.application ? applicationStatusLabel(view.status) : "Not in RoleTracker")}</b></div>
+          <div><span>Deadline</span><b>${escapeHtml(view.deadline ? formatDate(view.deadline) : "Not saved")}</b></div>
+        </div>
+        <div class="playbook-card-actions">
+          ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open Job Link</a>` : ""}
+          ${view.scan ? `<a class="button secondary light" href="${routes.scanHistory}">Open Report</a>` : ""}
+        </div>
+      </article>
+    `;
+  }
+
+  function getPlaybookNextBestStep(view, statuses = {}) {
+    const score = Number(view.score);
+    const verdict = String(view.verdict || "").toLowerCase();
+    if ((Number.isFinite(score) && score < 45) || verdict.includes("skip") || verdict.includes("risk")) {
+      return {
+        stepKey: "understand_role",
+        title: "Decide whether this is worth your time",
+        why: view.biggestBlocker || "The saved scan suggests there may be a blocker. Check it before tailoring anything.",
+        action: "Review the Role Summary"
+      };
+    }
+    if (!view.deadline && view.application) {
+      return {
+        stepKey: "apply",
+        title: "Save the deadline or next step",
+        why: "A tracker only helps if the next action is visible before the application gets lost.",
+        action: "Update RoleTracker"
+      };
+    }
+    if (statuses.tailor_cv !== "done") {
+      return {
+        stepKey: "tailor_cv",
+        title: "Tailor your CV before applying",
+        why: view.biggestBlocker
+          ? `The biggest thing to handle is: ${view.biggestBlocker}`
+          : "This role needs visible evidence, not a generic CV.",
+        action: "Open CV Step"
+      };
+    }
+    if (view.application && !/^interview_|assessment_centre|online_tests|offer/.test(view.stage || "")) {
+      return {
+        stepKey: "follow_up",
+        title: "Plan the follow-up",
+        why: "Once the application is submitted, the useful action is tracking timing and preparing for the next stage.",
+        action: "Open Follow-Up Step"
+      };
+    }
+    return {
+      stepKey: "interview_prep",
+      title: "Prepare evidence for the next stage",
+      why: "Use the role requirements to plan examples before an interview or assessment arrives.",
+      action: "Open Interview Prep"
+    };
+  }
+
+  function renderPlaybookNextBestStep(view, nextStep) {
+    return `
+      <article class="dashboard-card playbook-next-card">
+        <span class="eyebrow">Your next best step</span>
+        <h2>${escapeHtml(nextStep.title)}</h2>
+        <p>${escapeHtml(nextStep.why)}</p>
+        <div class="playbook-next-action">
+          <button class="button primary dark" type="button" data-playbook-step-status="${escapeHtml(nextStep.stepKey)}" data-playbook-status="in_progress">Start This Step</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderPlaybookApplicationControls(view) {
+    if (!view.application) {
+      return `
+        <section class="dashboard-card playbook-tracker-card">
+          <div>
+            <span class="eyebrow">RoleTracker</span>
+            <h2>Add this role before applying</h2>
+            <p>Saving the role lets you track the deadline, notes, and follow-up without losing the scan context.</p>
+          </div>
+          ${view.scan?.id ? `<button class="button primary dark" type="button" data-playbook-add-application="${escapeHtml(view.scan.id)}">Add To RoleTracker</button>` : ""}
+        </section>
+      `;
+    }
+    return `
+      <section class="dashboard-card playbook-tracker-card">
+        <div>
+          <span class="eyebrow">RoleTracker</span>
+          <h2>Update status and next step</h2>
+          <p>Keep the playbook action-focused by saving one visible next step.</p>
+        </div>
+        <form class="playbook-tracker-form" data-playbook-application-form>
+          <label>Stage
+            <select name="current_stage" autocomplete="off">${renderApplicationStageOptions(view.stage)}</select>
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date" value="${escapeHtml(view.deadline || "")}" autocomplete="off">
+          </label>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" value="${escapeHtml(view.nextStep || "")}" placeholder="Tailor CV, submit application, follow up…" autocomplete="off">
+          </label>
+          <button class="button primary dark" type="submit">Save Tracker Updates</button>
+        </form>
+      </section>
+    `;
+  }
+
+  function renderPlaybookStep(step, view, status, open, savingDisabled) {
+    return `
+      <details class="playbook-step" data-playbook-step="${escapeHtml(step.key)}" ${open ? "open" : ""}>
+        <summary>
+          <span class="playbook-step-title">
+            <span class="playbook-step-number" aria-hidden="true">${PLAYBOOK_STEPS.indexOf(step) + 1}</span>
+            <span>
+              <strong>${escapeHtml(step.title)}</strong>
+              <small>${escapeHtml(step.purpose)}</small>
+            </span>
+          </span>
+          <span class="playbook-status-pill tone-${escapeHtml(status)}">${escapeHtml(PLAYBOOK_STEP_STATUS_LABELS[status] || "Not Started")}</span>
+        </summary>
+        <div class="playbook-step-body">
+          ${renderPlaybookIncludedGuidance(step.key, view)}
+          ${step.key === "tailor_cv" ? renderPlaybookCvConsentHook() : ""}
+          ${renderPlaybookPaidActions(step)}
+          <div class="playbook-step-controls">
+            <label>Status
+              <select data-playbook-status-select="${escapeHtml(step.key)}" autocomplete="off" ${savingDisabled ? "disabled" : ""}>
+                ${Object.keys(PLAYBOOK_STEP_STATUS_LABELS).map((value) => `<option value="${escapeHtml(value)}" ${value === status ? "selected" : ""}>${escapeHtml(PLAYBOOK_STEP_STATUS_LABELS[value])}</option>`).join("")}
+              </select>
+            </label>
+            <button class="button secondary light" type="button" data-playbook-step-status="${escapeHtml(step.key)}" data-playbook-status="done" ${savingDisabled ? "disabled" : ""}>Mark Done</button>
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
+  function renderPlaybookIncludedGuidance(stepKey, view) {
+    if (stepKey === "understand_role") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Role Summary</h3>
+            <p>${escapeHtml(view.summary || `${view.company} is hiring for ${view.title}. Use the advert and saved scan to check requirements before investing time.`)}</p>
+          </section>
+          <section>
+            <h3>Top Requirements</h3>
+            ${renderPlaybookList(view.requirements, ["Read the advert for must-have skills.", "Check location, deadline, and right-to-work details.", "Look for evidence the employer asks for repeatedly."])}
+          </section>
+          <section>
+            <h3>Why This Verdict</h3>
+            <p>${escapeHtml(view.biggestBlocker || "No single blocker stands out from the saved scan. Still check the requirements before applying.")}</p>
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "tailor_cv") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>CV Focus Points</h3>
+            ${renderPlaybookList(view.tailoring, defaultCvFocus(view))}
+          </section>
+          <section>
+            <h3>Evidence This Role Wants</h3>
+            ${renderPlaybookList(view.requirements, ["Specific examples that match the job requirements.", "Recent coursework, projects, part-time work, volunteering, or society experience.", "Measurable outcomes where you can state them honestly."])}
+          </section>
+          <section>
+            <h3>Things To Avoid</h3>
+            ${renderPlaybookList(["Do not add experience you cannot evidence.", "Do not rewrite every section if 2-3 targeted changes would do.", "Do not hide eligibility, deadline, or location questions."], [])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "cover_letter_answers") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Themes To Cover</h3>
+            ${renderPlaybookList([
+              `Why ${view.company} and this role are a sensible fit for your goals.`,
+              "1-2 honest examples that match the strongest requirements.",
+              "What you have learned from similar work, study, projects, or activities."
+            ], [])}
+          </section>
+          <section>
+            <h3>What The Answer Must Prove</h3>
+            ${renderPlaybookList(view.requirements, ["You understand the role.", "You can back up your claims.", "You have checked practical fit before applying."])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "apply") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Readiness Checklist</h3>
+            ${renderPlaybookList(["CV tailored to the top requirements.", "Written answers prepared and checked.", "Eligibility, location, and deadline checked.", "Job link opened from the original source.", "Application saved in RoleTracker."], [])}
+          </section>
+          <section>
+            <h3>Before You Submit</h3>
+            <p>Slow down for one final check. A strong student application is usually specific, honest, and easy for a recruiter to scan.</p>
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "optional_outreach") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>When Outreach Helps</h3>
+            ${renderPlaybookList(["You have a specific role question not answered in the advert.", "You have a relevant connection or event follow-up.", "The company invites questions from applicants."], [])}
+          </section>
+          <section>
+            <h3>Etiquette</h3>
+            ${renderPlaybookList(["Keep it short and relevant.", "Do not message lots of employees.", "Do not ask someone to bypass the process.", "Do not scrape contacts or automate messages."], [])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "follow_up") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Timing</h3>
+            <p>If the employer gives no timeline, wait around 7-10 working days after applying before a short follow-up. If they gave a timeline, respect it.</p>
+          </section>
+          <section>
+            <h3>Follow-Up Checklist</h3>
+            ${renderPlaybookList(["Confirm you applied for the exact role.", "Keep the message polite and brief.", "Ask for timeline clarification, not a guaranteed answer.", "Record the next step in RoleTracker."], [])}
+          </section>
+        </div>
+      `;
+    }
+    return `
+      <div class="playbook-guidance-grid">
+        <section>
+          <h3>Likely Interview Themes</h3>
+          ${renderPlaybookList(view.requirements, ["Motivation for the role.", "Examples of teamwork, communication, and problem solving.", "How your experience connects to the role requirements."])}
+        </section>
+        <section>
+          <h3>Prep Checklist</h3>
+          ${renderPlaybookList(["Pick 3 STAR examples you can explain honestly.", "Prepare one example for a challenge or mistake.", "Write questions about the role, training, and team.", "Review your CV changes before the interview."], [])}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderPlaybookList(items = [], fallback = []) {
+    const clean = uniqueDisplayList(items.length ? items : fallback).slice(0, 6);
+    if (!clean.length) return `<p>Use the saved scan and advert to choose the clearest honest evidence.</p>`;
+    return `<ul class="insight-list">${clean.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+  }
+
+  function defaultCvFocus(view) {
+    return [
+      `Move the evidence most relevant to ${view.title} higher on the page.`,
+      "Mirror the employer's language where it is accurate.",
+      "Show outcomes, not only responsibilities.",
+      "Use student-friendly evidence: coursework, projects, societies, volunteering, sport, part-time work, or placements.",
+      "Make the strongest 2-3 examples easy to find in the first scan."
+    ];
+  }
+
+  function renderPlaybookCvConsentHook() {
+    return `
+      <section class="playbook-cv-consent" aria-label="CV consent options for detailed guidance">
+        <div>
+          <span class="eyebrow">CV consent for Phase 2</span>
+          <h3>Detailed CV guidance will need explicit consent</h3>
+          <p>Today this Playbook uses saved scan and application context only. When detailed CV generation ships, the default will be one-time use.</p>
+        </div>
+        <div class="playbook-consent-options">
+          <label><input type="radio" name="playbook_cv_mode_preview" checked disabled> Use once for this application. Processed for this request and not saved to your profile.</label>
+          <label><input type="radio" name="playbook_cv_mode_preview" disabled> Save to my profile. Used for future scan and coach guidance, with delete/replace controls.</label>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderPlaybookPaidActions(step = {}) {
+    const actions = Array.isArray(step.paidActions) ? step.paidActions : [];
+    if (!actions.length) return "";
+    return `
+      <section class="playbook-paid-actions">
+        <h3>Detailed generation</h3>
+        <p>Phase 2 will use credits for draft wording or document-aware guidance. These buttons are disabled in this first version.</p>
+        <div>
+          ${actions.map((action) => `
+            <button class="button secondary light playbook-paid-button" type="button" data-playbook-generation-action="${escapeHtml(action)}" disabled aria-disabled="true">
+              ${escapeHtml(PLAYBOOK_ACTION_LABELS[action] || titleCase(action.replace(/_/g, " ")))} · ${escapeHtml(PLAYBOOK_CREDIT_COSTS[action] ?? "?")} credits
+            </button>
+          `).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  async function saveApplicationPlaybookStepStatus(stepKey, status) {
+    const state = window.__rolesiftPlaybookState;
+    const selected = parsePlaybookSelectedValue(state?.selectedValue);
+    if (!state?.token || !selected || !stepKey || !status) return;
+    const payload = await updateApplicationPlaybookStep(state.token, selected.type, selected.id, stepKey, status);
+    if (!payload?.ok || !payload.step_status) {
+      showPlaybookStatus(payload?.message || "Could not save playbook progress.", true);
+      return;
+    }
+    const statuses = Array.isArray(state.payload?.step_statuses) ? state.payload.step_statuses : [];
+    state.payload.step_statuses = [
+      ...statuses.filter((item) => item.step_key !== stepKey),
+      payload.step_status
+    ];
+    renderApplicationPlaybookDetail();
+    showPlaybookStatus("Playbook progress saved.");
+  }
+
+  async function handlePlaybookApplicationFormSubmit(form) {
+    const state = window.__rolesiftPlaybookState;
+    const application = state?.payload?.context?.application;
+    if (!state?.token || !application?.id) return;
+    const data = new FormData(form);
+    const patch = {
+      current_stage: String(data.get("current_stage") || "").trim(),
+      deadline: String(data.get("deadline") || "").trim() || null,
+      next_step: String(data.get("next_step") || "").trim() || null
+    };
+    const submit = form.querySelector('button[type="submit"]');
+    const originalText = submit?.textContent || "Save Tracker Updates";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving…";
+    }
+    const payload = await updateApplication(state.token, application.id, patch);
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = originalText;
+    }
+    if (!payload?.ok || !payload.application) {
+      showPlaybookStatus(payload?.message || "Could not update RoleTracker.", true);
+      return;
+    }
+    state.applications = state.applications.map((item) => item.id === payload.application.id ? payload.application : item);
+    state.payload.context.application = payload.application;
+    renderApplicationPlaybookDetail();
+    showPlaybookStatus("RoleTracker updated.");
+  }
+
+  async function handlePlaybookAddApplication(scanId, button) {
+    const state = window.__rolesiftPlaybookState;
+    if (!state?.token || !scanId) return;
+    const originalText = button?.textContent || "Add To RoleTracker";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Adding…";
+    }
+    const payload = await createApplicationFromScan(state.token, scanId);
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+    if (!payload?.ok || !payload.application) {
+      showPlaybookStatus(payload?.message || "Could not add this role to RoleTracker.", true);
+      return;
+    }
+    state.applications = [payload.application, ...state.applications.filter((item) => item.id !== payload.application.id)];
+    state.options = playbookContextOptions(state.scans, state.applications);
+    state.selectedValue = `application:${payload.application.id}`;
+    const select = document.querySelector("[data-playbook-context-select]");
+    if (select) {
+      const wrapper = select.closest(".playbook-selector-label");
+      if (wrapper) wrapper.outerHTML = renderPlaybookSelector(state.options, state.selectedValue);
+    }
+    await loadSelectedApplicationPlaybook();
+    showPlaybookStatus("Role added to RoleTracker.");
+  }
+
+  function showPlaybookStatus(message, isError = false) {
+    const status = document.getElementById("playbookStatus");
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+    clearTimeout(status._dismissTimer);
+    status._dismissTimer = setTimeout(() => { status.hidden = true; }, 3200);
+  }
+
+  function uniqueDisplayList(items = []) {
+    const seen = new Set();
+    return (Array.isArray(items) ? items : [])
+      .map((item) => {
+        if (item && typeof item === "object") return item.point || item.label || item.title || item.summary || item.detail || "";
+        return String(item || "");
+      })
+      .map((item) => item.replace(/\s+/g, " ").trim())
+      .filter((item) => {
+        const key = item.toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
   async function renderScanHistoryDashboard() {
     const dashboard = document.getElementById("scanHistoryDashboard");
     if (!dashboard) return;
@@ -6460,6 +7310,14 @@
       window.__rolesiftApplicationsState.applications = [];
       window.__rolesiftApplicationsState.detailScanCache = {};
       window.__rolesiftApplicationsState.selectedApplicationId = "";
+    }
+    if (window.__rolesiftPlaybookState) {
+      window.__rolesiftPlaybookState.token = "";
+      window.__rolesiftPlaybookState.scans = [];
+      window.__rolesiftPlaybookState.applications = [];
+      window.__rolesiftPlaybookState.options = [];
+      window.__rolesiftPlaybookState.payload = null;
+      window.__rolesiftPlaybookState.selectedValue = "";
     }
   }
 

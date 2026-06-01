@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Application Playbook</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="icon" type="image/png" sizes="96x96" href="/favicons/rolesift-icon-v2-96.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/favicons/rolesift-icon-v2-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="/favicons/rolesift-icon-v2-512.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page" data-auth-required data-login-path="/site/login.html">
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
+        <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <div class="nav-desktop" aria-label="Primary navigation">
+          <div class="nav-center">
+            <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+            <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+            <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          </div>
+          <div class="nav-actions" data-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+        <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+          <span></span><span></span><span></span>
+        </button>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
+          <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
+          <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
+          <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
+          <div class="mobile-nav-actions" data-mobile-auth-nav>
+            <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
+            <a class="nav-cta mobile-primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+          </div>
+        </div>
+      </nav>
+    </header>
+    <main id="applicationPlaybookDashboard" class="dashboard-shell playbook-shell"></main>
+    <script src="/src/lib/applicationPlaybookShared.js"></script>
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

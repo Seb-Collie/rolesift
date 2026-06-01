@@ -52,9 +52,9 @@ const LISTING_PAGE_MESSAGE = "This looks like a list of jobs rather than one job
 const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from this page. Try opening the full job advert.";
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
-const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift needs temporary access to this job page so it can read the visible job description and generate your scan. It only scans the page you choose after you click Scan.";
-const SAFE_SCAN_HOST_PERMISSION_MESSAGE = "RoleSift needs permission to read the visible job description on this site. It only scans the page you choose after you click Scan.";
-const SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE = "RoleSift needs your permission to scan this site. Allow access for this job page, or paste the description manually.";
+const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift reads the visible job description only after you click Scan. Chrome may grant temporary active-tab access or ask for site permission, which you can revoke in extension settings.";
+const SAFE_SCAN_HOST_PERMISSION_MESSAGE = "RoleSift needs Chrome site permission to read the visible job description on this page. It only scans after you click Scan, and you can revoke site access in Chrome extension settings.";
+const SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE = "RoleSift needs your permission to scan this site. Allow site access for this scan, or paste the description manually.";
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
@@ -72,11 +72,11 @@ const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 9500;
 const SCAN_LONG_RUNNING_NOTICE_MS = 12000;
-const SCAN_LOADING_TITLE = "Scanning this role";
-const SCAN_LOADING_SUBTITLE = "We're reading the job description, comparing it to your profile, and building your fit report.";
+const SCAN_LOADING_TITLE = "Building Your Fit Report…";
+const SCAN_LOADING_SUBTITLE = "RoleSift is reading the visible job description, comparing it with your profile, and preparing your decision summary.";
 const SCAN_LOADING_STEPS = [
-  "Finding the job details",
-  "Reading the role requirements",
+  "Reading the visible job description",
+  "Checking requirements and blockers",
   "Comparing against your profile",
   "Building your RoleSift report"
 ];
@@ -1239,7 +1239,10 @@ function bindPopupControls() {
     const tabButton = event.target.closest("[data-manual-result-tab]");
     if (tabButton) {
       manualResultActiveTab = tabButton.dataset.manualResultTab || "decision";
-      if (manualResultState) renderManualScanResult(manualResultState.result, manualResultState.response);
+      if (manualResultState) {
+        renderManualScanResult(manualResultState.result, manualResultState.response, { preserveFocus: true });
+        focusManualResultTab(manualResultActiveTab);
+      }
       return;
     }
 
@@ -4161,6 +4164,7 @@ function renderManualLoadingResult() {
   manualResultPanel.hidden = false;
   manualResultPanel.className = "manual-result manual-result-view manual-result-loading-view";
   manualResultPanel.dataset.resultMode = "full";
+  manualResultPanel.setAttribute("tabindex", "-1");
   manualResultPanel.innerHTML = `
     <section class="manual-result-loading" aria-live="polite">
       <div class="manual-loading-top">
@@ -4176,9 +4180,10 @@ function renderManualLoadingResult() {
       <p class="manual-loading-note ${scanLoadingLongRunning ? "is-long-running" : ""}">${escapeHtml(loadingNote)}</p>
     </section>
   `;
+  focusManualResultPanel({ preventRepeat: true });
 }
 
-function renderManualScanResult(result = {}, response = {}) {
+function renderManualScanResult(result = {}, response = {}, options = {}) {
   if (!manualResultPanel) return;
   const scanType = normalizeScanType(manualResultState?.scanType || result.scanType || selectedScanType);
   const job = manualResultState?.job || {};
@@ -4188,24 +4193,32 @@ function renderManualScanResult(result = {}, response = {}) {
   const decisionLabel = manualDecisionLabel(enrichedResult);
   const score = manualOverallScore(enrichedResult);
   const fitBand = enrichedResult.fitBand || (RoleSiftShared.getFitBand ? RoleSiftShared.getFitBand(enrichedResult, verdict) : "");
+  const confidence = manualConfidenceLabel(enrichedResult, job);
+  const jobContext = manualResultJobContext(job);
   const tabs = manualResultTabs(enrichedResult, scanType);
   if (!tabs.some((tab) => tab.id === manualResultActiveTab)) manualResultActiveTab = "decision";
 
   manualResultPanel.hidden = false;
   manualResultPanel.className = "manual-result manual-result-view";
   manualResultPanel.dataset.resultMode = "full";
+  manualResultPanel.setAttribute("tabindex", "-1");
   manualResultPanel.innerHTML = `
     <section class="manual-result-hero manual-result-${verdictClass}">
       <div class="manual-result-hero-copy">
-        <span>${escapeHtml(scanDisplayLabel(scanType))}${response.cached ? " · Cached" : ""}</span>
-        <h2>${escapeHtml(decisionLabel)}</h2>
-        ${fitBand ? `<p>${escapeHtml(fitBand)}</p>` : ""}
+        <span class="manual-result-kicker">${escapeHtml(scanDisplayLabel(scanType))}${response.cached ? " · Cached" : ""}</span>
+        <h2 id="manualResultHeading">${escapeHtml(decisionLabel)}</h2>
+        ${fitBand ? `<p class="manual-result-fit-band">${escapeHtml(fitBand)}</p>` : ""}
+        ${jobContext ? `<p class="manual-result-job-context">${escapeHtml(jobContext)}</p>` : ""}
+        <div class="manual-result-meta-row" aria-label="Scan summary">
+          <span>${escapeHtml(confidence)}</span>
+          <span>${escapeHtml(verdictSummaryLabel(verdict))}</span>
+        </div>
       </div>
       ${Number.isFinite(score) ? `
-        <strong class="manual-result-score">
-          ${Math.round(score)}
+        <strong class="manual-result-score" aria-label="Compatibility score ${Math.round(score)} out of 100">
+          <span>${Math.round(score)}</span>
           <small>/100</small>
-          <b>fit score</b>
+          <b>compatibility</b>
         </strong>
       ` : ""}
     </section>
@@ -4216,19 +4229,18 @@ function renderManualScanResult(result = {}, response = {}) {
       <button type="button" data-manual-result-action="rescan">Re-scan</button>
     </div>
 
-    <div class="manual-result-tabs" role="tablist">
+    <div class="manual-result-tabs" aria-label="Report sections">
       ${tabs.map((tab) => `
         <button
           type="button"
           class="${manualResultActiveTab === tab.id ? "active" : ""}"
           data-manual-result-tab="${escapeHtml(tab.id)}"
-          role="tab"
-          aria-selected="${manualResultActiveTab === tab.id ? "true" : "false"}"
+          aria-pressed="${manualResultActiveTab === tab.id ? "true" : "false"}"
         >${escapeHtml(tab.label)}</button>
       `).join("")}
     </div>
 
-    <div class="manual-result-body" role="tabpanel">
+    <div class="manual-result-body" aria-labelledby="manualResultHeading">
       ${renderManualResultTabContent(enrichedResult, response, scanType)}
     </div>
 
@@ -4237,6 +4249,7 @@ function renderManualScanResult(result = {}, response = {}) {
       <button type="button" data-manual-result-action="edit-profile">Edit profile</button>
     </div>
   `;
+  if (!options.preserveFocus) focusManualResultPanel({ preventRepeat: true });
 }
 
 function renderManualResult(state = {}) {
@@ -4265,12 +4278,16 @@ function renderManualResult(state = {}) {
   manualResultPanel.hidden = false;
   manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
   manualResultPanel.dataset.resultMode = "inline";
+  manualResultPanel.setAttribute("tabindex", "-1");
   manualResultPanel.innerHTML = `
-    <strong>${escapeHtml(state.title || "Manual scan mode")}</strong>
-    ${state.message ? `<p>${escapeHtml(state.message)}</p>` : ""}
+    <div class="manual-result-inline-head">
+      <span>${escapeHtml(manualFallbackStateLabel(state))}</span>
+      <strong>${escapeHtml(state.title || "Manual scan mode")}</strong>
+    </div>
+    ${state.message ? `<p class="manual-result-primary-copy">${escapeHtml(state.message)}</p>` : ""}
     ${state.helpText ? `<p>${escapeHtml(state.helpText)}</p>` : ""}
-    ${state.meta ? `<p>${escapeHtml(state.meta)}</p>` : ""}
-    ${bullets.length ? `<ul>${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+    ${state.meta ? `<p class="manual-result-note">${escapeHtml(state.meta)}</p>` : ""}
+    ${bullets.length ? `<ul class="manual-result-next-steps">${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
     ${pendingDirectJobUrl && state.directJobOpenIsOptional ? `
       <div class="manual-result-actions">
         ${pasteButton}
@@ -4300,6 +4317,26 @@ function renderManualResult(state = {}) {
       </div>
     ` : ""}
   `;
+  focusManualResultPanel({ preventRepeat: true });
+}
+
+function focusManualResultPanel({ preventRepeat = false } = {}) {
+  if (!manualResultPanel || manualResultPanel.hidden) return;
+  const activeElement = document.activeElement;
+  if (preventRepeat && activeElement && manualResultPanel.contains(activeElement)) return;
+  window.requestAnimationFrame(() => {
+    if (!manualResultPanel || manualResultPanel.hidden) return;
+    manualResultPanel.focus({ preventScroll: true });
+  });
+}
+
+function focusManualResultTab(tabId = "") {
+  if (!manualResultPanel || manualResultPanel.hidden) return;
+  window.requestAnimationFrame(() => {
+    const button = Array.from(manualResultPanel.querySelectorAll("[data-manual-result-tab]"))
+      .find((candidate) => candidate.dataset.manualResultTab === tabId);
+    button?.focus({ preventScroll: true });
+  });
 }
 
 function enrichManualResult(result = {}, job = {}, scanType = "full") {
@@ -4369,13 +4406,14 @@ function renderManualDecisionTab(result = {}, response = {}) {
         ${renderManualValue("Estimated time saved", timeSaved.range || "Depends", timeSaved.copy || "")}
         ${renderManualValue("Confidence", result.confidenceLevel || RoleSiftShared.getConfidenceLevel?.(result, manualResultState?.job || {}) || result.confidence || "Medium")}
       </div>
-      ${summary ? renderManualTextCard("Overall read", summary) : ""}
-      ${renderManualTextCard("Recommended next step", result.recommendedNextStep || RoleSiftShared.getRecommendedNextStep?.(result, verdict) || "Review the strongest signal before deciding.")}
-      ${topReasons.length ? renderManualListCard("Top signals", topReasons) : ""}
-      ${cautions.length ? renderManualListCard("Key cautions", cautions, "manual-warning-card") : ""}
-      ${improvements.length ? renderManualListCard("What to improve or emphasise", improvements) : ""}
-      ${scanQuality && scanQuality !== "expanded_current_job" && scanQuality !== "manual_paste" ? `<p class="manual-result-note">Scan quality warning: this active job posting text may be incomplete. Paste the opened job description text if the result looks thin.</p>` : ""}
-      ${historySaved ? `<p class="manual-result-note">Saved to your private scan history.</p>` : ""}
+      ${renderManualTextCard("Suggested next step", result.recommendedNextStep || RoleSiftShared.getRecommendedNextStep?.(result, verdict) || "Review the strongest signal before deciding.", "manual-next-step-card")}
+      ${blocker ? renderManualTextCard("Biggest blocker", blocker, "manual-warning-card", "Check before applying") : ""}
+      ${summary ? renderManualTextCard("Why this verdict", summary) : ""}
+      ${topReasons.length ? renderManualListCard("Key reasons", topReasons) : ""}
+      ${cautions.length ? renderManualListCard("Red flags / missing requirements", cautions, "manual-warning-card") : ""}
+      ${improvements.length ? renderManualListCard("What to tailor", improvements) : ""}
+      ${scanQuality && scanQuality !== "expanded_current_job" && scanQuality !== "manual_paste" ? `<p class="manual-result-note manual-result-note-warning">Scan quality warning: this active job posting text may be incomplete. Paste the opened job description text if the result looks thin.</p>` : ""}
+      ${historySaved ? `<p class="manual-result-note manual-result-note-success">Saved to your private scan history.</p>` : ""}
       ${response.cached ? `<p class="manual-result-note">This result came from a matching cached scan.</p>` : ""}
     </section>
   `;
@@ -4760,6 +4798,40 @@ function scanDisplayLabel(scanType = "full") {
     full: "Plus · Fit + Risk Analysis",
     deep: "Pro · Full Application Strategy"
   }[normalizeScanType(scanType)] || "Plus · Fit + Risk Analysis";
+}
+
+function manualConfidenceLabel(result = {}, job = {}) {
+  const confidence = firstResultText(
+    result.confidenceLevel,
+    RoleSiftShared.getConfidenceLevel?.(result, job),
+    result.confidence
+  );
+  const clean = cleanDisplayName(confidence || "Medium");
+  return /confidence/i.test(clean) ? clean : `${clean} confidence`;
+}
+
+function manualResultJobContext(job = {}) {
+  const title = cleanDisplayName(job.title || job.jobTitle || "");
+  const company = cleanDisplayName(job.company || job.companyName || "");
+  const location = cleanDisplayName(job.location || job.jobLocation || "");
+  const titleLine = [title, company].filter(Boolean).join(" at ");
+  return [titleLine, location].filter(Boolean).join(" · ");
+}
+
+function verdictSummaryLabel(verdict = "") {
+  return {
+    apply: "Worth applying",
+    maybe: "Review before applying",
+    skip: "Probably skip",
+    high_risk: "High risk"
+  }[String(verdict || "").toLowerCase()] || "Review before applying";
+}
+
+function manualFallbackStateLabel(state = {}) {
+  if (state.allowSitePermission) return "Permission Needed";
+  if (state.ok === false) return "Scan Needs Attention";
+  if (state.directJobUrl) return "Next Step";
+  return "Fallback Available";
 }
 
 function effortRecommendationLabel(value = {}) {

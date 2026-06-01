@@ -8,6 +8,7 @@ loadEnvLocal();
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
 const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/admin-validation");
+const { handleApplicationPlaybook } = require("./api/application-playbook");
 const { handleApplications } = require("./api/applications-data");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleBetaFeedback } = require("./api/beta-feedback");
@@ -114,6 +115,11 @@ async function routeRequest(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/dashboard/playbook" || url.pathname === "/dashboard/playbook/") {
+    serveStatic("/site/playbook.html", req, res);
+    return;
+  }
+
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
     return;
@@ -146,6 +152,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/applications") {
     await handleApplications(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/application-playbook") {
+    await handleApplicationPlaybook(req, res);
     return;
   }
 

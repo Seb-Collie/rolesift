@@ -122,7 +122,13 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /emptyManualScanButton/, "no-job sidebar state should offer a small manual scan option");
   assert.match(popupSource, /function openManualScanFallback/, "manual scan option should open the full manual fallback system");
   assert.match(popupSource, /SAFE_SCAN_PERMISSION_RATIONALE/, "sidebar should show a clear permission rationale before runtime injection");
-  assert.match(popupSource, /It only scans the page you choose after you click Scan\./, "permission rationale should describe activeTab-scoped user-initiated scanning");
+  assert.match(popupSource, /Chrome may grant temporary active-tab access or ask for site permission/, "permission rationale should accurately describe activeTab and optional site permission scanning");
+  assert.equal(popupSource.includes("temporary access to this job page"), false, "static permission copy should not imply only temporary page access when optional site permission can be requested");
+  assert.match(popupSource, /manual-result-meta-row/, "scan result header should expose confidence and verdict context near the score");
+  assert.match(popupSource, /aria-pressed/, "scan result section switches should use native button semantics instead of incomplete ARIA tabs");
+  assert.doesNotMatch(popupSource, /role="tablist"/, "scan result section switches should not use an incomplete custom tab pattern");
+  assert.match(popupSource, /manual-result-note-success/, "scan history save confirmation should have a distinct status treatment");
+  assert.match(popupSource, /focusManualResultPanel/, "dynamic scan result states should manage focus after rendering");
   assert.match(popupSource, /chrome\.permissions\.request\(\{\s*origins:\s*\[pattern\]\s*\}\)/, "safe current-job scan should request optional host access only after explicit user approval");
   assert.doesNotMatch(popupSource, /chrome\.permissions\.contains/, "safe current-job scan should rely on activeTab rather than persistent host grants");
   assert.equal(popupSource.includes("https://*.linkedin.com/*"), false, "popup should not request wildcard LinkedIn host access at runtime");
