@@ -8,6 +8,7 @@ loadEnvLocal();
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
 const { handleAdminGrantTestCredits, handleAdminValidation } = require("./api/admin-validation");
+const { handleApplicationPlaybook } = require("./api/application-playbook");
 const { handleApplications } = require("./api/applications-data");
 const { handleAuthRoute } = require("./api/auth-routes");
 const { handleBetaFeedback } = require("./api/beta-feedback");
@@ -114,6 +115,11 @@ async function routeRequest(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/dashboard/playbook" || url.pathname === "/dashboard/playbook/") {
+    serveStatic("/site/playbook.html", req, res);
+    return;
+  }
+
   if (url.pathname === "/api/analyze-job") {
     await handleAnalyzeJob(req, res);
     return;
@@ -146,6 +152,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/applications") {
     await handleApplications(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/application-playbook") {
+    await handleApplicationPlaybook(req, res);
     return;
   }
 
@@ -318,8 +329,15 @@ function isAllowedStaticPath(relativePath) {
   if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith("."))) {
     return false;
   }
+  if (isBlockedPublicStaticPath(cleanPath)) return false;
   if (STATIC_ROOT_FILES.has(cleanPath)) return true;
   return STATIC_ALLOWED_PREFIXES.some((prefix) => cleanPath.startsWith(prefix));
+}
+
+function isBlockedPublicStaticPath(cleanPath) {
+  if (process.env.SERVE_DEV_PAGES === "1") return false;
+  if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) return false;
+  return /^site\/dev-[^/]+\.html$/i.test(cleanPath);
 }
 
 function safePath(pathname) {

@@ -5375,10 +5375,16 @@
         "Company": a.company || "",
         "Job Title": a.job_title || "",
         "Source URL": a.source_url || "",
-        "RoleSync Score": a.score != null ? a.score : "",
-        "Stage": applicationStageLabel(a.current_stage),
-        "Status": applicationStatusLabel(a.status),
-        "Deadline": a.deadline || "",
+        "RoleSync Score": a.score != null ? a.score : (a.scan_overall_score != null ? a.scan_overall_score : ""),
+        "Location": a.location || "",
+        "Start Date": a.start_date || "",
+        "Job Type": a.job_type || "",
+        "Salary": a.salary || "",
+        "Status Date": a.status_date || "",
+        "Status": applicationStageLabel(a.current_stage),
+        "Status Deadline": a.deadline || "",
+        "CV": a.has_cv === "yes" ? "Yes" : "",
+        "Cover Letter": a.has_cover_letter === "yes" ? "Yes" : "",
         "Next Step": a.next_step || "",
         "Next Step Date": a.next_step_date || "",
         "Notes": a.notes || "",
@@ -5585,9 +5591,15 @@
               <th scope="col">Job title</th>
               <th scope="col">Source</th>
               <th scope="col">RoleSync</th>
-              <th scope="col">Stage</th>
-              <th scope="col">Deadline</th>
-              <th scope="col">Next step</th>
+              <th scope="col">Location</th>
+              <th scope="col">Start date</th>
+              <th scope="col">Job type</th>
+              <th scope="col">Salary</th>
+              <th scope="col">Status date</th>
+              <th scope="col">Status</th>
+              <th scope="col">Status deadline</th>
+              <th scope="col">CV</th>
+              <th scope="col">Cover letter</th>
               <th scope="col">Notes</th>
               <th scope="col"></th>
             </tr>
@@ -5626,13 +5638,19 @@
           const tone = score >= 70 ? "green" : score >= 50 ? "amber" : "red";
           return `<span class="rolesync-score-pill rolesync-score-${tone}">${score}</span>`;
         })()}</td>
-        <td data-label="Stage">
+        <td data-label="Location" title="${escapeHtml(application.location || "")}">${application.location ? `<span class="app-value-pill">${escapeHtml(application.location)}</span>` : "--"}</td>
+        <td data-label="Start date">${renderAppDateInput(id, "start_date", application.start_date || "")}</td>
+        <td data-label="Job type">${renderAppSelect(id, "job_type", application.job_type || "", APPLICATION_JOB_TYPES)}</td>
+        <td data-label="Salary">${renderAppSelect(id, "salary", application.salary || "", APPLICATION_SALARY_RANGES)}</td>
+        <td data-label="Status date">${renderAppDateInput(id, "status_date", application.status_date || "")}</td>
+        <td data-label="Status">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
-        <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
+        <td data-label="Status deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
+        <td data-label="CV?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cv", application.has_cv || "")}</td>
+        <td data-label="Cover letter?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cover_letter", application.has_cover_letter || "")}</td>
         <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
         <td data-label="" class="scan-history-delete-cell">
           <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}" aria-label="Delete application">&#x2715;</button>
@@ -5649,7 +5667,7 @@
       : renderApplicationEditForm(application);
     return `
       <tr class="applications-expanded-row">
-        <td colspan="10">
+        <td colspan="16">
           <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -5937,6 +5955,19 @@
     return APPLICATION_STAGE_OPTIONS.map((stage) => `
       <option value="${escapeHtml(stage.value)}" ${stage.value === selectedStage ? "selected" : ""}>${escapeHtml(stage.label)}</option>
     `).join("");
+  }
+
+  const APPLICATION_JOB_TYPES = ["Spring", "Summer", "Vacation", "Grad", "Off-cycle", "Full Time", "Part Time"];
+  const APPLICATION_SALARY_RANGES = ["<£20k", "£20-25k", "£25-30k", "£30-35k", "£35-40k", "£40-50k", "£50-60k", "£60-75k", "£75-100k", "£100k+"];
+
+  function renderAppSelect(id, field, currentValue, options) {
+    const opts = options.map((o) => `<option value="${escapeHtml(o)}" ${o === currentValue ? "selected" : ""}>${escapeHtml(o)}</option>`).join("");
+    return `<select class="application-stage-select" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option>${opts}</select>`;
+  }
+
+  function renderAppBoolSelect(id, field, currentValue) {
+    const isYes = currentValue === "yes";
+    return `<select class="application-stage-select app-field-select${isYes ? " app-select-yes" : ""}" data-val="${escapeHtml(currentValue || "")}" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option><option value="yes" ${isYes ? "selected" : ""}>Yes</option></select>`;
   }
 
   function renderAppDateInput(id, field, value) {
