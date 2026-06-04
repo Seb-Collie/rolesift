@@ -358,32 +358,34 @@
   }
 
   function initDecisionTimeline() {
-    const timeline = document.querySelector(".decision-timeline");
-    if (!timeline) return;
-    const steps = Array.from(timeline.querySelectorAll(".timeline-step"));
-    timeline.style.setProperty("--timeline-progress", "0");
+    const timelines = Array.from(document.querySelectorAll(".decision-timeline"));
+    if (!timelines.length) return;
 
-    const update = () => {
+    const setups = timelines.map((timeline) => {
+      const steps = Array.from(timeline.querySelectorAll(".timeline-step"));
+      timeline.style.setProperty("--timeline-progress", "0");
+      return { timeline, steps };
+    });
+
+    const updateOne = ({ timeline, steps }) => {
       const rect = timeline.getBoundingClientRect();
       const vh = window.innerHeight;
-      // Start when the top of the timeline enters the bottom 80% of viewport,
-      // complete when it reaches the top 30% of viewport.
       const start = vh * 0.8;
       const end = vh * 0.3;
       const raw = (start - rect.top) / (start - end);
       const progress = Math.max(0, Math.min(1, raw));
       timeline.style.setProperty("--timeline-progress", String(progress));
-
-      // Light up nodes proportionally
       steps.forEach((step, i) => {
         const threshold = (i + 1) / steps.length * 0.85;
         if (progress >= threshold) step.classList.add("is-lit");
         else step.classList.remove("is-lit");
       });
     };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+
+    const updateAll = () => setups.forEach(updateOne);
+    updateAll();
+    window.addEventListener("scroll", updateAll, { passive: true });
+    window.addEventListener("resize", updateAll);
   }
 
   function initTrackerDemoFilters() {
@@ -542,7 +544,6 @@
     renderCostMath();
     initCheckoutButtons();
     await initLogin();
-    await redirectAuthenticatedHomeToDashboard();
     await initCreateAccount();
     initConfirmEmailPage();
     initInviteAccessPage();
@@ -555,6 +556,7 @@
     await renderUserDashboard();
     await renderScanHistoryDashboard();
     await renderApplicationsDashboard();
+    await renderApplicationRolePathDashboard();
     await renderPlansDashboard();
     await renderAdminValidationDashboard();
     renderDeveloperDashboard();
@@ -1072,7 +1074,11 @@
     if (!nav) return;
     const routes = getNavRoutes();
     nav.innerHTML = `
-      <!-- rolesift-navbar-production-polish-v1 -->
+      <!-- rolesift-navbar-production-polish-v2 -->
+      <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+        <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        <svg class="menu-icon menu-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+      </button>
       <div class="nav-desktop" aria-label="Primary navigation">
         <div class="nav-center">
           <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
@@ -1083,16 +1089,17 @@
           ${navAuthLinksMarkup({ authenticated: false })}
         </div>
       </div>
-      <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
-        <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
-        <svg class="menu-icon menu-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
-      </button>
+      <div class="mobile-header-actions" data-mobile-header-actions>
+        <a class="mobile-header-login" href="${routes.login}" data-analytics-event="nav_login_clicked">Log in</a>
+        <a class="mobile-header-signup" href="${routes.createAccount}" data-analytics-event="nav_signup_clicked">Sign up</a>
+      </div>
       <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
         <a class="nav-link ${isCurrentPage("features.html") ? "active" : ""}" href="${routes.features}" data-analytics-event="nav_features_clicked">Features</a>
         <a class="nav-link ${isPricingSection() ? "active" : ""}" href="${routes.pricing}" data-analytics-event="nav_pricing_clicked">Pricing</a>
         <a class="nav-link ${isCurrentPage("our-story.html") ? "active" : ""}" href="${routes.story}" data-analytics-event="nav_story_clicked">Our Story</a>
-        <div class="mobile-nav-actions" data-mobile-auth-nav>
-          ${navAuthLinksMarkup({ authenticated: false }, true)}
+        <div class="mobile-nav-bottom-actions">
+          <a class="mobile-nav-bottom-signup" href="${routes.createAccount}" data-analytics-event="nav_signup_clicked">Sign up</a>
+          <a class="mobile-nav-bottom-login" href="${routes.login}" data-analytics-event="nav_login_clicked">Log in</a>
         </div>
       </div>
     `;
@@ -1193,9 +1200,32 @@
       }
       if (useHidden) element.hidden = Boolean(isInactive);
     };
+    const lockScroll = () => {
+      if (document.body.dataset.mobileNavScrollLock) return;
+      const y = window.scrollY || window.pageYOffset || 0;
+      document.body.dataset.mobileNavScrollLock = String(y);
+      document.body.style.position = "fixed";
+      document.body.style.top = `-${y}px`;
+      document.body.style.left = "0";
+      document.body.style.right = "0";
+      document.body.style.width = "100%";
+    };
+    const unlockScroll = () => {
+      const stored = document.body.dataset.mobileNavScrollLock;
+      if (stored === undefined) return;
+      const y = parseInt(stored, 10) || 0;
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.left = "";
+      document.body.style.right = "";
+      document.body.style.width = "";
+      delete document.body.dataset.mobileNavScrollLock;
+      window.scrollTo(0, y);
+    };
     const setOpen = (isOpen) => {
       const isMobile = isMobileViewport();
       const nextOpen = Boolean(isOpen && isMobile);
+      const wasOpen = nav.classList.contains("is-mobile-open");
       nav.classList.toggle("is-mobile-open", nextOpen);
       toggle.hidden = !isMobile;
       toggle.setAttribute("aria-expanded", String(nextOpen));
@@ -1203,6 +1233,8 @@
       setInactiveElement(toggle, !isMobile);
       setInactiveElement(desktopNav, isMobile, { useHidden: true });
       setInactiveElement(panel, !nextOpen, { useHidden: true });
+      if (nextOpen && !wasOpen) lockScroll();
+      else if (!nextOpen && wasOpen) unlockScroll();
     };
     toggle.addEventListener("click", () => {
       setOpen(!nav.classList.contains("is-mobile-open"));
@@ -1282,19 +1314,19 @@
       "dashboard.html",
       "scan-history.html",
       "applications.html",
+      "playbook.html",
       "settings.html",
       "setup.html",
       "plans.html",
-      "extension-options.html",
       "feedback.html",
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
+      "dev-playbook.html",
       "dev-settings.html",
       "dev-plans.html",
       "dev-pricing.html",
       "dev-setup.html",
-      "dev-extension-options.html",
       "dev-feedback.html"
     ].includes(page);
   }
@@ -1350,6 +1382,7 @@
     dashboard: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>`,
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
     applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/><line x1="4.5" y1="8" x2="10.5" y2="8"/><line x1="4.5" y1="10.5" x2="7.5" y2="10.5"/></svg>`,
+    playbook: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h6.5A2.5 2.5 0 0 1 12 5v7.5H4.5A1.5 1.5 0 0 1 3 11V2.5z"/><path d="M3 10.5h7.5"/><path d="M5 5h4"/><path d="M5 7.2h3"/></svg>`,
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
     pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
     settings: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.15 1.14L8.85 1.14L9.05 2.75L10.85 3.79L12.33 3.15L13.68 5.49L12.39 6.46L12.39 8.54L13.68 9.51L12.33 11.85L10.85 11.22L9.05 12.26L8.85 13.86L6.15 13.86L5.96 12.26L4.16 11.22L2.67 11.85L1.32 9.51L2.61 8.54L2.61 6.46L1.32 5.49L2.67 3.15L4.16 3.79L5.96 2.75Z"/><circle cx="7.5" cy="7.5" r="2.2"/></svg>`,
@@ -1372,6 +1405,7 @@
       { label: "Dashboard", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
+      { label: "RolePath", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
       { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
@@ -1504,11 +1538,15 @@
     if (toggle && popup) {
       toggle.addEventListener("click", (e) => {
         e.stopPropagation();
-        const open = !popup.hidden;
-        popup.hidden = open;
-        toggle.setAttribute("aria-expanded", String(!open));
+        const willOpen = popup.hidden;
+        popup.hidden = !willOpen;
+        toggle.setAttribute("aria-expanded", String(willOpen));
       });
-      document.addEventListener("click", () => { popup.hidden = true; toggle.setAttribute("aria-expanded", "false"); }, { capture: true });
+      document.addEventListener("click", (e) => {
+        if (toggle.contains(e.target) || popup.contains(e.target)) return;
+        popup.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+      });
     }
   }
 
@@ -1527,6 +1565,7 @@
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
         <a class="nav-login ${isCurrentPage("scan-history.html") ? "active" : ""}" href="${routes.scanHistory}" data-analytics-event="nav_scan_history_clicked">Scan History</a>
+        <a class="nav-login ${isCurrentPage("playbook.html") ? "active" : ""}" href="${routes.playbook}" data-analytics-event="nav_playbook_clicked">RolePath</a>
         <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_settings_clicked">Settings</a>
         ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
       `;
@@ -1777,6 +1816,84 @@
           ok: false,
           error: "APPLICATIONS_ERROR",
           message: "Could not load applications."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function fetchApplicationRolePathContext(token, contextType, contextId) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in to open a RolePath."
+      };
+    }
+    const params = new URLSearchParams({
+      contextType: String(contextType || ""),
+      contextId: String(contextId || "")
+    });
+    try {
+      const response = await fetch(`/api/application-playbook?${params.toString()}`, {
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`
+        }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_PLAYBOOK_ERROR",
+          message: "Could not load the RolePath."
+        };
+      }
+      return payload;
+    } catch {
+      return {
+        ok: false,
+        error: "BACKEND_UNAVAILABLE",
+        message: "Could not reach the RoleSift backend."
+      };
+    }
+  }
+
+  async function updateApplicationRolePathStep(token, contextType, contextId, stepKey, status) {
+    if (!token) {
+      return {
+        ok: false,
+        error: "AUTHENTICATION_REQUIRED",
+        message: "Log in before saving playbook progress."
+      };
+    }
+    try {
+      const response = await fetch("/api/application-playbook", {
+        method: "PATCH",
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          contextType,
+          contextId,
+          stepKey,
+          status
+        })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        return payload || {
+          ok: false,
+          error: "APPLICATION_PLAYBOOK_UPDATE_ERROR",
+          message: "Could not save playbook progress."
         };
       }
       return payload;
@@ -2313,6 +2430,7 @@
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
         applications: "../site/applications.html",
+        playbook: "../site/playbook.html",
         developer: "../site/developer-dashboard.html",
         settings: "../site/settings.html",
         setup: "../site/setup.html",
@@ -2338,6 +2456,7 @@
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
         applications: "../../site/applications.html",
+        playbook: "../../site/playbook.html",
         developer: "../../site/developer-dashboard.html",
         settings: "../../site/settings.html",
         setup: "../../site/setup.html",
@@ -2362,6 +2481,7 @@
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
       applications: "applications.html",
+      playbook: "playbook.html",
       developer: "developer-dashboard.html",
       settings: "settings.html",
       setup: "setup.html",
@@ -2389,8 +2509,9 @@
       dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
       scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
       applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
+      playbook: dev ? "/site/dev-playbook.html" : "/dashboard/playbook",
       developer: "/site/developer-dashboard.html",
-      settings: dev ? "/site/dev-settings.html" : "/settings",
+      settings: "/settings",
       setup: dev ? "/site/dev-setup.html" : "/site/setup.html",
       feedback: dev ? "/site/dev-feedback.html" : "/site/feedback.html",
       options: "/src/options/options.html",
@@ -2400,6 +2521,7 @@
       login: "/site/login.html",
       createAccount: "/site/create-account.html"
     };
+    if (dev) routes.settings = "/site/dev-settings.html";
     if (!dev) return routes;
     return {
       ...routes,
@@ -2408,6 +2530,7 @@
       dashboard: "/site/dev-dashboard.html",
       scanHistory: "/site/dev-scan-history.html",
       applications: "/site/dev-applications.html",
+      playbook: "/site/dev-playbook.html",
       settings: "/site/dev-settings.html",
       setup: "/site/dev-setup.html",
       feedback: "/site/dev-feedback.html",
@@ -2426,6 +2549,7 @@
     if (pathname === "/settings" || pathname === "/account/settings") return "settings.html";
     if (pathname === "/dashboard/scans") return "scan-history.html";
     if (pathname === "/dashboard/applications") return "applications.html";
+    if (pathname === "/dashboard/playbook") return "playbook.html";
     return pathname.split("/").pop() || "index.html";
   }
 
@@ -2462,6 +2586,7 @@
       isCurrentPage("create-account.html") ||
       isCurrentPage("confirm-email.html") ||
       isCurrentPage("dashboard.html") ||
+      isCurrentPage("playbook.html") ||
       isCurrentPage("feedback.html") ||
       isCurrentPage("settings.html") ||
       isCurrentPage("extension-options.html");
@@ -4676,10 +4801,27 @@
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.applications}</span>Recent applications</h2>
             <div class="dashboard-card-actions">
               <a class="button secondary light" href="${routes.applications}">Open RoleTracker</a>
-              <a class="button secondary light ghost" href="${routes.preview}">Paste job</a>
             </div>
           </div>
           ${renderDashboardRecentApplications(recentApplications, routes)}
+        </article>
+        <article class="dashboard-card">
+          <div class="dashboard-card-header">
+            <h2><span class="dashboard-card-icon"><svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="10" height="11" rx="1.5"/><line x1="5" y1="2" x2="5" y2="4.5"/><line x1="10" y1="2" x2="10" y2="4.5"/><line x1="2.5" y1="6" x2="12.5" y2="6"/></svg></span>Upcoming deadlines</h2>
+            <div class="dashboard-card-actions">
+              <a class="button secondary light" href="${routes.applications}">View all</a>
+            </div>
+          </div>
+          ${renderDashboardUpcomingDeadlines(recentApplications)}
+        </article>
+        <article class="dashboard-card wide">
+          <div class="dashboard-card-header">
+            <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.playbook}</span>RolePath</h2>
+            <div class="dashboard-card-actions">
+              <a class="button secondary light" href="${routes.playbook || "/site/playbook.html"}">Open RolePath</a>
+            </div>
+          </div>
+          ${renderDashboardRolePathTable(summary.recent_scans || [], recentApplications, summary.playbook_progress || {})}
         </article>
         <article class="dashboard-card">
           <div class="dashboard-card-header">
@@ -4701,6 +4843,109 @@
     initLogoutButtons(dashboard);
   }
 
+  function renderDashboardUpcomingDeadlines(applications = []) {
+    const now = Date.now();
+    const upcoming = (applications || [])
+      .filter((app) => app?.deadline)
+      .map((app) => ({ app, ts: Date.parse(app.deadline) }))
+      .filter((entry) => Number.isFinite(entry.ts) && entry.ts >= now - 24 * 60 * 60 * 1000)
+      .sort((a, b) => a.ts - b.ts)
+      .slice(0, 5);
+    if (!upcoming.length) {
+      return `
+        <div class="empty-state">
+          <strong>No upcoming deadlines.</strong>
+          <p>Add a deadline to an application in RoleTracker to see it counted down here.</p>
+        </div>
+      `;
+    }
+    const dayMs = 24 * 60 * 60 * 1000;
+    return `
+      <div class="stack-list dashboard-deadlines-list">
+        ${upcoming.map(({ app, ts }) => {
+          const daysLeft = Math.max(0, Math.ceil((ts - now) / dayMs));
+          const tone = daysLeft <= 3 ? "danger" : daysLeft <= 7 ? "warn" : "ok";
+          const dueLabel = daysLeft === 0 ? "Due today" : daysLeft === 1 ? "Due tomorrow" : `${daysLeft} days left`;
+          return `
+            <div class="dashboard-deadline-row">
+              <span class="dashboard-deadline-meta">
+                <b>${escapeHtml(app.job_title || "Untitled role")}</b>
+                <span>${escapeHtml(app.company || "Unknown company")} · ${escapeHtml(formatDate(app.deadline))}</span>
+              </span>
+              <span class="dashboard-deadline-chip tone-${tone}">${escapeHtml(dueLabel)}</span>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+  }
+
+  function renderDashboardRolePathTable(scans = [], applications = [], progressMap = {}) {
+    if (!Array.isArray(scans) || !scans.length) {
+      return `
+        <div class="empty-state">
+          <strong>No RolePaths yet.</strong>
+          <p>Save a scan or add an application to start a RolePath for that role.</p>
+        </div>
+      `;
+    }
+    const appByScanId = Object.fromEntries((applications || [])
+      .filter((app) => app?.scan_result_id)
+      .map((app) => [app.scan_result_id, app]));
+    const rows = scans.slice(0, 5).map((scan) => {
+      const company = scan.company || "Unknown company";
+      const title = getDisplayJobTitle(scan) || "Untitled role";
+      const sourcePill = `<span class="playbook-source-pill is-scan">Scan</span>`;
+      const recommendation = scan.recommended_action || scan.recommendation || scan.verdict || "";
+      const statusLabel = recommendation ? recommendationLabel(recommendation) : "—";
+      const statusPill = `<span class="playbook-status-pill">${escapeHtml(statusLabel)}</span>`;
+      const score = scan.overall_score ?? scan.score ?? null;
+      const rawScore = Number.isFinite(Number(score)) ? Number(score) : null;
+      const scorePill = rawScore != null
+        ? `<span class="scan-history-score-pill tone-${scoreTone(rawScore)}">${rawScore}</span>`
+        : `<span class="playbook-score-empty">—</span>`;
+      const pct = (() => {
+        const explicit = progressMap?.[`scan:${scan.id}`];
+        if (Number.isFinite(explicit)) return Math.max(0, Math.min(100, Math.round(explicit)));
+        // Fall back to the linked application progress if present, else 0.
+        const linkedApp = appByScanId[scan.id];
+        const appPct = progressMap?.[`application:${linkedApp?.id}`];
+        if (Number.isFinite(appPct)) return Math.max(0, Math.min(100, Math.round(appPct)));
+        return 0;
+      })();
+      return `
+        <tr>
+          <td><div class="playbook-context-role"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(company)}</span></div></td>
+          <td>${sourcePill}</td>
+          <td>${statusPill}</td>
+          <td>${scorePill}</td>
+          <td>
+            <div class="playbook-context-progress">
+              <div class="playbook-context-progress-track"><div class="playbook-context-progress-fill" style="width:${pct}%"></div></div>
+              <span class="playbook-context-progress-label">${pct}%</span>
+            </div>
+          </td>
+        </tr>
+      `;
+    }).join("");
+    return `
+      <div class="playbook-context-table-wrap">
+        <table class="playbook-context-table dashboard-playbook-table">
+          <thead>
+            <tr>
+              <th scope="col">Role</th>
+              <th scope="col">Source</th>
+              <th scope="col">Status</th>
+              <th scope="col">Score</th>
+              <th scope="col">Progress</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    `;
+  }
+
   function renderDashboardRecentApplications(applications = [], routes = {}) {
     if (!applications.length) {
       return `
@@ -4714,7 +4959,7 @@
     const rows = applications.map((app) => {
       const stageTone = applicationStageTone(app.current_stage || "");
       const stageLabel = APPLICATION_STAGE_OPTIONS.find((o) => o.value === app.current_stage)?.label || (app.current_stage || "--");
-      const statusDate = app.status_date ? escapeHtml(formatDate(app.status_date)) : "--";
+      const nextStep = app.next_step || (app.deadline ? `Deadline ${formatDate(app.deadline)}` : "--");
       return `
         <tr>
           <td>${escapeHtml(formatDate(app.application_date || app.created_at))}</td>
@@ -4722,7 +4967,7 @@
             <span>${escapeHtml(app.company || "--")}</span>
             <strong>${escapeHtml(app.job_title || "Untitled role")}</strong>
           </td>
-          <td>${statusDate}</td>
+          <td>${escapeHtml(nextStep)}</td>
           <td><span class="application-stage-pill tone-${escapeHtml(stageTone)}">${escapeHtml(stageLabel)}</span></td>
         </tr>
       `;
@@ -4730,7 +4975,7 @@
     return `
       <div class="dashboard-table-wrap">
         <table class="dashboard-mini-table">
-          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Status date</th><th scope="col">Stage</th></tr></thead>
+          <thead><tr><th scope="col">Date</th><th scope="col">Role</th><th scope="col">Next step</th><th scope="col">Stage</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
       </div>
@@ -4991,25 +5236,18 @@
       if (sortPanel) { sortPanel.hidden = true; sortToggle?.setAttribute("aria-expanded", "false"); }
     }
 
-    function positionAppPanel(panel, btn) {
-      const rect = btn.getBoundingClientRect();
-      panel.style.top = (rect.bottom + 6) + "px";
-      panel.style.left = "auto";
-      panel.style.right = (window.innerWidth - rect.right) + "px";
-    }
-
     filterToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const opening = filterPanel.hidden;
       closeAllAppPanels();
-      if (opening) { filterPanel.hidden = false; filterToggle.setAttribute("aria-expanded", "true"); positionAppPanel(filterPanel, filterToggle); }
+      if (opening) { filterPanel.hidden = false; filterToggle.setAttribute("aria-expanded", "true"); }
     });
 
     sortToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const opening = sortPanel.hidden;
       closeAllAppPanels();
-      if (opening) { sortPanel.hidden = false; sortToggle.setAttribute("aria-expanded", "true"); positionAppPanel(sortPanel, sortToggle); }
+      if (opening) { sortPanel.hidden = false; sortToggle.setAttribute("aria-expanded", "true"); }
     });
 
     filterPanel?.querySelector("[data-app-reset-filter]")?.addEventListener("click", (e) => {
@@ -5137,23 +5375,19 @@
         "Company": a.company || "",
         "Job Title": a.job_title || "",
         "Source URL": a.source_url || "",
-        "RoleSync Score": a.scan_overall_score != null ? a.scan_overall_score : "",
-        "Location": a.location || "",
-        "Start Date": a.start_date || "",
-        "Job Type": a.job_type || "",
-        "Salary": a.salary || "",
-        "Status Date": a.status_date || "",
-        "Status": a.status || "",
-        "Status Deadline": a.status_deadline || "",
-        "CV": a.cv ? "Yes" : "",
-        "Cover Letter": a.cover_letter ? "Yes" : "",
+        "RoleSync Score": a.score != null ? a.score : "",
+        "Stage": applicationStageLabel(a.current_stage),
+        "Status": applicationStatusLabel(a.status),
+        "Deadline": a.deadline || "",
+        "Next Step": a.next_step || "",
+        "Next Step Date": a.next_step_date || "",
         "Notes": a.notes || "",
       }));
 
       const ws = window.XLSX.utils.json_to_sheet(rows);
       const wb = window.XLSX.utils.book_new();
       window.XLSX.utils.book_append_sheet(wb, ws, "Applications");
-      window.XLSX.writeFile(wb, "rolecheck-applications.xlsx");
+      window.XLSX.writeFile(wb, "rolesift-applications.xlsx");
     } catch (err) {
       console.error("XLSX export failed", err);
       alert("Export failed. Please check your connection and try again.");
@@ -5179,7 +5413,7 @@
     if (sortOrder === "alpha") {
       filtered = [...filtered].sort((a, b) => (a.company || a.job_title || "").localeCompare(b.company || b.job_title || ""));
     } else if (sortOrder === "score") {
-      filtered = [...filtered].sort((a, b) => (b.scan_overall_score || 0) - (a.scan_overall_score || 0));
+      filtered = [...filtered].sort((a, b) => Number(b.score ?? b.scan_overall_score ?? 0) - Number(a.score ?? a.scan_overall_score ?? 0));
     }
     syncApplicationsTabs(state.activeTab);
     renderManualApplicationPanel();
@@ -5217,7 +5451,7 @@
         if (!filters.years.includes(year)) return false;
       }
       if (filters.score) {
-        const score = application.scan_overall_score || 0;
+        const score = Number(application.score ?? application.scan_overall_score ?? 0);
         if (filters.score === "80" && score < 80) return false;
         if (filters.score === "60" && score < 60) return false;
         if (filters.score === "0-59" && score >= 60) return false;
@@ -5288,55 +5522,20 @@
           <label class="wide">Source URL
             <input name="source_url" type="url" maxlength="2000" placeholder="https://...">
           </label>
-          <label>Location
-            <input name="location" maxlength="200" placeholder="e.g. London">
-          </label>
-          <label>Start date
-            <input name="start_date" type="date">
-          </label>
-          <label>Job type
-            <select name="job_type">
-              <option value="">--</option>
-              ${APPLICATION_JOB_TYPES.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("")}
-            </select>
-          </label>
-          <label>Salary
-            <select name="salary">
-              <option value="">--</option>
-              ${APPLICATION_SALARY_RANGES.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")}
-            </select>
-          </label>
           <label>Stage
             <select name="current_stage">${renderApplicationStageOptions("applied")}</select>
           </label>
-          <label>Status
-            <select name="status">
-              <option value="active" selected>Active</option>
-              <option value="successful">Successful</option>
-              <option value="rejected">Rejected</option>
-              <option value="withdrawn">Withdrawn</option>
-              <option value="archived">Archived</option>
-            </select>
+          <label>Application date
+            <input name="application_date" type="date">
           </label>
-          <label>Status date
-            <input name="status_date" type="date">
-          </label>
-          <label>Status deadline
+          <label>Deadline
             <input name="deadline" type="date">
           </label>
-          <label>CV
-            <select name="has_cv">
-              <option value="">--</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
+          <label>Next step date
+            <input name="next_step_date" type="date">
           </label>
-          <label>Cover letter
-            <select name="has_cover_letter">
-              <option value="">--</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
-            </select>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" placeholder="Follow up, prep online test, book interview slot">
           </label>
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="3" placeholder="Application notes, prep ideas, follow-up reminders"></textarea>
@@ -5361,10 +5560,10 @@
         return `
           <div class="empty-state">
             <strong>No applications yet.</strong>
-            <p>Add a job from Scan History after you apply. RoleSift will copy the title, company, source, score, and recommendation for private tracking.</p>
+            <p>Add a job from Scan History after you apply, or create a manual row for applications you already have in progress.</p>
             <div class="hero-actions">
               <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
-              <a class="button secondary light" href="${routes.download}">Use extension</a>
+              <button class="button secondary light" type="button" data-application-manual-toggle>Add manually</button>
             </div>
           </div>
         `;
@@ -5386,15 +5585,9 @@
               <th scope="col">Job title</th>
               <th scope="col">Source</th>
               <th scope="col">RoleSync</th>
-              <th scope="col">Location</th>
-              <th scope="col">Start date</th>
-              <th scope="col">Job type</th>
-              <th scope="col">Salary</th>
-              <th scope="col">Status date</th>
-              <th scope="col">Status</th>
-              <th scope="col">Status deadline</th>
-              <th scope="col">CV</th>
-              <th scope="col">Cover letter</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Deadline</th>
+              <th scope="col">Next step</th>
               <th scope="col">Notes</th>
               <th scope="col"></th>
             </tr>
@@ -5428,24 +5621,18 @@
         <td data-label="Source">${(() => { const sourceHref = safeHttpHref(application.source_url); const domain = application.source_domain || (sourceHref ? (() => { try { return new URL(application.source_url).hostname.replace(/^www\./, ""); } catch { return ""; } })() : ""); return sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(application.source_url)}">${escapeHtml(domain || "Job page")}</a>` : domain ? `<span class="scan-history-source-link">${escapeHtml(domain)}</span>` : "--"; })()}</td>
         <td data-label="RoleSync?" class="applications-bool-cell">${(() => {
           if (!application.scan_result_id) return "--";
-          if (!application.scan_overall_score || application.scan_quality === "manual_paste") return "--";
-          const score = application.scan_overall_score;
+          const score = Number(application.score ?? application.scan_overall_score);
+          if (!Number.isFinite(score) || application.scan_quality === "manual_paste") return "--";
           const tone = score >= 70 ? "green" : score >= 50 ? "amber" : "red";
           return `<span class="rolesync-score-pill rolesync-score-${tone}">${score}</span>`;
         })()}</td>
-        <td data-label="Location" title="${escapeHtml(application.location || "")}">${application.location ? `<span class="app-value-pill">${escapeHtml(application.location)}</span>` : "--"}</td>
-        <td data-label="Start date">${renderAppDateInput(id, "start_date", application.start_date || "")}</td>
-        <td data-label="Job type">${renderAppSelect(id, "job_type", application.job_type || "", APPLICATION_JOB_TYPES)}</td>
-        <td data-label="Salary">${renderAppSelect(id, "salary", application.salary || "", APPLICATION_SALARY_RANGES)}</td>
-        <td data-label="Status date">${renderAppDateInput(id, "status_date", application.status_date || "")}</td>
-        <td data-label="Status">
+        <td data-label="Stage">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Status deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
-        <td data-label="CV?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cv", application.has_cv || "")}</td>
-        <td data-label="Cover letter?" class="applications-bool-cell">${renderAppBoolSelect(id, "has_cover_letter", application.has_cover_letter || "")}</td>
+        <td data-label="Deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
+        <td data-label="Next step" title="${escapeHtml(application.next_step || "")}">${escapeHtml(application.next_step || "--")}</td>
         <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
         <td data-label="" class="scan-history-delete-cell">
           <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}" aria-label="Delete application">&#x2715;</button>
@@ -5462,7 +5649,7 @@
       : renderApplicationEditForm(application);
     return `
       <tr class="applications-expanded-row">
-        <td colspan="16">
+        <td colspan="10">
           <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -5494,6 +5681,18 @@
             <input name="source_url" type="url" maxlength="2000" value="${escapeHtml(application.source_url || "")}" placeholder="https://...">
           </label>
           ` : ""}
+          <label>Application date
+            <input name="application_date" type="date" value="${escapeHtml(application.application_date || "")}">
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date" value="${escapeHtml(application.deadline || "")}">
+          </label>
+          <label>Next step date
+            <input name="next_step_date" type="date" value="${escapeHtml(application.next_step_date || "")}">
+          </label>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" value="${escapeHtml(application.next_step || "")}" placeholder="Follow up, prep test, book interview slot">
+          </label>
           <label class="wide">Notes
             <textarea name="notes" maxlength="4000" rows="4" placeholder="Interview notes, prep ideas, follow-up reminders">${escapeHtml(application.notes || "")}</textarea>
           </label>
@@ -5571,15 +5770,27 @@
 
   function handleApplicationFieldChange(applicationId, field, value) {
     const state = window.__rolesiftApplicationsState;
-    if (!state || !applicationId || !field) return;
+    if (!state?.token || !applicationId || !field) return;
     const previous = state.applications.find((a) => a.id === applicationId);
     if (!previous) return;
     updateApplicationInState({ ...previous, [field]: value || "" });
     refreshApplicationsList();
-    updateApplication(state.token, applicationId, { [field]: value || "" }).catch(() => {
-      updateApplicationInState(previous);
-      refreshApplicationsList();
-    });
+    updateApplication(state.token, applicationId, { [field]: value || "" })
+      .then((payload) => {
+        if (!payload?.ok || !payload.application) {
+          updateApplicationInState(previous);
+          refreshApplicationsList();
+          showApplicationsStatus(payload?.message || "Could not update application field.", true);
+          return;
+        }
+        updateApplicationInState(payload.application);
+        refreshApplicationsList();
+      })
+      .catch(() => {
+        updateApplicationInState(previous);
+        refreshApplicationsList();
+        showApplicationsStatus("Could not reach the RoleSift backend.", true);
+      });
   }
 
   async function handleApplicationStageChange(applicationId, nextStage, select) {
@@ -5619,6 +5830,10 @@
     if (data.has("company")) patch.company = String(data.get("company") || "").trim();
     if (data.has("job_title")) patch.job_title = String(data.get("job_title") || "").trim();
     if (data.has("source_url")) patch.source_url = String(data.get("source_url") || "").trim() || null;
+    if (data.has("application_date")) patch.application_date = String(data.get("application_date") || "").trim() || null;
+    if (data.has("deadline")) patch.deadline = String(data.get("deadline") || "").trim() || null;
+    if (data.has("next_step")) patch.next_step = String(data.get("next_step") || "").trim() || null;
+    if (data.has("next_step_date")) patch.next_step_date = String(data.get("next_step_date") || "").trim() || null;
     const submit = form.querySelector('button[type="submit"]');
     const originalText = submit?.textContent || "Save details";
     if (submit) {
@@ -5647,16 +5862,11 @@
       job_title: String(data.get("job_title") || "").trim(),
       company: String(data.get("company") || "").trim(),
       source_url: String(data.get("source_url") || "").trim() || null,
-      location: String(data.get("location") || "").trim() || null,
-      start_date: String(data.get("start_date") || "").trim() || null,
-      job_type: String(data.get("job_type") || "").trim() || null,
-      salary: String(data.get("salary") || "").trim() || null,
       current_stage: String(data.get("current_stage") || "applied").trim(),
-      status: String(data.get("status") || "active").trim(),
-      status_date: String(data.get("status_date") || "").trim() || null,
+      application_date: String(data.get("application_date") || "").trim() || null,
       deadline: String(data.get("deadline") || "").trim() || null,
-      has_cv: String(data.get("has_cv") || "").trim() || null,
-      has_cover_letter: String(data.get("has_cover_letter") || "").trim() || null,
+      next_step: String(data.get("next_step") || "").trim() || null,
+      next_step_date: String(data.get("next_step_date") || "").trim() || null,
       notes: String(data.get("notes") || "").trim()
     };
     const submit = form.querySelector('button[type="submit"]');
@@ -5727,19 +5937,6 @@
     return APPLICATION_STAGE_OPTIONS.map((stage) => `
       <option value="${escapeHtml(stage.value)}" ${stage.value === selectedStage ? "selected" : ""}>${escapeHtml(stage.label)}</option>
     `).join("");
-  }
-
-  const APPLICATION_JOB_TYPES = ["Spring", "Summer", "Vacation", "Grad", "Off-cycle", "Full Time", "Part Time"];
-  const APPLICATION_SALARY_RANGES = ["<£20k", "£20-25k", "£25-30k", "£30-35k", "£35-40k", "£40-50k", "£50-60k", "£60-75k", "£75-100k", "£100k+"];
-
-  function renderAppSelect(id, field, currentValue, options) {
-    const opts = options.map((o) => `<option value="${escapeHtml(o)}" ${o === currentValue ? "selected" : ""}>${escapeHtml(o)}</option>`).join("");
-    return `<select class="application-stage-select" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option>${opts}</select>`;
-  }
-
-  function renderAppBoolSelect(id, field, currentValue) {
-    const isYes = currentValue === "yes";
-    return `<select class="application-stage-select app-field-select${isYes ? " app-select-yes" : ""}" data-val="${escapeHtml(currentValue || "")}" data-application-field="${escapeHtml(field)}" data-application-id="${escapeHtml(id)}"><option value="">--</option><option value="yes" ${isYes ? "selected" : ""}>Yes</option></select>`;
   }
 
   function renderAppDateInput(id, field, value) {
@@ -5957,6 +6154,1358 @@
     }).join("");
   }
 
+  const PLAYBOOK_CONFIG = window.RoleSiftRolePathConfig || window.RoleSiftPlaybookConfig || {};
+  const PLAYBOOK_STEPS = Array.isArray(PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_STEPS)
+    ? PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_STEPS
+    : [];
+  const PLAYBOOK_CREDIT_COSTS = PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_CREDIT_COSTS || {};
+  const PLAYBOOK_ACTION_LABELS = PLAYBOOK_CONFIG.APPLICATION_PLAYBOOK_ACTION_LABELS || {};
+  const PLAYBOOK_STEP_STATUS_LABELS = {
+    not_started: "Not Started",
+    in_progress: "In Progress",
+    done: "Done",
+    optional: "Optional"
+  };
+
+  async function renderApplicationRolePathDashboard() {
+    const dashboard = document.getElementById("applicationRolePathDashboard");
+    if (!dashboard) return;
+    const routes = getNavRoutes();
+    renderDashboardLoadingSkeleton(dashboard, "Loading RolePath.", {
+      metricCount: 4,
+      panelCount: 4,
+      widePanels: [1, 2]
+    });
+
+    // Dev preview: when running on dev-playbook.html with a developer session,
+    // skip auth + API calls and render the real RolePath UI with mock data so
+    // reviewers can see the production layout end-to-end without a live session.
+    const isDevRolePathPreview = document.body?.classList?.contains("developer-auth-ready") && isCurrentPage("dev-playbook.html");
+    if (isDevRolePathPreview) {
+      const mock = buildDevRolePathMockData();
+      const options = playbookContextOptions(mock.scans, mock.applications);
+      decorateRolePathOptionsWithProgress(options, mock.payloads);
+      window.__rolesiftRolePathState = {
+        token: "dev-mock-token",
+        scans: mock.scans,
+        applications: mock.applications,
+        options,
+        selectedValue: "",
+        payload: null,
+        loadingContext: false,
+        playbookAvailable: true,
+        statusMessage: "",
+        statusError: false,
+        devMode: true,
+        devPayloads: mock.payloads
+      };
+      dashboard.innerHTML = `
+        <section class="dashboard-head playbook-head">
+          <div>
+            <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.playbook, "ig-playbook")}</span>RolePath</h1>
+            <p>Pick one saved role and turn the scan result into a clear application plan.</p>
+          </div>
+          <div class="dashboard-head-actions" aria-label="RolePath actions">
+            <a class="button primary blue" href="${routes.scanHistory}">Open Scan History</a>
+            <a class="button secondary light ghost" href="${routes.applications}">Open RoleTracker</a>
+          </div>
+        </section>
+        <section class="playbook-selector-card dashboard-card" data-playbook-picker-card>
+          <div class="playbook-selector-copy">
+            <div class="playbook-selector-copy-text">
+              <span class="playbook-selected-job-pill">Choose a scan or application</span>
+              <p>The guidance below stays tied to one role, so it can tell you what to do next instead of giving generic career advice.</p>
+            </div>
+            <button type="button" class="playbook-picker-toggle" data-playbook-picker-toggle aria-expanded="true" aria-label="Collapse role picker">
+              <span class="playbook-picker-toggle-label">Hide</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+          </div>
+          <div class="playbook-picker-body" data-playbook-picker-body>
+            ${renderRolePathSelector(options, window.__rolesiftRolePathState.selectedValue)}
+          </div>
+        </section>
+        <p id="playbookStatus" class="dashboard-note playbook-status" role="status" aria-live="polite" hidden></p>
+        <div id="playbookDetail" class="playbook-detail" aria-live="polite"></div>
+      `;
+      bindApplicationRolePathControls(dashboard);
+      await loadSelectedApplicationRolePath();
+      return;
+    }
+
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to open your RolePath.</h1>
+          <p>RolePaths are built from your saved scans and applications, and only load after a private session is available.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Go to Login</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+    if (!token) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">RolePath unavailable</span>
+          <h1>No active Supabase user session is loaded.</h1>
+          <p>Log in again to build a playbook from private scan and application records.</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.login}">Log in as a User</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const [scanPayload, applicationPayload] = await Promise.all([
+      fetchScanHistory(token, { limit: 100 }),
+      fetchApplications(token, { limit: 100 })
+    ]);
+
+    if (!scanPayload?.ok && !applicationPayload?.ok) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">RolePath unavailable</span>
+          <h1>RoleSift could not load your saved roles.</h1>
+          <p>${escapeHtml(scanPayload?.message || applicationPayload?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
+          <div class="hero-actions">
+            <a class="button primary dark" href="${routes.dashboard}">Back to Dashboard</a>
+            <a class="button secondary light" href="${routes.contact}">Contact Support</a>
+          </div>
+        </section>
+      `;
+      return;
+    }
+
+    const scans = scanPayload?.ok && Array.isArray(scanPayload.scans) ? scanPayload.scans : [];
+    const applications = applicationPayload?.ok && Array.isArray(applicationPayload.applications) ? applicationPayload.applications : [];
+    const options = playbookContextOptions(scans, applications);
+    window.__rolesiftRolePathState = {
+      token,
+      scans,
+      applications,
+      options,
+      selectedValue: options[0]?.value || "",
+      payload: null,
+      loadingContext: false,
+      playbookAvailable: true,
+      statusMessage: "",
+      statusError: false
+    };
+
+    dashboard.innerHTML = `
+      <section class="dashboard-head playbook-head">
+        <div>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.playbook, "ig-playbook")}</span>RolePath</h1>
+          <p>Pick one saved role and turn the scan result into a clear application plan.</p>
+        </div>
+        <div class="dashboard-head-actions" aria-label="RolePath actions">
+          <a class="button primary blue" href="${routes.scanHistory}">Open Scan History</a>
+          <a class="button secondary light ghost" href="${routes.applications}">Open RoleTracker</a>
+        </div>
+      </section>
+
+      <section class="playbook-selector-card dashboard-card" data-playbook-picker-card>
+        <div class="playbook-selector-copy">
+          <div class="playbook-selector-copy-text">
+            <span class="playbook-selected-job-pill">Choose a scan or application</span>
+            <p>The guidance below stays tied to one role, so it can tell you what to do next instead of giving generic career advice.</p>
+          </div>
+          <button type="button" class="playbook-picker-toggle" data-playbook-picker-toggle aria-expanded="true" aria-label="Collapse role picker">
+            <span class="playbook-picker-toggle-label">Hide</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
+        <div class="playbook-picker-body" data-playbook-picker-body>
+          ${options.length ? renderRolePathSelector(options, window.__rolesiftRolePathState.selectedValue) : ""}
+        </div>
+      </section>
+
+      <p id="playbookStatus" class="dashboard-note playbook-status" role="status" aria-live="polite" hidden></p>
+      <div id="playbookDetail" class="playbook-detail" aria-live="polite"></div>
+    `;
+
+    bindApplicationRolePathControls(dashboard);
+    if (!options.length) {
+      renderApplicationRolePathEmptyState();
+      return;
+    }
+    await loadSelectedApplicationRolePath();
+  }
+
+  function buildDevRolePathMockData() {
+    const scans = [
+      {
+        id: "1",
+        job_title: "Finance Graduate Scheme",
+        company: "Goldman Sachs",
+        source_url: "https://linkedin.com/jobs/1",
+        source_domain: "linkedin.com",
+        score: 82,
+        verdict: "apply",
+        recommended_action: "apply",
+        recommendation: "apply",
+        result_summary: "Strong match for this Finance Graduate Scheme. Your Economics background and analytical profile align well with Goldman Sachs' requirements.",
+        biggest_blocker: "",
+        key_requirements: ["Financial modelling", "Excel & data analysis", "Stakeholder communication", "Economics degree (2:1+)"],
+        matched_skills: ["Financial modelling", "Excel & data analysis", "Stakeholder communication"],
+        missing_skills: ["Bloomberg Terminal experience", "Python/VBA scripting"],
+        tailoring_advice: [
+          "Quantify academic achievements with specific grades or rankings",
+          "Highlight any internship or work experience in finance",
+          "Reference Goldman Sachs' graduate scheme specifically in your cover letter"
+        ]
+      },
+      {
+        id: "2",
+        job_title: "Marketing Executive",
+        company: "Unilever",
+        source_url: "",
+        source_domain: "indeed.com",
+        score: 61,
+        verdict: "tailor",
+        recommended_action: "tailor",
+        recommendation: "apply_after_tailoring",
+        result_summary: "Moderate match — the role is achievable but your profile needs some tailoring to emphasise marketing-specific experience.",
+        biggest_blocker: "No direct marketing work experience mentioned.",
+        key_requirements: ["Campaign management", "CRM tools", "Consumer insights"],
+        matched_skills: ["Analytical thinking", "Written communication"],
+        missing_skills: ["Campaign management experience", "CRM tools (Salesforce, HubSpot)", "Consumer insights / market research"],
+        tailoring_advice: [
+          "Lead with any marketing projects or societies",
+          "Mention consumer-facing roles even if part-time",
+          "Frame Economics degree around market analysis"
+        ]
+      },
+      {
+        id: "3",
+        job_title: "Software Engineer",
+        company: "Google",
+        source_url: "",
+        source_domain: "",
+        score: 38,
+        verdict: "skip",
+        recommended_action: "skip",
+        recommendation: "skip",
+        result_summary: "Weak match — this Software Engineer role requires technical skills that are not reflected in the current profile.",
+        biggest_blocker: "No programming languages listed in profile.",
+        key_requirements: ["Python / Java / Go proficiency", "Systems design", "API development"],
+        matched_skills: ["Problem-solving mindset"],
+        missing_skills: ["Python / Java / Go proficiency", "Systems design experience", "API development"],
+        tailoring_advice: [
+          "Complete a short Python or web dev course before applying to tech roles",
+          "Build 1–2 portfolio projects to demonstrate practical coding ability"
+        ]
+      },
+      {
+        id: "4",
+        job_title: "Data Analyst",
+        company: "KPMG",
+        source_url: "https://kpmg.com/jobs/4",
+        source_domain: "kpmg.com",
+        score: 74,
+        verdict: "apply",
+        recommended_action: "apply",
+        recommendation: "apply",
+        result_summary: "Good match for this Data Analyst role at KPMG. Strong quantitative background and analytical skills are well-aligned.",
+        biggest_blocker: "",
+        key_requirements: ["Data analysis & Excel", "SQL", "Report writing"],
+        matched_skills: ["Data analysis & Excel", "Economics / quantitative background", "Report writing"],
+        missing_skills: ["SQL proficiency", "Power BI or Tableau"],
+        tailoring_advice: [
+          "Highlight any data-heavy coursework or dissertation",
+          "Mention Excel modelling in detail",
+          "Reference KPMG's consulting environment in your cover letter"
+        ]
+      },
+      {
+        id: "5",
+        job_title: "Business Analyst Graduate",
+        company: "Deloitte",
+        source_url: "",
+        source_domain: "deloitte.com",
+        score: 55,
+        verdict: "tailor",
+        recommended_action: "tailor",
+        recommendation: "apply_after_tailoring",
+        result_summary: "Moderate match for this Deloitte Business Analyst Graduate role. Core consulting skills present but more business context needed.",
+        biggest_blocker: "No consulting or business analysis internship mentioned.",
+        key_requirements: ["Process mapping", "Requirements gathering", "Agile"],
+        matched_skills: ["Analytical mindset", "Written and verbal communication"],
+        missing_skills: ["Process mapping experience", "Requirements gathering", "Agile / project management exposure"],
+        tailoring_advice: [
+          "Emphasise any group projects involving process improvement",
+          "Reference Deloitte's industry focus areas (tech, finance, public sector)"
+        ]
+      }
+    ];
+    const applications = [];
+    const baseStepStatuses = [
+      { step_key: "understand_role", status: "done" },
+      { step_key: "tailor_cv", status: "done" },
+      { step_key: "cover_letter_answers", status: "in_progress" }
+    ];
+    const payloads = scans.reduce((acc, scan, idx) => {
+      acc[`scan:${scan.id}`] = {
+        ok: true,
+        context: {
+          context_type: "scan",
+          context_id: scan.id,
+          scan,
+          application: null
+        },
+        step_statuses: idx === 0 ? baseStepStatuses : [
+          { step_key: "understand_role", status: idx % 2 === 0 ? "done" : "in_progress" }
+        ]
+      };
+      return acc;
+    }, {});
+    return { scans, applications, payloads };
+  }
+
+  function renderDevRolePathPreviewLegacy(dashboard, routes) {
+    const checkIcon = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 8"/></svg>`;
+    const playbookIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4V4z"/><line x1="8" y1="8" x2="14" y2="8"/><line x1="8" y1="11" x2="12" y2="11"/></svg>`;
+    dashboard.innerHTML = `
+      <section class="dashboard-head playbook-head">
+        <div>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.playbook, "ig-playbook")}</span>RolePath</h1>
+          <p>Pick one saved role and turn the scan result into a clear application plan.</p>
+        </div>
+        <div class="dashboard-head-actions" aria-label="RolePath actions">
+          <a class="button primary blue" href="${routes.scanHistory}">Open Scan History</a>
+          <a class="button secondary light ghost" href="${routes.applications}">Open RoleTracker</a>
+        </div>
+      </section>
+      <section class="playbook-selector-card dashboard-card">
+        <div class="playbook-selector-copy">
+          <span class="playbook-selected-job-pill">Choose a scan or application</span>
+          <p>The guidance below stays tied to one role, so it can tell you what to do next instead of giving generic career advice.</p>
+        </div>
+        <label class="playbook-selector-label">
+          <span>Saved role</span>
+          <select disabled>
+            <option>Wealth Insights Graduate Programme · Northfield Capital</option>
+          </select>
+        </label>
+      </section>
+      <div class="application-playbook-preview product-flow-card playbook-card dashboard-card">
+        <div class="playbook-card-head">
+          <div class="playbook-title">
+            <span class="playbook-icon" aria-hidden="true">${playbookIcon}</span>
+            <strong>RolePath</strong>
+          </div>
+          <span class="playbook-count">3 of 5 steps complete</span>
+        </div>
+        <div class="playbook-context">
+          <span class="playbook-context-label">Building plan for</span>
+          <strong class="playbook-context-role">Wealth Insights Graduate Programme · Northfield Capital</strong>
+        </div>
+        <div class="playbook-progress" aria-hidden="true">
+          <span class="playbook-progress-bar"><span class="playbook-progress-fill" style="width: 60%"></span></span>
+          <span class="playbook-progress-label">60% complete</span>
+        </div>
+        <ol class="playbook-step-list" role="list">
+          <li class="playbook-step is-complete">
+            <span class="playbook-step-marker" aria-hidden="true">${checkIcon}</span>
+            <div class="playbook-step-body">
+              <strong>Research the role</strong>
+              <p>Read the job description, recent news on Northfield Capital, and Glassdoor signals for the graduate scheme.</p>
+              <span class="playbook-step-meta">Estimated 20–30 min · Done 22 May</span>
+            </div>
+          </li>
+          <li class="playbook-step is-complete">
+            <span class="playbook-step-marker" aria-hidden="true">${checkIcon}</span>
+            <div class="playbook-step-body">
+              <strong>Sharpen your CV for this role</strong>
+              <p>Highlight the two strongest fit signals from the scan — quantitative analysis and stakeholder-facing experience.</p>
+              <span class="playbook-step-meta">Estimated 25 min · Done 23 May</span>
+            </div>
+          </li>
+          <li class="playbook-step is-complete">
+            <span class="playbook-step-marker" aria-hidden="true">${checkIcon}</span>
+            <div class="playbook-step-body">
+              <strong>Address the biggest blocker</strong>
+              <p>Add a short cover-letter line that closes the "CRM exposure" gap flagged by the scan.</p>
+              <span class="playbook-step-meta">Estimated 15 min · Done 23 May</span>
+            </div>
+          </li>
+          <li class="playbook-step is-current">
+            <span class="playbook-step-marker" aria-hidden="true">4</span>
+            <div class="playbook-step-body">
+              <strong>Prepare interview questions</strong>
+              <p>Draft three questions about the rotation structure and the team's research output for round one.</p>
+              <span class="playbook-step-meta">Estimated 20 min · In progress</span>
+            </div>
+          </li>
+          <li class="playbook-step">
+            <span class="playbook-step-marker" aria-hidden="true">5</span>
+            <div class="playbook-step-body">
+              <strong>Submit &amp; log in RoleTracker</strong>
+              <p>Upload the tailored CV, hit apply, and mark the application complete so the deadline appears on your tracker.</p>
+              <span class="playbook-step-meta">Estimated 10 min · Up next</span>
+            </div>
+          </li>
+        </ol>
+      </div>
+    `;
+  }
+
+  function computeRolePathProgressPct(stepStatuses) {
+    const total = PLAYBOOK_STEPS.length;
+    if (!total || !Array.isArray(stepStatuses)) return 0;
+    const done = stepStatuses.filter((s) => s?.status === "done").length;
+    return Math.round((done / total) * 100);
+  }
+
+  function decorateRolePathOptionsWithProgress(options, devPayloads) {
+    if (!Array.isArray(options) || !devPayloads) return;
+    options.forEach((opt) => {
+      const payload = devPayloads[opt.value];
+      opt.progress = payload ? computeRolePathProgressPct(payload.step_statuses) : 0;
+    });
+  }
+
+  function playbookContextOptions(scans = []) {
+    return scans
+      .filter((scan) => scan?.id)
+      .map((scan) => ({
+        type: "scan",
+        id: scan.id,
+        value: `scan:${scan.id}`,
+        label: `${getDisplayJobTitle(scan)}${getDisplayCompany(scan) ? ` - ${getDisplayCompany(scan)}` : ""}`,
+        meta: `Scan · ${recommendationLabel(scan.recommended_action || scan.recommendation)}`,
+        score: Number.isFinite(Number(scan.overall_score ?? scan.score)) ? Number(scan.overall_score ?? scan.score) : null
+      }));
+  }
+
+  function renderRolePathSelector(options = [], selectedValue = "") {
+    const rows = options.map((option) => {
+      const isSelected = option.value === selectedValue;
+      const [sourceLabel, statusLabel] = String(option.meta || "").split(" · ").map((part) => part.trim());
+      const sourcePill = sourceLabel ? `<span class="playbook-source-pill ${option.type === "application" ? "is-application" : "is-scan"}">${escapeHtml(sourceLabel)}</span>` : "";
+      const statusPill = statusLabel ? `<span class="playbook-status-pill">${escapeHtml(statusLabel)}</span>` : "";
+      const [roleTitle, companyPart = ""] = String(option.label || "").split(" - ").map((part) => part.trim());
+      const rawScore = Number.isFinite(option.score) ? option.score : null;
+      return `
+        <tr class="playbook-context-row ${isSelected ? "is-selected" : ""}" data-playbook-context-row data-playbook-context-value="${escapeHtml(option.value)}" data-playbook-context-score="${rawScore == null ? "" : String(rawScore)}" tabindex="0" role="row" aria-selected="${isSelected ? "true" : "false"}">
+          <td class="playbook-context-cell role-cell">
+            <div class="playbook-context-role">
+              <strong>${escapeHtml(roleTitle || option.label)}</strong>
+              ${companyPart ? `<span>${escapeHtml(companyPart)}</span>` : ""}
+            </div>
+          </td>
+          <td class="playbook-context-cell source-cell">${sourcePill}</td>
+          <td class="playbook-context-cell status-cell">${statusPill}</td>
+          <td class="playbook-context-cell score-cell">${rawScore != null ? `<span class="scan-history-score-pill tone-${scoreTone(rawScore)}">${rawScore}</span>` : `<span class="playbook-score-empty">—</span>`}</td>
+          <td class="playbook-context-cell progress-cell">${(() => {
+            const pct = Number.isFinite(option.progress) ? Math.max(0, Math.min(100, Math.round(option.progress))) : 0;
+            return `
+              <div class="playbook-context-progress" title="${pct}% of RolePath steps done">
+                <div class="playbook-context-progress-track"><div class="playbook-context-progress-fill" style="width:${pct}%"></div></div>
+                <span class="playbook-context-progress-label">${pct}%</span>
+              </div>
+            `;
+          })()}</td>
+          <td class="playbook-context-cell pick-cell">
+            <span class="playbook-context-pick" aria-hidden="true">${isSelected ? "Selected" : "Select"}</span>
+          </td>
+        </tr>
+      `;
+    }).join("");
+    // Hidden native select keeps existing change-event wiring + form semantics intact.
+    const hiddenSelect = `<select id="playbookContextSelect" name="playbook_context" data-playbook-context-select autocomplete="off" hidden aria-hidden="true">${options.map((option) => renderRolePathOption(option, selectedValue)).join("")}</select>`;
+    const filterIcon = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>`;
+    return `
+      <div class="playbook-context-picker" data-playbook-context-picker>
+        <div class="scan-history-filters playbook-context-filters" aria-label="Filter saved roles">
+          <label class="scan-history-search-label">
+            Search
+            <input type="search" data-playbook-context-search placeholder="Company or job title" autocomplete="off">
+          </label>
+          <div class="scan-history-filter-controls">
+            <div class="scan-history-filter-wrap">
+              <button class="scan-history-icon-btn" type="button" data-playbook-filter-toggle aria-expanded="false" aria-label="Filter saved roles by score" title="Filter by score">${filterIcon}</button>
+              <div class="scan-history-dropdown-panel" data-playbook-filter-panel hidden>
+                <div class="scan-dropdown-header">
+                  <span>Score</span>
+                  <button class="scan-filter-reset-btn" type="button" data-playbook-filter-reset>Reset</button>
+                </div>
+                <div class="scan-filter-group">
+                  <label class="scan-filter-option"><input type="radio" name="playbook-score-filter" data-playbook-score value="" checked><span>All scores</span></label>
+                  <label class="scan-filter-option"><input type="radio" name="playbook-score-filter" data-playbook-score value="80"><span>80+ strong fits</span></label>
+                  <label class="scan-filter-option"><input type="radio" name="playbook-score-filter" data-playbook-score value="60"><span>60+ possible fits</span></label>
+                  <label class="scan-filter-option"><input type="radio" name="playbook-score-filter" data-playbook-score value="0-59"><span>Below 60</span></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="playbook-context-table-wrap">
+          <table class="playbook-context-table">
+            <thead>
+              <tr>
+                <th scope="col">Role</th>
+                <th scope="col">Source</th>
+                <th scope="col">Status</th>
+                <th scope="col">Score</th>
+                <th scope="col">Progress</th>
+                <th scope="col"><span class="visually-hidden">Select</span></th>
+              </tr>
+            </thead>
+            <tbody data-playbook-context-tbody>
+              ${rows || `<tr class="playbook-context-empty"><td colspan="6">No saved scans or applications yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+        ${hiddenSelect}
+      </div>
+    `;
+  }
+
+  function renderRolePathOption(option, selectedValue) {
+    return `<option value="${escapeHtml(option.value)}" ${option.value === selectedValue ? "selected" : ""}>${escapeHtml(option.label)} (${escapeHtml(option.meta)})</option>`;
+  }
+
+  function bindApplicationRolePathControls(root) {
+    root.addEventListener("change", async (event) => {
+      const select = event.target.closest("[data-playbook-context-select]");
+      if (select) {
+        const state = window.__rolesiftRolePathState;
+        if (state) state.selectedValue = select.value;
+        await loadSelectedApplicationRolePath();
+        return;
+      }
+      const statusSelect = event.target.closest("[data-playbook-status-select]");
+      if (statusSelect) {
+        await saveApplicationRolePathStepStatus(statusSelect.dataset.playbookStatusSelect, statusSelect.value);
+      }
+    });
+
+    root.addEventListener("submit", async (event) => {
+      const form = event.target.closest("[data-playbook-application-form]");
+      if (!form) return;
+      event.preventDefault();
+      await handleRolePathApplicationFormSubmit(form);
+    });
+
+    root.addEventListener("click", async (event) => {
+      const pickerToggle = event.target.closest("[data-playbook-picker-toggle]");
+      if (pickerToggle) {
+        const card = pickerToggle.closest("[data-playbook-picker-card]");
+        if (card) {
+          const collapsed = card.classList.toggle("is-collapsed");
+          pickerToggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
+          pickerToggle.setAttribute("aria-label", collapsed ? "Expand role picker" : "Collapse role picker");
+          const label = pickerToggle.querySelector(".playbook-picker-toggle-label");
+          if (label) label.textContent = collapsed ? "Show" : "Hide";
+        }
+        return;
+      }
+      const saveProgressButton = event.target.closest("[data-playbook-save-progress]");
+      if (saveProgressButton) {
+        const originalText = saveProgressButton.textContent;
+        saveProgressButton.disabled = true;
+        saveProgressButton.textContent = "Saving…";
+        // Step updates persist as they happen; this confirms the latest state.
+        await new Promise((r) => setTimeout(r, 300));
+        saveProgressButton.disabled = false;
+        saveProgressButton.textContent = originalText;
+        showRolePathStatus("RolePath progress saved.");
+        return;
+      }
+      const updateButton = event.target.closest("[data-playbook-step-update]");
+      if (updateButton) {
+        const stepKey = updateButton.dataset.playbookStepUpdate;
+        const select = root.querySelector(`[data-playbook-status-select="${stepKey}"]`);
+        const status = select?.value || "not_started";
+        await saveApplicationRolePathStepStatus(stepKey, status);
+        return;
+      }
+      const statusButton = event.target.closest("[data-playbook-step-status]");
+      if (statusButton) {
+        await saveApplicationRolePathStepStatus(statusButton.dataset.playbookStepStatus, statusButton.dataset.playbookStatus || "done");
+        return;
+      }
+      const addApplicationButton = event.target.closest("[data-playbook-add-application]");
+      if (addApplicationButton) {
+        await handleRolePathAddApplication(addApplicationButton.dataset.playbookAddApplication, addApplicationButton);
+        return;
+      }
+      const contextRow = event.target.closest("[data-playbook-context-row]");
+      if (contextRow) {
+        const value = contextRow.getAttribute("data-playbook-context-value");
+        await selectRolePathContextValue(value);
+        return;
+      }
+      const comingSoon = event.target.closest("[data-playbook-generation-action]");
+      if (comingSoon) {
+        showRolePathStatus("Detailed generation is planned for Phase 2. No credits have been charged.", false);
+      }
+    });
+
+    root.addEventListener("keydown", async (event) => {
+      const row = event.target.closest("[data-playbook-context-row]");
+      if (!row) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        await selectRolePathContextValue(row.getAttribute("data-playbook-context-value"));
+      }
+    });
+
+    root.addEventListener("input", (event) => {
+      const search = event.target.closest("[data-playbook-context-search]");
+      if (!search) return;
+      filterRolePathContextRows(root);
+    });
+
+    const filterToggle = root.querySelector("[data-playbook-filter-toggle]");
+    const filterPanel = root.querySelector("[data-playbook-filter-panel]");
+    if (filterToggle && filterPanel) {
+      const closePanel = () => {
+        filterPanel.hidden = true;
+        filterToggle.setAttribute("aria-expanded", "false");
+      };
+      filterToggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const opening = filterPanel.hidden;
+        closePanel();
+        if (opening) {
+          filterPanel.hidden = false;
+          filterToggle.setAttribute("aria-expanded", "true");
+        }
+      });
+      filterPanel.addEventListener("click", (event) => event.stopPropagation());
+      document.addEventListener("click", closePanel);
+      filterPanel.addEventListener("change", (event) => {
+        if (event.target.closest("[data-playbook-score]")) {
+          filterRolePathContextRows(root);
+        }
+      });
+      filterPanel.querySelector("[data-playbook-filter-reset]")?.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const defaultRadio = filterPanel.querySelector("[data-playbook-score][value='']");
+        if (defaultRadio) defaultRadio.checked = true;
+        filterRolePathContextRows(root);
+      });
+    }
+  }
+
+  async function selectRolePathContextValue(value) {
+    const state = window.__rolesiftRolePathState;
+    if (!state || !value || state.selectedValue === value) return;
+    state.selectedValue = value;
+    const select = document.querySelector("[data-playbook-context-select]");
+    if (select) select.value = value;
+    document.querySelectorAll("[data-playbook-context-row]").forEach((row) => {
+      const isSelected = row.getAttribute("data-playbook-context-value") === value;
+      row.classList.toggle("is-selected", isSelected);
+      row.setAttribute("aria-selected", isSelected ? "true" : "false");
+      const pick = row.querySelector(".playbook-context-pick");
+      if (pick) pick.textContent = isSelected ? "Selected" : "Select";
+    });
+    await loadSelectedApplicationRolePath();
+  }
+
+  function filterRolePathContextRows(root) {
+    const searchInput = root.querySelector("[data-playbook-context-search]");
+    const query = String(searchInput?.value || "").trim().toLowerCase();
+    const scoreRadio = root.querySelector("[data-playbook-score]:checked");
+    const scoreFilter = scoreRadio?.value || "";
+    const rows = root.querySelectorAll("[data-playbook-context-row]");
+    rows.forEach((row) => {
+      const text = row.textContent.toLowerCase();
+      const matchesQuery = !query || text.includes(query);
+      let matchesScore = true;
+      if (scoreFilter) {
+        const raw = row.getAttribute("data-playbook-context-score");
+        const score = raw === "" ? null : Number(raw);
+        if (scoreFilter === "0-59") matchesScore = Number.isFinite(score) && score < 60;
+        else if (scoreFilter === "60") matchesScore = Number.isFinite(score) && score >= 60;
+        else if (scoreFilter === "80") matchesScore = Number.isFinite(score) && score >= 80;
+      }
+      row.hidden = !(matchesQuery && matchesScore);
+    });
+  }
+
+  function parseRolePathSelectedValue(value = "") {
+    const [type, id] = String(value || "").split(":");
+    if (!["scan", "application"].includes(type) || !id) return null;
+    return { type, id };
+  }
+
+  async function loadSelectedApplicationRolePath() {
+    const state = window.__rolesiftRolePathState;
+    const detail = document.getElementById("playbookDetail");
+    if (!state || !detail) return;
+    const selected = parseRolePathSelectedValue(state.selectedValue);
+    if (!selected) {
+      renderApplicationRolePathEmptyState();
+      return;
+    }
+    state.loadingContext = true;
+    detail.innerHTML = `<section class="dashboard-note" role="status" aria-live="polite">Loading this RolePath…</section>`;
+    const payload = state.devMode && state.devPayloads
+      ? state.devPayloads[state.selectedValue] || { ok: false, message: "Mock RolePath not configured for this option." }
+      : await fetchApplicationRolePathContext(state.token, selected.type, selected.id);
+    state.loadingContext = false;
+    if (!payload?.ok) {
+      state.payload = null;
+      detail.innerHTML = `
+        <section class="empty-state">
+          <strong>Could not load this playbook.</strong>
+          <p>${escapeHtml(payload?.message || "Try another saved role or refresh the page.")}</p>
+        </section>
+      `;
+      return;
+    }
+    state.payload = payload;
+    state.playbookAvailable = payload.playbook_available !== false;
+    renderApplicationRolePathDetail();
+  }
+
+  function renderApplicationRolePathEmptyState() {
+    const detail = document.getElementById("playbookDetail");
+    if (!detail) return;
+    const routes = getNavRoutes();
+    const state = window.__rolesiftRolePathState;
+    const hasOptions = Array.isArray(state?.options) && state.options.length > 0;
+    if (hasOptions) {
+      detail.innerHTML = `
+        <section class="empty-state playbook-empty">
+          <strong>Pick a role to start a RolePath.</strong>
+          <p>Choose a saved scan from the list above and RoleSift will build a step-by-step plan tied to that role.</p>
+        </section>
+      `;
+      return;
+    }
+    detail.innerHTML = `
+      <section class="empty-state playbook-empty">
+        <strong>No saved roles yet.</strong>
+        <p>Scan a job or add an application first. Then RoleSift can turn that specific role into a practical playbook.</p>
+        <div class="hero-actions">
+          <a class="button primary blue" href="${routes.scanHistory}">Open Scan History</a>
+          <a class="button secondary light" href="${routes.applications}">Open RoleTracker</a>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderApplicationRolePathDetail() {
+    const state = window.__rolesiftRolePathState;
+    const detail = document.getElementById("playbookDetail");
+    if (!state?.payload?.context || !detail) return;
+    const view = buildRolePathViewModel(state.payload.context);
+    const statuses = playbookStatusMap(state.payload.step_statuses);
+    const nextStep = getRolePathNextBestStep(view, statuses);
+    const totalSteps = PLAYBOOK_STEPS.length;
+    const completedSteps = PLAYBOOK_STEPS.reduce((n, step) => n + ((statuses[step.key] || "not_started") === "done" ? 1 : 0), 0);
+    const progressPct = totalSteps ? Math.round((completedSteps / totalSteps) * 100) : 0;
+    detail.innerHTML = `
+      ${state.playbookAvailable ? "" : `
+        <section class="dashboard-note warning playbook-migration-note">
+          Progress saving is disabled until the RolePath migration is applied. You can still use the guidance below.
+        </section>
+      `}
+      <section class="playbook-top-grid playbook-top-grid-single">
+        ${renderRolePathJobSummary(view, { completedSteps, totalSteps, progressPct })}
+      </section>
+      <section class="playbook-steps-card dashboard-card wide">
+        <div class="scan-history-card-head">
+          <div>
+            <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.playbook}</span>Guided Steps</h2>
+            <p>Open each section when you are ready. The free guidance tells you what to do; detailed draft generation comes later.</p>
+          </div>
+        </div>
+        <div class="playbook-steps">
+          ${(() => {
+            // Open the next actionable step: prefer the first in-progress one,
+            // otherwise the first not-yet-done one, otherwise fall back to step 1.
+            // Honour a one-shot override (used by Add To RoleTracker so the
+            // Apply step stays open after re-render) before falling back to
+            // status-based heuristics.
+            const overrideKey = state.forceOpenStepKey;
+            if (overrideKey) state.forceOpenStepKey = "";
+            const overrideIdx = overrideKey ? PLAYBOOK_STEPS.findIndex((s) => s.key === overrideKey) : -1;
+            const inProgressIdx = PLAYBOOK_STEPS.findIndex((s) => (statuses[s.key] || "not_started") === "in_progress");
+            const nextOpenIdx = overrideIdx !== -1
+              ? overrideIdx
+              : inProgressIdx !== -1
+              ? inProgressIdx
+              : (() => {
+                  // If every step is done, leave them all collapsed.
+                  return PLAYBOOK_STEPS.findIndex((s) => (statuses[s.key] || "not_started") !== "done");
+                })();
+            return PLAYBOOK_STEPS.map((step, index) => renderRolePathStep(step, view, statuses[step.key] || "not_started", index === nextOpenIdx, !state.playbookAvailable)).join("");
+          })()}
+        </div>
+      </section>
+    `;
+  }
+
+  function buildRolePathViewModel(context = {}) {
+    const scan = context.scan || null;
+    const application = context.application || null;
+    const title = application?.job_title || scan?.job_title || "Untitled role";
+    const company = application?.company || scan?.company || "Unknown company";
+    const score = application?.score ?? scan?.score ?? null;
+    const verdict = scan?.verdict || application?.recommendation || "";
+    const sourceUrl = application?.source_url || scan?.source_url || scan?.job_url || "";
+    const deadline = application?.deadline || null;
+    const stage = application?.current_stage || "";
+    const status = application?.status || "";
+    const requirements = uniqueDisplayList([
+      ...(scan?.key_requirements || []),
+      ...(scan?.missing_skills || [])
+    ]).slice(0, 5);
+    const tailoring = uniqueDisplayList([
+      ...(scan?.tailoring_advice || []),
+      ...(scan?.matched_skills || [])
+    ]).slice(0, 6);
+    return {
+      contextType: context.context_type,
+      contextId: context.context_id,
+      scan,
+      application,
+      title,
+      company,
+      score,
+      verdict,
+      sourceUrl,
+      sourceDomain: application?.source_domain || scan?.source_domain || shortSourceDomain(sourceUrl),
+      deadline,
+      stage,
+      status,
+      notes: application?.notes || "",
+      nextStep: application?.next_step || "",
+      nextStepDate: application?.next_step_date || null,
+      summary: scan?.result_summary || "",
+      biggestBlocker: scan?.biggest_blocker || "",
+      requirements,
+      tailoring,
+      matchedSkills: scan?.matched_skills || [],
+      missingSkills: scan?.missing_skills || []
+    };
+  }
+
+  function playbookStatusMap(statuses = []) {
+    return (Array.isArray(statuses) ? statuses : []).reduce((map, item) => {
+      if (item?.step_key && item?.status) map[item.step_key] = item.status;
+      return map;
+    }, {});
+  }
+
+  function renderRolePathJobSummary(view, progress = {}) {
+    const routes = getNavRoutes();
+    const sourceHref = safeHttpHref(view.sourceUrl);
+    const totalSteps = Number(progress.totalSteps) || 0;
+    const completedSteps = Number(progress.completedSteps) || 0;
+    const progressPct = Number(progress.progressPct) || 0;
+    return `
+      <article class="dashboard-card playbook-summary-card">
+        <div class="dashboard-card-header">
+          <span class="playbook-selected-job-pill">Selected Job</span>
+          ${view.contextType === "application" ? `<span class="application-stage-pill tone-${escapeHtml(applicationStageTone(view.stage))}">${escapeHtml(applicationStageLabel(view.stage))}</span>` : `<span class="scan-history-mini-badge private">Saved scan</span>`}
+        </div>
+        <h3>${escapeHtml(view.title)}</h3>
+        <p>${escapeHtml(view.company)}${view.sourceDomain ? ` · ${escapeHtml(view.sourceDomain)}` : ""}</p>
+        <div class="stack-list playbook-summary-list">
+          <div><span>Verdict</span><b>${escapeHtml(view.verdict ? recommendationLabel(view.verdict) : "Not recorded")}</b></div>
+          <div><span>Score</span><b><span class="scan-history-score-pill tone-${scoreTone(view.score)}">${escapeHtml(formatScanHistoryScore(view.score))}</span></b></div>
+          <div><span>Status</span><b>${escapeHtml(view.application ? applicationStatusLabel(view.status) : "Not in RoleTracker")}</b></div>
+          <div><span>Deadline</span><b>${escapeHtml(view.deadline ? formatDate(view.deadline) : "Not saved")}</b></div>
+        </div>
+        <div class="playbook-card-actions">
+          ${sourceHref ? `<a class="button secondary light" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open Job Link</a>` : ""}
+          ${view.scan ? `<a class="button secondary light" href="${routes.scanHistory}#scan=${encodeURIComponent(view.scan.id || "")}">Open Report</a>` : ""}
+          <button class="button primary blue" type="button" data-playbook-save-progress>Save Progress</button>
+        </div>
+        ${totalSteps ? `
+          <div class="playbook-progress-inline" aria-label="RolePath progress">
+            <div class="playbook-progress-head">
+              <span class="playbook-progress-label">Progress</span>
+              <span class="playbook-progress-count">${completedSteps} of ${totalSteps} steps · ${progressPct}%</span>
+            </div>
+            <div class="playbook-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progressPct}">
+              <div class="playbook-progress-fill" style="width: ${progressPct}%"></div>
+            </div>
+          </div>
+        ` : ""}
+      </article>
+    `;
+  }
+
+  function getRolePathNextBestStep(view, statuses = {}) {
+    const score = Number(view.score);
+    const verdict = String(view.verdict || "").toLowerCase();
+    if ((Number.isFinite(score) && score < 45) || verdict.includes("skip") || verdict.includes("risk")) {
+      return {
+        stepKey: "understand_role",
+        title: "Decide whether this is worth your time",
+        why: view.biggestBlocker || "The saved scan suggests there may be a blocker. Check it before tailoring anything.",
+        action: "Review the Role Summary"
+      };
+    }
+    if (!view.deadline && view.application) {
+      return {
+        stepKey: "apply",
+        title: "Save the deadline or next step",
+        why: "A tracker only helps if the next action is visible before the application gets lost.",
+        action: "Update RoleTracker"
+      };
+    }
+    if (statuses.tailor_cv !== "done") {
+      return {
+        stepKey: "tailor_cv",
+        title: "Tailor your CV before applying",
+        why: view.biggestBlocker
+          ? `The biggest thing to handle is: ${view.biggestBlocker}`
+          : "This role needs visible evidence, not a generic CV.",
+        action: "Open CV Step"
+      };
+    }
+    if (view.application && !/^interview_|assessment_centre|online_tests|offer/.test(view.stage || "")) {
+      return {
+        stepKey: "follow_up",
+        title: "Plan the follow-up",
+        why: "Once the application is submitted, the useful action is tracking timing and preparing for the next stage.",
+        action: "Open Follow-Up Step"
+      };
+    }
+    return {
+      stepKey: "interview_prep",
+      title: "Prepare evidence for the next stage",
+      why: "Use the role requirements to plan examples before an interview or assessment arrives.",
+      action: "Open Interview Prep"
+    };
+  }
+
+  function renderRolePathNextBestStep(view, nextStep) {
+    return `
+      <article class="dashboard-card playbook-next-card">
+        <span class="eyebrow">Your next best step</span>
+        <h2>${escapeHtml(nextStep.title)}</h2>
+        <p>${escapeHtml(nextStep.why)}</p>
+        <div class="playbook-next-action">
+          <button class="button primary dark" type="button" data-playbook-step-status="${escapeHtml(nextStep.stepKey)}" data-playbook-status="in_progress">Start This Step</button>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderRolePathApplicationControls(view) {
+    if (!view.application) {
+      return `
+        <section class="dashboard-card playbook-tracker-card">
+          <div>
+            <span class="eyebrow">RoleTracker</span>
+            <h2>Add this role before applying</h2>
+            <p>Saving the role lets you track the deadline, notes, and follow-up without losing the scan context.</p>
+          </div>
+          ${view.scan?.id ? `<button class="button primary dark" type="button" data-playbook-add-application="${escapeHtml(view.scan.id)}">Add To RoleTracker</button>` : ""}
+        </section>
+      `;
+    }
+    return `
+      <section class="dashboard-card playbook-tracker-card">
+        <div>
+          <span class="eyebrow">RoleTracker</span>
+          <h2>Update status and next step</h2>
+          <p>Keep the playbook action-focused by saving one visible next step.</p>
+        </div>
+        <form class="playbook-tracker-form" data-playbook-application-form>
+          <label>Stage
+            <select name="current_stage" autocomplete="off">${renderApplicationStageOptions(view.stage)}</select>
+          </label>
+          <label>Deadline
+            <input name="deadline" type="date" value="${escapeHtml(view.deadline || "")}" autocomplete="off">
+          </label>
+          <label class="wide">Next step
+            <input name="next_step" maxlength="500" value="${escapeHtml(view.nextStep || "")}" placeholder="Tailor CV, submit application, follow up…" autocomplete="off">
+          </label>
+          <button class="button primary dark" type="submit">Save Tracker Updates</button>
+        </form>
+      </section>
+    `;
+  }
+
+  function renderRolePathStep(step, view, status, open, savingDisabled) {
+    return `
+      <details class="playbook-step" data-playbook-step="${escapeHtml(step.key)}" ${open ? "open" : ""}>
+        <summary>
+          <span class="playbook-step-title">
+            <span class="playbook-step-number" aria-hidden="true">${PLAYBOOK_STEPS.indexOf(step) + 1}</span>
+            <span>
+              <strong>${escapeHtml(step.title)}</strong>
+              <small>${escapeHtml(step.purpose)}</small>
+            </span>
+          </span>
+          <span class="playbook-status-pill tone-${escapeHtml(status)}">${escapeHtml(PLAYBOOK_STEP_STATUS_LABELS[status] || "Not Started")}</span>
+        </summary>
+        <div class="playbook-step-body">
+          ${renderRolePathIncludedGuidance(step.key, view)}
+          ${step.key === "tailor_cv" ? renderRolePathCvConsentHook() : ""}
+          ${renderRolePathPaidActions(step)}
+          <div class="playbook-step-controls">
+            <label>Status
+              <select data-playbook-status-select="${escapeHtml(step.key)}" autocomplete="off" ${savingDisabled ? "disabled" : ""}>
+                ${Object.keys(PLAYBOOK_STEP_STATUS_LABELS).map((value) => `<option value="${escapeHtml(value)}" ${value === status ? "selected" : ""}>${escapeHtml(PLAYBOOK_STEP_STATUS_LABELS[value])}</option>`).join("")}
+              </select>
+            </label>
+            <button class="button secondary light" type="button" data-playbook-step-update="${escapeHtml(step.key)}" ${savingDisabled ? "disabled" : ""}>Update</button>
+            <button class="button primary blue" type="button" data-playbook-step-status="${escapeHtml(step.key)}" data-playbook-status="done" ${savingDisabled ? "disabled" : ""}>Mark Done</button>
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
+  function renderRolePathIncludedGuidance(stepKey, view) {
+    if (stepKey === "understand_role") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Role Summary</h3>
+            <p>${escapeHtml(view.summary || `${view.company} is hiring for ${view.title}. Use the advert and saved scan to check requirements before investing time.`)}</p>
+          </section>
+          <section>
+            <h3>Top Requirements</h3>
+            ${renderRolePathList(view.requirements, ["Read the advert for must-have skills.", "Check location, deadline, and right-to-work details.", "Look for evidence the employer asks for repeatedly."])}
+          </section>
+          <section>
+            <h3>Why This Verdict</h3>
+            <p>${escapeHtml(view.biggestBlocker || "No single blocker stands out from the saved scan. Still check the requirements before applying.")}</p>
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "tailor_cv") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>CV Focus Points</h3>
+            ${renderRolePathList(view.tailoring, defaultCvFocus(view))}
+          </section>
+          <section>
+            <h3>Evidence This Role Wants</h3>
+            ${renderRolePathList(view.requirements, ["Specific examples that match the job requirements.", "Recent coursework, projects, part-time work, volunteering, or society experience.", "Measurable outcomes where you can state them honestly."])}
+          </section>
+          <section>
+            <h3>Things To Avoid</h3>
+            ${renderRolePathList(["Do not add experience you cannot evidence.", "Do not rewrite every section if 2-3 targeted changes would do.", "Do not hide eligibility, deadline, or location questions."], [])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "cover_letter_answers") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Themes To Cover</h3>
+            ${renderRolePathList([
+              `Why ${view.company} and this role are a sensible fit for your goals.`,
+              "1-2 honest examples that match the strongest requirements.",
+              "What you have learned from similar work, study, projects, or activities."
+            ], [])}
+          </section>
+          <section>
+            <h3>What The Answer Must Prove</h3>
+            ${renderRolePathList(view.requirements, ["You understand the role.", "You can back up your claims.", "You have checked practical fit before applying."])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "apply") {
+      const routesForStep = getNavRoutes();
+      const trackerBlock = view.application
+        ? `
+          <section class="playbook-apply-tracker">
+            <h3>RoleTracker</h3>
+            <p>This role is already saved in RoleTracker — update its stage and next step from the RoleTracker page.</p>
+            <a class="button secondary light" href="${routesForStep.applications}">Open RoleTracker</a>
+          </section>
+        `
+        : `
+          <section class="playbook-apply-tracker">
+            <h3>Save To RoleTracker</h3>
+            <p>Saving the role lets you track the deadline, notes, and follow-up without losing the scan context.</p>
+            ${view.scan?.id ? `<button class="button primary blue" type="button" data-playbook-add-application="${escapeHtml(view.scan.id)}">Add To RoleTracker</button>` : ""}
+          </section>
+        `;
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Readiness Checklist</h3>
+            ${renderRolePathList(["CV tailored to the top requirements.", "Written answers prepared and checked.", "Eligibility, location, and deadline checked.", "Job link opened from the original source.", "Application saved in RoleTracker."], [])}
+          </section>
+          <section>
+            <h3>Before You Submit</h3>
+            <p>Slow down for one final check. A strong student application is usually specific, honest, and easy for a recruiter to scan.</p>
+          </section>
+          ${trackerBlock}
+        </div>
+      `;
+    }
+    if (stepKey === "optional_outreach") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>When Outreach Helps</h3>
+            ${renderRolePathList(["You have a specific role question not answered in the advert.", "You have a relevant connection or event follow-up.", "The company invites questions from applicants."], [])}
+          </section>
+          <section>
+            <h3>Etiquette</h3>
+            ${renderRolePathList(["Keep it short and relevant.", "Do not message lots of employees.", "Do not ask someone to bypass the process.", "Do not scrape contacts or automate messages."], [])}
+          </section>
+        </div>
+      `;
+    }
+    if (stepKey === "follow_up") {
+      return `
+        <div class="playbook-guidance-grid">
+          <section>
+            <h3>Timing</h3>
+            <p>If the employer gives no timeline, wait around 7-10 working days after applying before a short follow-up. If they gave a timeline, respect it.</p>
+          </section>
+          <section>
+            <h3>Follow-Up Checklist</h3>
+            ${renderRolePathList(["Confirm you applied for the exact role.", "Keep the message polite and brief.", "Ask for timeline clarification, not a guaranteed answer.", "Record the next step in RoleTracker."], [])}
+          </section>
+        </div>
+      `;
+    }
+    return `
+      <div class="playbook-guidance-grid">
+        <section>
+          <h3>Likely Interview Themes</h3>
+          ${renderRolePathList(view.requirements, ["Motivation for the role.", "Examples of teamwork, communication, and problem solving.", "How your experience connects to the role requirements."])}
+        </section>
+        <section>
+          <h3>Prep Checklist</h3>
+          ${renderRolePathList(["Pick 3 STAR examples you can explain honestly.", "Prepare one example for a challenge or mistake.", "Write questions about the role, training, and team.", "Review your CV changes before the interview."], [])}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderRolePathList(items = [], fallback = []) {
+    const clean = uniqueDisplayList(items.length ? items : fallback).slice(0, 6);
+    if (!clean.length) return `<p>Use the saved scan and advert to choose the clearest honest evidence.</p>`;
+    return `<ul class="insight-list">${clean.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+  }
+
+  function defaultCvFocus(view) {
+    return [
+      `Move the evidence most relevant to ${view.title} higher on the page.`,
+      "Mirror the employer's language where it is accurate.",
+      "Show outcomes, not only responsibilities.",
+      "Use student-friendly evidence: coursework, projects, societies, volunteering, sport, part-time work, or placements.",
+      "Make the strongest 2-3 examples easy to find in the first scan."
+    ];
+  }
+
+  function renderRolePathCvConsentHook() {
+    return `
+      <section class="playbook-cv-consent" aria-label="CV consent options for detailed guidance">
+        <div>
+          <span class="eyebrow">CV consent for Phase 2</span>
+          <h3>Detailed CV guidance will need explicit consent</h3>
+          <p>Today this RolePath uses saved scan and application context only. When detailed CV generation ships, the default will be one-time use.</p>
+        </div>
+        <div class="playbook-consent-options">
+          <label><input type="radio" name="playbook_cv_mode_preview" checked disabled> Use once for this application. Processed for this request and not saved to your profile.</label>
+          <label><input type="radio" name="playbook_cv_mode_preview" disabled> Save to my profile. Used for future scan and coach guidance, with delete/replace controls.</label>
+        </div>
+      </section>
+    `;
+  }
+
+  function renderRolePathPaidActions(step = {}) {
+    const actions = Array.isArray(step.paidActions) ? step.paidActions : [];
+    if (!actions.length) return "";
+    return `
+      <section class="playbook-paid-actions">
+        <h3>Detailed generation</h3>
+        <p>Phase 2 will use credits for draft wording or document-aware guidance. These buttons are disabled in this first version.</p>
+        <div>
+          ${actions.map((action) => `
+            <button class="button secondary light playbook-paid-button" type="button" data-playbook-generation-action="${escapeHtml(action)}" disabled aria-disabled="true">
+              ${escapeHtml(PLAYBOOK_ACTION_LABELS[action] || titleCase(action.replace(/_/g, " ")))} · ${escapeHtml(PLAYBOOK_CREDIT_COSTS[action] ?? "?")} credits
+            </button>
+          `).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  async function saveApplicationRolePathStepStatus(stepKey, status) {
+    const state = window.__rolesiftRolePathState;
+    const selected = parseRolePathSelectedValue(state?.selectedValue);
+    if (!state?.token || !selected || !stepKey || !status) return;
+    let nextStepStatus;
+    if (state.devMode) {
+      // Dev preview: skip the network call and update the in-memory mock.
+      nextStepStatus = { step_key: stepKey, status };
+      const payloadKey = state.selectedValue;
+      const devPayload = state.devPayloads?.[payloadKey];
+      if (devPayload) {
+        const existing = Array.isArray(devPayload.step_statuses) ? devPayload.step_statuses : [];
+        devPayload.step_statuses = [...existing.filter((i) => i.step_key !== stepKey), nextStepStatus];
+      }
+    } else {
+      const payload = await updateApplicationRolePathStep(state.token, selected.type, selected.id, stepKey, status);
+      if (!payload?.ok || !payload.step_status) {
+        showRolePathStatus(payload?.message || "Could not save playbook progress.", true);
+        return;
+      }
+      nextStepStatus = payload.step_status;
+    }
+    const statuses = Array.isArray(state.payload?.step_statuses) ? state.payload.step_statuses : [];
+    state.payload.step_statuses = [
+      ...statuses.filter((item) => item.step_key !== stepKey),
+      nextStepStatus
+    ];
+    // Keep the picker's Progress column in sync with the new status.
+    const updatedPct = computeRolePathProgressPct(state.payload.step_statuses);
+    const matchingOption = (state.options || []).find((o) => o.value === state.selectedValue);
+    if (matchingOption) matchingOption.progress = updatedPct;
+    const progressRow = document.querySelector(`[data-playbook-context-value="${state.selectedValue}"]`);
+    if (progressRow) {
+      const fill = progressRow.querySelector(".playbook-context-progress-fill");
+      const label = progressRow.querySelector(".playbook-context-progress-label");
+      if (fill) fill.style.width = `${updatedPct}%`;
+      if (label) label.textContent = `${updatedPct}%`;
+    }
+    renderApplicationRolePathDetail();
+    showRolePathStatus("RolePath progress saved.");
+  }
+
+  async function handleRolePathApplicationFormSubmit(form) {
+    const state = window.__rolesiftRolePathState;
+    const application = state?.payload?.context?.application;
+    if (!state?.token || !application?.id) return;
+    const data = new FormData(form);
+    const patch = {
+      current_stage: String(data.get("current_stage") || "").trim(),
+      deadline: String(data.get("deadline") || "").trim() || null,
+      next_step: String(data.get("next_step") || "").trim() || null
+    };
+    const submit = form.querySelector('button[type="submit"]');
+    const originalText = submit?.textContent || "Save Tracker Updates";
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "Saving…";
+    }
+    const payload = await updateApplication(state.token, application.id, patch);
+    if (submit) {
+      submit.disabled = false;
+      submit.textContent = originalText;
+    }
+    if (!payload?.ok || !payload.application) {
+      showRolePathStatus(payload?.message || "Could not update RoleTracker.", true);
+      return;
+    }
+    state.applications = state.applications.map((item) => item.id === payload.application.id ? payload.application : item);
+    state.payload.context.application = payload.application;
+    renderApplicationRolePathDetail();
+    showRolePathStatus("RoleTracker updated.");
+  }
+
+  async function handleRolePathAddApplication(scanId, button) {
+    const state = window.__rolesiftRolePathState;
+    if (!state?.token || !scanId) return;
+    const originalText = button?.textContent || "Add To RoleTracker";
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Adding…";
+    }
+    let application;
+    if (state.devMode) {
+      // Dev preview: synthesise an application from the scan.
+      const scan = (state.scans || []).find((s) => s.id === scanId);
+      application = {
+        id: `dev-app-${scanId}`,
+        scan_result_id: scanId,
+        job_title: scan?.job_title || "Saved role",
+        company: scan?.company || "",
+        source_url: scan?.source_url || "",
+        source_domain: scan?.source_domain || "",
+        score: scan?.score ?? null,
+        recommendation: scan?.recommendation || scan?.recommended_action || scan?.verdict || "",
+        current_stage: "applied",
+        status: "active",
+        deadline: null,
+        next_step: "",
+        next_step_date: null,
+        notes: ""
+      };
+      // Mirror the application into the dev payload so re-selecting the row
+      // keeps the same RoleTracker state.
+      const devPayload = state.devPayloads?.[state.selectedValue];
+      if (devPayload?.context) {
+        devPayload.context.application = application;
+        devPayload.context.context_type = "scan"; // still scan-keyed, but with linked app
+      }
+    } else {
+      const payload = await createApplicationFromScan(state.token, scanId);
+      if (button) {
+        button.disabled = false;
+        button.textContent = originalText;
+      }
+      if (!payload?.ok || !payload.application) {
+        showRolePathStatus(payload?.message || "Could not add this role to RoleTracker.", true);
+        return;
+      }
+      application = payload.application;
+    }
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+    state.applications = [application, ...(state.applications || []).filter((item) => item.id !== application.id)];
+    if (state.payload?.context) {
+      state.payload.context.application = application;
+    }
+    // Keep the Apply step open after re-render so the user isn't bounced
+    // back to whichever step the heuristic would otherwise pick.
+    state.forceOpenStepKey = "apply";
+    renderApplicationRolePathDetail();
+    showRolePathStatus("Role added to RoleTracker.");
+  }
+
+  function showRolePathStatus(message, isError = false) {
+    const status = document.getElementById("playbookStatus");
+    if (!status) return;
+    status.hidden = false;
+    status.textContent = message;
+    status.classList.toggle("error", Boolean(isError));
+    status.classList.toggle("success", !isError);
+    clearTimeout(status._dismissTimer);
+    status._dismissTimer = setTimeout(() => { status.hidden = true; }, 3200);
+  }
+
+  function uniqueDisplayList(items = []) {
+    const seen = new Set();
+    return (Array.isArray(items) ? items : [])
+      .map((item) => {
+        if (item && typeof item === "object") return item.point || item.label || item.title || item.summary || item.detail || "";
+        return String(item || "");
+      })
+      .map((item) => item.replace(/\s+/g, " ").trim())
+      .filter((item) => {
+        const key = item.toLowerCase();
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
   async function renderScanHistoryDashboard() {
     const dashboard = document.getElementById("scanHistoryDashboard");
     if (!dashboard) return;
@@ -6064,6 +7613,25 @@
     `;
     bindScanHistoryControls(dashboard);
     refreshScanHistoryList();
+    try {
+      const hash = String(window.location.hash || "");
+      const match = hash.match(/(?:^#|[#&])scan=([^&]+)/);
+      const requestedScanId = match ? decodeURIComponent(match[1]) : "";
+      if (requestedScanId && scans.some((s) => s.id === requestedScanId)) {
+        toggleScanHistoryDetail(requestedScanId);
+        // Wait two frames so the expanded panel has rendered before we measure.
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const row = dashboard.querySelector(`[data-scan-row="${CSS.escape(requestedScanId)}"]`);
+            if (!row) return;
+            const rect = row.getBoundingClientRect();
+            const headerOffset = 96; // sticky nav allowance
+            const target = window.scrollY + rect.top - headerOffset;
+            window.scrollTo({ top: target, behavior: "smooth" });
+          });
+        });
+      }
+    } catch (err) { /* ignore */ }
   }
 
   function renderScanHistoryInsights(insights = {}, scans = [], applicationCount = 0) {
@@ -6177,13 +7745,6 @@
       if (sortPanel) { sortPanel.hidden = true; sortToggle?.setAttribute("aria-expanded", "false"); }
     }
 
-    function positionPanel(panel, btn) {
-      const rect = btn.getBoundingClientRect();
-      panel.style.top = (rect.bottom + 6) + "px";
-      panel.style.left = "auto";
-      panel.style.right = (window.innerWidth - rect.right) + "px";
-    }
-
     filterToggle?.addEventListener("click", (e) => {
       e.stopPropagation();
       const opening = filterPanel.hidden;
@@ -6191,7 +7752,6 @@
       if (opening) {
         filterPanel.hidden = false;
         filterToggle.setAttribute("aria-expanded", "true");
-        positionPanel(filterPanel, filterToggle);
       }
     });
 
@@ -6202,7 +7762,6 @@
       if (opening) {
         sortPanel.hidden = false;
         sortToggle.setAttribute("aria-expanded", "true");
-        positionPanel(sortPanel, sortToggle);
       }
     });
 
@@ -6332,7 +7891,7 @@
             <p>Scans will appear here after you scan a job with the extension or paste a job description.</p>
             <div class="hero-actions">
               <a class="button primary dark" href="${routes.download}">Use extension</a>
-              <a class="button secondary light" href="${routes.preview}">Paste a job description</a>
+              <button class="button secondary light" type="button" data-paste-job-open>Paste a job description</button>
             </div>
           </div>
         `;
@@ -6418,7 +7977,7 @@
     }
     return `
       <tr class="scan-history-expanded-row" data-scan-expanded-row>
-        <td colspan="9">
+        <td colspan="8">
           <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
             ${content}
           </div>
@@ -6438,9 +7997,9 @@
         ? `<button class="scan-history-action success" type="button" data-scan-remove-application="${escapeHtml(scanId)}">Applied</button>`
         : `<a class="button secondary light" href="${applicationsRoute}">View in Applications</a>`;
     }
-    const label = isLoading ? "Adding..." : "--";
+    const label = isLoading ? "Adding..." : "Add";
     const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
-    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""}>${escapeHtml(label)}</button>`;
+    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to RoleTracker">${escapeHtml(label)}</button>`;
   }
 
   function scanHistoryDetailDomId(scanId) {
@@ -6502,6 +8061,14 @@
       window.__rolesiftApplicationsState.applications = [];
       window.__rolesiftApplicationsState.detailScanCache = {};
       window.__rolesiftApplicationsState.selectedApplicationId = "";
+    }
+    if (window.__rolesiftRolePathState) {
+      window.__rolesiftRolePathState.token = "";
+      window.__rolesiftRolePathState.scans = [];
+      window.__rolesiftRolePathState.applications = [];
+      window.__rolesiftRolePathState.options = [];
+      window.__rolesiftRolePathState.payload = null;
+      window.__rolesiftRolePathState.selectedValue = "";
     }
   }
 
@@ -6753,7 +8320,7 @@
     const privateCopy = scan.restricted_source || scan.private_to_user
       ? `<p class="dashboard-note">This scan is private to your account.${sourceHref ? " The original job link is kept as a private reference." : ""}</p>`
       : "";
-    const qualityWarning = "";
+    const qualityWarning = renderScanHistoryQualityWarning(scan);
     return `
       <div class="scan-history-detail-head">
         <div>
@@ -6784,6 +8351,14 @@
       ${qualityWarning}
       ${renderFullScanResult(scan.full_scan_result, scan)}
     `;
+  }
+
+  function renderScanHistoryQualityWarning(scan = {}) {
+    const quality = String(scan.scan_quality || scan.description_state || "").toLowerCase();
+    const isIncomplete = /partial|uncertain|incomplete|missing|truncated/.test(quality);
+    return isIncomplete
+      ? `<p class="dashboard-note warning scan-history-warning">This scan may be based on an incomplete job description.</p>`
+      : "";
   }
 
   function renderFullScanResult(result, scan = {}) {
@@ -7856,10 +9431,7 @@
   }
 
   function profileSetupButtonLabel(status = {}) {
-    if (!status?.saved) return "Set up profile";
-    if (String(status.profile_status || "").toLowerCase() === "needs_preferences" || String(status.preferences_completeness || "").toLowerCase() === "missing") return "Finish profile setup";
-    if (String(status.profile_completeness || "").toLowerCase() === "high") return "Edit profile";
-    return "Complete profile";
+    return "Profile";
   }
 
   function renderProfilePreferences(profile) {
