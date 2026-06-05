@@ -34,7 +34,7 @@
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
           <span></span><span></span><span></span>
         </button>
-        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
           <a class="nav-link" href="/site/features.html" data-analytics-event="nav_features_clicked">Features</a>
           <a class="nav-link" href="/site/pricing.html#scan-types" data-analytics-event="nav_scan_types_clicked">Scan types</a>
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
@@ -53,11 +53,19 @@
           <h1>Settings</h1>
           <p>Manage the profile, CV, job preferences, billing, and privacy controls attached to your signed-in RoleSift account.</p>
         </div>
-        <a class="button secondary light" href="/site/setup.html">Profile</a>
+        <a class="button secondary light" href="/site/setup.html?updateCv=1">Manage CV</a>
       </section>
 
       <section class="metric-grid compact" id="settingsAccountState">
         <article><span>Loading</span><small>Account status</small></article>
+      </section>
+
+      <section class="dashboard-card wide cv-management-card" id="settingsCvProfileState">
+        <div>
+          <span class="eyebrow">CV used for scans</span>
+          <h2>Loading CV profile status</h2>
+          <p>Your saved CV profile status appears here after your account loads.</p>
+        </div>
       </section>
 
       <section class="dashboard-card wide">

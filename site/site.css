@@ -19650,11 +19650,30 @@ html, body {
   body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(6),
   body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(6) { width: 90px !important; text-align: right !important; }
   /* Cap the playbook card so the page doesn't horizontally scroll. */
+  body.dashboard-app-page .playbook-shell,
   body.dashboard-app-page .playbook-shell .playbook-selector-card {
+    min-width: 0 !important;
     max-width: 100% !important;
   }
+  body.dashboard-app-page .playbook-shell .playbook-selector-card {
+    overflow: hidden !important;
+  }
   body.dashboard-app-page .playbook-shell .playbook-selector-card > * {
+    min-width: 0 !important;
     max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-picker-body {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-picker,
+  body.dashboard-app-page .playbook-shell .playbook-context-table-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
   }
   /* Description text: stretch full card width on mobile (desktop reserves
      96px on the right for the Hide button which doesn't sit there on

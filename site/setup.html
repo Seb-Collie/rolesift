@@ -100,7 +100,7 @@
             <h2>This PDF could not be read clearly</h2>
             <p>Some CV PDFs use layouts or encoding that make text hard to extract. Paste your CV text below for the most reliable extraction.</p>
           </div>
-          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for MVP accuracy &ndash; TXT files usually extract more reliably than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</span>
+          <label class="input-label" id="cvPasteHeading">Paste CV text <span>Recommended for reliable extraction &ndash; TXT files usually extract more cleanly than designed PDFs. Raw CV text is processed for extraction only and is not saved to your profile.</span>
             <textarea data-profile-field="cvText" rows="8" placeholder="Paste your CV text here...&#10;&#10;Example: Graduate developer with React, JavaScript, SQL, internships, project work, and accessibility experience."></textarea>
           </label>
           <div class="cv-paste-panel-foot">
@@ -328,6 +328,7 @@
           </article>
         </div>
         <div class="setup-actions">
+          <button class="button secondary" type="button" data-start-cv-replace>Update CV</button>
           <a class="button secondary" href="/site/download-extension.html">Read setup guide</a>
           <a class="button primary setup-dashboard-btn" href="/site/dashboard.html">Dashboard</a>
         </div>

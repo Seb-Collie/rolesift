@@ -101,15 +101,24 @@ function validateManifest(manifest) {
   ].filter(Boolean);
   for (const htmlPath of htmlPaths) validateHtmlAssetReferences(htmlPath);
 
-  const optionalHosts = manifest.optional_host_permissions || [];
-  if (!optionalHosts.includes("https://www.linkedin.com/*") || !optionalHosts.includes("https://jobs.linkedin.com/*")) {
-    fail("manifest.json", "Missing exact optional LinkedIn job host access for user-initiated active-job scans");
+  if (!(manifest.permissions || []).includes("activeTab")) {
+    fail("manifest.json", "Missing activeTab permission for user-initiated active-page scans");
   }
-  if (optionalHosts.includes("https://*.linkedin.com/*")) {
-    fail("manifest.json", "LinkedIn wildcard host access is broader than needed for user-initiated scans");
+  if (!(manifest.permissions || []).includes("scripting")) {
+    fail("manifest.json", "Missing scripting permission for runtime extractor injection");
   }
-  if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com/i.test(pattern))) {
-    fail("manifest.json", "LinkedIn must not be listed in always-on host_permissions");
+  const broadHostPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
+  for (const pattern of manifest.host_permissions || []) {
+    if (broadHostPatterns.has(pattern)) {
+      fail("manifest.json", `Broad permanent host access is not allowed for user-initiated scans: ${pattern}`);
+    }
+  }
+  const optionalHosts = (manifest.optional_host_permissions || []).slice().sort();
+  if (JSON.stringify(optionalHosts) !== JSON.stringify(["http://*/*", "https://*/*"])) {
+    fail("manifest.json", "User-initiated scan-anywhere fallback should expose only optional current-site host permissions");
+  }
+  if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern))) {
+    fail("manifest.json", "Job boards must not be listed in always-on host_permissions");
   }
 }
 
@@ -150,16 +159,16 @@ function validateSafeScanPackageGuards() {
   const popupPath = path.join(extensionDir, "src", "popup", "popup.js");
   const popupSource = readTextIfExists(popupPath);
   if (popupSource) {
-    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V7")) {
+    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V8")) {
       fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job readiness message");
     }
-    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7")) {
+    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8")) {
       fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job extraction message");
     }
     if (!popupSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {
       fail("src/popup/popup.js", "Packaged sidebar must support the LinkedIn extraction snapshot action");
     }
-    if (!popupSource.includes("active-job-about-anchor-v7")) {
+    if (!popupSource.includes("active-job-visible-anchor-v1")) {
       fail("src/popup/popup.js", "Packaged sidebar must reject stale active-job helper responses");
     }
     if (popupSource.includes('title: "Full description needed"')) {
@@ -181,20 +190,20 @@ function validateSafeScanPackageGuards() {
 
   const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
   const buildInfoSource = readTextIfExists(buildInfoPath);
-  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v19")) {
+  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v20")) {
     fail("src/lib/buildInfo.js", "Packaged extension is missing the scanner build marker");
   }
 
   const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
   const currentJobScanSource = readTextIfExists(currentJobScanPath);
   if (currentJobScanSource) {
-    if (!currentJobScanSource.includes("active-job-about-anchor-v7")) {
+    if (!currentJobScanSource.includes("active-job-visible-anchor-v1")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
     }
-    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V7")) {
+    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V8")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned readiness message");
     }
-    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7")) {
+    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8")) {
       fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned extraction message");
     }
     if (!currentJobScanSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {

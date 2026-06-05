@@ -72,6 +72,7 @@ async function main() {
   assertAccountStatusRefreshAfterLogin();
   assertOverlayReceivesAsyncAccountStatusRefresh();
   assertLogoutAndInvalidSessionClearing();
+  assertContextMenuSetupIsIdempotent();
   await assertBackgroundAuthLogoutClearsSessionAndCache();
   await assertBackgroundBackend401ClearsStalePopupAuthAndCache();
   assertBackendScanCostsUsedInExtensionUi();
@@ -244,6 +245,17 @@ function assertLogoutAndInvalidSessionClearing() {
   assert.match(backgroundSource, /backendError === "AUTHENTICATION_REQUIRED"[\s\S]*broadcastRuntimeMessage/, "backend 401 account refresh should broadcast invalidated auth state to open popups");
   assert.match(backgroundSource, /backendState\.backendError === "AUTHENTICATION_REQUIRED"\) auth = await Auth\.getAuthState\(\)/, "bootstrap/refresh responses should return the cleared auth state after backend 401");
   assert.match(popupSource, /ROLESIFT_ACCOUNT_STATUS_UPDATED" && message\.state[\s\S]*applyBackendState\(message\.state\)/, "popup should apply invalidated auth/account-status broadcasts immediately");
+}
+
+function assertContextMenuSetupIsIdempotent() {
+  assert.match(backgroundSource, /const SCAN_SELECTION_CONTEXT_MENU_ID = "rolesift-scan-selection"/, "background should keep a single constant for the selection scan context menu ID");
+  assert.match(backgroundSource, /function setupContextMenus\(\)/, "background should centralize context menu setup");
+  assert.match(backgroundSource, /chrome\.contextMenus\.remove\(SCAN_SELECTION_CONTEXT_MENU_ID,[\s\S]*createScanSelectionContextMenu\(\)/, "context menu setup should remove the specific menu before creating it");
+  assert.match(backgroundSource, /chrome\.contextMenus\.create\(\{[\s\S]*id:\s*SCAN_SELECTION_CONTEXT_MENU_ID[\s\S]*\},\s*\(\) => \{[\s\S]*chrome\.runtime\.lastError/, "context menu create callback should consume runtime.lastError");
+  assert.match(backgroundSource, /function isDuplicateContextMenuError/, "duplicate context menu create errors should be handled explicitly");
+  assert.match(backgroundSource, /chrome\.runtime\.onInstalled\.addListener\([\s\S]*setupContextMenus\(\)/, "context menu setup should run from install/update lifecycle");
+  assert.match(backgroundSource, /chrome\.runtime\.onStartup\?\.\s*addListener\?\.\([\s\S]*setupContextMenus\(\)/, "context menu setup should run from startup lifecycle without top-level repeated creation");
+  assert.equal(backgroundSource.includes("chrome.contextMenus.removeAll"), false, "context menu setup should not use broad removeAll");
 }
 
 function assertBackendScanCostsUsedInExtensionUi() {
@@ -662,7 +674,7 @@ function createBackgroundSandbox(options = {}) {
           packageVersion: "0.1.15",
           buildName: "test",
           buildId: "message-boundary-test",
-          popupBundleVersion: "popup-debug-v19"
+          popupBundleVersion: "popup-debug-v20"
         };
       } else if (scriptPath.endsWith("jobMetadata.js")) {
         vm.runInContext(jobMetadataSource, context, { filename: scriptPath });

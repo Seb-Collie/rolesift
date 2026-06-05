@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Company Promo Before Job</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "linkedin-style-company-promo-before-job",
+        sourceUrl: "https://www.linkedin.com/jobs/view/10002/",
+        expected: {
+          ok: true,
+          title: "Client Operations Associate",
+          company: "Cedar Market Intelligence",
+          mustContain: "You will coordinate renewal research for client accounts",
+          promoText: "The opportunity for challenge and innovation is part of our culture"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header"><h1>Synthetic company promo before actual job text</h1></header>
+    <div class="fixture-controls">
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="single-column jobs-details__main-content job-view-layout" data-job-id="10002">
+      <section class="job-details-jobs-unified-top-card">
+        <h1>Client Operations Associate</h1>
+        <p class="jobs-unified-top-card__company-name">Cedar Market Intelligence</p>
+        <p class="jobs-unified-top-card__bullet">Manchester, hybrid</p>
+      </section>
+      <aside class="company-promo jobs-company">
+        <h2>Life at Cedar Market Intelligence</h2>
+        <p>The opportunity for challenge and innovation is part of our culture. Our alumni network, employee stories, and office community help people grow.</p>
+        <p>More than 8,000 employees work across insight, data, customer service, and consulting functions.</p>
+      </aside>
+      <section id="job-details" class="jobs-description jobs-box__html-content">
+        <h2>About the job</h2>
+        <p>You will coordinate renewal research for client accounts, summarise contract risks, prepare meeting notes, and keep customer records accurate for account managers.</p>
+        <p>Key responsibilities include tracking deadlines, checking data quality, supporting onboarding calls, updating shared workflow tools, and writing concise client-facing follow-ups.</p>
+        <p>Requirements include careful organisation, written communication, spreadsheet confidence, professional curiosity, and experience supporting customers or internal teams.</p>
+        <p>The role is entry level, full-time, and offers mentoring, progression routes, and hybrid working.</p>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

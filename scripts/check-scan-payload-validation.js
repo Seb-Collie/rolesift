@@ -55,6 +55,8 @@ function main() {
   assertReadableLinkedInMissingIdentityCurrentJobRejected();
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
+  assertLinkedInActiveDetailPanelPayloadAccepted();
+  assertLinkedInWeakActiveDetailPanelPayloadRejected();
   assertValidLinkedInDirectJobViewPayloadAccepted();
   assertLinkedInDirectJobViewListSpoofRejected();
   assertLinkedInSpoofMissingActivePanelRejected();
@@ -123,7 +125,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
         packageVersion: "0.1.15",
         buildName: "private-test",
         buildId: "debug-test",
-        popupBundleVersion: "popup-debug-v19"
+        popupBundleVersion: "popup-debug-v20"
       }
     }
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
@@ -861,6 +863,83 @@ function assertReadableLinkedInCurrentJobWithoutHeadingsAccepted() {
   assert.equal(input.jobMetadata.title, "Client Operations Associate");
 }
 
+function assertLinkedInActiveDetailPanelPayloadAccepted() {
+  const description = linkedInActiveDetailPanelText();
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Customer Success Associate",
+    company: "Decagon",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/search/?currentJobId=4410613930",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    ...linkedInAboutAnchorEvidence({
+      selectedExtractionPath: "linkedin_active_detail_panel",
+      aboutTheJobFound: false,
+      routeType: "jobs-search",
+      isDirectJobView: false,
+      isCollectionOrSearchRoute: true,
+      activeContainerType: "collection_right_detail_column",
+      roleSpecSignalScore: 7
+    })
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.selected_extraction_path, "linkedin_active_detail_panel");
+  assert.equal(payload.about_the_job_found, false);
+
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    source_mode: "user_initiated_expanded_current_job_scan",
+    source_url: "https://www.linkedin.com/jobs/search/?currentJobId=4410613930",
+    description_state: "expanded_likely",
+    scan_quality: "expanded_current_job",
+    extraction_method: "user_initiated_expanded_dom",
+    ...linkedInAboutAnchorPayloadEvidence({
+      selected_extraction_path: "linkedin_active_detail_panel",
+      about_the_job_found: false,
+      route_type: "jobs-search",
+      is_collection_or_search_route: true,
+      active_container_type: "collection_right_detail_column",
+      role_spec_signal_score: 7
+    }),
+    job_title: "Customer Success Associate",
+    company: "Decagon",
+    job_text: description
+  });
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.title, "Customer Success Associate");
+}
+
+function assertLinkedInWeakActiveDetailPanelPayloadRejected() {
+  const weakText = repeated("Company overview. We value teamwork and innovation.", 20);
+  const client = loadApiClient();
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Customer Success Associate",
+    company: "Decagon",
+    description: weakText,
+    rawText: weakText,
+    sourceUrl: "https://www.linkedin.com/jobs/search/?currentJobId=4410613930",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    ...linkedInAboutAnchorEvidence({
+      selectedExtractionPath: "linkedin_active_detail_panel",
+      aboutTheJobFound: false,
+      routeType: "jobs-search",
+      isCollectionOrSearchRoute: true,
+      activeContainerType: "collection_right_detail_column",
+      roleSpecSignalScore: 1
+    })
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /Could not confidently detect|capture enough/);
+}
+
 function assertLinkedInSpoofMissingActivePanelRejected() {
   const description = validLinkedInJobText();
   const client = loadApiClient();
@@ -1080,6 +1159,7 @@ function assertBackendDebugRoundTripIsGated() {
   assert.match(source, /debugScanner: scannerDebug/, "backend responses should include scanner debug only through the gated debug payload");
   assert.match(source, /recordScannerDebugStage\(req, timing, "backend"/, "backend should record received payload diagnostics");
   assert.match(source, /recordScannerDebugStage\(\{ headers: \{ "x-rolesift-debug-scanner": input\.debugScanner/, "model stage should only record when the explicit debug flag reached validation");
+  assert.match(source, /scanHistorySaveSucceeded:\s*Boolean\(storedScan\?\.id\)/, "backend scanner debug should state whether scan history save succeeded");
   assert.match(source, /rawJobDescriptionPersisted:\s*false/, "persistence diagnostics should state raw job text is not stored");
 }
 
@@ -1322,7 +1402,7 @@ function loadApiClient(options = {}) {
         packageVersion: "0.1.15",
         buildName: "test",
         buildId: "test-build",
-        popupBundleVersion: "popup-debug-v19"
+        popupBundleVersion: "popup-debug-v20"
       },
       localStorage: { getItem: (key) => options.debug && key === "rolesift_debug_scanner" ? "1" : "" }
     },
@@ -1409,6 +1489,19 @@ function readableLinkedInCurrentJobWithoutHeadingsText() {
     "This suits someone organised, curious, comfortable with ambiguity, and willing to learn how advisory projects move from initial question to useful output.",
     "The hiring manager is looking for careful judgement, written clarity, good spreadsheet habits, and the confidence to ask sensible questions when priorities change.",
     "Over time the person will support more complex research requests, prepare client-ready summaries, and coordinate handovers between analysts and senior stakeholders."
+  ].join("\n\n");
+}
+
+function linkedInActiveDetailPanelText() {
+  return [
+    "Responsibilities",
+    "You will support customers, coordinate implementation plans, communicate product updates, and work with engineering teams to resolve issues.",
+    "Requirements",
+    "The role needs strong written communication, curiosity, organisation, customer empathy, and the ability to learn technical product concepts quickly.",
+    "Qualifications",
+    "Graduate candidates with internship, support, operations, or sales experience are welcome. Benefits include coaching, hybrid working, and progression.",
+    "You will manage customer notes, prepare internal updates, identify blockers early, and help the team deliver a consistent onboarding experience across several active accounts.",
+    "The hiring manager is looking for someone who can prioritise tasks, ask clear questions, document decisions, and stay calm when implementation timelines change."
   ].join("\n\n");
 }
 
