@@ -347,11 +347,11 @@
   }
 
   function initScrolledNav() {
-    const nav = document.querySelector(".top-nav");
-    if (!nav) return;
+    const targets = Array.from(document.querySelectorAll(".top-nav, .dashboard-mobile-bar"));
+    if (!targets.length) return;
     const update = () => {
-      if (window.scrollY > 8) nav.classList.add("is-scrolled");
-      else nav.classList.remove("is-scrolled");
+      const scrolled = window.scrollY > 8;
+      targets.forEach((el) => el.classList.toggle("is-scrolled", scrolled));
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -538,6 +538,7 @@
     initDropdowns();
     syncTopNavigationActiveState();
     initDashboardShell();
+    initScrolledNav();
     renderInitialLoadingStates();
     window.addEventListener("hashchange", syncTopNavigationActiveState);
     renderPlanCards();
@@ -1327,7 +1328,9 @@
       "dev-plans.html",
       "dev-pricing.html",
       "dev-setup.html",
-      "dev-feedback.html"
+      "dev-feedback.html",
+      "extension-options.html",
+      "dev-extension-options.html"
     ].includes(page);
   }
 
@@ -1368,11 +1371,11 @@
 
   function dashboardMobileBarMarkup() {
     return `
-      <button class="dashboard-mobile-menu-button" type="button" aria-controls="dashboardSidebar" aria-expanded="false" data-dashboard-sidebar-toggle>
-        <span aria-hidden="true"></span>
-        Menu
+      <button class="dashboard-mobile-menu-button" type="button" aria-controls="dashboardSidebar" aria-expanded="false" aria-label="Open menu" data-dashboard-sidebar-toggle>
+        <svg class="menu-icon menu-icon-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        <svg class="menu-icon menu-icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
       </button>
-      <a class="dashboard-mobile-brand" href="${getNavRoutes().dashboard}" aria-label="RoleSift dashboard">
+      <a class="dashboard-mobile-brand" href="${getNavRoutes().home}" aria-label="RoleSift home">
         <img src="/site/assets/brand/rolesift-logo-dark.png" alt="RoleSift">
       </a>
     `;
@@ -4898,7 +4901,8 @@
       const sourcePill = `<span class="playbook-source-pill is-scan">Scan</span>`;
       const recommendation = scan.recommended_action || scan.recommendation || scan.verdict || "";
       const statusLabel = recommendation ? recommendationLabel(recommendation) : "—";
-      const statusPill = `<span class="playbook-status-pill">${escapeHtml(statusLabel)}</span>`;
+      const recTone = recommendation ? verdictTone(recommendation) : "";
+      const statusPill = `<span class="scan-history-recommendation-pill ${recTone ? `tone-${recTone}` : ""}">${escapeHtml(statusLabel)}</span>`;
       const score = scan.overall_score ?? scan.score ?? null;
       const rawScore = Number.isFinite(Number(score)) ? Number(score) : null;
       const scorePill = rawScore != null
@@ -5424,7 +5428,7 @@
     syncApplicationsTabs(state.activeTab);
     renderManualApplicationPanel();
     const tableWrap = list.querySelector(".applications-table-wrap");
-    if (tableWrap && tableWrap.scrollLeft > 0) state._scrollLeft = tableWrap.scrollLeft;
+    if (tableWrap) state._scrollLeft = tableWrap.scrollLeft;
     const scrollLeft = state._scrollLeft || 0;
     list.innerHTML = renderApplicationsTable(filtered, state.applications.length, state);
     const newWrap = list.querySelector(".applications-table-wrap");
@@ -5437,7 +5441,8 @@
         }
       };
       newWrap.addEventListener("scroll", syncPanelOffset, { passive: true });
-      if (scrollLeft > 0) { void newWrap.offsetWidth; newWrap.scrollLeft = scrollLeft; }
+      void newWrap.offsetWidth;
+      newWrap.scrollLeft = scrollLeft;
       syncPanelOffset();
     }
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "application" : "applications"}`;
@@ -7863,7 +7868,12 @@
     const count = document.getElementById("scanHistoryCount");
     if (!state || !list) return;
     const filtered = getFilteredScanHistory(state.scans);
+    const prevWrap = list.querySelector(".scan-history-table-wrap");
+    if (prevWrap) state._scrollLeft = prevWrap.scrollLeft;
+    const scrollLeft = state._scrollLeft || 0;
     list.innerHTML = renderScanHistoryTable(filtered, state.scans.length, state);
+    const newWrap = list.querySelector(".scan-history-table-wrap");
+    if (newWrap) { void newWrap.offsetWidth; newWrap.scrollLeft = scrollLeft; }
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "scan" : "scans"}`;
   }
 
@@ -9399,7 +9409,9 @@
           const decision = scan.decision_verdict || scan.verdict;
           const label = verdictLabel(decision);
           const tone = verdictTone(decision);
-          const score = Number.isFinite(Number(scan.overall_score)) ? formatScanHistoryScore(scan.overall_score) : "--";
+          const rawScore = Number(scan.overall_score);
+          const score = Number.isFinite(rawScore) ? formatScanHistoryScore(scan.overall_score) : "--";
+          const scoreToneClass = Number.isFinite(rawScore) ? `tone-${scoreTone(rawScore)}` : "";
           return `
               <tr>
                 <td>${escapeHtml(formatDate(scan.created_at))}</td>
@@ -9407,7 +9419,7 @@
                   <span>${escapeHtml(scan.company || "Unknown company")} · ${escapeHtml(scanTypeLabel(scan.scan_type))}</span>
                   <strong>${escapeHtml(scan.job_title || "Untitled role")}</strong>
                 </td>
-                <td><span class="scan-history-score-pill">${escapeHtml(score)}</span></td>
+                <td><span class="scan-history-score-pill ${scoreToneClass}">${escapeHtml(score)}</span></td>
                 <td><span class="scan-history-recommendation-pill tone-${escapeHtml(tone)}">${escapeHtml(label)}</span></td>
               </tr>
           `;

@@ -919,11 +919,25 @@ body.dashboard-app-page > footer {
   object-position: left center;
 }
 
+.dashboard-mobile-brand {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.dashboard-mobile-brand img {
+  width: 200px !important;
+  height: 56px !important;
+  max-width: 200px !important;
+  object-fit: contain !important;
+  object-position: -42px center !important;
+}
+
 .dashboard-sidebar-brand img {
   flex: 0 0 auto;
   max-width: none;
-  width: 220px;
-  height: 80px;
+  width: 214px;
+  height: 76px;
   object-fit: contain;
   object-position: left center;
   margin-left: -42px;
@@ -1224,26 +1238,48 @@ body.dashboard-app-page main.dashboard-app-main {
 }
 
 .dashboard-mobile-menu-button {
-  min-height: 38px;
+  width: 40px;
+  height: 40px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border: 1px solid #d8e0eb;
-  border-radius: 8px;
-  background: #fff;
-  color: #253858;
-  padding: 0 11px;
-  font: 900 13px/1 Inter, system-ui, sans-serif;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #1a1a1a;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
 }
 
-.dashboard-mobile-menu-button span,
-.dashboard-mobile-menu-button span::before,
-.dashboard-mobile-menu-button span::after {
+.dashboard-mobile-menu-button .menu-icon {
+  width: 24px;
+  height: 24px;
   display: block;
-  width: 15px;
-  height: 2px;
-  border-radius: 999px;
-  background: currentColor;
+  color: #1a1a1a;
+  stroke: currentColor;
+  transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dashboard-mobile-menu-button .menu-icon-open {
+  opacity: 1;
+  transform: rotate(0);
+}
+.dashboard-mobile-menu-button .menu-icon-close {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  opacity: 0;
+}
+
+body.dashboard-sidebar-open .dashboard-mobile-menu-button .menu-icon-open {
+  opacity: 0;
+  transform: rotate(90deg);
+}
+body.dashboard-sidebar-open .dashboard-mobile-menu-button .menu-icon-close {
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(0);
 }
 
 .dashboard-mobile-menu-button span {
@@ -1514,6 +1550,16 @@ body.dashboard-app-page .guide-grid article:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.dashboard-brief-summary-section .insight-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  padding: 14px;
+  color: #526176;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .dashboard-brief-summary-section ul li {
@@ -8759,7 +8805,7 @@ body.pricing-page .plan-grid {
   body.pricing-page .plan-grid > article > h3 {
     line-height: 1.1 !important;
   }
-  body.pricing-page .plan-grid .credit-note-details,
+  body.pricing-page .plan-grid > article .credit-note-details,
   body.pricing-page .plan-grid > article.featured .credit-note-details {
     padding: 4px 10px !important;
     padding-top: 4px !important;
@@ -8768,12 +8814,13 @@ body.pricing-page .plan-grid {
     font-size: 11.5px !important;
     border-radius: 10px !important;
   }
-  body.pricing-page .plan-grid .credit-note-details summary {
+  body.pricing-page .plan-grid > article .credit-note-details summary,
+  body.pricing-page .plan-grid > article.featured .credit-note-details summary {
     padding: 0 !important;
     font-size: 12px !important;
     line-height: 1.4 !important;
   }
-  body.pricing-page .plan-grid .credit-note-details p {
+  body.pricing-page .plan-grid > article .credit-note-details p {
     margin: 2px 0 !important;
   }
   body.pricing-page .plan-grid > article > h3 {
@@ -9048,6 +9095,19 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
   background: #ffffff !important;
   color: #0b6a3b !important;
   border-color: #b8e6c6 !important;
+}
+/* "Free to try" pill is now outside the card — sit it above with a small
+   gap so it reads as a section label. */
+.try-free-section {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+}
+.try-free-section > .try-free-kicker {
+  align-self: flex-start !important;
+  width: fit-content !important;
+  margin: 0 !important;
 }
 
 .try-free-copy h2 {
@@ -13320,39 +13380,7 @@ body.features-page .section.feature-final-cta {
     width: 100%;
   }
 
-  .dashboard-table-wrap {
-    border: 0;
-    background: transparent;
-  }
-
-  .dashboard-mini-table {
-    min-width: 0;
-  }
-
-  .dashboard-mini-table thead {
-    display: none;
-  }
-
-  .dashboard-mini-table,
-  .dashboard-mini-table tbody,
-  .dashboard-mini-table tr,
-  .dashboard-mini-table td {
-    display: block;
-    width: 100%;
-  }
-
-  .dashboard-mini-table tr {
-    margin-bottom: 8px;
-    border: 1px solid #dbe3ee;
-    border-radius: 8px;
-    background: #fff;
-    overflow: hidden;
-  }
-
-  .dashboard-mini-table td {
-    border-bottom: 1px solid #edf2f7;
-    padding: 8px 10px;
-  }
+  /* Mobile dashboard mini-tables keep a horizontally scrollable real-table layout. */
 
   .scan-history-expanded-row td {
     display: block;
@@ -13702,12 +13730,22 @@ body.features-page .section.feature-final-cta {
   margin-top: 28px;
 }
 
-/* Extension / help page section titles */
-.extension-help-title {
-  font-size: 18px !important;
-  font-weight: 700;
-  color: #1e293b;
+/* Extension / help page section titles — match across all cards (override
+   the mobile .dashboard-card h2 rule which forces 14px). */
+.extension-help-title,
+.dashboard-card h2.extension-help-title,
+body.dashboard-app-page .dashboard-card h2.extension-help-title {
+  font-size: 15px !important;
+  font-weight: 800;
+  color: #0b1240;
   margin: 0;
+}
+.extension-help-title svg,
+.extension-help-title .icon,
+.extension-help-title img {
+  width: 18px !important;
+  height: 18px !important;
+  vertical-align: middle;
 }
 
 /* FAQ list spacing */
@@ -13729,13 +13767,59 @@ body.features-page .section.feature-final-cta {
   line-height: 1.6;
 }
 
-/* Extension help card */
+/* Extension help card — hide the "RoleSift currently supports Google
+   Chrome…" / "Use this page when…" intro paragraph everywhere. */
+.extension-help-card > p:first-of-type,
+.extension-help-card .browser-support-message {
+  display: none !important;
+}
+
+/* Step 1 "Add to Chrome" CTA — sits on the far right of step 1's body
+   on desktop, replacing the one in the header. */
+@media (min-width: 901px) {
+  .extension-help-card .extension-help-header .extension-add-btn {
+    display: none !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta {
+    display: flex !important;
+    align-items: center !important;
+    gap: 20px !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta .connect-flow-text {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta .step-cta-desktop {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+  }
+}
+@media (max-width: 900px) {
+  /* Hide the step-1 copy on mobile — the header copy is the one shown. */
+  .extension-help-card .step-cta-desktop {
+    display: none !important;
+  }
+}
+
+/* Extension help card — frosted glass finish (matches dashboard cards) */
 .extension-help-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
   position: relative;
   overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.38)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  color: #0b1240 !important;
+}
+.extension-help-card p,
+.extension-help-card h3,
+.extension-help-card .connect-flow-body p,
+.extension-help-card .extension-steps-summary {
+  color: #1e293b !important;
 }
 
 .extension-help-card::before {
@@ -17863,59 +17947,121 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
   body.dashboard-app-page .dashboard-app-layout {
     grid-template-columns: 1fr !important;
   }
+  /* Full-screen drawer style on mobile, like homepage mobile menu */
   body.dashboard-app-page .dashboard-sidebar {
     position: fixed !important;
-    top: 0;
-    left: 0;
-    height: 100vh;
-    width: min(280px, 80vw);
-    transform: translateX(-100%);
-    transition: transform 0.25s ease;
-    z-index: 200;
+    top: 44px !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: calc(100vh - 44px) !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    transform: none !important;
+    transition: opacity 0.2s ease, visibility 0.2s ease !important;
+    z-index: 200 !important;
+    background: #ffffff !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
   body.dashboard-sidebar-open .dashboard-sidebar {
-    transform: translateX(0) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  /* Hide the in-drawer brand row since the mobile bar already shows logo + toggle */
+  body.dashboard-app-page .dashboard-sidebar .dashboard-sidebar-brand {
+    display: none !important;
   }
   body.dashboard-app-page .dashboard-sidebar-backdrop {
     display: none !important;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.4);
-    z-index: 150;
   }
-  body.dashboard-sidebar-open .dashboard-sidebar-backdrop {
-    display: block !important;
+  /* Burger ↔ X icon toggle handled by base CSS via opacity */
+  /* When drawer is open, bar background goes white to match drawer */
+  body.dashboard-sidebar-open .dashboard-mobile-bar {
+    background: #ffffff !important;
+  }
+  /* Lock body scroll when drawer is open */
+  body.dashboard-sidebar-open {
+    overflow: hidden !important;
   }
   body.dashboard-app-page .dashboard-mobile-bar {
     display: flex !important;
     align-items: center;
-    justify-content: space-between;
-    padding: 10px 16px;
-    background: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
-    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 2px 16px;
+    min-height: 44px;
+    z-index: 210 !important;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-bottom: none;
+    box-shadow: none;
     position: sticky;
     top: 0;
     z-index: 90;
   }
+  body.dashboard-app-page .dashboard-mobile-bar.is-scrolled {
+    background: rgba(255, 255, 255, 0.72) !important;
+    backdrop-filter: blur(14px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(160%) !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-brand {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: 48px !important;
+    margin-left: -22px !important;
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
   body.dashboard-app-page .dashboard-mobile-brand img {
-    height: 26px;
+    width: 200px !important;
+    height: 48px !important;
+    max-width: 200px !important;
+    object-fit: contain !important;
+    object-position: left center !important;
   }
   body.dashboard-app-page .dashboard-mobile-menu-button {
-    background: transparent;
-    border: 1px solid rgba(15, 23, 42, 0.12);
-    border-radius: 8px;
-    padding: 6px 12px;
-    font-size: 13px;
-    font-weight: 700;
-    color: #0b1020;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    width: 40px !important;
+    height: 40px !important;
+    color: #1a1a1a !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-menu-button .menu-icon {
+    width: 24px !important;
+    height: 24px !important;
   }
 
-  /* Dashboard main content padding */
+  /* Mobile: let the body scroll naturally so the scrollbar sits at the
+     viewport's right edge, not inside the main element. */
+  body.dashboard-app-page,
+  html:has(body.dashboard-app-page) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.dashboard-app-page .dashboard-app-layout {
+    height: auto !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
+  }
+  body.dashboard-app-page .dashboard-app-content {
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
   body.dashboard-app-page .dashboard-app-content > main,
   body.dashboard-app-page main.dashboard-app-main {
-    padding: 16px 16px 80px !important;
+    padding: 12px 12px 80px !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   /* Dashboard hero/welcome banner */
@@ -17969,8 +18115,7 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
     background: transparent !important;
   }
   body.dashboard-app-page .scan-history-table,
-  body.dashboard-app-page .applications-table,
-  body.dashboard-app-page .dashboard-card table {
+  body.dashboard-app-page .applications-table {
     display: block !important;
     min-width: 0 !important;
     width: 100% !important;
@@ -17979,21 +18124,18 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
     table-layout: auto !important;
   }
   body.dashboard-app-page .scan-history-table thead,
-  body.dashboard-app-page .applications-table thead,
-  body.dashboard-app-page .dashboard-card table thead {
+  body.dashboard-app-page .applications-table thead {
     display: none !important;
   }
   body.dashboard-app-page .scan-history-table tbody,
-  body.dashboard-app-page .applications-table tbody,
-  body.dashboard-app-page .dashboard-card table tbody {
+  body.dashboard-app-page .applications-table tbody {
     display: flex !important;
     flex-direction: column !important;
     gap: 12px !important;
   }
   /* Each row = card with grid layout */
   body.dashboard-app-page .scan-history-table tr,
-  body.dashboard-app-page .applications-table tr,
-  body.dashboard-app-page .dashboard-card table tr {
+  body.dashboard-app-page .applications-table tr {
     display: grid !important;
     grid-template-columns: 1fr auto !important;
     grid-column-gap: 10px !important;
@@ -18009,8 +18151,7 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
   }
   /* Reset all cells */
   body.dashboard-app-page .scan-history-table td,
-  body.dashboard-app-page .applications-table td,
-  body.dashboard-app-page .dashboard-card table td {
+  body.dashboard-app-page .applications-table td {
     display: block !important;
     border: none !important;
     padding: 0 !important;
@@ -18022,8 +18163,7 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
     word-wrap: break-word !important;
   }
   body.dashboard-app-page .scan-history-table td::before,
-  body.dashboard-app-page .applications-table td::before,
-  body.dashboard-app-page .dashboard-card table td::before {
+  body.dashboard-app-page .applications-table td::before {
     content: none !important;
   }
 
@@ -18148,8 +18288,22 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
   /* Dashboard card header actions wrap */
   body.dashboard-app-page .dashboard-card-header,
   body.dashboard-app-page .dashboard-card-actions {
-    flex-wrap: wrap !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
     gap: 8px !important;
+  }
+  body.dashboard-app-page .dashboard-card-header h2 {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-card-header > .button,
+  body.dashboard-app-page .dashboard-card-header .dashboard-card-actions .button {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
   }
 
   /* Setup / Plans / Settings page wrappers */
@@ -18177,20 +18331,226 @@ body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
     font-size: clamp(26px, 7.5vw, 34px) !important;
   }
 
-  /* Metric grids drop to 1 column on phone */
+  /* Metric grids drop to 1 column on phone, EXCEPT dashboard stats row */
   body.dashboard-app-page .metric-grid,
   body.dashboard-app-page .scan-history-insights,
-  body.dashboard-app-page .applications-overview-stats,
-  body.dashboard-app-page .dashboard-overview-stats {
+  body.dashboard-app-page .applications-overview-stats {
     grid-template-columns: 1fr !important;
   }
   body.dashboard-app-page #settingsAccountState.metric-grid {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
-
-  /* Tighten dashboard head buttons on phone */
+  /* Dashboard overview stats — 2 rows of 2 on phone */
+  body.dashboard-app-page .dashboard-overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article {
+    padding: 14px 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article small {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.04em !important;
+    line-height: 1.2 !important;
+    opacity: 0.85 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article span {
+    font-size: 22px !important;
+    font-weight: 800 !important;
+    line-height: 1.1 !important;
+  }
+  /* Brief summary: box each section's content like the Profile snapshot empty-state on mobile */
+  body.dashboard-app-page .dashboard-brief-summary-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+    margin-top: 12px !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section {
+    padding: 0 !important;
+    border-left: none !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list,
+  body.dashboard-app-page .dashboard-brief-summary-section .stack-list {
+    border: 1px solid var(--line) !important;
+    border-radius: var(--radius-md) !important;
+    background: transparent !important;
+    padding: 12px 14px !important;
+    color: #526176 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    list-style: none !important;
+    margin: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list li::before {
+    content: "•" !important;
+    color: #94a3b8 !important;
+    margin-right: 6px !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list li {
+    display: flex !important;
+    gap: 4px !important;
+  }
+  /* Recent scans + RoleTracker mini-tables: match features-page preview styling on mobile */
+  body.dashboard-app-page .dashboard-mini-table {
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    min-width: 540px !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table thead,
+  body.dashboard-app-page .dashboard-mini-table thead tr {
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table thead th {
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table tbody td {
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  /* Dashboard RolePath table: same features-page-style horizontal-scroll table on mobile */
+  body.dashboard-app-page .dashboard-card .playbook-context-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 540px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead {
+    display: table-header-group !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead,
+  body.dashboard-app-page .dashboard-playbook-table thead tr {
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead th {
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    white-space: nowrap !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead th:nth-child(3),
+  body.dashboard-app-page .dashboard-playbook-table tbody td:nth-child(3) {
+    min-width: 120px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+  /* Hide the "RoleSift currently supports Google Chrome" notice on mobile dashboard */
+  body.dashboard-app-page .dashboard-head-actions .browser-support-message {
+    display: none !important;
+  }
+  /* Profile and Settings side-by-side on mobile dashboard */
+  body.dashboard-app-page .dashboard-head-actions {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
   body.dashboard-app-page .dashboard-head-actions .button {
-    flex: 1 1 100% !important;
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article {
+    padding: 8px 6px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article strong,
+  body.dashboard-app-page .dashboard-overview-stats article > b {
+    font-size: 16px !important;
+    line-height: 1.1 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article span,
+  body.dashboard-app-page .dashboard-overview-stats article small {
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+  }
+  /* Reorder dashboard cards on mobile: scan-type-breakdown, plans, recent scans, roletracker, rolepath, deadlines */
+  body.dashboard-app-page .dashboard-grid {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(1) { order: 4 !important; } /* Recent scans */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(2) { order: 1 !important; } /* Scan type breakdown */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(3) { order: 5 !important; } /* Recent applications (RoleTracker) */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(4) { order: 2 !important; } /* Upcoming deadlines */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(5) { order: 6 !important; } /* RolePath */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(6) { order: 3 !important; } /* Plan and credits */
+
+  /* Tighten dashboard head buttons on phone — keep side-by-side, half width each */
+  body.dashboard-app-page .dashboard-head-actions .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    padding: 10px 14px !important;
+    font-size: 13px !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
   }
 
   /* Story founder cards: smaller hero photo */
@@ -18801,98 +19161,8 @@ html, body {
   }
 }
 
-/* ============================================================
-   Dashboard mini-table mobile layout
-   (Recent scans card on dashboard home)
-   ============================================================ */
-@media (max-width: 900px) {
-  body.dashboard-app-page .dashboard-mini-table {
-    display: block !important;
-    width: 100% !important;
-    border-collapse: separate !important;
-    border-spacing: 0 !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table thead {
-    display: none !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table tbody {
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 10px !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table tr {
-    display: grid !important;
-    grid-template-columns: 1fr auto !important;
-    grid-column-gap: 10px !important;
-    grid-row-gap: 8px !important;
-    padding: 14px 16px !important;
-    background: #ffffff !important;
-    border: 1px solid #e5e7eb !important;
-    border-radius: 14px !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
-    align-items: center !important;
-    width: 100% !important;
-    box-sizing: border-box !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table td {
-    display: block !important;
-    border: none !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    text-align: left !important;
-    white-space: normal !important;
-  }
-  /* Cell 1: Date — top right */
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(1) {
-    grid-column: 2 !important;
-    grid-row: 1 !important;
-    font-size: 12px !important;
-    color: #6b7790 !important;
-    font-weight: 600 !important;
-    text-align: right !important;
-    white-space: nowrap !important;
-  }
-  /* Cell 2: Job title + Company — left, spans rows 1-2 in left column */
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(2) {
-    grid-column: 1 !important;
-    grid-row: 1 / span 2 !important;
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 2px !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(2) strong {
-    font-size: 15px !important;
-    font-weight: 800 !important;
-    color: #0b1020 !important;
-    line-height: 1.25 !important;
-    order: 1 !important;
-  }
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(2) span {
-    font-size: 12px !important;
-    color: #6b7790 !important;
-    font-weight: 500 !important;
-    order: 2 !important;
-  }
-  /* Cell 3: Score — bottom left */
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(3) {
-    grid-column: 1 !important;
-    grid-row: 3 !important;
-    padding-top: 8px !important;
-    border-top: 1px solid #f3f4f6 !important;
-    margin-top: 4px !important;
-  }
-  /* Cell 4: Recommendation — bottom right */
-  body.dashboard-app-page .dashboard-mini-table td:nth-child(4) {
-    grid-column: 2 !important;
-    grid-row: 3 !important;
-    text-align: right !important;
-    padding-top: 8px !important;
-    border-top: 1px solid #f3f4f6 !important;
-    margin-top: 4px !important;
-    display: flex !important;
-    justify-content: flex-end !important;
-  }
-}
+/* Mobile dashboard mini-tables now scroll horizontally like the features
+   preview tables. Stacked-card layout was removed. */
 
 /* ============================================================
    MOBILE POLISH — jackandjill-inspired scaling pass
@@ -19279,6 +19549,365 @@ html, body {
 }
 
 @media (max-width: 900px) {
+  /* Dashboard pages use the in-shell mobile bar — hide the public top-nav. */
+  body.dashboard-app-page > .top-nav,
+  body.dashboard-app-page > footer {
+    display: none !important;
+  }
+  /* RolePath head buttons: shrink so "Open Scan History" / "Open RoleTracker"
+     fit on a single line each. */
+  body.dashboard-app-page .playbook-shell .dashboard-head-actions .button {
+    white-space: nowrap !important;
+    padding: 8px 8px !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.1px !important;
+    text-align: center !important;
+    box-sizing: border-box !important;
+    height: 36px !important;
+    min-height: 36px !important;
+  }
+
+  /* RolePath selector list: restore real horizontal-scroll table layout on
+     mobile (overrides the stacked-grid mobile rules at ~line 20065). */
+  body.dashboard-app-page .playbook-shell .playbook-context-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table {
+    display: table !important;
+    width: 720px !important;
+    min-width: 720px !important;
+    table-layout: fixed !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    gap: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    white-space: nowrap !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  /* Column widths (sum ≈ 720). */
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(1),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(1) { width: 200px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(2),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(2) { width: 80px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(3),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(3) { width: 120px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(4),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(4) { width: 70px !important; text-align: center !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(5),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(5) { width: 160px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(6),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(6) { width: 90px !important; text-align: right !important; }
+  /* Cap the playbook card so the page doesn't horizontally scroll. */
+  body.dashboard-app-page .playbook-shell .playbook-selector-card {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-selector-card > * {
+    max-width: 100% !important;
+  }
+  /* Description text: stretch full card width on mobile (desktop reserves
+     96px on the right for the Hide button which doesn't sit there on
+     mobile anyway). */
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy-text {
+    padding-right: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy-text p,
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy p {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  /* Search + filter button inline on a single row (mirrors scan-history
+     mobile treatment). */
+  body.dashboard-app-page .playbook-shell .scan-history-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas: "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* Step controls: Status select on its own row, Update + Mark Done side
+     by side beneath it. */
+  body.dashboard-app-page .playbook-shell .playbook-step-controls {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    justify-content: stretch !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-step-controls label {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-step-controls .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  /* Card actions: Open Job Link / Open Report / Save Progress all on one
+     row, each ~1/3 width. */
+  body.dashboard-app-page .playbook-shell .playbook-card-actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    justify-content: stretch !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-card-actions .button {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 8px 6px !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.1px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Plans dashboard "Upgrade your plan" cards: horizontally scrollable
+     row on mobile so all 4 plans are reachable instead of squashed. */
+  body.dashboard-app-page .dashboard-plan-cards {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 10px !important;
+    padding-bottom: 6px !important;
+    scroll-snap-type: x mandatory !important;
+  }
+  body.dashboard-app-page .dashboard-plan-cards .dpc-card {
+    flex: 0 0 75% !important;
+    max-width: 75% !important;
+    scroll-snap-align: start !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Settings account state: 2 cols × 3 rows on mobile. */
+  body.dashboard-app-page #settingsAccountState {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page #settingsAccountState article {
+    padding: 10px 12px !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page #settingsAccountState article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    display: block !important;
+  }
+  body.dashboard-app-page #settingsAccountState article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* Reduce the gap between Profile info form and Preferences on mobile. */
+  body.dashboard-app-page .settings-section-divider {
+    margin: 18px 0 !important;
+  }
+  body.dashboard-app-page #profileInfoStatus:empty,
+  body.dashboard-app-page #settingsSaveStatus:empty {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  /* A bit of breathing room under the Preferences heading. */
+  body.dashboard-app-page .dashboard-card > h2 + form,
+  body.dashboard-app-page .dashboard-card > h2 + .plan-editor {
+    margin-top: 10px !important;
+  }
+  body.dashboard-app-page .dashboard-card > h2 {
+    margin-bottom: 0 !important;
+  }
+
+  /* Feedback page: tighten the gap between the disclaimer note and the
+     first form field. */
+  body.dashboard-app-page .feedback-disclaimer {
+    margin: 0 0 10px !important;
+  }
+  body.dashboard-app-page .feedback-disclaimer + .feedback-form,
+  body.dashboard-app-page .feedback-disclaimer + form {
+    margin-top: 0 !important;
+  }
+  /* "Which parts did you use?" checkbox cards: 3 rows × 2 cols on mobile,
+     with smaller text so longer labels (Application Strategy, Chrome
+     extension, RoleTracker) fit on one line each. */
+  body.dashboard-app-page .check-grid.preference-card-grid,
+  body.dashboard-app-page .feedback-fieldset .check-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .preference-card-grid .preference-toggle-text {
+    font-size: 11.5px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .preference-card-grid .preference-toggle-card {
+    padding: 10px 8px !important;
+  }
+  /* Feedback page: success buttons (Back to dashboard / Scan another job)
+     side-by-side on mobile. */
+  body.dashboard-app-page #betaFeedbackSuccessActions {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page #betaFeedbackSuccessActions .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    min-width: 0 !important;
+    padding: 10px 8px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+
+  /* Settings action row: reorder so it's Billing, Help & support, Save
+     settings (Save on the right). Hide Give feedback. */
+  body.dashboard-app-page .settings-action-row {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .settings-action-row > button[type="submit"] {
+    order: 2 !important;
+    margin-left: auto !important;
+  }
+  body.dashboard-app-page .settings-action-row > div {
+    order: 1 !important;
+    margin-left: 0 !important;
+  }
+  body.dashboard-app-page .settings-action-row a[href*="feedback"] {
+    display: none !important;
+  }
+
+  /* Help & Support page — hide the "Chrome on desktop required" notice on
+     mobile (the same line is already covered by the dashboard banner /
+     extension copy). */
+  body.dashboard-app-page .extension-help-card .browser-support-message {
+    display: none !important;
+  }
+
+  /* FAQ questions: single line on mobile (truncate with ellipsis if
+     they're too long for the available width). The FAQ items render as
+     <details><summary class="extension-steps-summary">. */
+  /* FAQ items + the "How to connect the extension" summary: matching
+     compact style — text wraps naturally, arrow pinned to the far right. */
+  body.dashboard-app-page .faq-list .extension-steps-summary,
+  body.dashboard-app-page .extension-help-card .extension-steps-summary,
+  .extension-help-card .faq-list .extension-steps-summary,
+  .extension-help-card .extension-steps-summary {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    padding: 12px 14px !important;
+    font-size: 13px !important;
+    line-height: 1.3 !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .faq-list .extension-steps-summary::after,
+  body.dashboard-app-page .extension-help-card .extension-steps-summary::after,
+  .extension-help-card .faq-list .extension-steps-summary::after,
+  .extension-help-card .extension-steps-summary::after {
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+  }
+
+  /* Connect-flow steps inside the Extension help card — smaller text on
+     mobile so the step cards aren't so tall. */
+  .extension-help-card .connect-flow-body h3 {
+    font-size: 13px !important;
+    margin-bottom: 4px !important;
+  }
+  .extension-help-card .connect-flow-body p {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+  }
+  .extension-help-card .connect-flow-step {
+    gap: 10px !important;
+  }
+  .extension-help-card .connect-flow-body {
+    padding: 10px 12px !important;
+  }
+  .extension-help-card .connect-flow-dot {
+    width: 22px !important;
+    height: 22px !important;
+    font-size: 11px !important;
+  }
   /* Top nav layout: burger + brand on left, login/signup on far right */
   .top-nav {
     display: flex !important;
@@ -19482,6 +20111,18 @@ html, body {
      Keep touch-action lock here for iOS rubber-band suppression. */
   body:has(.main-menu.is-mobile-open) {
     touch-action: none !important;
+  }
+  /* Keep the RoleSift logo visible above the open mobile menu drawer, so
+     it sits next to the X close button. */
+  .main-menu.is-mobile-open ~ .brand,
+  .top-nav:has(.main-menu.is-mobile-open) > .brand,
+  .top-nav .brand {
+    position: relative !important;
+    z-index: 300 !important;
+  }
+  .main-menu.is-mobile-open .mobile-menu-toggle {
+    position: relative !important;
+    z-index: 300 !important;
   }
 }
 
@@ -20013,4 +20654,693 @@ body.dashboard-app-page .dashboard-card-actions .button {
   font-weight: 600;
   color: #1f2937;
   white-space: nowrap;
+}
+
+/* ============================================================
+   Mobile-only scan-history page tweaks
+   ============================================================ */
+@media (max-width: 900px) {
+  /* 1. Hide Add to Chrome / Use extension CTA on mobile scan-history */
+  body.dashboard-app-page .scan-history-shell .dashboard-head-actions .button.primary.blue,
+  body.dashboard-app-page .scan-history-shell a[href*="chromewebstore.google.com"],
+  body.dashboard-app-page .scan-history-shell a[href*="download-extension"] {
+    display: none !important;
+  }
+
+  /* 2. Stats cards: 4 rows × 2 cols on mobile scan-history */
+  body.dashboard-app-page .scan-history-shell .scan-history-insights {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article {
+    padding: 10px 12px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 3. Scanned jobs table: real horizontal-scroll table (override the
+     stacked-card layout that applies to other dashboard pages). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table {
+    display: table !important;
+    width: 980px !important;
+    min-width: 980px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    /* Fixed layout so the expanded row (display:block, width:295px) can't
+       stretch the Date column. */
+    table-layout: fixed !important;
+  }
+  /* Explicit widths so fixed layout has a complete column map (sum ≈ 980). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(1),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(1) {
+    width: 80px !important;
+    min-width: 80px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(4),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(4) {
+    width: 70px !important;
+    min-width: 70px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(8),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(8) {
+    width: 60px !important;
+    min-width: 60px !important;
+  }
+  /* Job title column (3) — give it real room so it doesn't squish. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(3),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(3) {
+    width: 180px !important;
+    min-width: 180px !important;
+    white-space: nowrap !important;
+  }
+  /* Company column (2) — also keep on one line. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(2),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(2) {
+    min-width: 140px !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    grid-column-gap: 0 !important;
+    grid-row-gap: 0 !important;
+    width: auto !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    font-weight: 400 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td[data-label="Job title"] {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td::before {
+    content: none !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+
+  /* 4. Top gradient strip: round it with the card so it doesn't overshoot
+     the rounded corners on mobile. */
+  body.dashboard-app-page .scan-history-shell .dashboard-card.scan-history-list-card::before {
+    border-top-left-radius: inherit !important;
+    border-top-right-radius: inherit !important;
+  }
+
+  /* 5. Search bar + filter/sort buttons inline on one row. */
+  body.dashboard-app-page .scan-history-shell .scan-history-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas:
+      "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    /* Match the search input's height so the icon buttons line up with it. */
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* 6. Wider Source column on mobile (column 6). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(6),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(6) {
+    width: 130px !important;
+    min-width: 130px !important;
+  }
+  /* 6b. Wider Status column on mobile (column 7). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(7),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(7) {
+    width: 120px !important;
+    min-width: 120px !important;
+  }
+  /* 6c. Recommendation column: wide enough for "Apply after tailoring" to fit
+     on one line; pill stays on a single line. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(5),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(5) {
+    width: 200px !important;
+    min-width: 200px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-recommendation-pill {
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    padding: 4px 14px !important;
+  }
+
+  /* 7. Delete (X) buttons: circular, not oval. */
+  body.dashboard-app-page .scan-history-shell .scan-history-action.danger {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+  }
+
+  /* 8. Expanded scan detail (rendered inline as a <tr>): on mobile turn
+     the tr into a sticky block element pinned to the left edge of the
+     scrolling table-wrap, so the panel stays visible while the table
+     scrolls horizontally underneath. Width is calibrated to fit inside
+     the card's content area (card margin 12px + card padding 16px each
+     side = 56px total). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row {
+    display: block !important;
+    position: sticky !important;
+    left: 0 !important;
+    /* width = card_content_width (card outer 327 - card padding 32 ≈ 295,
+       in viewport units: 100vw - margin(24) - padding(32) - extra(24) = 100vw - 80) */
+    width: calc(100vw - 80px) !important;
+    max-width: calc(100vw - 80px) !important;
+    background: #f8fafc !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    z-index: 4 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row td {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #f8fafc !important;
+    white-space: normal !important;
+    position: static !important;
+  }
+  /* Override the dashboard-wide rule that caps td > * at max-width: 70%
+     + text-align: right — it crushes the expanded panel otherwise. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row td > * {
+    max-width: 100% !important;
+    text-align: left !important;
+    min-width: 0 !important;
+  }
+  /* Card: cap width but do NOT set overflow-x:hidden (that would make the
+     card a scroll container and break sticky positioning inside the
+     table-wrap). */
+  body.dashboard-app-page .scan-history-shell .scan-history-list-card,
+  body.dashboard-app-page .scan-history-shell .scan-history-grid {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-list-card > * {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 14px !important;
+    margin: 0 !important;
+    max-height: 70vh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    /* Drop the animated gradient left bar on mobile. */
+    border-left: none !important;
+    background-image: none !important;
+    background-color: #f8fafc !important;
+    animation: none !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+  }
+  /* Make sure inner content wraps and fits the panel width. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel * {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel p,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel li,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel strong,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel span {
+    white-space: normal !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel h2,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel h3 {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+    word-break: break-word !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel pre,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel code {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+  /* Tables inside the expanded panel (e.g. score breakdown) — let them
+     scroll horizontally inside the sticky panel rather than blowing it out. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel table {
+    display: block !important;
+    overflow-x: auto !important;
+    max-width: 100% !important;
+  }
+
+  /* Smaller action buttons inside the expanded panel on mobile — all three
+     buttons on one row, Delete collapsed to an "X". */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions {
+    display: flex !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions .button,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    min-height: 30px !important;
+    border-radius: 8px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+  }
+  /* Delete button: positioned top-right of the expanded card, replaced
+     with an "X" icon. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel {
+    position: relative !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button.danger {
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+    font-size: 0 !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+    z-index: 2 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button.danger::before {
+    content: "\2715" !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    display: inline-block !important;
+  }
+
+  /* Recommendation / Score / Source pills inside the .stack-list rows of
+     the expanded panel: keep on a single line ("Strong match" fits). */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .stack-list .scan-history-recommendation-pill,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .stack-list .scan-history-score-pill {
+    white-space: nowrap !important;
+    font-size: 11px !important;
+    padding: 3px 10px !important;
+    min-height: 24px !important;
+    line-height: 1.2 !important;
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+}
+
+/* ============================================================
+   Mobile-only RoleTracker (applications) page tweaks
+   — mirrors the scan-history mobile tweaks above
+   ============================================================ */
+@media (max-width: 900px) {
+  /* 1. Hide Add to Chrome / Use extension CTAs on mobile RoleTracker */
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .button.primary.blue,
+  body.dashboard-app-page .applications-shell a[href*="chromewebstore.google.com"],
+  body.dashboard-app-page .applications-shell a[href*="download-extension"] {
+    display: none !important;
+  }
+
+  /* 2. Stats cards: 4 rows × 2 cols on mobile RoleTracker */
+  body.dashboard-app-page .applications-shell .applications-overview-stats {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article {
+    padding: 10px 12px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 3. Tracked roles table: real horizontal-scroll table (override the
+     stacked-card layout that applies to other dashboard pages). */
+  body.dashboard-app-page .applications-shell .applications-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table {
+    display: table !important;
+    width: 1820px !important;
+    min-width: 1820px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    /* Use fixed layout so the expanded row (display:block, width:295px)
+       can't stretch the Date column. Columns size from headers only. */
+    table-layout: fixed !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    grid-column-gap: 0 !important;
+    grid-row-gap: 0 !important;
+    width: auto !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    font-weight: 400 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td[data-label="Job title"] {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td::before {
+    content: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+
+  /* 4. Top gradient strip: round it with the card. */
+  body.dashboard-app-page .applications-shell .dashboard-card.applications-list-card::before {
+    border-top-left-radius: inherit !important;
+    border-top-right-radius: inherit !important;
+  }
+
+  /* 5. Search bar + filter/sort buttons inline on one row. */
+  body.dashboard-app-page .applications-shell .applications-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas:
+      "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* 6. Recommendation pill: single line, centred in cell. */
+  body.dashboard-app-page .applications-shell .scan-history-recommendation-pill {
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    padding: 4px 14px !important;
+  }
+
+  /* 7. Delete (X) buttons: circular, not oval. */
+  body.dashboard-app-page .applications-shell .scan-history-action.danger {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+  }
+
+  /* 8. Unfreeze the sticky Date / Company / Job title columns on mobile —
+     the whole table just horizontally scrolls. */
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(3),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(3) {
+    position: static !important;
+    left: auto !important;
+    z-index: auto !important;
+    will-change: auto !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(3) {
+    background: transparent !important;
+  }
+
+  /* 8b. Tabs row: cap at 2 lines (4 cols × 2 rows = fits 7 tabs). */
+  body.dashboard-app-page .applications-shell .applications-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    padding: 5px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-tabs button {
+    padding: 4px 4px !important;
+    font-size: 10.5px !important;
+    line-height: 1.15 !important;
+    min-height: 30px !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: normal !important;
+    text-align: center !important;
+  }
+
+  /* 8c. Applications expanded row (rendered inline as a <tr>): same
+     mobile sticky treatment as scan-history. */
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row {
+    display: block !important;
+    position: sticky !important;
+    left: 0 !important;
+    width: calc(100vw - 80px) !important;
+    max-width: calc(100vw - 80px) !important;
+    background: #f8fafc !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    z-index: 4 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row td {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #f8fafc !important;
+    white-space: normal !important;
+    position: static !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row td > * {
+    max-width: 100% !important;
+    text-align: left !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 14px !important;
+    margin: 0 !important;
+    border-left: none !important;
+    background-image: none !important;
+    background-color: #f8fafc !important;
+    animation: none !important;
+    border-radius: 0 !important;
+    /* Defeat the desktop JS that translates the panel by scrollLeft to fake
+       stickiness — on mobile we use CSS sticky on the tr instead, so the
+       JS translate would double-offset the panel off-screen. */
+    transform: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel * {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel input,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel textarea,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel select {
+    width: 100% !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-form,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-detail-head {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid label {
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-self: stretch !important;
+    text-align: left !important;
+  }
+  /* Applications card: cap width but do NOT set overflow-x:hidden (that
+     would break sticky positioning inside the table-wrap). */
+  body.dashboard-app-page .applications-shell .applications-list-card,
+  body.dashboard-app-page .applications-shell .applications-grid {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-list-card > * {
+    max-width: 100% !important;
+  }
+
+  /* 9. "Add from Scan History" CTA: fit text inside the half-width mobile
+     button. Allow wrap, smaller font, tighter padding. */
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .applications-add-scan,
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .applications-add-manual {
+    white-space: nowrap !important;
+    padding: 8px 6px !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+    text-align: center !important;
+    letter-spacing: -0.1px !important;
+    box-sizing: border-box !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    border-width: 1px !important;
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+  }
 }

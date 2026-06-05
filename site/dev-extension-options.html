@@ -43,6 +43,7 @@
   });
 </script>
 <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
 
     <main class="guide-shell">
 
@@ -55,7 +56,7 @@
         <details class="extension-steps-panel">
           <summary class="extension-steps-summary">How to connect the extension</summary>
           <ol class="connect-flow">
-            <li class="connect-flow-step"><div class="connect-flow-rail"><span class="connect-flow-dot">1</span></div><div class="connect-flow-body"><h3>Install from the Chrome Web Store</h3><p>Add RoleSift in Google Chrome. The version is shown in the popup header so you can confirm the install worked.</p></div></li>
+            <li class="connect-flow-step"><div class="connect-flow-rail"><span class="connect-flow-dot">1</span></div><div class="connect-flow-body has-step-cta"><div class="connect-flow-text"><h3>Install from the Chrome Web Store</h3><p>Add RoleSift in Google Chrome. The version is shown in the popup header so you can confirm the install worked.</p></div><a class="button extension-add-btn step-cta-desktop" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a></div></li>
             <li class="connect-flow-step"><div class="connect-flow-rail"><span class="connect-flow-dot">2</span></div><div class="connect-flow-body"><h3>Confirm the backend URL</h3><p>Packaged builds already use the deployed RoleSift backend. Don't change it unless the RoleSift team tells you to.</p></div></li>
             <li class="connect-flow-step"><div class="connect-flow-rail"><span class="connect-flow-dot">3</span></div><div class="connect-flow-body"><h3>Log in through the popup</h3><p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and hands the signed-in session back to the extension.</p></div></li>
             <li class="connect-flow-step"><div class="connect-flow-rail"><span class="connect-flow-dot">4</span></div><div class="connect-flow-body"><h3>If the popup still says "not signed in"</h3><p>Tap the login button again, or reload the extension and double-check the backend URL matches the site you're using.</p></div></li>
