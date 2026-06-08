@@ -335,6 +335,8 @@ function isAllowedStaticPath(relativePath) {
 }
 
 function isBlockedPublicStaticPath(cleanPath) {
+  if (process.env.SERVE_DEV_PAGES === "1") return false;
+  if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) return false;
   return /^site\/dev-[^/]+\.html$/i.test(cleanPath);
 }
 
