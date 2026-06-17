@@ -55,14 +55,54 @@
         <p>RoleSift currently supports Google Chrome. Use this page when the popup says not signed in, backend unavailable, or credits unavailable.</p>
         <details class="extension-steps-panel">
           <summary class="extension-steps-summary">How to connect the extension</summary>
-          <section class="guide-grid">
-            <article><span>1</span><h2>Install state</h2><p>The extension is installed from the Chrome Web Store in Google Chrome. Version is shown in the popup header.</p></article>
-            <article><span>2</span><h2>Backend URL</h2><p>Packaged builds should use the deployed RoleSift backend by default. Invited users should not change this unless instructed by the RoleSift team.</p></article>
-            <article><span>3</span><h2>Secure extension login</h2><p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and returns the signed-in session to the extension.</p></article>
-            <article><span>4</span><h2>If it says not signed in</h2><p>Use the popup login button again, or reload the unpacked extension and confirm the backend URL matches the site you are using.</p></article>
-            <article><span>5</span><h2>Chrome storage</h2><p>Extension settings and optional profile context are stored in browser extension storage. Authenticated scans use the configured RoleSift backend.</p></article>
-            <article><span>6</span><h2>Next step</h2><p>Use Profile Setup to add CV details and job preferences, then scan jobs from the popup or overlay.</p><a href="setup.html">Open profile setup</a></article>
-          </section>
+          <ol class="connect-flow">
+            <li class="connect-flow-step">
+              <div class="connect-flow-rail"><span class="connect-flow-dot">1</span></div>
+              <div class="connect-flow-body has-step-cta">
+                <div class="connect-flow-text">
+                  <h3>Install from the Chrome Web Store</h3>
+                  <p>Add RoleSift in Google Chrome. The version is shown in the popup header so you can confirm the install worked.</p>
+                </div>
+                <a class="button extension-add-btn step-cta-desktop" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+              </div>
+            </li>
+            <li class="connect-flow-step">
+              <div class="connect-flow-rail"><span class="connect-flow-dot">2</span></div>
+              <div class="connect-flow-body">
+                <h3>Confirm the backend URL</h3>
+                <p>Packaged builds already use the deployed RoleSift backend. Don't change it unless the RoleSift team tells you to.</p>
+              </div>
+            </li>
+            <li class="connect-flow-step">
+              <div class="connect-flow-rail"><span class="connect-flow-dot">3</span></div>
+              <div class="connect-flow-body">
+                <h3>Log in through the popup</h3>
+                <p>Open the popup and choose Log in / Create account. Chrome opens RoleSift web auth and hands the signed-in session back to the extension.</p>
+              </div>
+            </li>
+            <li class="connect-flow-step">
+              <div class="connect-flow-rail"><span class="connect-flow-dot">4</span></div>
+              <div class="connect-flow-body">
+                <h3>If the popup still says "not signed in"</h3>
+                <p>Tap the login button again, or reload the extension and double-check the backend URL matches the site you're using.</p>
+              </div>
+            </li>
+            <li class="connect-flow-step">
+              <div class="connect-flow-rail"><span class="connect-flow-dot">5</span></div>
+              <div class="connect-flow-body">
+                <h3>Settings stay in Chrome storage</h3>
+                <p>Extension settings and optional profile context live in browser extension storage. Authenticated scans always use the configured RoleSift backend.</p>
+              </div>
+            </li>
+            <li class="connect-flow-step connect-flow-step-final">
+              <div class="connect-flow-rail"><span class="connect-flow-dot connect-flow-dot-done">✓</span></div>
+              <div class="connect-flow-body">
+                <h3>You're ready to scan</h3>
+                <p>Add CV details and job preferences in Profile Setup, then scan jobs straight from the popup or page overlay.</p>
+                <a class="connect-flow-cta" href="setup.html">Open profile setup →</a>
+              </div>
+            </li>
+          </ol>
         </details>
       </section>
 
@@ -132,5 +172,71 @@
     <script src="supabase-client.js"></script>
     <script src="site.js"></script>
     <script src="app.js"></script>
+  
+    <footer class="site-footer">
+          <div class="site-footer-inner">
+            <div class="footer-brand-col">
+              <a href="/site/index.html" class="footer-brand" aria-label="RoleSift home">
+                <img src="/site/assets/brand/rolesift-logo-dark.png" alt="RoleSift" class="footer-brand-logo">
+              </a>
+              <p class="footer-tagline">AI job-fit scanner for students and graduates.</p>
+              <a class="footer-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" data-analytics-event="footer_add_to_chrome_clicked">Add to Chrome</a>
+              <div class="footer-socials" aria-label="Social links">
+                <a href="https://www.linkedin.com/company/rolesift/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
+                  <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3V9zm7 0h3.8v1.7h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5.4c0-1.3-.02-2.96-1.8-2.96-1.8 0-2.08 1.4-2.08 2.86V21h-4V9z"/></svg>
+                </a>
+                <a href="https://www.instagram.com/rolesift/" target="_blank" rel="noopener noreferrer" aria-label="Instagram">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>
+                </a>
+                <a href="https://tiktok.com" target="_blank" rel="noopener noreferrer" aria-label="TikTok">
+                  <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M16.6 5.82a4.28 4.28 0 0 1-3.77-3.82h-3.1v13.06a2.52 2.52 0 1 1-2.52-2.52c.18 0 .36.02.52.06v-3.16a5.6 5.6 0 1 0 5.1 5.58V8.95a7.3 7.3 0 0 0 3.77 1.04v-3.1c-.01 0-.01-.07 0-.07z"/></svg>
+                </a>
+              </div>
+              <a href="/site/cookie-policy.html" class="footer-cookie-link" data-cookie-settings>Cookie Preferences</a>
+            </div>
+    
+            <div class="footer-col">
+              <h4>Product</h4>
+              <a href="/site/features.html">Features</a>
+              <a href="/site/pricing.html#scan-types">Scan types</a>
+              <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer">Chrome Extension</a>
+              <a href="/site/index.html#how-it-works">How it works</a>
+            </div>
+    
+            <div class="footer-col">
+              <h4>Company</h4>
+              <a href="/site/our-story.html">Our Story</a>
+              <a href="/site/pricing.html">Pricing</a>
+              <a href="/site/contact-support.html">Contact</a>
+              <a href="/site/trust-security.html">Trust &amp; Security</a>
+            </div>
+    
+            <div class="footer-col">
+              <h4>Resources</h4>
+              <a href="/site/faq.html">FAQ</a>
+              <a href="/site/index.html#sample-scan">Sample scan</a>
+              <a href="/site/features.html#dashboard-preview">Dashboard preview</a><a href="/site/features.html#roletracker-preview">RoleTracker preview</a><a href="/site/features.html#playbook-preview">RolePath preview</a>
+              <a href="/site/contact-support.html">Help &amp; Support</a>
+            </div>
+    
+            <div class="footer-col">
+              <h4>Legal</h4>
+              <a href="/site/privacy-policy.html">Privacy Policy</a>
+              <a href="/site/terms.html">Terms</a>
+              <a href="/site/cookie-policy.html">Cookie Policy</a>
+              <a href="/site/cancellation-refund.html">Cancellation / Refund</a>
+            </div>
+          </div>
+    
+          <div class="site-footer-bottom">
+            <span>© 2026 RoleSift. All rights reserved.</span>
+            <div class="site-footer-bottom-links"></div>
+          </div>
+        </footer>
+    
+        <button type="button" class="back-to-top" data-back-to-top aria-label="Back to top">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+          Back to top
+        </button>
   </body>
 </html>

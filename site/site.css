@@ -833,9 +833,15 @@ body.dashboard-app-page {
 
 body.dashboard-app-page {
   min-height: 100vh;
-  background: linear-gradient(135deg, #e8effe 0%, #ede8fd 33%, #e5f0fd 66%, #ece5fd 100%);
-  background-size: 300% 300%;
-  animation: dashboard-bg-flow 20s ease infinite;
+  background:
+    radial-gradient(ellipse 80vw 60vh at 15% 15%, rgba(36, 217, 240, .14), transparent 70%),
+    radial-gradient(ellipse 80vw 60vh at 85% 35%, rgba(124, 92, 255, .12), transparent 70%),
+    radial-gradient(ellipse 80vw 60vh at 25% 65%, rgba(52, 101, 232, .11), transparent 70%),
+    radial-gradient(ellipse 80vw 60vh at 75% 85%, rgba(36, 217, 240, .10), transparent 70%),
+    #eef3f8;
+  background-attachment: fixed, fixed, fixed, fixed, scroll;
+  background-repeat: no-repeat;
+  animation: none;
 }
 
 body.dashboard-app-page > .top-nav,
@@ -847,7 +853,7 @@ body.dashboard-app-page > footer {
   height: 100vh;
   overflow: hidden;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 184px minmax(0, 1fr);
   background: transparent;
 }
 
@@ -856,8 +862,11 @@ body.dashboard-app-page > footer {
   top: 0;
   z-index: 120;
   height: 100vh;
-  border-right: 1px solid #dbe3ee;
-  background: #ffffff;
+  border-right: 1px solid rgba(255, 255, 255, 0.4);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.42));
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.5), 4px 0 24px rgba(15, 23, 42, 0.06);
   color: #172033;
   overflow: hidden;
 }
@@ -876,12 +885,15 @@ body.dashboard-app-page > footer {
   display: flex;
   align-items: center;
   min-height: 40px;
-  padding: 6px 8px;
+  padding: 6px 10px;
   margin-bottom: 0;
   background: none !important;
   box-shadow: none !important;
   transform: none !important;
   transition: none !important;
+  overflow: hidden;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .dashboard-sidebar-brand:hover,
@@ -905,6 +917,30 @@ body.dashboard-app-page > footer {
   height: 66px;
   object-fit: contain;
   object-position: left center;
+}
+
+.dashboard-mobile-brand {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.dashboard-mobile-brand img {
+  width: 200px !important;
+  height: 56px !important;
+  max-width: 200px !important;
+  object-fit: contain !important;
+  object-position: -42px center !important;
+}
+
+.dashboard-sidebar-brand img {
+  flex: 0 0 auto;
+  max-width: none;
+  width: 214px;
+  height: 76px;
+  object-fit: contain;
+  object-position: left center;
+  margin-left: -42px;
 }
 
 .dashboard-sidebar-nav {
@@ -1183,7 +1219,7 @@ body.dashboard-app-page > footer {
 
 .dashboard-app-content {
   min-width: 0;
-  padding: 24px 28px;
+  padding: 0;
 }
 
 .dashboard-app-content > main,
@@ -1191,7 +1227,7 @@ body.dashboard-app-page main.dashboard-app-main {
   width: 100%;
   max-width: none;
   margin: 0 auto;
-  padding: 0 0 120px;
+  padding: 24px 28px 120px;
   overflow-y: auto;
   height: 100vh;
 }
@@ -1202,26 +1238,48 @@ body.dashboard-app-page main.dashboard-app-main {
 }
 
 .dashboard-mobile-menu-button {
-  min-height: 38px;
+  width: 40px;
+  height: 40px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  border: 1px solid #d8e0eb;
-  border-radius: 8px;
-  background: #fff;
-  color: #253858;
-  padding: 0 11px;
-  font: 900 13px/1 Inter, system-ui, sans-serif;
+  justify-content: center;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #1a1a1a;
+  padding: 0;
+  cursor: pointer;
+  position: relative;
 }
 
-.dashboard-mobile-menu-button span,
-.dashboard-mobile-menu-button span::before,
-.dashboard-mobile-menu-button span::after {
+.dashboard-mobile-menu-button .menu-icon {
+  width: 24px;
+  height: 24px;
   display: block;
-  width: 15px;
-  height: 2px;
-  border-radius: 999px;
-  background: currentColor;
+  color: #1a1a1a;
+  stroke: currentColor;
+  transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.dashboard-mobile-menu-button .menu-icon-open {
+  opacity: 1;
+  transform: rotate(0);
+}
+.dashboard-mobile-menu-button .menu-icon-close {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  opacity: 0;
+}
+
+body.dashboard-sidebar-open .dashboard-mobile-menu-button .menu-icon-open {
+  opacity: 0;
+  transform: rotate(90deg);
+}
+body.dashboard-sidebar-open .dashboard-mobile-menu-button .menu-icon-close {
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(0);
 }
 
 .dashboard-mobile-menu-button span {
@@ -1368,9 +1426,21 @@ body.dashboard-app-page .scan-history-insights {
 
 body.dashboard-app-page .scan-history-insights article {
   padding: 16px 18px;
-  background: linear-gradient(135deg, #1e3a8a 0%, #2952c4 100%) !important;
-  border-color: transparent !important;
-  box-shadow: 0 2px 8px rgba(10, 21, 64, .18) !important;
+  background: linear-gradient(180deg, rgba(20, 40, 100, 0.92), rgba(25, 48, 120, 0.86)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+}
+
+body.dashboard-app-page .scan-history-insights article span {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+body.dashboard-app-page .scan-history-insights article small {
+  color: #ffffff !important;
+  text-shadow: none !important;
 }
 
 body.dashboard-app-page .scan-history-insights article span {
@@ -1380,7 +1450,7 @@ body.dashboard-app-page .scan-history-insights article span {
 }
 
 body.dashboard-app-page .scan-history-insights article small {
-  color: rgba(255, 255, 255, .68) !important;
+  color: #ffffff !important;
 }
 
 .scan-history-subhead {
@@ -1392,20 +1462,24 @@ body.dashboard-app-page .scan-history-insights article small {
 body.dashboard-app-page .dashboard-overview-stats article,
 body.dashboard-app-page .applications-overview-stats article {
   padding: 16px 18px;
-  background: linear-gradient(135deg, #1e3a8a 0%, #2952c4 100%) !important;
-  border-color: transparent !important;
-  box-shadow: 0 2px 8px rgba(10, 21, 64, .18) !important;
+  background: linear-gradient(180deg, rgba(20, 40, 100, 0.92), rgba(25, 48, 120, 0.86)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
 }
 
 body.dashboard-app-page .dashboard-overview-stats article span,
 body.dashboard-app-page .applications-overview-stats article span {
-  color: #fff !important;
+  color: #ffffff !important;
   font-size: 22px;
+  text-shadow: none !important;
 }
 
 body.dashboard-app-page .dashboard-overview-stats article small,
 body.dashboard-app-page .applications-overview-stats article small {
-  color: rgba(255, 255, 255, .68) !important;
+  color: #ffffff !important;
+  text-shadow: none !important;
 }
 
 body.dashboard-app-page .dashboard-grid {
@@ -1476,6 +1550,16 @@ body.dashboard-app-page .guide-grid article:hover {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.dashboard-brief-summary-section .insight-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  padding: 14px;
+  color: #526176;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .dashboard-brief-summary-section ul li {
@@ -4164,15 +4248,15 @@ footer a:hover {
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  background: linear-gradient(135deg, #3a5fd9 0%, #5b7ef5 100%);
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%);
   color: #fff;
   border: none;
-  box-shadow: 0 2px 8px rgba(58, 95, 217, .3);
+  box-shadow: 0 4px 14px rgba(10, 21, 64, 0.32);
   transition: background 0.12s;
 }
 
 .applications-add-scan:hover {
-  background: linear-gradient(135deg, #1a3278 0%, #2346b0 100%);
+  background: linear-gradient(90deg, #060a2e 0%, #142264 45%, #234bc7 100%);
 }
 
 .applications-add-manual {
@@ -4198,9 +4282,9 @@ footer a:hover {
 }
 
 .button.primary.blue {
-  background: linear-gradient(135deg, #2050cc 0%, #3a6af0 100%);
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%);
   color: #fff;
-  box-shadow: 0 4px 12px rgba(52, 101, 232, .28);
+  box-shadow: 0 4px 14px rgba(10, 21, 64, 0.32);
 }
 
 .button.primary.purple {
@@ -4850,6 +4934,18 @@ footer a:hover {
   margin-bottom: 16px;
 }
 
+/* When the picker becomes a full search-bar + table, drop the 2-col grid
+   so the table spans the full card width below the copy. */
+.playbook-selector-card:has(.playbook-context-picker) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+.playbook-selector-card:has(.playbook-context-picker) .playbook-selector-copy {
+  max-width: 100%;
+}
+
 .playbook-selector-card .eyebrow,
 .playbook-next-card .eyebrow,
 .playbook-tracker-card .eyebrow,
@@ -4870,6 +4966,69 @@ footer a:hover {
 
 .playbook-selector-copy p {
   max-width: 720px;
+}
+
+.playbook-selector-card .playbook-selector-copy {
+  position: relative;
+  display: block;
+  max-width: 100%;
+}
+
+/* The selector card has overflow: visible so dropdown panels can spill out,
+   which leaves the top gradient line bleeding past the rounded corners.
+   Round the pseudo-element so it follows the card silhouette. */
+.playbook-selector-card.dashboard-card::before {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+
+.playbook-selector-copy-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-right: 96px;
+}
+.playbook-selector-copy-text p {
+  margin: 0;
+  text-align: left;
+}
+
+.playbook-picker-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(52, 101, 232, 0.4);
+  background: rgba(52, 101, 232, 0.1);
+  color: #2448d8;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.playbook-picker-toggle:hover {
+  background: #f3f4f6;
+  border-color: rgba(15, 23, 42, 0.2);
+}
+.playbook-picker-toggle svg {
+  transition: transform 200ms ease;
+}
+.playbook-selector-card.is-collapsed .playbook-picker-toggle svg {
+  transform: rotate(-90deg);
+}
+
+.playbook-picker-body {
+  display: contents;
+}
+.playbook-selector-card.is-collapsed .playbook-picker-body {
+  display: none;
 }
 
 .playbook-selector-label,
@@ -4914,6 +5073,26 @@ footer a:hover {
   gap: 16px;
   margin-bottom: 16px;
 }
+.playbook-top-grid.playbook-top-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.playbook-apply-tracker {
+  grid-column: 1 / -1;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(15, 23, 42, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.playbook-apply-tracker h3 {
+  margin: 0;
+}
+.playbook-apply-tracker p {
+  margin: 0;
+  color: #4b5563;
+}
 
 .playbook-summary-card,
 .playbook-next-card,
@@ -4927,6 +5106,65 @@ footer a:hover {
   font-size: 22px;
 }
 
+.playbook-progress-card {
+  margin-bottom: 16px;
+  padding: 18px 22px;
+}
+
+.playbook-progress-inline {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.playbook-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.playbook-progress-label {
+  font-weight: 700;
+  color: #111827;
+  font-size: 15px;
+}
+
+.playbook-progress-count {
+  color: #4b5563;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.playbook-progress-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(52, 101, 232, 0.10);
+  overflow: hidden;
+}
+
+.playbook-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%);
+  box-shadow: 0 2px 6px rgba(10, 21, 64, 0.32);
+  transition: width 320ms ease;
+}
+
+.playbook-selected-job-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(52, 101, 232, 0.10);
+  color: #3465e8;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .playbook-summary-list {
   margin-top: 14px;
 }
@@ -4937,6 +5175,16 @@ footer a:hover {
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
+}
+
+.playbook-card-actions {
+  justify-content: flex-end;
+}
+
+.playbook-card-actions .button {
+  padding: 8px 14px;
+  font-size: 13px;
+  line-height: 1.2;
 }
 
 .playbook-next-card {
@@ -5187,6 +5435,19 @@ footer a:hover {
   min-width: 0;
 }
 
+/* Allow filter / sort popups to spill outside the card boundary instead of
+   getting clipped by .dashboard-card { overflow: hidden }. Body-prefixed +
+   !important to beat body.dashboard-app-page .dashboard-card { overflow:
+   hidden !important } later in the file. */
+body .dashboard-card.scan-history-list-card,
+body .dashboard-card.applications-list-card,
+body .dashboard-card.playbook-selector-card,
+body.dashboard-app-page .dashboard-card.scan-history-list-card,
+body.dashboard-app-page .dashboard-card.applications-list-card,
+body.dashboard-app-page .dashboard-card.playbook-selector-card {
+  overflow: visible !important;
+}
+
 .applications-grid {
   display: grid;
   gap: 16px;
@@ -5271,14 +5532,20 @@ footer a:hover {
 }
 
 .scan-history-dropdown-panel {
-  position: fixed;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
   z-index: 500;
   background: #fff;
   border: 1px solid #dbe3ee;
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(15, 32, 60, .12);
   padding: 8px;
-  min-width: 180px;
+  min-width: 200px;
+  max-width: min(320px, 90vw);
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   white-space: nowrap;
   color: #344256;
 }
@@ -6094,7 +6361,7 @@ footer a:hover {
 
 .applications-table {
   width: 100%;
-  min-width: 1180px;
+  min-width: 1820px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -6178,21 +6445,39 @@ footer a:hover {
 /* RoleSync? */
 .applications-table th:nth-child(5),
 .applications-table td:nth-child(5) { width: 90px; text-align: center; }
-/* Stage */
+/* Location */
 .applications-table th:nth-child(6),
-.applications-table td:nth-child(6) { width: 170px; }
-/* Deadline */
+.applications-table td:nth-child(6) { width: 140px; }
+/* Start date */
 .applications-table th:nth-child(7),
-.applications-table td:nth-child(7) { width: 104px; }
-/* Next step */
+.applications-table td:nth-child(7) { width: 108px; }
+/* Job type */
 .applications-table th:nth-child(8),
-.applications-table td:nth-child(8) { width: 180px; }
-/* Notes */
+.applications-table td:nth-child(8) { width: 130px; }
+/* Salary */
 .applications-table th:nth-child(9),
-.applications-table td:nth-child(9) { width: 190px; }
-/* Delete */
+.applications-table td:nth-child(9) { width: 130px; }
+/* Status date */
 .applications-table th:nth-child(10),
-.applications-table td:nth-child(10) { width: 44px; text-align: center; }
+.applications-table td:nth-child(10) { width: 108px; }
+/* Status */
+.applications-table th:nth-child(11),
+.applications-table td:nth-child(11) { width: 150px; }
+/* Status deadline */
+.applications-table th:nth-child(12),
+.applications-table td:nth-child(12) { width: 120px; }
+/* CV */
+.applications-table th:nth-child(13),
+.applications-table td:nth-child(13) { width: 86px; text-align: center; }
+/* Cover letter */
+.applications-table th:nth-child(14),
+.applications-table td:nth-child(14) { width: 110px; text-align: center; }
+/* Notes */
+.applications-table th:nth-child(15),
+.applications-table td:nth-child(15) { width: 180px; }
+/* Delete */
+.applications-table th:nth-child(16),
+.applications-table td:nth-child(16) { width: 44px; text-align: center; }
 
 .applications-bool-cell { text-align: center; font-size: 11px; color: #344256; }
 
@@ -7463,6 +7748,67 @@ body.features-page .features-hero-preview .quick-fit-replica::before {
   body.features-page .landing-hero.features-hero-grid {
     grid-template-columns: 1fr !important;
   }
+  body.features-page .features-hero-frame {
+    margin: 0 auto !important;
+    max-width: 420px !important;
+    padding: 14px !important;
+  }
+}
+
+@media (max-width: 520px) {
+  body.features-page .features-hero-frame {
+    max-width: 100% !important;
+    padding: 12px !important;
+    border-radius: 18px !important;
+  }
+  body.features-page .features-hero-preview {
+    border-radius: 14px !important;
+  }
+  body.features-page .features-hero-preview .qf-toolbar {
+    padding: 10px 12px !important;
+    gap: 8px !important;
+  }
+  body.features-page .features-hero-preview .qf-toolbar-credits {
+    font-size: 11px !important;
+  }
+  body.features-page .features-hero-preview .qf-toolbar-btn {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  body.features-page .features-hero-preview .scan-prompt-panel {
+    padding: 14px !important;
+  }
+  body.features-page .features-hero-preview .scan-prompt-intro h3 {
+    font-size: 15px !important;
+  }
+  body.features-page .features-hero-preview .scan-prompt-intro p {
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+  }
+  body.features-page .features-hero-preview .scan-prompt-question {
+    font-size: 12px !important;
+  }
+  body.features-page .features-hero-preview .scan-choice {
+    font-size: 11.5px !important;
+    padding: 5px 14px !important;
+  }
+  body.features-page .features-hero-preview .scan-prompt-note {
+    font-size: 11px !important;
+  }
+  body.features-page .features-hero-preview .scan-submit-btn {
+    font-size: 13px !important;
+    padding: 12px !important;
+  }
+  body.features-page .scan-tier {
+    padding: 8px 6px !important;
+  }
+  body.features-page .scan-tier strong {
+    font-size: 12px !important;
+  }
+  body.features-page .scan-tier span,
+  body.features-page .scan-tier em {
+    font-size: 10px !important;
+  }
 }
 
 /* Feature showcase grid (replaces compare-cards on features page) */
@@ -7542,8 +7888,19 @@ body.features-page .features-hero-preview .quick-fit-replica::before {
 }
 
 @media (max-width: 560px) {
-  .feature-showcase-section .feature-showcase-grid {
-    grid-template-columns: 1fr !important;
+  body.features-page .feature-showcase-section .feature-showcase-grid,
+  body.landing-page.features-page .feature-showcase-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+  body.features-page .feature-showcase-section .feature-tile {
+    padding: 16px 14px !important;
+  }
+  body.features-page .feature-showcase-section .feature-tile h3 {
+    font-size: 14px !important;
+  }
+  body.features-page .feature-showcase-section .feature-tile p {
+    font-size: 12px !important;
   }
 }
 
@@ -8376,6 +8733,14 @@ details.faq-group[open] > .faq-group-title .faq-group-toggle::after {
   margin: -40px 0 40px !important;
 }
 
+.credits-section-footnote-mobile { display: none !important; }
+.credits-section-footnote-desktop { display: block !important; }
+
+@media (max-width: 900px) {
+  .credits-section-footnote-mobile { display: block !important; }
+  .credits-section-footnote-desktop { display: none !important; }
+}
+
 /* Stop the homepage float animation from applying to the pricing page's credit card */
 body.pricing-page .quick-fit-replica {
   transform: none !important;
@@ -8411,6 +8776,78 @@ body.pricing-page .plan-grid {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   gap: 20px !important;
+}
+
+@media (max-width: 640px) {
+  body.pricing-page .plan-grid {
+    gap: 14px !important;
+  }
+  body.pricing-page .plan-grid > article {
+    padding: 12px 12px !important;
+    border-radius: 12px !important;
+    gap: 2px !important;
+  }
+  body.pricing-page .plan-grid > article ul,
+  body.pricing-page .plan-grid > article ol {
+    margin: 2px 0 !important;
+    padding-left: 16px !important;
+  }
+  body.pricing-page .plan-grid > article li {
+    margin-bottom: 0 !important;
+  }
+  body.pricing-page .plan-grid > article p {
+    margin: 0 !important;
+  }
+  body.pricing-page .plan-grid > article > strong {
+    margin: 0 !important;
+    line-height: 1 !important;
+  }
+  body.pricing-page .plan-grid > article > h3 {
+    line-height: 1.1 !important;
+  }
+  body.pricing-page .plan-grid > article .credit-note-details,
+  body.pricing-page .plan-grid > article.featured .credit-note-details {
+    padding: 4px 10px !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    margin-top: 4px !important;
+    font-size: 11.5px !important;
+    border-radius: 10px !important;
+  }
+  body.pricing-page .plan-grid > article .credit-note-details summary,
+  body.pricing-page .plan-grid > article.featured .credit-note-details summary {
+    padding: 0 !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+  body.pricing-page .plan-grid > article .credit-note-details p {
+    margin: 2px 0 !important;
+  }
+  body.pricing-page .plan-grid > article > h3 {
+    font-size: 16px !important;
+  }
+  body.pricing-page .plan-grid > article > strong {
+    font-size: 24px !important;
+    margin: 0 !important;
+  }
+  body.pricing-page .plan-grid > article > small {
+    font-size: 10.5px !important;
+  }
+  body.pricing-page .plan-grid > article .plan-allowance {
+    font-size: 10.5px !important;
+    padding: 3px 9px !important;
+  }
+  body.pricing-page .plan-grid > article p,
+  body.pricing-page .plan-grid > article li {
+    font-size: 12.5px !important;
+    line-height: 1.45 !important;
+  }
+  body.pricing-page .plan-grid > article .plan-action,
+  body.pricing-page .plan-grid > article button,
+  body.pricing-page .plan-grid > article .button {
+    font-size: 13px !important;
+    padding: 10px 14px !important;
+  }
 }
 
 body.pricing-page .plan-grid > article {
@@ -8658,6 +9095,19 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
   background: #ffffff !important;
   color: #0b6a3b !important;
   border-color: #b8e6c6 !important;
+}
+/* "Free to try" pill is now outside the card — sit it above with a small
+   gap so it reads as a section label. */
+.try-free-section {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+}
+.try-free-section > .try-free-kicker {
+  align-self: flex-start !important;
+  width: fit-content !important;
+  margin: 0 !important;
 }
 
 .try-free-copy h2 {
@@ -8952,6 +9402,23 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
   border-top: 1px solid #eef0f4 !important;
 }
 
+@media (max-width: 640px) {
+  body.landing-page .credit-budget-card p.credit-budget-foot,
+  body.pricing-page .credit-budget-card p.credit-budget-foot,
+  .credit-budget-card p.credit-budget-foot {
+    font-size: 8px !important;
+    line-height: 1.4 !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    display: block !important;
+  }
+}
+
 /* Credit ladder card (redesigned right-side card on pricing) */
 .credit-ladder-card {
   width: 100% !important;
@@ -9104,7 +9571,7 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
 }
 
 /* Decision timeline — horizontal connected-node layout */
-.decision-timeline-section .decision-timeline {
+.decision-timeline {
   list-style: none !important;
   padding: 0 !important;
   margin: 0 !important;
@@ -9115,7 +9582,7 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
 }
 
 /* The horizontal connecting line behind the nodes — draws in on scroll */
-.decision-timeline-section .decision-timeline::before {
+.decision-timeline::before {
   content: "" !important;
   position: absolute !important;
   top: 28px !important;
@@ -9250,18 +9717,23 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
 }
 
 @media (max-width: 880px) {
-  .decision-timeline-section .decision-timeline {
+  .decision-timeline {
     grid-template-columns: 1fr !important;
     gap: 20px !important;
   }
-  .decision-timeline-section .decision-timeline::before {
-    top: 0 !important;
-    bottom: 0 !important;
+  .decision-timeline::before {
+    top: 28px !important;
+    bottom: 28px !important;
     left: 27px !important;
     right: auto !important;
     width: 3px !important;
     height: auto !important;
     background: linear-gradient(180deg, #22d3ee, #6366f1, #a855f7) !important;
+    transform-origin: top center !important;
+    transform: scaleY(var(--timeline-progress, 0)) !important;
+  }
+  .timeline-content::before {
+    display: none !important;
   }
   .timeline-step {
     flex-direction: row !important;
@@ -9276,6 +9748,30 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
     text-align: left !important;
     align-items: flex-start !important;
     max-width: 100% !important;
+    display: grid !important;
+    grid-template-columns: auto 1fr !important;
+    column-gap: 12px !important;
+    row-gap: 8px !important;
+    align-items: center !important;
+  }
+  .timeline-content .timeline-step-icon {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    margin: 0 !important;
+    align-self: center !important;
+  }
+  .timeline-content h3 {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+  }
+  .timeline-content p {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+  }
+  .timeline-content .timeline-credit {
+    grid-column: 1 / -1 !important;
+    grid-row: 3 !important;
   }
   .timeline-content::before {
     top: 24px !important;
@@ -9416,7 +9912,43 @@ body.pricing-page .plan-grid > article.featured .credit-note-details {
     grid-template-columns: 1fr !important;
     gap: 14px !important;
   }
+  .usage-flow-stage-num {
+    display: none !important;
+  }
+  .usage-flow-stage {
+    display: contents !important;
+  }
+  .usage-flow-icon {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+    justify-self: start !important;
+  }
+  .usage-flow-row {
+    grid-template-columns: auto 1fr !important;
+    column-gap: 12px !important;
+    row-gap: 8px !important;
+    align-items: center !important;
+  }
+  .usage-flow-body {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    display: contents !important;
+  }
+  .usage-flow-body > h3 {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+    margin: 0 !important;
+  }
+  .usage-flow-body > p {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    margin: 0 !important;
+  }
   .usage-flow-stat {
+    grid-column: 1 / -1 !important;
+    grid-row: 3 !important;
     align-items: flex-start !important;
     padding-left: 0 !important;
     border-left: none !important;
@@ -12848,39 +13380,7 @@ body.features-page .section.feature-final-cta {
     width: 100%;
   }
 
-  .dashboard-table-wrap {
-    border: 0;
-    background: transparent;
-  }
-
-  .dashboard-mini-table {
-    min-width: 0;
-  }
-
-  .dashboard-mini-table thead {
-    display: none;
-  }
-
-  .dashboard-mini-table,
-  .dashboard-mini-table tbody,
-  .dashboard-mini-table tr,
-  .dashboard-mini-table td {
-    display: block;
-    width: 100%;
-  }
-
-  .dashboard-mini-table tr {
-    margin-bottom: 8px;
-    border: 1px solid #dbe3ee;
-    border-radius: 8px;
-    background: #fff;
-    overflow: hidden;
-  }
-
-  .dashboard-mini-table td {
-    border-bottom: 1px solid #edf2f7;
-    padding: 8px 10px;
-  }
+  /* Mobile dashboard mini-tables keep a horizontally scrollable real-table layout. */
 
   .scan-history-expanded-row td {
     display: block;
@@ -13230,12 +13730,22 @@ body.features-page .section.feature-final-cta {
   margin-top: 28px;
 }
 
-/* Extension / help page section titles */
-.extension-help-title {
-  font-size: 18px !important;
-  font-weight: 700;
-  color: #1e293b;
+/* Extension / help page section titles — match across all cards (override
+   the mobile .dashboard-card h2 rule which forces 14px). */
+.extension-help-title,
+.dashboard-card h2.extension-help-title,
+body.dashboard-app-page .dashboard-card h2.extension-help-title {
+  font-size: 15px !important;
+  font-weight: 800;
+  color: #0b1240;
   margin: 0;
+}
+.extension-help-title svg,
+.extension-help-title .icon,
+.extension-help-title img {
+  width: 18px !important;
+  height: 18px !important;
+  vertical-align: middle;
 }
 
 /* FAQ list spacing */
@@ -13257,13 +13767,59 @@ body.features-page .section.feature-final-cta {
   line-height: 1.6;
 }
 
-/* Extension help card */
+/* Extension help card — hide the "RoleSift currently supports Google
+   Chrome…" / "Use this page when…" intro paragraph everywhere. */
+.extension-help-card > p:first-of-type,
+.extension-help-card .browser-support-message {
+  display: none !important;
+}
+
+/* Step 1 "Add to Chrome" CTA — sits on the far right of step 1's body
+   on desktop, replacing the one in the header. */
+@media (min-width: 901px) {
+  .extension-help-card .extension-help-header .extension-add-btn {
+    display: none !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta {
+    display: flex !important;
+    align-items: center !important;
+    gap: 20px !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta .connect-flow-text {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  .extension-help-card .connect-flow-body.has-step-cta .step-cta-desktop {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+  }
+}
+@media (max-width: 900px) {
+  /* Hide the step-1 copy on mobile — the header copy is the one shown. */
+  .extension-help-card .step-cta-desktop {
+    display: none !important;
+  }
+}
+
+/* Extension help card — frosted glass finish (matches dashboard cards) */
 .extension-help-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
   position: relative;
   overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.38)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+  color: #0b1240 !important;
+}
+.extension-help-card p,
+.extension-help-card h3,
+.extension-help-card .connect-flow-body p,
+.extension-help-card .extension-steps-summary {
+  color: #1e293b !important;
 }
 
 .extension-help-card::before {
@@ -13419,9 +13975,24 @@ body.dashboard-app-page #settingsAccountState.metric-grid {
 
 #settingsAccountState.metric-grid article,
 body.dashboard-app-page #settingsAccountState.metric-grid article {
-  background: linear-gradient(135deg, #243d94 0%, #2f4aad 100%) !important;
-  border-color: #3a57c0 !important;
+  background: linear-gradient(180deg, rgba(20, 40, 100, 0.92), rgba(25, 48, 120, 0.86)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
   color: #fff;
+}
+
+#settingsAccountState.metric-grid article span,
+body.dashboard-app-page #settingsAccountState.metric-grid article span {
+  color: #ffffff !important;
+  text-shadow: none !important;
+}
+
+#settingsAccountState.metric-grid article small,
+body.dashboard-app-page #settingsAccountState.metric-grid article small {
+  color: #ffffff !important;
+  text-shadow: none !important;
 }
 
 #settingsAccountState.metric-grid article span,
@@ -13431,7 +14002,7 @@ body.dashboard-app-page #settingsAccountState.metric-grid article span {
 
 #settingsAccountState.metric-grid article small,
 body.dashboard-app-page #settingsAccountState.metric-grid article small {
-  color: rgba(255,255,255,0.65);
+  color: #ffffff;
 }
 
 
@@ -15075,7 +15646,7 @@ body.dashboard-app-page .dashboard-card {
 
 @media (max-width: 768px) {
   .product-flow-board {
-    padding: 20px !important;
+    padding: 0 !important;
   }
 
   .scan-history-demo-table th,
@@ -16728,5 +17299,4067 @@ body.legal-doc-page .legal-doc-actions .button.secondary:hover {
   body.legal-doc-page .legal-doc-content {
     padding: 28px 20px !important;
     border-radius: 14px !important;
+  }
+}
+
+/* ============ Dashboard frosted-glass cards ============ */
+body.dashboard-app-page .dashboard-card,
+body.dashboard-app-page .product-flow-card,
+body.dashboard-app-page .compare-card,
+body.dashboard-app-page .pricing-page-panel,
+body.dashboard-app-page .dashboard-plan-upgrade-section,
+body.dashboard-app-page .setup-card,
+body.dashboard-app-page .extension-help-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.38)) !important;
+  backdrop-filter: blur(18px) saturate(160%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.55) !important;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+}
+
+/* Inner panels — tables, pill rows, info boxes — stay solid white on the frosted card */
+body.dashboard-app-page .dashboard-card table,
+body.dashboard-app-page .scan-history-row,
+body.dashboard-app-page .applications-row,
+body.dashboard-app-page .dashboard-plan-info-row,
+body.dashboard-app-page .scan-type-row,
+body.dashboard-app-page .recent-applications-row,
+body.dashboard-app-page .recent-scans-row,
+body.dashboard-app-page .dashboard-table-row,
+body.dashboard-app-page .dashboard-card table thead,
+body.dashboard-app-page .dashboard-card table tbody {
+  background: #ffffff !important;
+  border-radius: 10px !important;
+}
+
+/* Text-only brief summary panels — let the frosted card show through */
+body.dashboard-app-page .dashboard-brief-summary-section,
+body.dashboard-app-page .dashboard-brief-summary-section > * {
+  background: transparent !important;
+}
+
+/* Card pills/badges stay vivid (don't blur them) */
+body.dashboard-app-page .dashboard-card .pill,
+body.dashboard-app-page .dashboard-card .badge,
+body.dashboard-app-page .dashboard-card .status-pill,
+body.dashboard-app-page .dashboard-card .score-pill {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ============ Dashboard blue button unification ============ */
+/* All primary/CTA blue buttons on dashboard pages use the canonical navy gradient */
+body.dashboard-app-page .button.primary,
+body.dashboard-app-page .button.primary.dark,
+body.dashboard-app-page .button.primary.blue,
+body.dashboard-app-page .dashboard-sidebar-button.primary,
+body.dashboard-app-page .cta-button-primary,
+body.dashboard-app-page button[type="submit"].primary,
+body.dashboard-app-page .nav-cta,
+body.dashboard-app-page a.button[href*="chromewebstore"],
+body.dashboard-app-page a.button.primary,
+body.dashboard-app-page .dashboard-card-actions a.button.secondary.light:not(.ghost),
+body.dashboard-app-page .dashboard-card-header a.button.secondary.light:not(.ghost),
+body.dashboard-app-page .plans-cta,
+body.dashboard-app-page .pricing-grid .button.primary {
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(10, 21, 64, 0.32) !important;
+}
+
+body.dashboard-app-page .button.primary:hover,
+body.dashboard-app-page .button.primary.dark:hover,
+body.dashboard-app-page .button.primary.blue:hover,
+body.dashboard-app-page .dashboard-sidebar-button.primary:hover,
+body.dashboard-app-page .cta-button-primary:hover,
+body.dashboard-app-page button[type="submit"].primary:hover,
+body.dashboard-app-page .nav-cta:hover,
+body.dashboard-app-page a.button[href*="chromewebstore"]:hover,
+body.dashboard-app-page a.button.primary:hover,
+body.dashboard-app-page .dashboard-card-actions a.button.secondary.light:not(.ghost):hover,
+body.dashboard-app-page .dashboard-card-header a.button.secondary.light:not(.ghost):hover,
+body.dashboard-app-page .plans-cta:hover,
+body.dashboard-app-page .pricing-grid .button.primary:hover {
+  background: linear-gradient(90deg, #060a2e 0%, #142264 45%, #234bc7 100%) !important;
+}
+
+/* Welcome banner button color overrides (override the dashboard unifier) */
+body.dashboard-app-page .dashboard-head-actions .button.primary.blue {
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #ffffff !important;
+  border: none !important;
+  box-shadow: 0 4px 14px rgba(10, 21, 64, 0.32) !important;
+}
+
+body.dashboard-app-page .dashboard-head-actions .button.primary.blue:hover {
+  background: linear-gradient(90deg, #060a2e 0%, #142264 45%, #234bc7 100%) !important;
+  color: #ffffff !important;
+}
+
+body.dashboard-app-page:has(#userDashboard) .dashboard-head-actions .button.secondary.light {
+  background: #eef3f8 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #0b1020 !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+}
+
+body.dashboard-app-page:has(#userDashboard) .dashboard-head-actions .button.secondary.light:hover {
+  background: #e0e6f0 !important;
+  color: #0b1020 !important;
+}
+
+body.dashboard-app-page .dashboard-head-actions .button.primary.purple {
+  background: #eef3f8 !important;
+  color: #0b1020 !important;
+  border: 1px solid #e5e7eb !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08) !important;
+}
+
+body.dashboard-app-page .dashboard-head-actions .button.primary.purple:hover {
+  background: #e0e6f0 !important;
+  color: #0b1020 !important;
+}
+
+/* ============ Help & Support: connect-flow timeline ============ */
+.connect-flow {
+  list-style: none;
+  padding: 0;
+  margin: 24px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  counter-reset: connect-flow;
+}
+
+.connect-flow-step {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 22px;
+  align-items: flex-start;
+  position: relative;
+}
+
+.connect-flow-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+  min-height: 100%;
+}
+
+/* Connecting line behind the dots */
+.connect-flow-step:not(:last-child) .connect-flow-rail::after {
+  content: "";
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  width: 2px;
+  height: calc(100% + 8px);
+  background: linear-gradient(180deg, rgba(52, 101, 232, 0.45), rgba(99, 102, 241, 0.30) 50%, rgba(168, 85, 247, 0.18));
+  transform: translateX(-50%);
+  border-radius: 2px;
+}
+
+.connect-flow-dot {
+  position: relative;
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(135deg, #3465e8 0%, #6366f1 50%, #a855f7 100%);
+  box-shadow: 0 6px 16px rgba(99, 102, 241, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  border: 2px solid #ffffff;
+  flex-shrink: 0;
+}
+
+.connect-flow-dot-done {
+  background: linear-gradient(135deg, #16a34a 0%, #22c55e 100%);
+  box-shadow: 0 6px 16px rgba(34, 197, 94, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  font-size: 16px;
+}
+
+.connect-flow-body {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 14px;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
+  min-width: 0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.connect-flow-body:hover {
+  border-color: rgba(99, 102, 241, 0.25);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+}
+
+.connect-flow-body h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0b1020;
+  letter-spacing: -0.01em;
+}
+
+.connect-flow-body p {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: #4b5b73;
+}
+
+.connect-flow-step-final .connect-flow-body {
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.08), rgba(99, 102, 241, 0.06));
+  border-color: rgba(34, 197, 94, 0.22);
+}
+
+.connect-flow-cta {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #3465e8 0%, #6366f1 100%);
+  color: #ffffff !important;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-decoration: none !important;
+  box-shadow: 0 4px 12px rgba(52, 101, 232, 0.28);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.connect-flow-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(52, 101, 232, 0.34);
+}
+
+@media (max-width: 700px) {
+  .connect-flow-step {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .connect-flow-dot {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+  }
+  .connect-flow-body {
+    padding: 14px 16px;
+  }
+}
+
+/* ============================================================
+   GLOBAL MOBILE RESPONSIVENESS PASS
+   Tablet (≤900px) and Phone (≤640px) overrides for every page
+   ============================================================ */
+
+@media (max-width: 900px) {
+  /* ----- Top nav ----- */
+  .top-nav {
+    display: flex !important;
+    grid-template-columns: none !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 8px 18px !important;
+    min-height: 60px !important;
+  }
+  .top-nav .brand {
+    flex: 0 0 auto !important;
+    width: 180px !important;
+    min-width: 180px !important;
+    max-width: 180px !important;
+    margin-left: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+    justify-content: flex-start !important;
+  }
+  .top-nav .brand-logo {
+    width: 220px !important;
+    height: 46px !important;
+    flex-shrink: 0 !important;
+    margin-left: -28px !important;
+    object-position: left center !important;
+  }
+  .top-nav .main-menu {
+    display: contents !important;
+  }
+  .nav-desktop {
+    display: none !important;
+  }
+  .mobile-menu-toggle {
+    display: inline-flex !important;
+  }
+  .mobile-nav-panel {
+    background: rgba(255, 255, 255, 0.96) !important;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    padding: 14px 16px !important;
+    gap: 8px !important;
+  }
+
+  /* ----- Landing hero / section padding ----- */
+  body.landing-page .landing-section,
+  body.landing-page .landing-hero {
+    padding: 52px 18px !important;
+  }
+  body.landing-page h1,
+  body.landing-page .landing-hero h1 {
+    font-size: clamp(28px, 7vw, 40px) !important;
+    line-height: 1.12 !important;
+  }
+  body.landing-page h2,
+  body.landing-page .landing-section h2 {
+    font-size: clamp(22px, 5.5vw, 30px) !important;
+    line-height: 1.18 !important;
+  }
+  body.landing-page .hero-caption,
+  body.landing-page .landing-section p {
+    font-size: 15.5px !important;
+  }
+
+  /* All multi-column hero grids collapse to single column */
+  body.landing-page .features-hero-grid,
+  body.landing-page .pricing-hero-grid,
+  body.landing-page .story-hero-grid,
+  body.landing-page .hero-grid,
+  body.landing-page .rc-hero-v2 {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+    text-align: left !important;
+  }
+
+  /* Generic n-column card grids stack to one column */
+  body.landing-page .features-grid,
+  body.landing-page .product-flow-grid,
+  body.landing-page .compare-grid,
+  body.landing-page .scan-depth-grid,
+  body.landing-page .modern-steps,
+  body.landing-page .feature-trust-grid,
+  body.landing-page .feature-showcase-grid,
+  body.landing-page .product-proof-grid,
+  body.landing-page .product-proof-section,
+  body.landing-page .before-after-grid,
+  body.landing-page .narrative-section .columns,
+  body.landing-page .plan-grid,
+  body.landing-page .credit-ladder-card .ladder-row,
+  body.landing-page .decision-timeline,
+  body.landing-page .scan-result-showcase,
+  body.landing-page .trust-grid,
+  body.landing-page .stacked-grid {
+    grid-template-columns: 1fr !important;
+    gap: 16px !important;
+  }
+
+  /* Product proof on mobile: kicker, h2, intro p, scan card, benefits, actions */
+  body.landing-page .product-proof-section {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 14px !important;
+  }
+  body.landing-page .product-proof-section .landing-section-head {
+    display: contents !important;
+  }
+  body.landing-page .product-proof-section .landing-kicker { order: 1 !important; }
+  body.landing-page .product-proof-section h2 { order: 2 !important; }
+  body.landing-page .product-proof-section .landing-section-head > p { order: 3 !important; }
+  body.landing-page .product-proof-section .quick-fit-replica {
+    order: 4 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body.landing-page .product-proof-section .proof-benefits { order: 5 !important; }
+  body.landing-page .product-proof-section .proof-actions { order: 6 !important; }
+  body.landing-page .product-proof-section .credit-budget-card { order: 7 !important; }
+  body.landing-page .product-proof-section .credits-section-footnote {
+    order: 8 !important;
+    margin: 8px 0 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Stack actions */
+  body.landing-page .hero-actions,
+  body.landing-page .mid-cta-actions,
+  body.landing-page .cta-button-group {
+    flex-wrap: wrap !important;
+    gap: 10px !important;
+  }
+  body.landing-page .hero-actions a,
+  body.landing-page .hero-actions button,
+  body.landing-page .mid-cta-actions a {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+
+  /* Mid-CTA card layout */
+  body.landing-page .mid-cta-card {
+    grid-template-columns: 1fr !important;
+    padding: 22px 18px !important;
+    gap: 12px !important;
+  }
+  body.landing-page .mid-cta-actions {
+    margin-top: 0 !important;
+  }
+  body.landing-page .mid-cta-inner {
+    gap: 12px !important;
+  }
+  body.landing-page .mid-cta-section p {
+    margin: 0 !important;
+  }
+
+  /* Decision card on homepage hero */
+  body.landing-page .decision-card,
+  body.landing-page .quick-fit-replica {
+    max-width: 100% !important;
+  }
+
+  /* Features hero preview / extension mockup — let it stay but shrink */
+  body.features-page .features-hero-frame,
+  body.features-page .features-hero-preview {
+    max-width: 100% !important;
+  }
+  body.features-page .qf-toolbar {
+    flex-wrap: wrap !important;
+    padding: 10px 12px !important;
+  }
+
+  /* Pricing snippet card */
+  body.pricing-page .pricing-snippet-card {
+    max-width: 100% !important;
+  }
+
+  /* Tables in product/applications previews scroll horizontally */
+  body.landing-page .tracker-demo-table,
+  body.landing-page .product-flow-card table {
+    display: block !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  /* Edge-to-edge preview cards on mobile, with intros aligned to card content */
+  body.landing-page .dashboard-section.product-flow-section {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  body.landing-page .product-flow-board {
+    gap: 8px !important;
+    margin-left: -16px !important;
+    margin-right: -16px !important;
+  }
+  body.landing-page .product-flow-board > .flow-card-intro {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+    margin: 4px 0 2px !important;
+  }
+  body.landing-page section.product-flow-section .product-flow-board > .flow-card-intro h3 {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+    font-size: 20px !important;
+  }
+  body.landing-page .product-flow-board > .flow-card-intro .flow-intro-icon {
+    width: 38px !important;
+    height: 38px !important;
+    flex: 0 0 38px !important;
+  }
+  body.landing-page .product-flow-board > .flow-card-intro .flow-intro-icon svg {
+    width: 19px !important;
+    height: 19px !important;
+  }
+  body.landing-page .product-flow-copy {
+    padding: 0 !important;
+    margin-bottom: 16px !important;
+  }
+  body.landing-page .product-flow-board > .product-flow-card + .flow-card-intro {
+    margin-top: 16px !important;
+  }
+  body.landing-page .product-flow-card {
+    border-left: none !important;
+    border-right: none !important;
+    border-radius: 0 !important;
+    padding: 20px 20px !important;
+    box-shadow: none !important;
+  }
+  body.landing-page .product-flow-card .product-table-wrap,
+  body.landing-page .product-flow-card .tracker-table-scroll {
+    margin-top: 12px !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 4px !important;
+  }
+  /* Match scan-history table styling to tracker on mobile */
+  body.landing-page .scan-history-demo-table {
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    font-size: 13px !important;
+    min-width: 720px !important;
+  }
+  body.landing-page .scan-history-demo-table thead,
+  body.landing-page .scan-history-demo-table thead tr {
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+    border-bottom: none !important;
+  }
+  body.landing-page .scan-history-demo-table thead th {
+    padding: 12px 14px !important;
+    font-size: 11px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.6px !important;
+    text-transform: uppercase !important;
+    color: #ffffff !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+    background: transparent !important;
+  }
+  body.landing-page .scan-history-demo-table tbody td {
+    padding: 14px 14px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    white-space: nowrap !important;
+  }
+  body.landing-page .scan-history-demo-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  body.landing-page .product-flow-card .scan-history-card-head,
+  body.landing-page .product-flow-card .tracker-card-head,
+  body.landing-page .product-flow-card .playbook-card-head {
+    margin-bottom: 8px !important;
+  }
+  body.landing-page .tracker-filter-rail {
+    gap: 4px !important;
+    padding: 4px !important;
+  }
+  body.landing-page .tracker-filter {
+    font-size: 11.5px !important;
+    padding: 6px 9px !important;
+    flex: 1 1 auto !important;
+    white-space: nowrap !important;
+  }
+  body.landing-page .product-flow-copy > p {
+    white-space: normal !important;
+  }
+  body.landing-page .product-flow-copy h2 {
+    font-size: clamp(24px, 7vw, 32px) !important;
+    line-height: 1.25 !important;
+  }
+
+  /* ----- Footer: columns stack ----- */
+  .site-footer-inner {
+    grid-template-columns: 1fr !important;
+    gap: 28px !important;
+    padding: 24px 20px 32px !important;
+  }
+  .footer-brand-col {
+    align-items: flex-start !important;
+    gap: 6px !important;
+  }
+  .footer-brand-logo {
+    margin-left: -28px !important;
+    width: 200px !important;
+    height: 50px !important;
+  }
+  .footer-tagline {
+    white-space: normal !important;
+    margin: 0 !important;
+  }
+  .site-footer-bottom {
+    flex-direction: column !important;
+    gap: 12px !important;
+    align-items: flex-start !important;
+    padding: 20px !important;
+  }
+
+  /* Cookie modal — full-width at bottom */
+  .cookie-modal {
+    inset: auto 12px 12px 12px !important;
+  }
+  .cookie-modal-panel {
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  /* ----- Story page ----- */
+  body.story-page .story-prose {
+    font-size: 16px !important;
+    padding: 0 4px !important;
+  }
+  body.story-page .story-founder-card-split,
+  body.story-page .story-founder-photo-right {
+    grid-template-columns: 1fr !important;
+    gap: 18px !important;
+  }
+  body.story-page .story-founder-photo {
+    min-height: 200px !important;
+  }
+
+  /* ----- FAQ page ----- */
+  body.faq-page .faq-groups {
+    padding: 0 12px !important;
+  }
+  body.faq-page .faq-group-title {
+    font-size: 18px !important;
+  }
+  body.faq-page .faq-question {
+    font-size: 15px !important;
+  }
+
+  /* ----- Legal doc pages: TOC and content stack ----- */
+  body.legal-doc-page main {
+    padding: 32px 16px 80px !important;
+  }
+  body.legal-doc-page .legal-doc-content {
+    padding: 32px 22px !important;
+  }
+  body.legal-doc-page .legal-doc-content h1 {
+    font-size: clamp(26px, 6vw, 34px) !important;
+  }
+  body.legal-doc-page .legal-doc-section h2 {
+    font-size: 20px !important;
+  }
+  body.legal-doc-page .legal-doc-item {
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
+    padding: 14px 16px !important;
+  }
+
+  /* ----- Dashboard: open mobile menu pattern ----- */
+  body.dashboard-app-page .dashboard-app-layout {
+    grid-template-columns: 1fr !important;
+  }
+  /* Full-screen drawer style on mobile, like homepage mobile menu */
+  body.dashboard-app-page .dashboard-sidebar {
+    position: fixed !important;
+    top: 44px !important;
+    left: 0 !important;
+    right: 0 !important;
+    height: calc(100vh - 44px) !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    transform: none !important;
+    transition: opacity 0.2s ease, visibility 0.2s ease !important;
+    z-index: 200 !important;
+    background: #ffffff !important;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  body.dashboard-sidebar-open .dashboard-sidebar {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+  /* Hide the in-drawer brand row since the mobile bar already shows logo + toggle */
+  body.dashboard-app-page .dashboard-sidebar .dashboard-sidebar-brand {
+    display: none !important;
+  }
+  body.dashboard-app-page .dashboard-sidebar-backdrop {
+    display: none !important;
+  }
+  /* Burger ↔ X icon toggle handled by base CSS via opacity */
+  /* When drawer is open, bar background goes white to match drawer */
+  body.dashboard-sidebar-open .dashboard-mobile-bar {
+    background: #ffffff !important;
+  }
+  /* Lock body scroll when drawer is open */
+  body.dashboard-sidebar-open {
+    overflow: hidden !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-bar {
+    display: flex !important;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 2px 16px;
+    min-height: 44px;
+    z-index: 210 !important;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border: none;
+    border-bottom: none;
+    box-shadow: none;
+    position: sticky;
+    top: 0;
+    z-index: 90;
+  }
+  body.dashboard-app-page .dashboard-mobile-bar.is-scrolled {
+    background: rgba(255, 255, 255, 0.72) !important;
+    backdrop-filter: blur(14px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(160%) !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-brand {
+    display: inline-flex !important;
+    align-items: center !important;
+    height: 48px !important;
+    margin-left: -22px !important;
+    overflow: visible !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-brand img {
+    width: 200px !important;
+    height: 48px !important;
+    max-width: 200px !important;
+    object-fit: contain !important;
+    object-position: left center !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-menu-button {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    width: 40px !important;
+    height: 40px !important;
+    color: #1a1a1a !important;
+  }
+  body.dashboard-app-page .dashboard-mobile-menu-button .menu-icon {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  /* Mobile: let the body scroll naturally so the scrollbar sits at the
+     viewport's right edge, not inside the main element. */
+  body.dashboard-app-page,
+  html:has(body.dashboard-app-page) {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.dashboard-app-page .dashboard-app-layout {
+    height: auto !important;
+    min-height: 100vh !important;
+    overflow: visible !important;
+  }
+  body.dashboard-app-page .dashboard-app-content {
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body.dashboard-app-page .dashboard-app-content > main,
+  body.dashboard-app-page main.dashboard-app-main {
+    padding: 12px 12px 80px !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Dashboard hero/welcome banner */
+  body.dashboard-app-page .dashboard-head {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    padding: 18px 20px !important;
+  }
+  body.dashboard-app-page:has(#userDashboard) .dashboard-head-actions {
+    position: static !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    margin-top: 8px;
+  }
+  body.dashboard-app-page .dashboard-head-actions .button {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-head h1 {
+    font-size: 22px !important;
+  }
+  body.dashboard-app-page .dashboard-head p {
+    font-size: 14px !important;
+  }
+
+  /* Metric grids — 2 columns on tablet */
+  body.dashboard-app-page .metric-grid,
+  body.dashboard-app-page .scan-history-insights,
+  body.dashboard-app-page .applications-overview-stats,
+  body.dashboard-app-page .dashboard-overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  /* Dashboard cards 1 column */
+  body.dashboard-app-page .dashboard-grid {
+    grid-template-columns: 1fr !important;
+  }
+  body.dashboard-app-page .dashboard-card,
+  body.dashboard-app-page .dashboard-card.wide {
+    grid-column: span 1 !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Dashboard tables: render each row as a list-item card with a clean info hierarchy */
+  body.dashboard-app-page .scan-history-table-wrap,
+  body.dashboard-app-page .applications-table-wrap {
+    overflow: visible !important;
+    border: none !important;
+    background: transparent !important;
+  }
+  body.dashboard-app-page .scan-history-table,
+  body.dashboard-app-page .applications-table {
+    display: block !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    table-layout: auto !important;
+  }
+  body.dashboard-app-page .scan-history-table thead,
+  body.dashboard-app-page .applications-table thead {
+    display: none !important;
+  }
+  body.dashboard-app-page .scan-history-table tbody,
+  body.dashboard-app-page .applications-table tbody {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 12px !important;
+  }
+  /* Each row = card with grid layout */
+  body.dashboard-app-page .scan-history-table tr,
+  body.dashboard-app-page .applications-table tr {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-column-gap: 10px !important;
+    grid-row-gap: 8px !important;
+    padding: 14px 16px !important;
+    background: #ffffff !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 14px !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    align-items: center !important;
+  }
+  /* Reset all cells */
+  body.dashboard-app-page .scan-history-table td,
+  body.dashboard-app-page .applications-table td {
+    display: block !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    text-align: left !important;
+    white-space: normal !important;
+    word-wrap: break-word !important;
+  }
+  body.dashboard-app-page .scan-history-table td::before,
+  body.dashboard-app-page .applications-table td::before {
+    content: none !important;
+  }
+
+  /* === Layout per cell by data-label === */
+  /* Row 1: Job title (left) + Date (right) */
+  body.dashboard-app-page .scan-history-table td[data-label="Job title"],
+  body.dashboard-app-page .applications-table td[data-label="Job title"] {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    font-size: 15px !important;
+    font-weight: 800 !important;
+    color: #0b1020 !important;
+    line-height: 1.25 !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Date"],
+  body.dashboard-app-page .applications-table td[data-label="Date"] {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #6b7790 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Date"] br,
+  body.dashboard-app-page .applications-table td[data-label="Date"] br {
+    display: none !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Date"] .scan-history-date-year,
+  body.dashboard-app-page .applications-table td[data-label="Date"] .scan-history-date-year {
+    margin-left: 3px !important;
+  }
+
+  /* Row 2: Company (full width, muted) */
+  body.dashboard-app-page .scan-history-table td[data-label="Company"],
+  body.dashboard-app-page .applications-table td[data-label="Company"] {
+    grid-column: 1 / span 2 !important;
+    grid-row: 2 !important;
+    font-size: 13px !important;
+    color: #4b5b73 !important;
+    font-weight: 600 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  /* Row 3: Source (small, with prefix) */
+  body.dashboard-app-page .scan-history-table td[data-label="Source"],
+  body.dashboard-app-page .applications-table td[data-label="Source"] {
+    grid-column: 1 / span 2 !important;
+    grid-row: 3 !important;
+    font-size: 11.5px !important;
+    color: #6b7790 !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Source"]::before,
+  body.dashboard-app-page .applications-table td[data-label="Source"]::before {
+    content: "Source: " !important;
+    font-weight: 600 !important;
+    color: #9ca3af !important;
+    margin-right: 4px !important;
+  }
+
+  /* Row 4: Score chip (left), Recommendation pill (right) */
+  body.dashboard-app-page .scan-history-table td[data-label="Score"],
+  body.dashboard-app-page .applications-table td[data-label="Score"] {
+    grid-column: 1 !important;
+    grid-row: 4 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-self: flex-start !important;
+    padding-top: 6px !important;
+    border-top: 1px solid #f3f4f6 !important;
+    margin-top: 4px !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Recommendation"],
+  body.dashboard-app-page .applications-table td[data-label="Recommendation"] {
+    grid-column: 2 !important;
+    grid-row: 4 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-self: flex-end !important;
+    padding-top: 6px !important;
+    border-top: 1px solid #f3f4f6 !important;
+    margin-top: 4px !important;
+  }
+
+  /* Row 5: Status (with label prefix, applications only) */
+  body.dashboard-app-page .scan-history-table td[data-label="Status"],
+  body.dashboard-app-page .applications-table td[data-label="Status"] {
+    grid-column: 1 / span 2 !important;
+    grid-row: 5 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .scan-history-table td[data-label="Status"]::before,
+  body.dashboard-app-page .applications-table td[data-label="Status"]::before {
+    content: "Status:" !important;
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    color: #9ca3af !important;
+    letter-spacing: 0.04em !important;
+  }
+
+  /* Delete (✕) cell — bottom-right of the card */
+  body.dashboard-app-page .scan-history-table td:not([data-label]),
+  body.dashboard-app-page .applications-table td:not([data-label]) {
+    grid-column: 2 !important;
+    grid-row: 6 !important;
+    justify-self: flex-end !important;
+    margin-top: 2px !important;
+  }
+
+  /* Insights / metric grids inside cards already handled — also tighten generic table padding */
+  body.dashboard-app-page .dashboard-card-actions,
+  body.dashboard-app-page .scan-history-table-actions {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  /* Dashboard card header actions wrap */
+  body.dashboard-app-page .dashboard-card-header,
+  body.dashboard-app-page .dashboard-card-actions {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .dashboard-card-header h2 {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-card-header > .button,
+  body.dashboard-app-page .dashboard-card-header .dashboard-card-actions .button {
+    flex: 0 0 auto !important;
+    min-width: 0 !important;
+    padding: 6px 10px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+  }
+
+  /* Setup / Plans / Settings page wrappers */
+  body.dashboard-app-page .setup-shell,
+  body.dashboard-app-page .guide-shell {
+    padding: 12px !important;
+  }
+  body.dashboard-app-page .setup-card,
+  body.dashboard-app-page .extension-help-card {
+    padding: 22px 18px !important;
+  }
+  body.dashboard-app-page .pricing-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Tighten further on small phones */
+  body.landing-page .landing-section,
+  body.landing-page .landing-hero {
+    padding: 40px 16px !important;
+  }
+  body.landing-page h1,
+  body.landing-page .landing-hero h1 {
+    font-size: clamp(26px, 7.5vw, 34px) !important;
+  }
+
+  /* Metric grids drop to 1 column on phone, EXCEPT dashboard stats row */
+  body.dashboard-app-page .metric-grid,
+  body.dashboard-app-page .scan-history-insights,
+  body.dashboard-app-page .applications-overview-stats {
+    grid-template-columns: 1fr !important;
+  }
+  body.dashboard-app-page #settingsAccountState.metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  /* Dashboard overview stats — 2 rows of 2 on phone */
+  body.dashboard-app-page .dashboard-overview-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article {
+    padding: 14px 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article small {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+    letter-spacing: 0.04em !important;
+    line-height: 1.2 !important;
+    opacity: 0.85 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article span {
+    font-size: 22px !important;
+    font-weight: 800 !important;
+    line-height: 1.1 !important;
+  }
+  /* Brief summary: box each section's content like the Profile snapshot empty-state on mobile */
+  body.dashboard-app-page .dashboard-brief-summary-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+    margin-top: 12px !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section {
+    padding: 0 !important;
+    border-left: none !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list,
+  body.dashboard-app-page .dashboard-brief-summary-section .stack-list {
+    border: 1px solid var(--line) !important;
+    border-radius: var(--radius-md) !important;
+    background: transparent !important;
+    padding: 12px 14px !important;
+    color: #526176 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+    list-style: none !important;
+    margin: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list li::before {
+    content: "•" !important;
+    color: #94a3b8 !important;
+    margin-right: 6px !important;
+  }
+  body.dashboard-app-page .dashboard-brief-summary-section .insight-list li {
+    display: flex !important;
+    gap: 4px !important;
+  }
+  /* Recent scans + RoleTracker mini-tables: match features-page preview styling on mobile */
+  body.dashboard-app-page .dashboard-mini-table {
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    min-width: 540px !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table thead,
+  body.dashboard-app-page .dashboard-mini-table thead tr {
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table thead th {
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table tbody td {
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+  }
+  body.dashboard-app-page .dashboard-mini-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  /* Dashboard RolePath table: same features-page-style horizontal-scroll table on mobile */
+  body.dashboard-app-page .dashboard-card .playbook-context-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 540px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead {
+    display: table-header-group !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead,
+  body.dashboard-app-page .dashboard-playbook-table thead tr {
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead th {
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    white-space: nowrap !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  body.dashboard-app-page .dashboard-playbook-table thead th:nth-child(3),
+  body.dashboard-app-page .dashboard-playbook-table tbody td:nth-child(3) {
+    min-width: 120px !important;
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+  /* Hide the "RoleSift currently supports Google Chrome" notice on mobile dashboard */
+  body.dashboard-app-page .dashboard-head-actions .browser-support-message {
+    display: none !important;
+  }
+  /* Profile and Settings side-by-side on mobile dashboard */
+  body.dashboard-app-page .dashboard-head-actions {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .dashboard-head-actions .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article {
+    padding: 8px 6px !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article strong,
+  body.dashboard-app-page .dashboard-overview-stats article > b {
+    font-size: 16px !important;
+    line-height: 1.1 !important;
+  }
+  body.dashboard-app-page .dashboard-overview-stats article span,
+  body.dashboard-app-page .dashboard-overview-stats article small {
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+  }
+  /* Reorder dashboard cards on mobile: scan-type-breakdown, plans, recent scans, roletracker, rolepath, deadlines */
+  body.dashboard-app-page .dashboard-grid {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(1) { order: 4 !important; } /* Recent scans */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(2) { order: 1 !important; } /* Scan type breakdown */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(3) { order: 5 !important; } /* Recent applications (RoleTracker) */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(4) { order: 2 !important; } /* Upcoming deadlines */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(5) { order: 6 !important; } /* RolePath */
+  body.dashboard-app-page .dashboard-grid > .dashboard-card:nth-child(6) { order: 3 !important; } /* Plan and credits */
+
+  /* Tighten dashboard head buttons on phone — keep side-by-side, half width each */
+  body.dashboard-app-page .dashboard-head-actions .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    padding: 10px 14px !important;
+    font-size: 13px !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+  }
+
+  /* Story founder cards: smaller hero photo */
+  body.story-page .story-hero-photo {
+    min-height: 200px !important;
+  }
+  body.story-page .story-founder-card-split {
+    padding: 18px !important;
+  }
+
+  /* Legal doc content */
+  body.legal-doc-page .legal-doc-content {
+    padding: 24px 16px !important;
+  }
+  body.legal-doc-page .legal-doc-eyebrow {
+    font-size: 11px !important;
+    padding: 4px 10px !important;
+  }
+  body.legal-doc-page .legal-doc-section {
+    padding: 28px 0 !important;
+  }
+
+  /* Cookie popup full-width */
+  .cookie-modal {
+    inset: auto 8px 8px 8px !important;
+  }
+  .cookie-modal-panel {
+    width: 100% !important;
+  }
+
+  /* FAQ page heading */
+  body.faq-page .faq-hero h1,
+  body.faq-page h1 {
+    font-size: clamp(24px, 7vw, 32px) !important;
+    white-space: normal !important;
+  }
+}
+
+/* Prevent horizontal scroll on the body in case anything overflows */
+html, body {
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+/* ============================================================
+   MOBILE PASS — fix inner card layouts that were overflowing
+   ============================================================ */
+@media (max-width: 900px) {
+  /* Decision card on homepage hero — match quick-fit-replica compact sizing */
+  body.landing-page .decision-route-list {
+    padding: 10px !important;
+    gap: 6px !important;
+  }
+  body.landing-page .decision-route-list > div {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+    padding: 9px 10px !important;
+    border-radius: 9px !important;
+  }
+  body.landing-page .decision-route-list p {
+    white-space: normal !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+    margin: 0 !important;
+  }
+  body.landing-page .decision-route-list span {
+    align-self: flex-start !important;
+    font-size: 9px !important;
+    padding: 3px 8px !important;
+    letter-spacing: 0.05em !important;
+  }
+  .window-top {
+    padding: 0 10px !important;
+  }
+  body.landing-page .hero-decision-job {
+    padding: 10px !important;
+    gap: 6px !important;
+  }
+  body.landing-page .hero-decision-job small {
+    font-size: 9px !important;
+    letter-spacing: 0.06em !important;
+  }
+  body.landing-page .hero-decision-job strong {
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+  }
+  body.landing-page .hero-decision-job p {
+    white-space: normal !important;
+    font-size: 11.5px !important;
+    line-height: 1.4 !important;
+    margin: 0 !important;
+  }
+
+  /* Scan result showcase / quick-fit-replica — compact mobile spec */
+  .scan-result-showcase,
+  .quick-fit-replica {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 10px !important;
+    box-sizing: border-box !important;
+    border-radius: 12px !important;
+    gap: 8px !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .qf-hero {
+    grid-template-columns: 1fr !important;
+    padding: 10px !important;
+    gap: 6px !important;
+    border-radius: 10px !important;
+  }
+  .qf-pill {
+    font-size: 9px !important;
+    padding: 3px 8px !important;
+    letter-spacing: 0.06em !important;
+  }
+  .qf-hero h3,
+  .qf-verdict {
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+    margin: 2px 0 !important;
+  }
+  .qf-hero p,
+  .qf-desc,
+  .qf-footer {
+    font-size: 11.5px !important;
+    line-height: 1.35 !important;
+    margin: 0 !important;
+  }
+  .qf-score {
+    align-self: flex-start !important;
+    width: auto !important;
+    padding: 8px 12px !important;
+    border-radius: 10px !important;
+  }
+  .qf-score span { font-size: 9px !important; letter-spacing: 0.06em !important; }
+  .qf-score strong { font-size: 18px !important; }
+  .qf-score small { font-size: 10px !important; }
+  .qf-summary-pill {
+    font-size: 10px !important;
+    padding: 4px 10px !important;
+  }
+  .qf-metric-row {
+    grid-template-columns: 1fr !important;
+    gap: 6px !important;
+  }
+  .qf-metric {
+    padding: 9px 10px !important;
+    gap: 2px !important;
+    border-radius: 9px !important;
+  }
+  .qf-metric-label { font-size: 9px !important; letter-spacing: 0.04em !important; }
+  .qf-metric-value { font-size: 12px !important; line-height: 1.2 !important; }
+  .qf-metric-note { font-size: 10.5px !important; line-height: 1.35 !important; }
+  .qf-overall {
+    padding: 9px 10px !important;
+    border-radius: 9px !important;
+  }
+  .qf-overall strong { font-size: 12px !important; line-height: 1.2 !important; }
+  .qf-overall p { font-size: 11.5px !important; line-height: 1.4 !important; margin: 2px 0 0 !important; }
+  .qf-toolbar {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .qf-toolbar-brand,
+  .qf-toolbar-actions {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+
+  /* Mid-CTA "Start scanning roles" — full-width text, wrap properly */
+  body.landing-page .mid-cta-card,
+  body.landing-page .landing-cta-card,
+  body.landing-page .mid-cta-section .product-flow-card {
+    padding: 24px 20px !important;
+  }
+  body.landing-page .mid-cta-card h2,
+  body.landing-page .landing-cta-card h2,
+  body.landing-page .mid-cta-card p,
+  body.landing-page .landing-cta-card p {
+    white-space: normal !important;
+    word-wrap: break-word !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  /* Section heads — let any heading wrap */
+  body.landing-page .landing-section-head h1,
+  body.landing-page .landing-section-head h2,
+  body.landing-page .landing-hero-copy h1,
+  body.landing-page .landing-hero-copy h2 {
+    white-space: normal !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
+  }
+
+  /* Features hero preview / extension mockup — confine width */
+  body.features-page .features-hero-preview,
+  body.features-page .features-hero-frame,
+  body.features-page .features-hero-frame > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Force every direct landing-section/hero child to fit viewport */
+  body.landing-page .landing-section > *,
+  body.landing-page .landing-hero > * {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+}
+
+/* ============================================================
+   MOBILE PASS — shrink in-card text to match shrunken headings
+   ============================================================ */
+@media (max-width: 900px) {
+  /* Hero decision card text */
+  body.landing-page .hero-decision-job small { font-size: 9px !important; }
+  body.landing-page .hero-decision-job strong { font-size: 13px !important; line-height: 1.2 !important; }
+  body.landing-page .hero-decision-job p { font-size: 11.5px !important; }
+  body.landing-page .decision-route-list span { font-size: 9px !important; padding: 3px 8px !important; }
+  body.landing-page .decision-route-list p { font-size: 11.5px !important; line-height: 1.4 !important; }
+
+  /* Quick-fit replica / scan-result-showcase inner text (compact) */
+  body.landing-page .quick-fit-replica .qf-pill { font-size: 9px !important; padding: 3px 8px !important; letter-spacing: 0.05em !important; }
+  body.landing-page .quick-fit-replica .qf-verdict { font-size: 13px !important; line-height: 1.2 !important; margin: 2px 0 !important; }
+  body.landing-page .quick-fit-replica .qf-desc { font-size: 11.5px !important; line-height: 1.35 !important; margin: 0 !important; }
+  body.landing-page .quick-fit-replica .qf-footer { font-size: 10.5px !important; line-height: 1.35 !important; margin: 0 !important; }
+  body.landing-page .quick-fit-replica .qf-score { padding: 6px 10px !important; border-radius: 9px !important; }
+  body.landing-page .quick-fit-replica .qf-score span { font-size: 9px !important; letter-spacing: 0.06em !important; }
+  body.landing-page .quick-fit-replica .qf-score strong { font-size: 15px !important; }
+  body.landing-page .quick-fit-replica .qf-score small { font-size: 9px !important; }
+  body.landing-page .quick-fit-replica .qf-summary-pill { font-size: 10px !important; padding: 3px 9px !important; }
+  body.landing-page .quick-fit-replica .qf-metric { padding: 8px 10px !important; gap: 2px !important; border-radius: 9px !important; }
+  body.landing-page .quick-fit-replica .qf-metric-label { font-size: 9px !important; letter-spacing: 0.04em !important; }
+  body.landing-page .quick-fit-replica .qf-metric-value { font-size: 12px !important; line-height: 1.2 !important; }
+  body.landing-page .quick-fit-replica .qf-metric-note { font-size: 11.5px !important; line-height: 1.4 !important; font-weight: 400 !important; color: inherit !important; }
+  body.landing-page .quick-fit-replica .qf-overall { padding: 9px 10px !important; border-radius: 9px !important; }
+  body.landing-page .quick-fit-replica .qf-overall strong { font-size: 12px !important; line-height: 1.2 !important; }
+  body.landing-page .quick-fit-replica .qf-overall p { font-size: 11.5px !important; line-height: 1.4 !important; margin: 2px 0 0 !important; }
+  body.landing-page .product-proof-section .scan-result-showcase,
+  body.landing-page .product-proof-section .quick-fit-replica { padding: 10px !important; gap: 8px !important; }
+  body.landing-page .quick-fit-replica .qf-hero { padding: 10px !important; gap: 6px !important; }
+  body.landing-page .quick-fit-replica .qf-hero-main { gap: 4px !important; }
+  body.landing-page .quick-fit-replica .qf-metric-row { gap: 6px !important; }
+  .qf-overall p { font-size: 13px !important; line-height: 1.55 !important; }
+
+  /* Generic card headings/text inside landing sections */
+  body.landing-page .dashboard-card h2,
+  body.landing-page .product-flow-card h2,
+  body.landing-page .feature-tile h3,
+  body.landing-page .modern-steps article h3,
+  body.landing-page .compare-card h3,
+  body.landing-page .scan-depth-grid article h3,
+  body.landing-page .feature-trust-grid article h3,
+  body.landing-page .plan-card h3 {
+    font-size: 16px !important;
+    line-height: 1.25 !important;
+  }
+  body.landing-page .dashboard-card p,
+  body.landing-page .product-flow-card p,
+  body.landing-page .feature-tile p,
+  body.landing-page .modern-steps article p,
+  body.landing-page .compare-card p,
+  body.landing-page .scan-depth-grid article p,
+  body.landing-page .feature-trust-grid article p,
+  body.landing-page .plan-card p,
+  body.landing-page .compare-card li {
+    font-size: 13.5px !important;
+    line-height: 1.55 !important;
+  }
+  body.landing-page .product-flow-card li,
+  body.landing-page .dashboard-card li {
+    font-size: 13.5px !important;
+  }
+
+  /* Modern step number circles */
+  body.landing-page .modern-steps article .step-number,
+  body.landing-page .modern-steps article span {
+    font-size: 14px !important;
+  }
+
+  /* Mobile how-it-works: left-aligned, compact, number badge inline with title */
+  body.landing-page .modern-steps {
+    gap: 14px !important;
+  }
+  body.landing-page .modern-steps article {
+    display: grid !important;
+    grid-template-columns: 44px 1fr !important;
+    grid-template-rows: auto auto !important;
+    column-gap: 14px !important;
+    row-gap: 8px !important;
+    align-items: center !important;
+    text-align: left !important;
+    padding: 18px 18px 20px !important;
+    border-radius: 14px !important;
+  }
+  body.landing-page .modern-steps article > span:first-child {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 44px !important;
+    height: 44px !important;
+    margin: 0 !important;
+    align-self: center !important;
+    font-size: 18px !important;
+    border-radius: 12px !important;
+  }
+  body.landing-page .modern-steps article h3 {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    text-align: left !important;
+    width: 100% !important;
+    margin: 0 !important;
+    font-size: 16px !important;
+  }
+  body.landing-page .modern-steps article h3 .step-icon {
+    width: 28px !important;
+    height: 28px !important;
+    flex: 0 0 28px !important;
+    margin: 0 !important;
+  }
+  body.landing-page .modern-steps article h3 .step-icon svg {
+    width: 16px !important;
+    height: 16px !important;
+  }
+  body.landing-page .modern-steps article p {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    text-align: left !important;
+    margin: 0 !important;
+  }
+
+  /* Tracker / scan history demo tables */
+  .tracker-demo-table th,
+  .tracker-demo-table td,
+  .scan-history-demo-table th,
+  .scan-history-demo-table td {
+    font-size: 12px !important;
+    padding: 8px 10px !important;
+  }
+
+  /* Pricing snippet card */
+  .pricing-snippet-card h3,
+  .pricing-snippet-card .plan-name {
+    font-size: 15px !important;
+  }
+  .pricing-snippet-card .plan-price,
+  .pricing-snippet-card strong {
+    font-size: 18px !important;
+  }
+
+  /* Features hero extension mockup (toolbar) */
+  .qf-toolbar-meta strong { font-size: 13px !important; }
+  .qf-toolbar-meta span { font-size: 11px !important; }
+  .qf-toolbar-credits { font-size: 11px !important; }
+  .qf-toolbar-btn { font-size: 12px !important; padding: 6px 10px !important; }
+
+  /* Story page founder cards inner text */
+  body.story-page .story-founder-meta h3 { font-size: 18px !important; }
+  body.story-page .story-founder-role { font-size: 11px !important; }
+  body.story-page .story-founder-lead { font-size: 14px !important; padding: 12px 14px !important; }
+  body.story-page .story-founder-body { font-size: 14px !important; line-height: 1.6 !important; }
+
+  /* FAQ answer text */
+  body.faq-page .faq-answer p,
+  body.faq-page .faq-answer { font-size: 14px !important; line-height: 1.55 !important; }
+
+  /* Footer text */
+  .footer-col h4 { font-size: 13px !important; }
+  .footer-col a { font-size: 13px !important; }
+  .footer-tagline { font-size: 13px !important; }
+}
+
+@media (max-width: 640px) {
+  .qf-verdict { font-size: 13px !important; }
+  body.landing-page .hero-decision-job strong { font-size: 13px !important; }
+  body.landing-page .dashboard-card h2,
+  body.landing-page .product-flow-card h2,
+  body.landing-page .feature-tile h3 {
+    font-size: 15px !important;
+  }
+}
+
+/* Mobile: mid-CTA paragraph wraps */
+@media (max-width: 900px) {
+  .mid-cta-section p,
+  .mid-cta-section h2 {
+    white-space: normal !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
+    max-width: 100% !important;
+  }
+  .mid-cta-section h2 {
+    font-size: clamp(24px, 6.5vw, 34px) !important;
+  }
+  .mid-cta-section p {
+    font-size: 14.5px !important;
+  }
+  .mid-cta-inner {
+    padding: 32px 16px !important;
+  }
+}
+
+/* Mobile: pricing & features hero captions wrap */
+@media (max-width: 900px) {
+  body.pricing-page .landing-hero .hero-caption,
+  body.features-page .landing-hero .hero-caption,
+  body.story-page .landing-hero .hero-caption,
+  body.landing-page .landing-hero .hero-caption,
+  body.landing-page .landing-section-head p,
+  body.landing-page .landing-hero-copy p {
+    white-space: normal !important;
+    word-wrap: break-word !important;
+    overflow-wrap: break-word !important;
+    font-size: 15px !important;
+    max-width: 100% !important;
+  }
+  body.pricing-page .landing-hero h1,
+  body.pricing-page .landing-hero h2 {
+    white-space: normal !important;
+    overflow-wrap: break-word !important;
+  }
+}
+
+/* Mobile: shrink try-free price card */
+@media (max-width: 900px) {
+  body.pricing-page .try-free-section,
+  .try-free-section {
+    padding-top: 0 !important;
+    margin-top: 0 !important;
+  }
+  body.pricing-page .feature-showcase-section + .try-free-section,
+  body.pricing-page section:has(.plan-grid) + .try-free-section {
+    margin-top: -24px !important;
+  }
+  body.pricing-page .feature-showcase-section {
+    padding-bottom: 16px !important;
+  }
+  .try-free-card {
+    grid-template-columns: 1fr !important;
+    padding: 28px 22px !important;
+    gap: 18px !important;
+  }
+  .try-free-stat {
+    padding: 22px 18px !important;
+  }
+  .try-free-stat-value {
+    font-size: 40px !important;
+    letter-spacing: -1px !important;
+  }
+  .try-free-stat-label {
+    font-size: 11px !important;
+  }
+  .try-free-stat-note {
+    font-size: 12px !important;
+  }
+  .try-free-card h2 {
+    font-size: clamp(22px, 6vw, 28px) !important;
+  }
+  .try-free-card p {
+    font-size: 14px !important;
+  }
+  .try-free-features li {
+    font-size: 14px !important;
+  }
+}
+
+/* Mobile: in try-free-card, put COST graphic above Sign up button */
+@media (max-width: 900px) {
+  /* Make .try-free-card a flex column, flatten copy so children become grid items */
+  .try-free-card {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 16px !important;
+  }
+  .try-free-copy {
+    display: contents !important;
+  }
+  /* Every flattened child fills the card width — except the pill kicker */
+  .try-free-card .try-free-copy > h2,
+  .try-free-card .try-free-copy > p,
+  .try-free-card .try-free-features,
+  .try-free-card .try-free-stat,
+  .try-free-card .try-free-actions {
+    width: 100% !important;
+    max-width: none !important;
+    align-self: stretch !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .try-free-card .try-free-kicker {
+    width: fit-content !important;
+    max-width: max-content !important;
+    align-self: flex-start !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .try-free-card .try-free-actions {
+    display: flex !important;
+    justify-content: stretch !important;
+  }
+  .try-free-card .try-free-actions .button {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    justify-content: center !important;
+  }
+  /* Manual ordering of the flattened children */
+  .try-free-kicker { order: 1 !important; align-self: flex-start !important; width: auto !important; }
+  .try-free-copy > h2 { order: 2 !important; margin: 0 !important; }
+  .try-free-copy > p { order: 3 !important; }
+  .try-free-features { order: 4 !important; }
+  .try-free-stat { order: 5 !important; }
+  .try-free-actions { order: 6 !important; margin-top: 0 !important; }
+}
+
+/* Mobile: back-to-top button shows only the arrow icon */
+@media (max-width: 900px) {
+  .back-to-top {
+    font-size: 0 !important;
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    gap: 0 !important;
+    justify-content: center !important;
+    align-items: center !important;
+  }
+  .back-to-top svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
+}
+
+/* ============================================================
+   Dashboard mobile table cells — inner element fixes
+   ============================================================ */
+@media (max-width: 900px) {
+  /* Date cell: collapse <br> + year-span to one line */
+  body.dashboard-app-page .scan-history-date,
+  body.dashboard-app-page .applications-date {
+    display: inline-flex !important;
+    flex-wrap: wrap !important;
+    gap: 4px !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-date br,
+  body.dashboard-app-page .applications-date br {
+    display: none !important;
+  }
+  body.dashboard-app-page .scan-history-date-year,
+  body.dashboard-app-page .applications-date-year {
+    display: inline !important;
+    margin-left: 2px !important;
+  }
+
+  /* Score / status / recommendation / source pills: don't clip */
+  body.dashboard-app-page .scan-history-table .score-pill,
+  body.dashboard-app-page .scan-history-table .status-pill,
+  body.dashboard-app-page .scan-history-table .recommendation-pill,
+  body.dashboard-app-page .applications-table .score-pill,
+  body.dashboard-app-page .applications-table .status-pill,
+  body.dashboard-app-page .applications-table .recommendation-pill,
+  body.dashboard-app-page .scan-history-table .source-pill,
+  body.dashboard-app-page .applications-table .source-pill {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Score circle */
+  body.dashboard-app-page .scan-history-table .score-circle,
+  body.dashboard-app-page .applications-table .score-circle {
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    flex-shrink: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Cells: allow value side to grow / clip neatly */
+  body.dashboard-app-page .scan-history-table td > *:not(.score-circle),
+  body.dashboard-app-page .applications-table td > *:not(.score-circle) {
+    min-width: 0 !important;
+    text-align: right !important;
+    max-width: 70% !important;
+  }
+  body.dashboard-app-page .scan-history-table td > a,
+  body.dashboard-app-page .applications-table td > a {
+    text-align: right !important;
+    word-break: break-all !important;
+  }
+
+  /* Hide the delete (✕) cell label and let icon center */
+  body.dashboard-app-page .scan-history-table td:not([data-label]),
+  body.dashboard-app-page .applications-table td:not([data-label]) {
+    justify-content: flex-end !important;
+    padding-top: 8px !important;
+  }
+}
+
+/* Mobile dashboard mini-tables now scroll horizontally like the features
+   preview tables. Stacked-card layout was removed. */
+
+/* ============================================================
+   MOBILE POLISH — jackandjill-inspired scaling pass
+   Tight vertical rhythm, generous line-height, full-bleed cards,
+   bigger touch targets. Keeps identity (animated gradient strips,
+   blue brand, frosted glass) intact at all sizes.
+   ============================================================ */
+@media (max-width: 900px) {
+  /* ----- Typography scale ----- */
+  body.landing-page {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  body.landing-page h1,
+  body.landing-page .landing-hero h1 {
+    font-size: clamp(30px, 7vw, 38px) !important;
+    line-height: 1.1 !important;
+    letter-spacing: -0.02em !important;
+  }
+  body.landing-page h2,
+  body.landing-page .landing-section h2 {
+    font-size: clamp(22px, 5.5vw, 28px) !important;
+    line-height: 1.18 !important;
+    letter-spacing: -0.01em !important;
+  }
+  body.landing-page h3 {
+    font-size: 17px !important;
+    line-height: 1.3 !important;
+  }
+  body.landing-page p {
+    font-size: 15.5px !important;
+    line-height: 1.6 !important;
+  }
+  body.landing-page .landing-kicker,
+  body.landing-page .landing-eyebrow {
+    font-size: 12px !important;
+    letter-spacing: 0.08em !important;
+  }
+
+  /* ----- Vertical rhythm: tighter sections, generous in-card padding ----- */
+  body.landing-page .landing-section,
+  body.landing-page .landing-hero {
+    padding: 44px 20px !important;
+  }
+  body.landing-page .landing-section-head {
+    margin-bottom: 24px !important;
+    gap: 8px !important;
+  }
+
+  /* ----- Cards: full-bleed feel, comfortable padding ----- */
+  body.landing-page .compare-card,
+  body.landing-page .dashboard-card,
+  body.landing-page .feature-tile,
+  body.landing-page .modern-steps article,
+  body.landing-page .plan-card,
+  body.landing-page .trust-grid article,
+  body.landing-page .compact-trust-grid article,
+  body.landing-page .scan-depth-grid article,
+  body.landing-page .feature-trust-grid article {
+    padding: 16px 16px !important;
+    border-radius: 14px !important;
+  }
+  body.landing-page section.product-flow-section .product-flow-card {
+    padding: 20px 20px !important;
+    margin-left: 16px !important;
+    margin-right: 16px !important;
+    border: 1px solid #e5e7eb !important;
+    border-radius: 14px !important;
+    box-shadow: 0 1px 2px rgba(15,23,42,0.04) !important;
+  }
+  body.landing-page section.product-flow-section .product-flow-card .product-table-wrap,
+  body.landing-page section.product-flow-section .product-flow-card .tracker-table-scroll {
+    border: 1px solid #e5e7eb !important;
+    border-radius: 12px !important;
+  }
+
+  /* Standardise card typography across mobile homepage to match how-it-works */
+  body.landing-page .product-flow-card h2,
+  body.landing-page .product-flow-card h3,
+  body.landing-page .compare-card h3,
+  body.landing-page .dashboard-card h2,
+  body.landing-page .dashboard-card h3,
+  body.landing-page .feature-tile h3,
+  body.landing-page .modern-steps article h3,
+  body.landing-page .plan-card h3,
+  body.landing-page .trust-grid article h3,
+  body.landing-page .compact-trust-grid article h3,
+  body.landing-page .scan-depth-grid article h3,
+  body.landing-page .feature-trust-grid article h3 {
+    font-size: 15px !important;
+    line-height: 1.25 !important;
+  }
+  body.landing-page .product-flow-card p,
+  body.landing-page .product-flow-card li,
+  body.landing-page .compare-card p,
+  body.landing-page .compare-card li,
+  body.landing-page .dashboard-card p,
+  body.landing-page .dashboard-card li,
+  body.landing-page .feature-tile p,
+  body.landing-page .modern-steps article p,
+  body.landing-page .plan-card p,
+  body.landing-page .trust-grid article p,
+  body.landing-page .compact-trust-grid article p,
+  body.landing-page .scan-depth-grid article p,
+  body.landing-page .feature-trust-grid article p {
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+  }
+
+  /* Tighter spacing between section heading and the grid below on mobile */
+  body.landing-page .landing-section-head,
+  body.landing-page .landing-section-head.center {
+    margin: 0 0 12px !important;
+  }
+  body.landing-page .landing-section-head .landing-kicker {
+    margin: 0 0 6px !important;
+  }
+  body.landing-page .landing-section-head h2,
+  body.landing-page .landing-final-cta h2,
+  body.landing-page .dashboard-showcase h2 {
+    margin: 0 0 6px !important;
+  }
+  body.landing-page .landing-section-head p,
+  body.landing-page .landing-final-cta p,
+  body.landing-page .dashboard-showcase p {
+    margin: 6px 0 0 !important;
+  }
+  /* Product proof uses display: contents — tighten its flex column gap too */
+  body.landing-page .product-proof-section {
+    gap: 4px !important;
+  }
+  body.landing-page .product-proof-section .landing-section-head > p {
+    margin: 0 !important;
+  }
+  body.landing-page .product-proof-section h2 {
+    margin: 0 !important;
+  }
+  body.landing-page .product-proof-section .quick-fit-replica {
+    margin-top: 10px !important;
+  }
+
+  /* Kill the default top-margin under section heads so cards sit tight */
+  body.landing-page .landing-section-head + * {
+    margin-top: 0 !important;
+  }
+  body.landing-page .modern-steps,
+  body.landing-page .compare-grid,
+  body.landing-page .trust-grid,
+  body.landing-page .compact-trust-grid,
+  body.landing-page .scan-depth-grid,
+  body.landing-page .feature-trust-grid,
+  body.landing-page .feature-grid,
+  body.landing-page .product-flow-grid,
+  body.landing-page .plan-grid,
+  body.landing-page .quick-fit-replica,
+  body.landing-page .scan-result-showcase {
+    margin-top: 0 !important;
+  }
+
+  /* Tighten grid gaps so stacked cards sit closer together */
+  body.landing-page .modern-steps,
+  body.landing-page .trust-grid,
+  body.landing-page .compact-trust-grid,
+  body.landing-page .scan-depth-grid,
+  body.landing-page .feature-trust-grid,
+  body.landing-page .feature-grid,
+  body.landing-page .product-flow-grid,
+  body.landing-page .plan-grid {
+    gap: 12px !important;
+  }
+
+  /* Proof benefits (Save hours / Apply / Make smarter) — match how-it-works typography */
+  body.landing-page .proof-benefit-text strong {
+    font-size: 15px !important;
+    line-height: 1.25 !important;
+    font-weight: 800 !important;
+  }
+  body.landing-page .proof-benefit-text p {
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+  }
+  body.landing-page .proof-benefits {
+    gap: 12px !important;
+  }
+
+  /* Hide the "RoleSift currently supports Google Chrome" inline notice on mobile */
+  body.landing-page .browser-support-message,
+  body.landing-page .browser-support-inline,
+  body.landing-page .nav-browser-support {
+    display: none !important;
+  }
+
+  /* Compare-card list rows: tighter rhythm on mobile */
+  body.landing-page .compare-card ul {
+    gap: 8px !important;
+    display: grid !important;
+  }
+  body.landing-page .compare-card li {
+    margin-bottom: 0 !important;
+    line-height: 1.4 !important;
+    min-height: 0 !important;
+    align-items: flex-start !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
+
+  /* ----- CTA buttons: bigger touch targets ----- */
+  body.landing-page .button,
+  body.landing-page .cta-button-primary,
+  body.landing-page .cta-button-ghost,
+  body.landing-page .nav-cta {
+    min-height: 48px !important;
+    padding: 12px 22px !important;
+    font-size: 15px !important;
+    border-radius: 12px !important;
+  }
+
+  /* ----- Sticky nav: solid white background on mobile for legibility ----- */
+  .top-nav {
+    background: rgba(255, 255, 255, 0.92) !important;
+    backdrop-filter: blur(14px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(160%) !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+  }
+
+  /* ----- Footer: brand block flush, columns tighten ----- */
+  .site-footer {
+    margin-top: 24px !important;
+  }
+  .site-footer-inner {
+    padding: 24px 20px 36px !important;
+    gap: 24px !important;
+  }
+  .footer-col {
+    gap: 6px !important;
+  }
+  .footer-col h4 {
+    font-size: 13px !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+    color: #6b7790 !important;
+    margin-bottom: 6px !important;
+  }
+  .footer-col a {
+    font-size: 14.5px !important;
+    color: #0b1020 !important;
+  }
+  .site-footer-bottom {
+    padding: 16px 20px !important;
+    font-size: 12px !important;
+  }
+
+  /* ----- Legal doc: TOC chip row on mobile (instead of collapsed sidebar card) ----- */
+  body.legal-doc-page .legal-doc-toc {
+    border-radius: 12px !important;
+    padding: 12px 14px !important;
+    margin-bottom: 0 !important;
+  }
+  body.legal-doc-page .legal-doc-toc-list {
+    display: flex !important;
+    flex-direction: row !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 6px !important;
+    margin: 0 !important;
+    padding: 4px 0 !important;
+    scrollbar-width: none !important;
+  }
+  body.legal-doc-page .legal-doc-toc-list::-webkit-scrollbar {
+    display: none !important;
+  }
+  body.legal-doc-page .legal-doc-toc-list li {
+    flex: 0 0 auto !important;
+  }
+  body.legal-doc-page .legal-doc-toc-list a {
+    padding: 8px 14px !important;
+    border: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border-radius: 999px !important;
+    border-left: 1px solid rgba(15, 23, 42, 0.08) !important;
+    background: #ffffff !important;
+    white-space: nowrap !important;
+    font-size: 13px !important;
+    color: #4b5b73 !important;
+  }
+  body.legal-doc-page .legal-doc-toc-list a.is-active {
+    background: rgba(52, 101, 232, 0.10) !important;
+    border-color: rgba(52, 101, 232, 0.35) !important;
+    color: #3465e8 !important;
+  }
+  body.legal-doc-page .legal-doc-toc-meta {
+    border-top: none !important;
+    padding: 8px 0 0 !important;
+  }
+  body.legal-doc-page .legal-doc-section h2 {
+    font-size: 20px !important;
+    margin-bottom: 12px !important;
+  }
+  body.legal-doc-page .legal-doc-section p {
+    font-size: 15px !important;
+    line-height: 1.65 !important;
+  }
+
+  /* ----- Story page: tighter founder cards, smaller photo placeholders ----- */
+  body.story-page .story-hero-photo {
+    min-height: 220px !important;
+    border-radius: 16px !important;
+  }
+  body.story-page .story-founder-card {
+    padding: 20px !important;
+    border-radius: 16px !important;
+  }
+  body.story-page .story-founder-photo {
+    min-height: 200px !important;
+    border-radius: 14px !important;
+  }
+  body.story-page .story-prose {
+    font-size: 16px !important;
+    line-height: 1.65 !important;
+    gap: 16px !important;
+  }
+
+  /* ----- FAQ: tighter rows, larger touch targets ----- */
+  body.faq-page .faq-item summary {
+    padding: 16px 4px !important;
+    min-height: 56px !important;
+  }
+  body.faq-page .faq-question {
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+  }
+  body.faq-page .faq-answer {
+    padding: 0 4px 16px !important;
+  }
+
+  /* ----- Dashboard: tighter card padding, comfortable cards stack ----- */
+  body.dashboard-app-page .dashboard-card {
+    padding: 18px 16px !important;
+    border-radius: 14px !important;
+  }
+  body.dashboard-app-page .dashboard-card h2 {
+    font-size: 14px !important;
+  }
+
+  /* ----- Cookie modal: full-width banner at bottom ----- */
+  .cookie-modal {
+    inset: auto 12px 12px 12px !important;
+  }
+  .cookie-modal-panel {
+    width: 100% !important;
+    max-width: none !important;
+    border-radius: 16px !important;
+  }
+}
+
+/* Extra small phones */
+@media (max-width: 420px) {
+  body.landing-page .landing-section,
+  body.landing-page .landing-hero {
+    padding: 36px 16px !important;
+  }
+  body.landing-page h1,
+  body.landing-page .landing-hero h1 {
+    font-size: clamp(26px, 7.5vw, 32px) !important;
+  }
+  body.landing-page h2 {
+    font-size: clamp(20px, 6vw, 24px) !important;
+  }
+  body.landing-page .product-flow-card,
+  body.landing-page .compare-card,
+  body.landing-page .dashboard-card {
+    padding: 18px 16px !important;
+  }
+  .site-footer-inner {
+    padding: 20px 16px 28px !important;
+  }
+}
+
+/* ============================================================
+   Mobile nav v2 — burger next to logo, login+signup in header,
+   full-screen burger drawer, translucent nav on scroll
+   ============================================================ */
+.mobile-header-actions {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  /* Dashboard pages use the in-shell mobile bar — hide the public top-nav. */
+  body.dashboard-app-page > .top-nav,
+  body.dashboard-app-page > footer {
+    display: none !important;
+  }
+  /* RolePath head buttons: shrink so "Open Scan History" / "Open RoleTracker"
+     fit on a single line each. */
+  body.dashboard-app-page .playbook-shell .dashboard-head-actions .button {
+    white-space: nowrap !important;
+    padding: 8px 8px !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.1px !important;
+    text-align: center !important;
+    box-sizing: border-box !important;
+    height: 36px !important;
+    min-height: 36px !important;
+  }
+
+  /* RolePath selector list: restore real horizontal-scroll table layout on
+     mobile (overrides the stacked-grid mobile rules at ~line 20065). */
+  body.dashboard-app-page .playbook-shell .playbook-context-table-wrap {
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table {
+    display: table !important;
+    width: 720px !important;
+    min-width: 720px !important;
+    table-layout: fixed !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    gap: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    white-space: nowrap !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+  /* Column widths (sum ≈ 720). */
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(1),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(1) { width: 200px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(2),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(2) { width: 80px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(3),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(3) { width: 120px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(4),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(4) { width: 70px !important; text-align: center !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(5),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(5) { width: 160px !important; }
+  body.dashboard-app-page .playbook-shell .playbook-context-table th:nth-child(6),
+  body.dashboard-app-page .playbook-shell .playbook-context-table td:nth-child(6) { width: 90px !important; text-align: right !important; }
+  /* Cap the playbook card so the page doesn't horizontally scroll. */
+  body.dashboard-app-page .playbook-shell,
+  body.dashboard-app-page .playbook-shell .playbook-selector-card {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-selector-card {
+    overflow: hidden !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-selector-card > * {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-picker-body {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-context-picker,
+  body.dashboard-app-page .playbook-shell .playbook-context-table-wrap {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  /* Description text: stretch full card width on mobile (desktop reserves
+     96px on the right for the Hide button which doesn't sit there on
+     mobile anyway). */
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy-text {
+    padding-right: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy-text p,
+  body.dashboard-app-page .playbook-shell .playbook-selector-copy p {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  /* Search + filter button inline on a single row (mirrors scan-history
+     mobile treatment). */
+  body.dashboard-app-page .playbook-shell .scan-history-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas: "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .playbook-shell .scan-history-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* Step controls: Status select on its own row, Update + Mark Done side
+     by side beneath it. */
+  body.dashboard-app-page .playbook-shell .playbook-step-controls {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    justify-content: stretch !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-step-controls label {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-step-controls .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  /* Card actions: Open Job Link / Open Report / Save Progress all on one
+     row, each ~1/3 width. */
+  body.dashboard-app-page .playbook-shell .playbook-card-actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 6px !important;
+    justify-content: stretch !important;
+  }
+  body.dashboard-app-page .playbook-shell .playbook-card-actions .button {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 8px 6px !important;
+    font-size: 11px !important;
+    line-height: 1.2 !important;
+    letter-spacing: -0.1px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Plans dashboard "Upgrade your plan" cards: horizontally scrollable
+     row on mobile so all 4 plans are reachable instead of squashed. */
+  body.dashboard-app-page .dashboard-plan-cards {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    gap: 10px !important;
+    padding-bottom: 6px !important;
+    scroll-snap-type: x mandatory !important;
+  }
+  body.dashboard-app-page .dashboard-plan-cards .dpc-card {
+    flex: 0 0 75% !important;
+    max-width: 75% !important;
+    scroll-snap-align: start !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Settings account state: 2 cols × 3 rows on mobile. */
+  body.dashboard-app-page #settingsAccountState {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page #settingsAccountState article {
+    padding: 10px 12px !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page #settingsAccountState article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    display: block !important;
+  }
+  body.dashboard-app-page #settingsAccountState article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* Reduce the gap between Profile info form and Preferences on mobile. */
+  body.dashboard-app-page .settings-section-divider {
+    margin: 18px 0 !important;
+  }
+  body.dashboard-app-page #profileInfoStatus:empty,
+  body.dashboard-app-page #settingsSaveStatus:empty {
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  /* A bit of breathing room under the Preferences heading. */
+  body.dashboard-app-page .dashboard-card > h2 + form,
+  body.dashboard-app-page .dashboard-card > h2 + .plan-editor {
+    margin-top: 10px !important;
+  }
+  body.dashboard-app-page .dashboard-card > h2 {
+    margin-bottom: 0 !important;
+  }
+
+  /* Feedback page: tighten the gap between the disclaimer note and the
+     first form field. */
+  body.dashboard-app-page .feedback-disclaimer {
+    margin: 0 0 10px !important;
+  }
+  body.dashboard-app-page .feedback-disclaimer + .feedback-form,
+  body.dashboard-app-page .feedback-disclaimer + form {
+    margin-top: 0 !important;
+  }
+  /* "Which parts did you use?" checkbox cards: 3 rows × 2 cols on mobile,
+     with smaller text so longer labels (Application Strategy, Chrome
+     extension, RoleTracker) fit on one line each. */
+  body.dashboard-app-page .check-grid.preference-card-grid,
+  body.dashboard-app-page .feedback-fieldset .check-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .preference-card-grid .preference-toggle-text {
+    font-size: 11.5px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .preference-card-grid .preference-toggle-card {
+    padding: 10px 8px !important;
+  }
+  /* Feedback page: success buttons (Back to dashboard / Scan another job)
+     side-by-side on mobile. */
+  body.dashboard-app-page #betaFeedbackSuccessActions {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page #betaFeedbackSuccessActions .button {
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
+    min-width: 0 !important;
+    padding: 10px 8px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+
+  /* Settings action row: reorder so it's Billing, Help & support, Save
+     settings (Save on the right). Hide Give feedback. */
+  body.dashboard-app-page .settings-action-row {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .settings-action-row > button[type="submit"] {
+    order: 2 !important;
+    margin-left: auto !important;
+  }
+  body.dashboard-app-page .settings-action-row > div {
+    order: 1 !important;
+    margin-left: 0 !important;
+  }
+  body.dashboard-app-page .settings-action-row a[href*="feedback"] {
+    display: none !important;
+  }
+
+  /* Help & Support page — hide the "Chrome on desktop required" notice on
+     mobile (the same line is already covered by the dashboard banner /
+     extension copy). */
+  body.dashboard-app-page .extension-help-card .browser-support-message {
+    display: none !important;
+  }
+
+  /* FAQ questions: single line on mobile (truncate with ellipsis if
+     they're too long for the available width). The FAQ items render as
+     <details><summary class="extension-steps-summary">. */
+  /* FAQ items + the "How to connect the extension" summary: matching
+     compact style — text wraps naturally, arrow pinned to the far right. */
+  body.dashboard-app-page .faq-list .extension-steps-summary,
+  body.dashboard-app-page .extension-help-card .extension-steps-summary,
+  .extension-help-card .faq-list .extension-steps-summary,
+  .extension-help-card .extension-steps-summary {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+    padding: 12px 14px !important;
+    font-size: 13px !important;
+    line-height: 1.3 !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .faq-list .extension-steps-summary::after,
+  body.dashboard-app-page .extension-help-card .extension-steps-summary::after,
+  .extension-help-card .faq-list .extension-steps-summary::after,
+  .extension-help-card .extension-steps-summary::after {
+    flex: 0 0 auto !important;
+    margin-left: auto !important;
+  }
+
+  /* Connect-flow steps inside the Extension help card — smaller text on
+     mobile so the step cards aren't so tall. */
+  .extension-help-card .connect-flow-body h3 {
+    font-size: 13px !important;
+    margin-bottom: 4px !important;
+  }
+  .extension-help-card .connect-flow-body p {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+  }
+  .extension-help-card .connect-flow-step {
+    gap: 10px !important;
+  }
+  .extension-help-card .connect-flow-body {
+    padding: 10px 12px !important;
+  }
+  .extension-help-card .connect-flow-dot {
+    width: 22px !important;
+    height: 22px !important;
+    font-size: 11px !important;
+  }
+  /* Top nav layout: burger + brand on left, login/signup on far right */
+  .top-nav {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 8px 18px !important;
+    min-height: 60px !important;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border-bottom: none !important;
+    transition: background 0.2s ease, backdrop-filter 0.2s ease, border-color 0.2s ease !important;
+    z-index: 200 !important;
+  }
+  /* Translucent on scroll */
+  .top-nav.is-scrolled {
+    background: rgba(255, 255, 255, 0.72) !important;
+    backdrop-filter: blur(16px) saturate(160%) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(160%) !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+  }
+
+  /* Burger button — FIRST, aligned with body text (x=20px) */
+  .mobile-menu-toggle {
+    display: inline-flex !important;
+    order: 1 !important;
+    width: 32px !important;
+    height: 32px !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    position: relative !important;
+    z-index: 250 !important;
+  }
+  .mobile-menu-toggle .menu-icon {
+    width: 26px !important;
+    height: 26px !important;
+  }
+
+  /* Brand: comes after burger */
+  .top-nav .brand {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 50% !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    order: 2 !important;
+    margin-left: 4px !important;
+    overflow: hidden !important;
+  }
+  .top-nav .brand-logo {
+    width: 200px !important;
+    height: 50px !important;
+    margin-left: -24px !important;
+    object-position: left center !important;
+  }
+
+  /* Header actions (Log in + Sign up) — right side, always visible */
+  .mobile-header-actions {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+    order: 3 !important;
+  }
+  .mobile-header-login {
+    padding: 6px 10px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+    background: transparent !important;
+    text-decoration: none !important;
+    border-radius: 6px !important;
+    min-height: 0 !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+  .mobile-header-login:hover {
+    background: rgba(15, 23, 42, 0.05) !important;
+  }
+  .mobile-header-signup {
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #ffffff !important;
+    background: #0b1020 !important;
+    border-radius: 8px !important;
+    text-decoration: none !important;
+    white-space: nowrap !important;
+    min-height: 0 !important;
+  }
+  .mobile-header-signup:hover {
+    background: #1a2240 !important;
+  }
+
+  /* Mobile nav panel: full-screen drawer */
+  .mobile-nav-panel {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    margin: 0 !important;
+    padding: 80px 24px 32px !important;
+    border-radius: 0 !important;
+    border: none !important;
+    background:
+      radial-gradient(ellipse 80vw 60vh at 15% 15%, rgba(36, 217, 240, .14), transparent 70%),
+      radial-gradient(ellipse 80vw 60vh at 85% 35%, rgba(124, 92, 255, .12), transparent 70%),
+      radial-gradient(ellipse 80vw 60vh at 25% 65%, rgba(52, 101, 232, .11), transparent 70%),
+      radial-gradient(ellipse 80vw 60vh at 75% 85%, rgba(36, 217, 240, .10), transparent 70%),
+      #eef3f8 !important;
+    background-repeat: no-repeat !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: none !important;
+    transform: translateY(0) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+    overflow-y: auto !important;
+    z-index: 150 !important;
+  }
+  .mobile-nav-panel .nav-link {
+    width: 100% !important;
+    padding: 14px 8px !important;
+    min-height: 48px !important;
+    font-size: 18px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    justify-content: flex-start !important;
+  }
+  .mobile-nav-panel .nav-link.active {
+    color: #3465e8 !important;
+  }
+  .mobile-nav-panel .nav-link:focus,
+  .mobile-nav-panel .nav-link:focus-visible,
+  .mobile-nav-panel .nav-link.active:focus,
+  .mobile-nav-panel .nav-link.active:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  /* Bottom action buttons inside drawer */
+  .mobile-nav-bottom-actions {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    margin-top: auto !important;
+    padding-top: 24px !important;
+  }
+  .mobile-nav-bottom-signup {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 42px !important;
+    padding: 9px 18px !important;
+    background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%) !important;
+    color: #ffffff !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    border-radius: 10px !important;
+    text-decoration: none !important;
+    box-shadow: 0 6px 18px rgba(45, 87, 217, 0.25) !important;
+  }
+  .mobile-nav-bottom-signup:hover {
+    background: linear-gradient(90deg, #0a1138 0%, #18296c 45%, #284bc4 100%) !important;
+  }
+  .mobile-nav-bottom-login {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-height: 42px !important;
+    padding: 9px 18px !important;
+    background: rgba(255, 255, 255, 0.6) !important;
+    color: #1a2e7a !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    border: 1px solid rgba(45, 87, 217, 0.35) !important;
+    border-radius: 10px !important;
+    text-decoration: none !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+  }
+  .mobile-nav-bottom-login:hover {
+    background: rgba(234, 240, 255, 0.85) !important;
+  }
+  /* Body scroll lock is handled in JS (position:fixed trick to preserve scrollY).
+     Keep touch-action lock here for iOS rubber-band suppression. */
+  body:has(.main-menu.is-mobile-open) {
+    touch-action: none !important;
+  }
+  /* Keep the RoleSift logo visible above the open mobile menu drawer, so
+     it sits next to the X close button. */
+  .main-menu.is-mobile-open ~ .brand,
+  .top-nav:has(.main-menu.is-mobile-open) > .brand,
+  .top-nav .brand {
+    position: relative !important;
+    z-index: 300 !important;
+  }
+  .main-menu.is-mobile-open .mobile-menu-toggle {
+    position: relative !important;
+    z-index: 300 !important;
+  }
+}
+
+/* Homepage hero eyebrow: keep on one line via smaller font */
+@media (max-width: 900px) {
+  body.landing-page .landing-hero .landing-eyebrow,
+  body.landing-page .landing-hero-copy .landing-eyebrow {
+    white-space: nowrap !important;
+    font-size: 10px !important;
+    letter-spacing: 0.03em !important;
+    padding: 5px 10px !important;
+    align-self: flex-start !important;
+    margin-left: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  body.landing-page .landing-hero,
+  body.landing-page .landing-hero-copy {
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+}
+@media (max-width: 420px) {
+  body.landing-page .landing-hero .landing-eyebrow {
+    font-size: 10px !important;
+    padding: 5px 10px !important;
+  }
+}
+
+/* Mobile: hide the sticky "Available for Google Chrome" CTA + non-Chrome notice */
+@media (max-width: 900px) {
+  .mobile-sticky-cta,
+  .mobile-sticky-browser-support {
+    display: none !important;
+  }
+}
+
+/* ============================================================
+   RolePath preview card (features page)
+   Matches the scan-history / RoleTracker product-flow cards.
+   ============================================================ */
+.application-playbook-preview.playbook-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.application-playbook-preview .playbook-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.application-playbook-preview .playbook-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #0b1240;
+}
+.application-playbook-preview .playbook-title strong {
+  font-size: 16px;
+  font-weight: 800;
+}
+.application-playbook-preview .playbook-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(52, 101, 232, 0.10);
+  color: #3465e8;
+}
+.application-playbook-preview .playbook-count {
+  display: inline-flex;
+  background: rgba(52, 101, 232, 0.10);
+  color: #3465e8;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+}
+.application-playbook-preview .playbook-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(238, 243, 248, 0.7);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+}
+.application-playbook-preview .playbook-context-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7a91;
+  font-weight: 700;
+}
+.application-playbook-preview .playbook-context-role {
+  font-size: 14px;
+  color: #0b1240;
+  font-weight: 700;
+}
+.application-playbook-preview .playbook-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.application-playbook-preview .playbook-progress-bar {
+  flex: 1;
+  height: 8px;
+  background: rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  display: block;
+}
+.application-playbook-preview .playbook-progress-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #22d3ee, #6366f1, #a855f7);
+  border-radius: 999px;
+}
+.application-playbook-preview .playbook-progress-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #46566d;
+  white-space: nowrap;
+}
+.application-playbook-preview .playbook-step-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.application-playbook-preview .playbook-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 12px;
+  row-gap: 4px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  align-items: center;
+}
+.application-playbook-preview .playbook-step-body {
+  display: contents;
+}
+.application-playbook-preview .playbook-step-body > strong {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+}
+.application-playbook-preview .playbook-step-body > p {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0;
+}
+.application-playbook-preview .playbook-step-body > .playbook-step-meta {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.application-playbook-preview .playbook-step-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0b1240;
+  background: rgba(15, 23, 42, 0.06);
+  flex-shrink: 0;
+}
+.application-playbook-preview .playbook-step.is-complete .playbook-step-marker {
+  background: rgba(34, 197, 94, 0.16);
+  color: #16a34a;
+}
+.application-playbook-preview .playbook-step.is-current .playbook-step-marker {
+  background: linear-gradient(135deg, #6366f1, #a855f7);
+  color: #ffffff;
+}
+.application-playbook-preview .playbook-step-body strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0b1240;
+  line-height: 1.25;
+}
+.application-playbook-preview .playbook-step-body p {
+  font-size: 13px;
+  color: #46566d;
+  line-height: 1.5;
+  margin: 0;
+}
+.application-playbook-preview .playbook-step-meta {
+  font-size: 11.5px;
+  color: #6b7a91;
+  font-weight: 600;
+}
+.application-playbook-preview .playbook-step.is-complete .playbook-step-body strong {
+  color: #0b1240;
+}
+
+/* Mobile sizing parity with the other dashboard preview cards */
+@media (max-width: 900px) {
+  body.landing-page .application-playbook-preview .playbook-title strong { font-size: 14px; }
+  body.landing-page .application-playbook-preview .playbook-context { padding: 10px 12px; }
+  body.landing-page .application-playbook-preview .playbook-context-role { font-size: 13px; }
+  body.landing-page .application-playbook-preview .playbook-step {
+    display: grid !important;
+    grid-template-columns: auto 1fr !important;
+    column-gap: 10px !important;
+    row-gap: 4px !important;
+    padding: 12px 14px !important;
+    align-items: center !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-marker {
+    width: 26px !important;
+    height: 26px !important;
+    font-size: 12px !important;
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-body {
+    display: contents !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-body > strong {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-body > p {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    margin: 0 !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-body > .playbook-step-meta {
+    grid-column: 1 / -1 !important;
+    grid-row: 3 !important;
+  }
+  body.landing-page .application-playbook-preview .playbook-step-body strong { font-size: 13px; }
+  body.landing-page .application-playbook-preview .playbook-step-body p { font-size: 12.5px; }
+  body.landing-page .application-playbook-preview .playbook-step-meta { font-size: 11px; }
+}
+
+/* ============================================================
+   RolePath context picker (saved-role search + table)
+   ============================================================ */
+.playbook-context-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+/* .playbook-context-filters intentionally has no own styles — it inherits
+   from the shared .scan-history-filters class applied alongside it. */
+.playbook-context-table-wrap {
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.playbook-context-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.playbook-context-table thead th {
+  text-align: left;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: #6b7a91;
+  background: #f7f9fc;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.playbook-context-table tbody tr {
+  cursor: pointer;
+  border-bottom: 1px solid #f0f2f6;
+  transition: background-color 0.15s ease;
+}
+.playbook-context-table tbody tr:last-child {
+  border-bottom: none;
+}
+.playbook-context-table tbody tr:hover,
+.playbook-context-table tbody tr:focus-visible {
+  background: rgba(52, 101, 232, 0.06);
+  outline: none;
+}
+.playbook-context-table tbody tr.is-selected {
+  background: rgba(52, 101, 232, 0.10);
+}
+.playbook-context-cell {
+  padding: 12px 16px;
+  vertical-align: middle;
+}
+.playbook-context-role {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.playbook-context-role strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0b1240;
+}
+.playbook-context-role span {
+  font-size: 12.5px;
+  color: #6b7a91;
+}
+.playbook-source-pill,
+.playbook-status-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.playbook-source-pill.is-application {
+  background: rgba(52, 101, 232, 0.12);
+  color: #3465e8;
+}
+.playbook-source-pill.is-scan {
+  background: rgba(124, 92, 255, 0.12);
+  color: #7c5cff;
+}
+.playbook-status-pill {
+  background: rgba(15, 23, 42, 0.06);
+  color: #46566d;
+}
+.playbook-context-table tbody tr.is-selected .playbook-status-pill {
+  background: rgba(34, 197, 94, 0.16);
+  color: #16a34a;
+}
+.playbook-context-pick {
+  font-size: 12px;
+  font-weight: 800;
+  color: #3465e8;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.playbook-context-table tbody tr.is-selected .playbook-context-pick {
+  color: #16a34a;
+}
+.playbook-context-empty td {
+  padding: 20px 16px;
+  text-align: center;
+  color: #6b7a91;
+  font-size: 13px;
+}
+
+@media (max-width: 720px) {
+  .playbook-context-table thead { display: none; }
+  .playbook-context-table tbody tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    align-items: center;
+  }
+  .playbook-context-cell { padding: 0; }
+  .playbook-context-cell.role-cell { grid-column: 1; grid-row: 1; }
+  .playbook-context-cell.pick-cell { grid-column: 2; grid-row: 1; text-align: right; }
+  .playbook-context-cell.source-cell { grid-column: 1; grid-row: 2; }
+  .playbook-context-cell.status-cell { grid-column: 2; grid-row: 2; text-align: right; }
+  .playbook-context-cell.score-cell { grid-column: 1 / -1; grid-row: 3; text-align: left; }
+}
+
+/* RolePath search bar uses the shared .scan-history-filters look; no extra styles needed. */
+.playbook-score-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+.playbook-score-empty {
+  color: #9aa6bb;
+  font-weight: 700;
+}
+/* Push Select column to the far right by letting the Role column grow and
+   the rest of the columns hug their content. */
+.playbook-context-table thead th:nth-child(1),
+.playbook-context-table .role-cell {
+  width: auto;
+}
+.playbook-context-table thead th:nth-child(2),
+.playbook-context-table thead th:nth-child(3),
+.playbook-context-table thead th:nth-child(4),
+.playbook-context-table thead th:nth-child(5),
+.playbook-context-table .source-cell,
+.playbook-context-table .status-cell,
+.playbook-context-table .score-cell,
+.playbook-context-table .progress-cell,
+.playbook-context-table .pick-cell {
+  width: 1%;
+  white-space: nowrap;
+}
+.playbook-context-table thead th:nth-child(4) {
+  text-align: left;
+}
+.playbook-context-table .pick-cell {
+  text-align: right;
+}
+
+.dashboard-playbook-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* Unify header CTA buttons across dashboard cards so they share a width. */
+body.dashboard-app-page .dashboard-card-header .button,
+body.dashboard-app-page .dashboard-card-actions .button {
+  min-width: 168px;
+  text-align: center;
+  justify-content: center;
+}
+.dashboard-playbook-table thead th {
+  padding: 12px 16px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+.dashboard-playbook-table tbody td {
+  padding: 14px 16px;
+  vertical-align: middle;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+.dashboard-playbook-table tbody tr:first-child td {
+  border-top: none;
+}
+.dashboard-playbook-table .playbook-context-role strong {
+  font-size: 14px;
+  color: #111827;
+}
+.dashboard-playbook-table .playbook-context-role span {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.dashboard-deadlines-list .dashboard-deadline-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+.dashboard-deadlines-list .dashboard-deadline-row:last-child {
+  border-bottom: none;
+}
+.dashboard-deadline-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dashboard-deadline-meta b {
+  color: #111827;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dashboard-deadline-meta span {
+  color: #6b7280;
+  font-size: 12px;
+}
+.dashboard-deadline-chip {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.dashboard-deadline-chip.tone-ok {
+  background: rgba(34, 197, 94, 0.14);
+  color: #16a34a;
+}
+.dashboard-deadline-chip.tone-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+.dashboard-deadline-chip.tone-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.playbook-context-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 110px;
+}
+.playbook-context-progress-track {
+  position: relative;
+  width: 70px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(52, 101, 232, 0.10);
+  overflow: hidden;
+}
+.playbook-context-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0b1240 0%, #1a2e7a 45%, #2d57d9 100%);
+  transition: width 240ms ease;
+}
+.playbook-context-progress-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f2937;
+  white-space: nowrap;
+}
+
+/* ============================================================
+   Mobile-only scan-history page tweaks
+   ============================================================ */
+@media (max-width: 900px) {
+  /* 1. Hide Add to Chrome / Use extension CTA on mobile scan-history */
+  body.dashboard-app-page .scan-history-shell .dashboard-head-actions .button.primary.blue,
+  body.dashboard-app-page .scan-history-shell a[href*="chromewebstore.google.com"],
+  body.dashboard-app-page .scan-history-shell a[href*="download-extension"] {
+    display: none !important;
+  }
+
+  /* 2. Stats cards: 4 rows × 2 cols on mobile scan-history */
+  body.dashboard-app-page .scan-history-shell .scan-history-insights {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article {
+    padding: 10px 12px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-insights article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 3. Scanned jobs table: real horizontal-scroll table (override the
+     stacked-card layout that applies to other dashboard pages). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table {
+    display: table !important;
+    width: 980px !important;
+    min-width: 980px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    /* Fixed layout so the expanded row (display:block, width:295px) can't
+       stretch the Date column. */
+    table-layout: fixed !important;
+  }
+  /* Explicit widths so fixed layout has a complete column map (sum ≈ 980). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(1),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(1) {
+    width: 80px !important;
+    min-width: 80px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(4),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(4) {
+    width: 70px !important;
+    min-width: 70px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(8),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(8) {
+    width: 60px !important;
+    min-width: 60px !important;
+  }
+  /* Job title column (3) — give it real room so it doesn't squish. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(3),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(3) {
+    width: 180px !important;
+    min-width: 180px !important;
+    white-space: nowrap !important;
+  }
+  /* Company column (2) — also keep on one line. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(2),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(2) {
+    min-width: 140px !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    grid-column-gap: 0 !important;
+    grid-row-gap: 0 !important;
+    width: auto !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    font-weight: 400 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td[data-label="Job title"] {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td::before {
+    content: none !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+
+  /* 4. Top gradient strip: round it with the card so it doesn't overshoot
+     the rounded corners on mobile. */
+  body.dashboard-app-page .scan-history-shell .dashboard-card.scan-history-list-card::before {
+    border-top-left-radius: inherit !important;
+    border-top-right-radius: inherit !important;
+  }
+
+  /* 5. Search bar + filter/sort buttons inline on one row. */
+  body.dashboard-app-page .scan-history-shell .scan-history-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas:
+      "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    /* Match the search input's height so the icon buttons line up with it. */
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* 6. Wider Source column on mobile (column 6). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(6),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(6) {
+    width: 130px !important;
+    min-width: 130px !important;
+  }
+  /* 6b. Wider Status column on mobile (column 7). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(7),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(7) {
+    width: 120px !important;
+    min-width: 120px !important;
+  }
+  /* 6c. Recommendation column: wide enough for "Apply after tailoring" to fit
+     on one line; pill stays on a single line. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(5),
+  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(5) {
+    width: 200px !important;
+    min-width: 200px !important;
+    white-space: nowrap !important;
+    text-align: center !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-recommendation-pill {
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    padding: 4px 14px !important;
+  }
+
+  /* 7. Delete (X) buttons: circular, not oval. */
+  body.dashboard-app-page .scan-history-shell .scan-history-action.danger {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+  }
+
+  /* 8. Expanded scan detail (rendered inline as a <tr>): on mobile turn
+     the tr into a sticky block element pinned to the left edge of the
+     scrolling table-wrap, so the panel stays visible while the table
+     scrolls horizontally underneath. Width is calibrated to fit inside
+     the card's content area (card margin 12px + card padding 16px each
+     side = 56px total). */
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row {
+    display: block !important;
+    position: sticky !important;
+    left: 0 !important;
+    /* width = card_content_width (card outer 327 - card padding 32 ≈ 295,
+       in viewport units: 100vw - margin(24) - padding(32) - extra(24) = 100vw - 80) */
+    width: calc(100vw - 80px) !important;
+    max-width: calc(100vw - 80px) !important;
+    background: #f8fafc !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    z-index: 4 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row td {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #f8fafc !important;
+    white-space: normal !important;
+    position: static !important;
+  }
+  /* Override the dashboard-wide rule that caps td > * at max-width: 70%
+     + text-align: right — it crushes the expanded panel otherwise. */
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row td > * {
+    max-width: 100% !important;
+    text-align: left !important;
+    min-width: 0 !important;
+  }
+  /* Card: cap width but do NOT set overflow-x:hidden (that would make the
+     card a scroll container and break sticky positioning inside the
+     table-wrap). */
+  body.dashboard-app-page .scan-history-shell .scan-history-list-card,
+  body.dashboard-app-page .scan-history-shell .scan-history-grid {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-list-card > * {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 14px !important;
+    margin: 0 !important;
+    max-height: 70vh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    /* Drop the animated gradient left bar on mobile. */
+    border-left: none !important;
+    background-image: none !important;
+    background-color: #f8fafc !important;
+    animation: none !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+  }
+  /* Make sure inner content wraps and fits the panel width. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel * {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel p,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel li,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel strong,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel span {
+    white-space: normal !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel h2,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel h3 {
+    font-size: 14px !important;
+    line-height: 1.3 !important;
+    word-break: break-word !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel pre,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel code {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+  }
+  /* Tables inside the expanded panel (e.g. score breakdown) — let them
+     scroll horizontally inside the sticky panel rather than blowing it out. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel table {
+    display: block !important;
+    overflow-x: auto !important;
+    max-width: 100% !important;
+  }
+
+  /* Smaller action buttons inside the expanded panel on mobile — all three
+     buttons on one row, Delete collapsed to an "X". */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions {
+    display: flex !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions .button,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button {
+    padding: 6px 10px !important;
+    font-size: 11.5px !important;
+    min-height: 30px !important;
+    border-radius: 8px !important;
+    line-height: 1.2 !important;
+    white-space: nowrap !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+  }
+  /* Delete button: positioned top-right of the expanded card, replaced
+     with an "X" icon. */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel {
+    position: relative !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button.danger {
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+    font-size: 0 !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+    z-index: 2 !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .scan-history-detail-actions button.danger::before {
+    content: "\2715" !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+    line-height: 1 !important;
+    display: inline-block !important;
+  }
+
+  /* Recommendation / Score / Source pills inside the .stack-list rows of
+     the expanded panel: keep on a single line ("Strong match" fits). */
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .stack-list .scan-history-recommendation-pill,
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel .stack-list .scan-history-score-pill {
+    white-space: nowrap !important;
+    font-size: 11px !important;
+    padding: 3px 10px !important;
+    min-height: 24px !important;
+    line-height: 1.2 !important;
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+  }
+}
+
+/* ============================================================
+   Mobile-only RoleTracker (applications) page tweaks
+   — mirrors the scan-history mobile tweaks above
+   ============================================================ */
+@media (max-width: 900px) {
+  /* 1. Hide Add to Chrome / Use extension CTAs on mobile RoleTracker */
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .button.primary.blue,
+  body.dashboard-app-page .applications-shell a[href*="chromewebstore.google.com"],
+  body.dashboard-app-page .applications-shell a[href*="download-extension"] {
+    display: none !important;
+  }
+
+  /* 2. Stats cards: 4 rows × 2 cols on mobile RoleTracker */
+  body.dashboard-app-page .applications-shell .applications-overview-stats {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article {
+    padding: 10px 12px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article span {
+    font-size: 14px !important;
+    line-height: 1.2 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-overview-stats article small {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 3. Tracked roles table: real horizontal-scroll table (override the
+     stacked-card layout that applies to other dashboard pages). */
+  body.dashboard-app-page .applications-shell .applications-table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    border-radius: 12px !important;
+    border: 1px solid #e5e7eb !important;
+    background: #ffffff !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table {
+    display: table !important;
+    width: 1820px !important;
+    min-width: 1820px !important;
+    border-collapse: separate !important;
+    border-spacing: 0 !important;
+    /* Use fixed layout so the expanded row (display:block, width:295px)
+       can't stretch the Date column. Columns size from headers only. */
+    table-layout: fixed !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead {
+    display: table-header-group !important;
+    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead th {
+    display: table-cell !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    font-size: 10.5px !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.4px !important;
+    text-transform: uppercase !important;
+    padding: 8px 6px !important;
+    text-align: left !important;
+    border: none !important;
+    white-space: nowrap !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody {
+    display: table-row-group !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr {
+    display: table-row !important;
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    grid-column-gap: 0 !important;
+    grid-row-gap: 0 !important;
+    width: auto !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td {
+    display: table-cell !important;
+    padding: 8px 6px !important;
+    vertical-align: middle !important;
+    border: none !important;
+    border-bottom: 1px solid #f0f2f5 !important;
+    font-size: 13px !important;
+    color: #2b3a52 !important;
+    background: transparent !important;
+    grid-column: auto !important;
+    grid-row: auto !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    font-weight: 400 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td[data-label="Job title"] {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #0b1020 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody td::before {
+    content: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr:last-child td {
+    border-bottom: none !important;
+  }
+
+  /* 4. Top gradient strip: round it with the card. */
+  body.dashboard-app-page .applications-shell .dashboard-card.applications-list-card::before {
+    border-top-left-radius: inherit !important;
+    border-top-right-radius: inherit !important;
+  }
+
+  /* 5. Search bar + filter/sort buttons inline on one row. */
+  body.dashboard-app-page .applications-shell .applications-filters {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    grid-template-areas:
+      "search controls" !important;
+    column-gap: 8px !important;
+    row-gap: 0 !important;
+    align-items: end !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-search-label {
+    grid-area: search !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-filter-controls {
+    grid-area: controls !important;
+    align-self: end !important;
+    padding-bottom: 0 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-filters .scan-history-icon-btn {
+    height: 36px !important;
+    width: 36px !important;
+  }
+
+  /* 6. Recommendation pill: single line, centred in cell. */
+  body.dashboard-app-page .applications-shell .scan-history-recommendation-pill {
+    display: inline-flex !important;
+    width: auto !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    align-items: center !important;
+    padding: 4px 14px !important;
+  }
+
+  /* 7. Delete (X) buttons: circular, not oval. */
+  body.dashboard-app-page .applications-shell .scan-history-action.danger {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 999px !important;
+    flex: 0 0 32px !important;
+  }
+
+  /* 8. Unfreeze the sticky Date / Company / Job title columns on mobile —
+     the whole table just horizontally scrolls. */
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table th:nth-child(3),
+  body.dashboard-app-page .applications-shell .applications-table td:nth-child(3) {
+    position: static !important;
+    left: auto !important;
+    z-index: auto !important;
+    will-change: auto !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(1),
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(2),
+  body.dashboard-app-page .applications-shell .applications-table thead th:nth-child(3) {
+    background: transparent !important;
+  }
+
+  /* 8b. Tabs row: cap at 2 lines (4 cols × 2 rows = fits 7 tabs). */
+  body.dashboard-app-page .applications-shell .applications-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    padding: 5px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-tabs button {
+    padding: 4px 4px !important;
+    font-size: 10.5px !important;
+    line-height: 1.15 !important;
+    min-height: 30px !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: normal !important;
+    text-align: center !important;
+  }
+
+  /* 8c. Applications expanded row (rendered inline as a <tr>): same
+     mobile sticky treatment as scan-history. */
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row {
+    display: block !important;
+    position: sticky !important;
+    left: 0 !important;
+    width: calc(100vw - 80px) !important;
+    max-width: calc(100vw - 80px) !important;
+    background: #f8fafc !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    grid-template-columns: none !important;
+    z-index: 4 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row td {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    border: none !important;
+    background: #f8fafc !important;
+    white-space: normal !important;
+    position: static !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-table tbody tr.applications-expanded-row td > * {
+    max-width: 100% !important;
+    text-align: left !important;
+    min-width: 0 !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 14px !important;
+    margin: 0 !important;
+    border-left: none !important;
+    background-image: none !important;
+    background-color: #f8fafc !important;
+    animation: none !important;
+    border-radius: 0 !important;
+    /* Defeat the desktop JS that translates the panel by scrollLeft to fake
+       stickiness — on mobile we use CSS sticky on the tr instead, so the
+       JS translate would double-offset the panel off-screen. */
+    transform: none !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel * {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel input,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel textarea,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel select {
+    width: 100% !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-form,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid,
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-detail-head {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-expanded-panel .application-edit-grid label {
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-self: stretch !important;
+    text-align: left !important;
+  }
+  /* Applications card: cap width but do NOT set overflow-x:hidden (that
+     would break sticky positioning inside the table-wrap). */
+  body.dashboard-app-page .applications-shell .applications-list-card,
+  body.dashboard-app-page .applications-shell .applications-grid {
+    max-width: 100% !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-list-card > * {
+    max-width: 100% !important;
+  }
+
+  /* 9. "Add from Scan History" CTA: fit text inside the half-width mobile
+     button. Allow wrap, smaller font, tighter padding. */
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .applications-add-scan,
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .applications-add-manual {
+    white-space: nowrap !important;
+    padding: 8px 6px !important;
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+    text-align: center !important;
+    letter-spacing: -0.1px !important;
+    box-sizing: border-box !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    border-width: 1px !important;
+    flex: 1 1 calc(50% - 4px) !important;
+    max-width: calc(50% - 4px) !important;
   }
 }
