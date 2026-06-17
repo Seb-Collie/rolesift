@@ -2,6 +2,7 @@ const {
   getAuthenticatedUser,
   getCreditAllowance,
   getScanCreditCost,
+  requireAccountEntitlement,
   planDisplayName
 } = require("./scan-access");
 const { getSupabasePublicConfig } = require("./supabase-auth");
@@ -70,6 +71,7 @@ async function handleDashboardSummary(req, res) {
 
   try {
     const context = await getDashboardContext(req);
+    await requireAccountEntitlement(context.user, context.accessToken);
     if (!(await enforceRateLimit(req, res, {
       namespace: "dashboard-summary:user",
       key: context.user.id,
@@ -110,6 +112,7 @@ async function handleScanHistory(req, res) {
 
   try {
     const context = await getDashboardContext(req);
+    await requireAccountEntitlement(context.user, context.accessToken);
     if (!(await enforceRateLimit(req, res, {
       namespace: "scan-history:user",
       key: context.user.id,
@@ -167,11 +170,15 @@ async function handleScanHistory(req, res) {
       insights: buildScanHistoryInsights(history.scans)
     });
   } catch (error) {
-    const statusCode = [400, 401, 404, 503].includes(error.statusCode) ? error.statusCode : 500;
+    const statusCode = [400, 401, 403, 404, 503].includes(error.statusCode) ? error.statusCode : 500;
     sendJson(res, statusCode, {
       ok: false,
       error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_HISTORY_ERROR"),
-      message: statusCode === 401 ? "Log in to view scan history." : error.message || "Could not load scan history."
+      message: statusCode === 401
+        ? "Log in to view scan history."
+        : statusCode === 403
+          ? error.message
+          : error.message || "Could not load scan history."
     });
   }
 }

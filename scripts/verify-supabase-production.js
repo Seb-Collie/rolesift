@@ -52,7 +52,7 @@ const REQUIRED_TABLES = [
   },
   {
     name: "scan_results",
-    migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql, 20260514110000_private_scan_history_metadata.sql",
+    migration: "20260503000000_create_scan_results_cache.sql, 20260513120000_extend_scan_results_structured_fields.sql, 20260513130000_add_scan_result_score_outputs.sql, 20260514110000_private_scan_history_metadata.sql, 20260615180000_atomic_scan_result_settlement.sql",
     columns: [
       "id", "user_id", "scan_type", "job_fingerprint", "cv_fingerprint",
       "job_description_hash", "role_category", "sector", "seniority_level",
@@ -66,7 +66,7 @@ const REQUIRED_TABLES = [
       "eligible_for_shared_job_inventory", "description_state", "scan_quality",
       "extraction_method", "recommendation", "red_flags",
       "tailoring_suggestions", "result_summary", "private_to_user",
-      "deleted_at", "credits_charged", "created_at", "updated_at", "expires_at"
+      "deleted_at", "reservation_event_id", "credits_charged", "created_at", "updated_at", "expires_at"
     ]
   },
   {
@@ -78,6 +78,14 @@ const REQUIRED_TABLES = [
       "current_stage", "status", "application_date", "deadline",
       "notes", "next_step", "next_step_date", "created_at",
       "updated_at", "deleted_at"
+    ]
+  },
+  {
+    name: "application_playbook_steps",
+    migration: "20260601090000_create_application_playbook_steps.sql, 20260615170000_restrict_application_playbook_authenticated_writes.sql, 20260615171000_restrict_authenticated_table_privileges.sql",
+    columns: [
+      "id", "user_id", "context_type", "context_id", "step_key",
+      "status", "created_at", "updated_at"
     ]
   },
   {
@@ -183,6 +191,7 @@ const ANON_BLOCKED_TABLES = [
   "scan_events",
   "scan_results",
   "applications",
+  "application_playbook_steps",
   "stripe_webhook_events",
   "operational_error_events",
   "extension_auth_code_exchanges",
@@ -200,8 +209,30 @@ const ANON_BLOCKED_TABLES = [
 
 const RPC_CHECKS = [
   {
+    name: "complete_scan_credit_reservation",
+    migration: "20260615180000_atomic_scan_result_settlement.sql",
+    body: {
+      target_user_id: null,
+      target_event_id: null,
+      target_scan_result: null,
+      target_source: "schema-verifier",
+      target_request_id: "schema-verifier-noop",
+      target_billing_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "SCAN_FINALIZE_TARGET_REQUIRED"
+  },
+  {
+    name: "recover_stale_scan_credit_reservations",
+    migration: "20260612090000_recover_stale_scan_reservations.sql",
+    body: {
+      target_user_id: null,
+      target_stale_after_seconds: 120
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
+  {
     name: "reserve_scan_credits",
-    migration: "20260509160000_bind_scan_credit_idempotency_fingerprint.sql",
+    migration: "20260612090000_recover_stale_scan_reservations.sql",
     body: {
       target_user_id: null,
       target_scan_type: "quick",
@@ -217,11 +248,12 @@ const RPC_CHECKS = [
   },
   {
     name: "refund_scan_credit_reservation",
-    migration: "20260508050000_atomic_scan_credit_reservations.sql",
+    migration: "20260615180000_atomic_scan_result_settlement.sql",
     body: {
       target_user_id: null,
       target_event_id: null,
-      target_reason: "schema_verifier"
+      target_reason: "schema_verifier",
+      target_scan_result_id: null
     },
     expectedError: "SCAN_CREDIT_REFUND_TARGET_REQUIRED"
   },
@@ -294,6 +326,7 @@ const EXPECTED_POLICIES = [
   ["applications", "applications_select_own"],
   ["applications", "applications_insert_own"],
   ["applications", "applications_update_own"],
+  ["application_playbook_steps", "application_playbook_steps_select_own"],
   ["beta_access", "beta_access_select_own_email"],
   ["beta_trials", "beta_trials_select_own"],
   ["invite_code_redemptions", "invite_code_redemptions_select_own"]
@@ -310,14 +343,18 @@ const EXPECTED_INDEXES = [
   ["scan_credit_events", "scan_credit_events_user_request_debit_uidx"],
   ["scan_credit_events", "scan_credit_events_user_request_billing_idx"],
   ["scan_credit_events", "scan_credit_events_beta_user_request_uidx"],
+  ["scan_credit_events", "scan_credit_events_new_terminal_reservation_uidx"],
   ["scan_results", "scan_results_user_lookup_idx"],
   ["scan_results", "scan_results_private_history_idx"],
   ["scan_results", "scan_results_source_policy_idx"],
+  ["scan_results", "scan_results_reservation_event_uidx"],
   ["applications", "applications_user_id_idx"],
   ["applications", "applications_user_stage_idx"],
   ["applications", "applications_user_created_at_idx"],
   ["applications", "applications_scan_result_idx"],
   ["applications", "applications_user_scan_result_active_uidx"],
+  ["application_playbook_steps", "application_playbook_steps_user_context_idx"],
+  ["application_playbook_steps", "application_playbook_steps_user_context_step_uidx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_expires_idx"],
@@ -720,10 +757,48 @@ const SENSITIVE_PROFILE_COLUMNS = new Set([
   "role"
 ]);
 
+const EXPECTED_PROFILE_INSERT_COLUMNS = new Set([
+  "user_id",
+  "email",
+  "display_name",
+  "target_roles",
+  "target_salary",
+  "location",
+  "remote_preference",
+  "contract_preference",
+  "skills",
+  "dealbreakers",
+  "career_goals",
+  "start_availability_type",
+  "earliest_start_date",
+  "preferred_start_window",
+  "graduation_or_course_end_date",
+  "start_date_notes"
+]);
+
+const EXPECTED_PROFILE_UPDATE_COLUMNS = new Set([
+  "email",
+  "display_name",
+  "target_roles",
+  "target_salary",
+  "location",
+  "remote_preference",
+  "contract_preference",
+  "skills",
+  "dealbreakers",
+  "career_goals",
+  "start_availability_type",
+  "earliest_start_date",
+  "preferred_start_window",
+  "graduation_or_course_end_date",
+  "start_date_notes"
+]);
+
 const PROTECTED_WRITE_TABLES = new Set([
   "scan_credit_events",
   "scan_events",
   "applications",
+  "application_playbook_steps",
   "subscriptions",
   "stripe_webhook_events",
   "operational_error_events",
@@ -733,6 +808,31 @@ const PROTECTED_WRITE_TABLES = new Set([
   "beta_trials",
   "invite_codes",
   "invite_code_redemptions"
+]);
+
+const EXPECTED_AUTHENTICATED_TABLE_PRIVILEGES = new Map([
+  ["profiles", ["DELETE", "SELECT"]],
+  ["job_fit_profiles", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+  ["scan_credit_events", ["SELECT"]],
+  ["scan_events", []],
+  ["scan_results", ["DELETE", "SELECT"]],
+  ["applications", ["SELECT"]],
+  ["application_playbook_steps", ["SELECT"]],
+  ["stripe_webhook_events", []],
+  ["operational_error_events", []],
+  ["extension_auth_code_exchanges", []],
+  ["api_rate_limits", []],
+  ["beta_access", ["SELECT"]],
+  ["beta_trials", ["SELECT"]],
+  ["invite_codes", []],
+  ["invite_code_redemptions", ["SELECT"]],
+  ["subscriptions", ["SELECT"]],
+  ["cvs", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+  ["job_scans", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+  ["usage_events", ["DELETE", "INSERT", "SELECT"]],
+  ["consent_records", ["DELETE", "INSERT", "SELECT"]],
+  ["scan_validation_events", ["DELETE", "INSERT", "SELECT"]],
+  ["beta_feedback", ["DELETE", "INSERT", "SELECT"]]
 ]);
 
 const results = [];
@@ -745,11 +845,11 @@ main().catch((error) => {
 
 async function main() {
   const config = readConfig();
-  console.log("RoleSift Supabase production verifier");
+  console.log(config.catalogOnly ? "RoleSift Supabase catalog verifier" : "RoleSift Supabase production verifier");
   console.log(`Target: ${config.label}`);
   console.log("Secrets are read from environment variables and are never printed.\n");
 
-  if (!config.supabaseUrl || !config.serviceRoleKey) {
+  if (!config.catalogOnly && (!config.supabaseUrl || !config.serviceRoleKey)) {
     fail(
       "Supabase REST credentials available",
       "Missing NEXT_PUBLIC_SUPABASE_URL/SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.",
@@ -761,11 +861,14 @@ async function main() {
     return;
   }
 
-  pass("Supabase REST credentials available", "URL and service-role key were found in environment without printing values.");
-
-  await runRestSchemaChecks(config);
-  await runRpcChecks(config);
-  await runAnonGrantChecks(config);
+  if (config.catalogOnly) {
+    pass("Catalog-only mode enabled", "REST probes are intentionally skipped for the disposable database.");
+  } else {
+    pass("Supabase REST credentials available", "URL and service-role key were found in environment without printing values.");
+    await runRestSchemaChecks(config);
+    await runRpcChecks(config);
+    await runAnonGrantChecks(config);
+  }
 
   if (config.dbUrl) {
     pass("Direct Postgres catalog credentials available", "SUPABASE_DB_URL is set. The connection string is not printed.");
@@ -927,7 +1030,7 @@ function loadCatalogSnapshot(config) {
   const dbUrl = config.dbUrl;
   if (!dbUrl) return null;
 
-  const dbUrlCheck = validatePostgresConnectionUrl(dbUrl);
+  const dbUrlCheck = validatePostgresConnectionUrl(dbUrl, { allowLocal: config.catalogOnly });
   if (!dbUrlCheck.ok) {
     warn(
       "SUPABASE_DB_URL format",
@@ -937,7 +1040,7 @@ function loadCatalogSnapshot(config) {
     return null;
   }
 
-  const psqlVersion = spawnSync("psql", ["--version"], {
+  const psqlVersion = spawnSync(config.psqlBin, ["--version"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -953,7 +1056,7 @@ function loadCatalogSnapshot(config) {
   const query = catalogQuery();
   const args = ["-X", "-A", "-t", "-v", "ON_ERROR_STOP=1", `--dbname=${dbUrl}`, "-c", query];
 
-  const output = spawnSync("psql", args, {
+  const output = spawnSync(config.psqlBin, args, {
     encoding: "utf8",
     env: process.env,
     maxBuffer: 5 * 1024 * 1024,
@@ -983,19 +1086,22 @@ function loadCatalogSnapshot(config) {
   }
 }
 
-function validatePostgresConnectionUrl(dbUrl) {
+function validatePostgresConnectionUrl(dbUrl, options = {}) {
   try {
     const parsed = new URL(dbUrl);
     if (!["postgresql:", "postgres:"].includes(parsed.protocol)) {
       return { ok: false, message: "SUPABASE_DB_URL must start with postgresql:// or postgres://." };
     }
-    if (!parsed.hostname || parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") {
+    if (!parsed.hostname) {
+      return { ok: false, message: "SUPABASE_DB_URL is missing a database host." };
+    }
+    if (!options.allowLocal && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
       return { ok: false, message: "SUPABASE_DB_URL did not parse to a remote Supabase database host." };
     }
     if (!parsed.username) {
       return { ok: false, message: "SUPABASE_DB_URL is missing a database username." };
     }
-    if (!parsed.password) {
+    if (!options.allowLocal && !parsed.password) {
       return { ok: false, message: "SUPABASE_DB_URL is missing a database password." };
     }
     return { ok: true };
@@ -1055,11 +1161,78 @@ function runCatalogChecks(catalog) {
     checkConstraint(constraints, constraint);
   }
 
-  checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260509160000_bind_scan_credit_idempotency_fingerprint.sql");
-  checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_event_id uuid", "20260508050000_atomic_scan_credit_reservations.sql");
+  checkFunctionSignature(functions, "recover_stale_scan_credit_reservations", "target_stale_after_seconds integer", "20260612090000_recover_stale_scan_reservations.sql");
+  checkFunctionDefinitionContains(functions, "recover_stale_scan_credit_reservations", [
+    "pg_advisory_xact_lock",
+    "result.reservation_event_id = debit_row.id",
+    "refund:stale_reservation_recovery"
+  ], "20260615180000_atomic_scan_result_settlement.sql");
+  checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260612090000_recover_stale_scan_reservations.sql");
+  checkFunctionDefinitionContains(functions, "reserve_scan_credits", [
+    "recover_stale_scan_credit_reservations",
+    "completed_without_cache",
+    "stale_refunded"
+  ], "20260612090000_recover_stale_scan_reservations.sql");
+  checkFunctionSignature(functions, "complete_scan_credit_reservation", "target_scan_result jsonb", "20260615180000_atomic_scan_result_settlement.sql");
+  checkFunctionDefinitionContains(functions, "complete_scan_credit_reservation", [
+    "pg_advisory_xact_lock",
+    "insert into public.scan_results",
+    "insert into public.scan_credit_events",
+    "already_completed",
+    "already_refunded"
+  ], "20260615180000_atomic_scan_result_settlement.sql");
+  checkFunctionSignature(functions, "refund_scan_credit_reservation", "target_scan_result_id uuid", "20260615180000_atomic_scan_result_settlement.sql");
+  checkFunctionDefinitionContains(functions, "refund_scan_credit_reservation", [
+    "pg_advisory_xact_lock",
+    "event_type = 'scan_completed'",
+    "already_completed",
+    "deleted_at"
+  ], "20260615180000_atomic_scan_result_settlement.sql");
+  checkServiceRoleOnlyFunction(functions, "complete_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
+  checkServiceRoleOnlyFunction(functions, "refund_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
+  checkServiceRoleOnlyFunction(functions, "finalize_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
+  checkServiceRoleOnlyFunction(functions, "recover_stale_scan_credit_reservations", "20260615180000_atomic_scan_result_settlement.sql");
+  checkServiceRoleOnlyFunction(functions, "reserve_scan_credits", "20260612090000_recover_stale_scan_reservations.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
-  checkFunctionSignature(functions, "reserve_beta_access_scan", "target_billing_fingerprint text", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
+  checkFunctionDefinitionContains(functions, "consume_beta_access_scan", [
+    "scan_credit_cost",
+    "access.quick_scan_credits - scan_credit_cost"
+  ], "20260615160000_capture_beta_credit_compatibility.sql");
+  checkFunctionExactSignature(
+    functions,
+    "reserve_beta_access_scan",
+    "target_user_id uuid, target_scan_type text, target_source text, target_request_id text, target_billing_fingerprint text",
+    "20260615160000_capture_beta_credit_compatibility.sql"
+  );
+  checkFunctionExactSignature(
+    functions,
+    "reserve_beta_access_scan",
+    "target_user_id uuid, target_scan_type text, target_credit_cost integer, target_source text, target_request_id text, target_billing_fingerprint text",
+    "20260615160000_capture_beta_credit_compatibility.sql"
+  );
+  checkFunctionDefinitionContains(functions, "reserve_beta_access_scan", [
+    "canonical_credit_cost",
+    "access.quick_scan_credits - scan_credit_cost",
+    "request_replay",
+    "work_duplicate"
+  ], "20260615160000_capture_beta_credit_compatibility.sql");
   checkFunctionSignature(functions, "refund_beta_access_scan_reservation", "target_event_id uuid", "20260511090000_pre_ai_private_beta_scan_reservations.sql");
+  checkFunctionDefinitionContains(functions, "refund_beta_access_scan_reservation", [
+    "refund_credit_cost",
+    "access.quick_scan_credits + refund_credit_cost"
+  ], "20260615160000_capture_beta_credit_compatibility.sql");
+  checkFunctionExactSignature(functions, "sync_beta_access_credit_mirrors", "", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkFunctionDefinitionContains(functions, "sync_beta_access_credit_mirrors", [
+    "new.profile_match_scans_remaining",
+    "new.deep_scan_credits",
+    "new.quick_scan_credits"
+  ], "20260615160000_capture_beta_credit_compatibility.sql");
+  checkServiceRoleOnlyFunction(functions, "consume_beta_access_scan", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkServiceRoleOnlyFunction(functions, "reserve_beta_access_scan", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkServiceRoleOnlyFunction(functions, "refund_beta_access_scan_reservation", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkServiceRoleOnlyFunction(functions, "sync_beta_access_credit_mirrors", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkFunctionExactSignature(functions, "set_rolecheck_updated_at", "", "20260615160000_capture_beta_credit_compatibility.sql");
+  checkServiceRoleOnlyFunction(functions, "set_rolecheck_updated_at", "20260615160000_capture_beta_credit_compatibility.sql");
   checkFunctionSignature(functions, "consume_api_rate_limit", "target_key_hash text", "20260510130000_shared_api_rate_limits.sql");
   checkFunctionSignature(functions, "redeem_invite_code", "target_code text", "20260512100000_invite_code_limited_access.sql");
   checkFunctionDefinitionContains(functions, "redeem_invite_code", [
@@ -1071,7 +1244,9 @@ function runCatalogChecks(catalog) {
     checkFunctionDefinitionContains(functions, fn.name, fn.definitionSnippets, fn.migration);
   }
 
+  checkExpectedAuthenticatedTableGrants(tableGrants);
   checkProtectedWriteGrants(tableGrants);
+  checkExpectedProfileColumnGrants(columnGrants);
   checkSensitiveProfileColumnGrants(columnGrants);
 }
 
@@ -1135,6 +1310,22 @@ function checkFunctionSignature(functions, name, requiredArg, migration) {
   fail(`Function ${name}`, `Function exists but no signature includes ${requiredArg}.`, `Apply/check migration: ${migration}`);
 }
 
+function checkFunctionExactSignature(functions, name, expectedArgs, migration) {
+  const match = functions.find((fn) =>
+    fn.name === name &&
+    normalizeSqlForSearch(fn.args) === normalizeSqlForSearch(expectedArgs)
+  );
+  if (match) {
+    pass(`Function ${name}(${expectedArgs})`, "Expected overload exists.");
+    return;
+  }
+  fail(
+    `Function ${name}(${expectedArgs})`,
+    "Expected overload is missing.",
+    `Apply/check migration: ${migration}`
+  );
+}
+
 function checkFunctionDefinitionContains(functions, name, requiredSnippets, migration) {
   const matches = functions.filter((fn) => fn.name === name && fn.definition);
   if (!matches.length) {
@@ -1155,6 +1346,28 @@ function checkFunctionDefinitionContains(functions, name, requiredSnippets, migr
   fail(`Function ${name} implementation`, "Function definition does not contain expected implementation term(s).", `Apply/check migration: ${migration}`);
 }
 
+function checkServiceRoleOnlyFunction(functions, name, migration) {
+  const matches = functions.filter((fn) => fn.name === name);
+  if (!matches.length) {
+    fail(`Function ${name} execute grants`, "Function is missing.", `Apply/check migration: ${migration}`);
+    return;
+  }
+  const unsafe = matches.filter((fn) =>
+    fn.executeServiceRole !== true ||
+    fn.executeAnon !== false ||
+    fn.executeAuthenticated !== false
+  );
+  if (!unsafe.length) {
+    pass(`Function ${name} execute grants`, "Every overload is executable only by service_role.");
+    return;
+  }
+  fail(
+    `Function ${name} execute grants`,
+    `${unsafe.length} overload(s) do not have service-role-only execute grants.`,
+    `Apply/check migration: ${migration}`
+  );
+}
+
 function normalizeSqlForSearch(value) {
   return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -1166,7 +1379,7 @@ function runPrivacyFunctionProbeChecks(config, catalog) {
     .filter((name) => !functionNames.has(name));
   if (missing.length) return;
 
-  const output = spawnSync("psql", [
+  const output = spawnSync(config.psqlBin, [
     "-X",
     "-A",
     "-t",
@@ -1316,6 +1529,8 @@ function checkProtectedWriteGrants(tableGrants) {
         `Unsafe grants: ${unsafe.map((grant) => grant.privilege).join(", ")}`,
         table === "applications"
           ? "Apply/check migration: 20260514130000_revoke_applications_authenticated_write_grants.sql."
+          : table === "application_playbook_steps"
+            ? "Apply/check migration: 20260615170000_restrict_application_playbook_authenticated_writes.sql."
           : "Apply/check migration: 20260510120000_revoke_sensitive_authenticated_write_grants.sql (or 20260511120000_revoke_invite_code_redemptions_authenticated_write.sql for invite_code_redemptions)."
       );
     } else {
@@ -1339,6 +1554,25 @@ function checkProtectedWriteGrants(tableGrants) {
   }
 }
 
+function checkExpectedAuthenticatedTableGrants(tableGrants) {
+  for (const [table, expected] of EXPECTED_AUTHENTICATED_TABLE_PRIVILEGES) {
+    const actual = tableGrants
+      .filter((grant) => grant.table === table && grant.grantee === "authenticated")
+      .map((grant) => grant.privilege)
+      .sort();
+    const expectedSorted = [...expected].sort();
+    if (JSON.stringify(actual) === JSON.stringify(expectedSorted)) {
+      pass(`Authenticated table grants on ${table}`, `Exact grants: ${expectedSorted.join(", ") || "none"}.`);
+      continue;
+    }
+    fail(
+      `Authenticated table grants on ${table}`,
+      `Expected ${expectedSorted.join(", ") || "none"}; found ${actual.join(", ") || "none"}.`,
+      "Apply/check migration: 20260615171000_restrict_authenticated_table_privileges.sql."
+    );
+  }
+}
+
 function checkSensitiveProfileColumnGrants(columnGrants) {
   const unsafe = columnGrants.filter((grant) =>
     grant.table === "profiles" &&
@@ -1359,14 +1593,47 @@ function checkSensitiveProfileColumnGrants(columnGrants) {
   pass("Sensitive profile column grants", "Authenticated INSERT/UPDATE grants do not include sensitive entitlement columns.");
 }
 
+function checkExpectedProfileColumnGrants(columnGrants) {
+  for (const [privilege, expected] of [
+    ["INSERT", EXPECTED_PROFILE_INSERT_COLUMNS],
+    ["UPDATE", EXPECTED_PROFILE_UPDATE_COLUMNS]
+  ]) {
+    const actual = new Set(
+      columnGrants
+        .filter((grant) =>
+          grant.table === "profiles" &&
+          grant.grantee === "authenticated" &&
+          grant.privilege === privilege
+        )
+        .map((grant) => grant.column)
+    );
+    const missing = [...expected].filter((column) => !actual.has(column)).sort();
+    const unexpected = [...actual].filter((column) => !expected.has(column)).sort();
+    if (!missing.length && !unexpected.length) {
+      pass(`Profile authenticated ${privilege} column grants`, "Exact safe-column allowlist is present.");
+      continue;
+    }
+    fail(
+      `Profile authenticated ${privilege} column grants`,
+      `Missing: ${missing.join(", ") || "none"}; unexpected: ${unexpected.join(", ") || "none"}.`,
+      "Apply/check migration: 20260615171000_restrict_authenticated_table_privileges.sql."
+    );
+  }
+}
+
 function catalogQuery() {
   const tables = sqlArray(REQUIRED_TABLES.map((table) => table.name));
   const functions = sqlArray([
+    "complete_scan_credit_reservation",
+    "finalize_scan_credit_reservation",
+    "recover_stale_scan_credit_reservations",
     "reserve_scan_credits",
     "refund_scan_credit_reservation",
     "consume_beta_access_scan",
     "reserve_beta_access_scan",
     "refund_beta_access_scan_reservation",
+    "sync_beta_access_credit_mirrors",
+    "set_rolecheck_updated_at",
     "consume_api_rate_limit",
     "redeem_invite_code",
     ...EXPECTED_PRIVACY_FUNCTIONS.map((fn) => fn.name)
@@ -1457,6 +1724,9 @@ function catalogQuery() {
           'name', p.proname,
           'args', pg_get_function_identity_arguments(p.oid),
           'securityDefiner', p.prosecdef,
+          'executeAnon', has_function_privilege('anon', p.oid, 'execute'),
+          'executeAuthenticated', has_function_privilege('authenticated', p.oid, 'execute'),
+          'executeServiceRole', has_function_privilege('service_role', p.oid, 'execute'),
           'definition', pg_get_functiondef(p.oid)
         ) order by p.proname, pg_get_function_identity_arguments(p.oid))
         from pg_proc p
@@ -1477,9 +1747,11 @@ function readConfig() {
   const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   const anonKey = String(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "").trim();
   const dbUrl = String(process.env.SUPABASE_DB_URL || "").trim();
+  const catalogOnly = process.env.ROLESIFT_VERIFY_CATALOG_ONLY === "1";
+  const psqlBin = String(process.env.PSQL_BIN || "psql").trim();
   const label = process.env.ROLESIFT_VERIFY_SUPABASE_TARGET ||
-    (supabaseUrl ? new URL(supabaseUrl).hostname : "not configured");
-  return { supabaseUrl, serviceRoleKey, anonKey, dbUrl, label };
+    (catalogOnly ? "disposable Postgres catalog" : supabaseUrl ? new URL(supabaseUrl).hostname : "not configured");
+  return { supabaseUrl, serviceRoleKey, anonKey, dbUrl, catalogOnly, psqlBin, label };
 }
 
 async function supabaseRest(config, restPath, options = {}) {

@@ -149,7 +149,7 @@ async function proxyAuthRequest(req, action, body) {
       message: "Access code could not be applied. Try again or request a fresh code."
     });
     data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);
-    if (!data.inviteCodeStatus?.ok) throw accessCodeError(data.inviteCodeStatus);
+    data.inviteRecoveryRequired = !data.inviteCodeStatus?.ok;
   }
 
   return { ok: true, ...data };

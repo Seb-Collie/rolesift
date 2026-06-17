@@ -232,6 +232,81 @@ async function run() {
     expectAuthError(response);
   });
 
+  await test("Dashboard and Scan History reject expired invite access before data access", async () => {
+    const harness = loadProtectedDataHandlersWithMockEntitlement({
+      code: "INVITE_ACCESS_EXPIRED",
+      message: "Invite access has expired."
+    });
+    const originalFetch = global.fetch;
+    let dataRequests = 0;
+    try {
+      global.fetch = async () => {
+        dataRequests += 1;
+        throw new Error("Protected Scan History must not access Supabase after entitlement denial.");
+      };
+      const responses = [
+        await harness.invokeDashboardSummary("GET", "/api/dashboard-summary"),
+        await harness.invokeDashboard("GET", "/api/scan-history"),
+        await harness.invokeDashboard("DELETE", "/api/scan-history?id=scan_12345678")
+      ];
+      for (const response of responses) {
+        expectStatus(response, 403);
+        expectError(response, "INVITE_ACCESS_EXPIRED");
+      }
+      if (harness.entitlementCalls.length !== responses.length || dataRequests !== 0) {
+        throw new Error(`Expected one entitlement check per Scan History method and no data access: ${JSON.stringify({
+          entitlementCalls: harness.entitlementCalls.length,
+          responses: responses.length,
+          dataRequests
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      harness.restore();
+    }
+  });
+
+  await test("Applications rejects unapproved invite access before reads or writes", async () => {
+    const harness = loadProtectedDataHandlersWithMockEntitlement({
+      code: "INVITE_ACCESS_REQUIRED",
+      message: "Invite access is required."
+    });
+    const originalFetch = global.fetch;
+    let dataRequests = 0;
+    try {
+      global.fetch = async () => {
+        dataRequests += 1;
+        throw new Error("Protected Applications must not access Supabase after entitlement denial.");
+      };
+      const applicationId = "00000000-0000-4000-8000-000000000000";
+      const responses = [
+        await harness.invokeApplications("GET", "/api/applications"),
+        await harness.invokeApplications("POST", "/api/applications", {
+          job_title: "Graduate Analyst",
+          company: "Example Group"
+        }),
+        await harness.invokeApplications("PATCH", `/api/applications?id=${applicationId}`, {
+          notes: "Blocked update"
+        }),
+        await harness.invokeApplications("DELETE", `/api/applications?id=${applicationId}`)
+      ];
+      for (const response of responses) {
+        expectStatus(response, 403);
+        expectError(response, "INVITE_ACCESS_REQUIRED");
+      }
+      if (harness.entitlementCalls.length !== responses.length || dataRequests !== 0) {
+        throw new Error(`Expected one entitlement check per Applications method and no data access: ${JSON.stringify({
+          entitlementCalls: harness.entitlementCalls.length,
+          responses: responses.length,
+          dataRequests
+        })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      harness.restore();
+    }
+  });
+
   await test("POST /api/analyze-job unauthenticated returns 401 JSON", async () => {
     const response = await requestJson("/api/analyze-job", {
       method: "POST",
@@ -359,6 +434,10 @@ async function run() {
           return fetchResponse(200, { output_text: "{}" });
         }
         if (requestUrl.includes("/rest/v1/scan_results?")) {
+          const query = new URL(requestUrl).searchParams;
+          if (query.get("deleted_at") !== "is.null") {
+            throw new Error(`Cached scan lookup must exclude soft-deleted rows: ${requestUrl}`);
+          }
           return fetchResponse(200, [{
             id: "smoke-cached-scan",
             result_json: {
@@ -478,7 +557,7 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job rejects duplicate and mismatched request ids before AI", async () => {
+  await test("POST /api/analyze-job does not recharge completed or mismatched request ids", async () => {
     const harness = loadAnalyzeJobWithMockAuth({ enforceCreditIdempotency: true });
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
@@ -543,7 +622,7 @@ async function run() {
 
       expectStatus(first, 200);
       expectStatus(second, 409);
-      expectError(second, "SCAN_ALREADY_IN_PROGRESS");
+      expectError(second, "SCAN_RESULT_UNAVAILABLE");
       expectStatus(changedJob, 409);
       expectError(changedJob, "SCAN_REQUEST_ID_MISMATCH");
       expectStatus(changedScanType, 409);
@@ -593,7 +672,7 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job treats different request ids for the same work as in-progress without a second charge", async () => {
+  await test("POST /api/analyze-job does not recharge completed work under a different request id", async () => {
     const harness = loadAnalyzeJobWithMockAuth({ enforceCreditIdempotency: true });
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
@@ -647,7 +726,7 @@ async function run() {
 
       expectStatus(first, 200);
       expectStatus(second, 409);
-      expectError(second, "SCAN_ALREADY_IN_PROGRESS");
+      expectError(second, "SCAN_RESULT_UNAVAILABLE");
       if (second.json?.credits_charged !== 0 || second.json?.result !== null) {
         throw new Error(`Duplicate in-progress response must not charge or return a result: ${JSON.stringify(second.json)}.`);
       }
@@ -717,6 +796,54 @@ async function run() {
 
       if (finalizeCalls !== 2 || usageEventPosts !== 1) {
         throw new Error(`Expected two finalize RPC calls but one usage event insert: ${JSON.stringify({ finalizeCalls, usageEventPosts })}`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+    }
+  });
+
+  await test("atomic scan settlement retries a lost response and returns the committed result", async () => {
+    const { completeScanCreditReservation } = require(path.join("..", "api", "scan-access"));
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    let settlementCalls = 0;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+
+      global.fetch = async (url) => {
+        const requestUrl = String(url || "");
+        if (!requestUrl.includes("/rest/v1/rpc/complete_scan_credit_reservation")) {
+          throw new Error(`Unexpected settlement retry request: ${requestUrl}`);
+        }
+        settlementCalls += 1;
+        if (settlementCalls === 1) {
+          throw new TypeError("simulated lost settlement response");
+        }
+        return fetchResponse(200, [{
+          completion_event_id: "smoke-committed-completion",
+          reservation_event_id: "smoke-credit-reservation",
+          scan_result_id: "smoke-committed-scan-result",
+          idempotency_state: "already_completed"
+        }]);
+      };
+
+      const settlement = await completeScanCreditReservation(
+        "smoke-user",
+        { reserved: true, eventId: "smoke-credit-reservation" },
+        { user_id: "smoke-user", result_json: { ok: true } },
+        "analyze-job-reserved-credit",
+        "smoke-settlement-retry",
+        "a".repeat(64)
+      );
+      if (settlementCalls !== 2 || settlement.scanResultId !== "smoke-committed-scan-result" || settlement.idempotencyState !== "already_completed") {
+        throw new Error(`Lost response should replay the committed settlement: ${JSON.stringify({ settlementCalls, settlement })}`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -1162,8 +1289,15 @@ async function run() {
     }
   });
 
-  await test("POST /api/analyze-job finalizes duplicate scan-result retry with existing saved row", async () => {
-    const harness = loadAnalyzeJobWithMockAuth();
+  await test("POST /api/analyze-job accepts an idempotent completed settlement after a lost response", async () => {
+    const harness = loadAnalyzeJobWithMockAuth({
+      completeScanCreditReservation: async (_userId, reservation) => ({
+        completionEventId: "smoke-existing-completion-event",
+        reservationEventId: reservation.eventId,
+        scanResultId: "smoke-existing-settled-scan-result",
+        idempotencyState: "already_completed"
+      })
+    });
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
       "ROLE" + "CHECK_USE_OPENAI",
@@ -1176,7 +1310,6 @@ async function run() {
     ]);
     const originalFetch = global.fetch;
     let cacheLookups = 0;
-    let insertAttempts = 0;
     try {
       process.env.ROLESIFT_USE_OPENAI = "true";
       delete process.env["ROLE" + "CHECK_USE_OPENAI"];
@@ -1199,39 +1332,24 @@ async function run() {
         }
         if (requestUrl.includes("/rest/v1/scan_results?")) {
           cacheLookups += 1;
-          return fetchResponse(200, cacheLookups === 1 ? [] : [{
-            id: "smoke-existing-duplicate-scan-result",
-            result_json: {
-              overallScore: 78,
-              overallVerdict: "apply",
-              confidence: "high",
-              summary: "Existing saved scan result from a duplicate insert race."
-            },
-            credits_charged: 2,
-            created_at: new Date().toISOString(),
-            expires_at: new Date(Date.now() + 60_000).toISOString()
-          }]);
+          return fetchResponse(200, []);
         }
-        if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
-          insertAttempts += 1;
-          return fetchResponse(409, { message: "duplicate scan_results row" });
-        }
-        throw new Error(`Unexpected duplicate-storage request: ${requestUrl} ${options.method || "GET"}`);
+        throw new Error(`Unexpected lost-settlement-response request: ${requestUrl} ${options.method || "GET"}`);
       };
 
       const response = await harness.postAnalyze({
-        request_id: "smoke-duplicate-storage-retry",
+        request_id: "smoke-lost-settlement-response",
         scan_type: "quick",
         job_text: validJobText()
       });
       expectStatus(response, 200);
-      if (response.json?.scan_result_id !== "smoke-existing-duplicate-scan-result" || response.json?.cache_stored !== true) {
-        throw new Error(`Duplicate scan-result retry should return the existing scan id: ${JSON.stringify(response.json)}.`);
+      if (response.json?.scan_result_id !== "smoke-existing-settled-scan-result" || response.json?.cache_stored !== true) {
+        throw new Error(`Lost-response recovery should return the settled scan id: ${JSON.stringify(response.json)}.`);
       }
-      if (cacheLookups !== 2 || insertAttempts !== 1 || harness.recordCalls.length !== 1 || harness.recordCalls[0]?.[2] !== "smoke-existing-duplicate-scan-result" || harness.refundCalls.length !== 0) {
-        throw new Error(`Duplicate scan-result retry should finalize existing scan without refund: ${JSON.stringify({
+      if (cacheLookups !== 1 || harness.settlementCalls.length !== 1 || harness.recordCalls.length !== 1 || harness.recordCalls[0]?.[2] !== "smoke-existing-settled-scan-result" || harness.refundCalls.length !== 0) {
+        throw new Error(`Lost settlement responses must replay completion without saving or refunding again: ${JSON.stringify({
           cacheLookups,
-          insertAttempts,
+          settlementCalls: harness.settlementCalls.length,
           recordCalls: harness.recordCalls,
           refundCalls: harness.refundCalls.length
         })}`);
@@ -1668,6 +1786,79 @@ async function run() {
       }
       if (replayRows.size !== 2) {
         throw new Error(`Expected two shared replay records after production and private-test exchanges, received ${replayRows.size}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
+  await test("POST /api/auth/signup preserves created account when invite redemption needs recovery", async () => {
+    const harness = loadAuthRoutesWithMockSupabase();
+    const env = preserveEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
+    ]);
+    const originalFetch = global.fetch;
+    const createdUserId = "44444444-4444-4444-8444-444444444444";
+    let signupCalls = 0;
+    let redemptionCalls = 0;
+    try {
+      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
+      process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
+
+      global.fetch = async (url) => {
+        const requestUrl = String(url || "");
+        if (requestUrl.includes("/rest/v1/invite_codes?")) {
+          return fetchResponse(200, [{
+            id: "55555555-5555-4555-8555-555555555555",
+            code: "ACCESS20",
+            current_redemptions: 1,
+            max_redemptions: 20,
+            expires_at: null,
+            is_active: true
+          }]);
+        }
+        if (requestUrl.includes("/auth/v1/signup?")) {
+          signupCalls += 1;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              user: {
+                id: createdUserId,
+                email: "signup-recovery@example.com"
+              }
+            })
+          };
+        }
+        if (requestUrl.endsWith("/rest/v1/rpc/redeem_invite_code")) {
+          redemptionCalls += 1;
+          return fetchResponse(503, {
+            code: "PGRST002",
+            message: "temporary database outage"
+          });
+        }
+        throw new Error(`Unexpected signup recovery request: ${requestUrl}`);
+      };
+
+      const response = await harness.postAuth("signup", {
+        email: "signup-recovery@example.com",
+        password: "correct-horse-battery-staple",
+        inviteCode: " access20 "
+      });
+      expectStatus(response, 200);
+      if (!response.json?.ok || response.json?.user?.id !== createdUserId) {
+        throw new Error(`Successful account creation must be preserved, received ${JSON.stringify(response.json)}.`);
+      }
+      if (response.json?.inviteRecoveryRequired !== true || response.json?.inviteCodeStatus?.status !== "not_applied") {
+        throw new Error(`Failed invite redemption must return an explicit recovery state, received ${JSON.stringify(response.json)}.`);
+      }
+      if (signupCalls !== 1 || redemptionCalls !== 1) {
+        throw new Error(`Expected one signup and one redemption attempt, received ${JSON.stringify({ signupCalls, redemptionCalls })}.`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -2700,6 +2891,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const originalAnalyzeJob = require.cache[analyzeJobPath];
   const recordCalls = [];
   const reserveCalls = [];
+  const settlementCalls = [];
   const refundCalls = [];
   const cachedEntitlementCalls = [];
   const creditDebits = [];
@@ -2800,15 +2992,64 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
         }
         return { reserved: true, eventId: "smoke-credit-reservation", creditsRemaining: 28 };
       },
+      completeScanCreditReservation: async (...args) => {
+        settlementCalls.push(args);
+        if (typeof options.completeScanCreditReservation === "function") {
+          return options.completeScanCreditReservation(...args);
+        }
+        const [_targetUserId, reservation, scanResult] = args;
+        const response = await global.fetch("https://smoke.supabase.co/rest/v1/scan_results", {
+          method: "POST",
+          headers: {
+            "apikey": "smoke-service-role-key",
+            "Authorization": "Bearer smoke-service-role-key",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Prefer": "return=representation"
+          },
+          body: JSON.stringify(scanResult)
+        });
+        const text = await response.text();
+        const rows = text ? JSON.parse(text) : [];
+        if (!response.ok || !rows[0]?.id) {
+          const error = new Error(rows?.message || "Scan result settlement failed.");
+          error.statusCode = 503;
+          error.code = "SCAN_RESULT_STORAGE_FAILED";
+          throw error;
+        }
+        const settlement = {
+          completionEventId: `smoke-completion-${settlementCalls.length}`,
+          reservationEventId: reservation?.eventId || null,
+          scanResultId: rows[0].id,
+          idempotencyState: "completed"
+        };
+        markReservationLedgerEntry(reservationLedger, reservation?.eventId, {
+          completed: true,
+          scanResultId: rows[0].id,
+          settlement
+        });
+        return settlement;
+      },
       refundScanCreditReservation: async (...args) => {
         refundCalls.push(args);
         if (typeof options.refundScanCreditReservation === "function") {
           return options.refundScanCreditReservation(...args);
         }
-        return true;
+        markReservationLedgerEntry(reservationLedger, args[1]?.eventId, {
+          refunded: true
+        });
+        return {
+          refunded: true,
+          completed: false,
+          idempotencyState: "refunded"
+        };
       },
       recordSuccessfulScan: async (...args) => {
         recordCalls.push(args);
+        markReservationLedgerEntry(reservationLedger, args[8]?.eventId, {
+          completed: true,
+          scanResultId: args[2] || null
+        });
         return { id: "smoke-usage-event" };
       }
     }
@@ -2832,10 +3073,12 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   return {
     recordCalls,
     reserveCalls,
+    settlementCalls,
     refundCalls,
     cachedEntitlementCalls,
     creditDebits,
     reservationMismatches,
+    reservationLedger,
     postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
     postAnalyzeWithResponseOptions: (body, responseOptions = {}) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body, {}, responseOptions),
     restore() {
@@ -2898,6 +3141,58 @@ function loadAuthRoutesWithMockSupabase() {
   };
 }
 
+function loadProtectedDataHandlersWithMockEntitlement(options = {}) {
+  const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
+  const dashboardPath = require.resolve(path.join("..", "api", "dashboard-data"));
+  const applicationsPath = require.resolve(path.join("..", "api", "applications-data"));
+  const originalScanAccess = require.cache[scanAccessPath];
+  const originalDashboard = require.cache[dashboardPath];
+  const originalApplications = require.cache[applicationsPath];
+  const entitlementCalls = [];
+  const user = {
+    id: "11111111-1111-4111-8111-111111111111",
+    email: "blocked@example.com",
+    accessToken: "smoke-access-token"
+  };
+
+  delete require.cache[dashboardPath];
+  delete require.cache[applicationsPath];
+  require.cache[scanAccessPath] = {
+    id: scanAccessPath,
+    filename: scanAccessPath,
+    loaded: true,
+    exports: {
+      getAuthenticatedUser: async () => user,
+      getCreditAllowance: async () => {
+        throw new Error("Credit allowance should not be read after entitlement denial.");
+      },
+      getScanCreditCost: scanCost,
+      planDisplayName: () => "Invite Access",
+      requireAccountEntitlement: async (...args) => {
+        entitlementCalls.push(args);
+        const error = new Error(options.message || "Invite access is required.");
+        error.statusCode = 403;
+        error.code = options.code || "INVITE_ACCESS_REQUIRED";
+        throw error;
+      }
+    }
+  };
+
+  const { handleDashboardSummary, handleScanHistory } = require(dashboardPath);
+  const { handleApplications } = require(applicationsPath);
+  return {
+    entitlementCalls,
+    invokeDashboardSummary: (method, url, body) => invokeHandler(handleDashboardSummary, method, url, body),
+    invokeDashboard: (method, url, body) => invokeHandler(handleScanHistory, method, url, body),
+    invokeApplications: (method, url, body) => invokeHandler(handleApplications, method, url, body),
+    restore() {
+      restoreRequireCache(scanAccessPath, originalScanAccess);
+      restoreRequireCache(dashboardPath, originalDashboard);
+      restoreRequireCache(applicationsPath, originalApplications);
+    }
+  };
+}
+
 function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits, reservationMismatches) {
   const [userId, _allowance, scanType, creditCostOverride, source, requestId, billingFingerprint] = args;
   const normalizedScanType = normalizeScanType(scanType);
@@ -2934,7 +3229,11 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
     }
     return {
       ...existing.response,
-      idempotencyState: "request_replay",
+      idempotencyState: existing.refunded
+        ? "stale_refunded"
+        : existing.completed
+          ? "completed_replay"
+          : "request_replay",
       duplicateReservation: true,
       ownsReservation: false
     };
@@ -2945,11 +3244,12 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
       if (
         entry.billingFingerprint === safeFingerprint &&
         entry.scanType === normalizedScanType &&
-        entry.creditCost === creditCost
+        entry.creditCost === creditCost &&
+        !entry.refunded
       ) {
         return {
           ...entry.response,
-          idempotencyState: "work_duplicate",
+          idempotencyState: entry.completed ? "completed_replay" : "work_duplicate",
           duplicateReservation: true,
           ownsReservation: false
         };
@@ -2977,6 +3277,15 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
   if (safeRequestId) reservationLedger.set(ledgerKey, entry);
   creditDebits.push(entry);
   return response;
+}
+
+function markReservationLedgerEntry(reservationLedger, eventId, updates) {
+  if (!eventId) return;
+  for (const entry of reservationLedger.values()) {
+    if (entry.response?.eventId !== eventId) continue;
+    Object.assign(entry, updates);
+    return;
+  }
 }
 
 function loadCheckoutWithMockAuth(options = {}) {
@@ -3152,12 +3461,17 @@ function loadCheckoutWithMockAuth(options = {}) {
 }
 
 function invokePostHandler(handler, url, body, requestHeaders = {}, responseOptions = {}) {
+  return invokeHandler(handler, "POST", url, body, requestHeaders, responseOptions);
+}
+
+function invokeHandler(handler, method, url, body, requestHeaders = {}, responseOptions = {}) {
   return new Promise((resolve, reject) => {
-    const req = Readable.from([Buffer.from(JSON.stringify(body || {}))]);
-    req.method = "POST";
+    const hasBody = body !== undefined;
+    const req = Readable.from(hasBody ? [Buffer.from(JSON.stringify(body))] : []);
+    req.method = method;
     req.url = url;
     req.headers = {
-      "content-type": "application/json",
+      ...(hasBody ? { "content-type": "application/json" } : {}),
       "authorization": "Bearer smoke-access-token",
       "host": "127.0.0.1",
       ...requestHeaders

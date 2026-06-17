@@ -107,7 +107,14 @@
           return Promise.resolve(new Response(JSON.stringify({ ok: true, scan: newScan }), { headers: { "Content-Type": "application/json" } }));
         }
         if (u.includes("/api/scan-allowance")) {
-          return Promise.resolve(new Response(JSON.stringify({ ok: true, quick: { cost: 2, allowed: true }, full: { cost: 5, allowed: true }, deep: { cost: 10, allowed: true } }), { headers: { "Content-Type": "application/json" } }));
+          return Promise.resolve(new Response(JSON.stringify({
+            ok: true,
+            creditsRemaining: 30,
+            scanCreditCosts: { quick: 2, full_cv: 5, deep: 10 },
+            allowedScanTypes: ["quick", "full_cv", "deep"],
+            deepScansRemaining: 1,
+            privateBetaBlocked: false
+          }), { headers: { "Content-Type": "application/json" } }));
         }
         if (u.includes("account-status") || u.includes("/api/account")) {
           return Promise.resolve(new Response(JSON.stringify({ ok: true, private_beta_blocked: false }), { headers: { "Content-Type": "application/json" } }));

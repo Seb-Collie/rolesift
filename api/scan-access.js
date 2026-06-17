@@ -324,6 +324,7 @@ async function getLegacyDeepScanUsage(userId, accessToken) {
 async function getCreditAllowance(userOrId, accessToken) {
   const userId = getUserId(userOrId);
   const emailConfirmed = isEmailConfirmed(userOrId);
+  await recoverStaleScanCreditReservations(userId);
   const planResolution = await resolveUserPlan(userOrId, accessToken);
   const subscription = planResolution.subscription;
   const currentPlan = planResolution.currentPlan;
@@ -390,6 +391,18 @@ async function getCreditAllowance(userOrId, accessToken) {
     deepScansRemaining,
     requiresConfirmedEmail: scanRules.requiresConfirmedEmail
   });
+}
+
+async function requireAccountEntitlement(userOrId, accessToken) {
+  const allowance = await getCreditAllowance(userOrId, accessToken);
+  if (!allowance.privateBetaBlocked) return allowance;
+
+  const error = new Error(allowance.privateBetaMessage || "Access is currently invite-only. Enter a valid access code or use the account that was invited.");
+  error.statusCode = 403;
+  error.code = allowance.privateBetaStatus === "expired"
+    ? "INVITE_ACCESS_EXPIRED"
+    : "INVITE_ACCESS_REQUIRED";
+  throw error;
 }
 
 function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {} }) {
@@ -720,21 +733,113 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
   }
 }
 
-async function refundScanCreditReservation(userId, reservation, reason = "scan_failed") {
-  if (!reservation?.reserved || !reservation.eventId) return false;
+async function completeScanCreditReservation(userId, reservation, scanResult, source = "analyze-job-reserved-credit", requestId = "", billingFingerprint = "") {
+  if (!reservation?.reserved || !reservation.eventId) {
+    const error = new Error("Scan credit reservation could not be completed.");
+    error.statusCode = 503;
+    error.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    throw error;
+  }
+
+  const body = {
+    target_user_id: userId,
+    target_event_id: reservation.eventId,
+    target_scan_result: scanResult,
+    target_source: source,
+    target_request_id: sanitizeCreditRequestId(requestId),
+    target_billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
+  };
+  let rows;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      rows = await supabaseServiceRest("rpc/complete_scan_credit_reservation", {
+        method: "POST",
+        prefer: "return=representation",
+        body
+      });
+      break;
+    } catch (error) {
+      const retryable = !Number.isFinite(Number(error?.statusCode)) || Number(error.statusCode) >= 500;
+      if (attempt === 0 && retryable) continue;
+      throw classifyScanSettlementError(error);
+    }
+  }
+
+  const completed = rows?.[0] || {};
+  const idempotencyState = String(completed.idempotency_state || "").trim().toLowerCase();
+  if (idempotencyState === "already_refunded") {
+    const error = new Error("This scan reservation was already refunded.");
+    error.statusCode = 409;
+    error.code = "SCAN_REQUEST_ALREADY_REFUNDED";
+    throw error;
+  }
+  if (idempotencyState === "completed_without_result") {
+    const error = new Error("The scan completion exists without an available saved result.");
+    error.statusCode = 503;
+    error.code = "SCAN_RESULT_STORAGE_FAILED";
+    throw error;
+  }
+  if (!completed.scan_result_id || !["completed", "already_completed"].includes(idempotencyState)) {
+    const error = new Error("Scan settlement returned an invalid response.");
+    error.statusCode = 503;
+    error.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    throw error;
+  }
+
+  return {
+    completionEventId: completed.completion_event_id || null,
+    reservationEventId: completed.reservation_event_id || reservation.eventId,
+    scanResultId: completed.scan_result_id,
+    idempotencyState
+  };
+}
+
+async function refundScanCreditReservation(userId, reservation, reason = "scan_failed", scanResultId = null) {
+  if (!reservation?.reserved || !reservation.eventId) {
+    return { refunded: false, completed: false, idempotencyState: "not_reserved" };
+  }
   try {
-    await supabaseServiceRest("rpc/refund_scan_credit_reservation", {
+    const rows = await supabaseServiceRest("rpc/refund_scan_credit_reservation", {
       method: "POST",
-      prefer: "return=minimal",
+      prefer: "return=representation",
       body: {
         target_user_id: userId,
         target_event_id: reservation.eventId,
-        target_reason: reason
+        target_reason: reason,
+        target_scan_result_id: scanResultId || null
       }
     });
-    return true;
+    const refunded = rows[0] || {};
+    const idempotencyState = String(refunded.idempotency_state || "refunded").trim().toLowerCase();
+    return {
+      refunded: idempotencyState === "refunded" || idempotencyState === "already_refunded",
+      completed: idempotencyState === "already_completed",
+      refundEventId: refunded.refund_event_id || null,
+      scanResultId: refunded.scan_result_id || null,
+      idempotencyState
+    };
   } catch (error) {
-    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return false;
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) {
+      return { refunded: false, completed: false, idempotencyState: "unavailable" };
+    }
+    throw error;
+  }
+}
+
+async function recoverStaleScanCreditReservations(userId) {
+  if (!userId) return 0;
+  try {
+    const rows = await supabaseServiceRest("rpc/recover_stale_scan_credit_reservations", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        target_user_id: userId,
+        target_stale_after_seconds: 120
+      }
+    });
+    return Math.max(0, Number(rows[0]?.refunds_created || 0));
+  } catch (error) {
+    if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return 0;
     throw error;
   }
 }
@@ -747,31 +852,41 @@ async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, n
     throw error;
   }
 
-  const finalizeRows = await supabaseServiceRest("rpc/finalize_scan_credit_reservation", {
-    method: "POST",
-    prefer: "return=representation",
-    body: {
-      target_user_id: userId,
-      target_event_id: reservation.eventId,
-      target_scan_result_id: scanId || null,
-      target_source: source,
-      target_request_id: sanitizeCreditRequestId(requestId),
-      target_billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
-    }
-  });
-  const finalized = finalizeRows[0] || {};
-  const finalizationState = String(finalized.idempotency_state || "").trim().toLowerCase();
-  if (!finalized.event_id || !["finalized", "already_finalized"].includes(finalizationState)) {
+  let finalized;
+  let finalizationState;
+  if (reservation.settlement) {
+    finalized = {
+      event_id: reservation.settlement.completionEventId,
+      scan_result_id: reservation.settlement.scanResultId
+    };
+    finalizationState = reservation.settlement.idempotencyState;
+  } else {
+    const finalizeRows = await supabaseServiceRest("rpc/finalize_scan_credit_reservation", {
+      method: "POST",
+      prefer: "return=representation",
+      body: {
+        target_user_id: userId,
+        target_event_id: reservation.eventId,
+        target_scan_result_id: scanId || null,
+        target_source: source,
+        target_request_id: sanitizeCreditRequestId(requestId),
+        target_billing_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
+      }
+    });
+    finalized = finalizeRows[0] || {};
+    finalizationState = String(finalized.idempotency_state || "").trim().toLowerCase();
+  }
+  if (!finalized.event_id || !["completed", "already_completed", "finalized", "already_finalized"].includes(finalizationState)) {
     const error = new Error("Scan credit reservation finalization returned an invalid response.");
     error.statusCode = 503;
     error.code = "CREDIT_RESERVATION_UNAVAILABLE";
     throw error;
   }
-  if (finalizationState === "already_finalized") {
+  if (finalizationState === "already_finalized" || finalizationState === "already_completed") {
     return {
       credit_ledger_recorded: true,
       reserved_credit_finalized: true,
-      finalization_idempotency_state: "already_finalized",
+      finalization_idempotency_state: finalizationState,
       event_id: finalized.event_id || null
     };
   }
@@ -813,7 +928,13 @@ async function recordReservedCreditSuccessfulScan(userId, accessToken, scanId, n
 
 function normalizeReservationIdempotencyState(value) {
   const state = String(value || "new").trim().toLowerCase();
-  if (state === "request_replay" || state === "work_duplicate") return state;
+  if ([
+    "request_replay",
+    "work_duplicate",
+    "completed_replay",
+    "completed_without_cache",
+    "stale_refunded"
+  ].includes(state)) return state;
   return "new";
 }
 
@@ -1039,6 +1160,42 @@ function classifyCreditReservationError(error) {
   }
 
   mapped.message = "Credit enforcement is temporarily unavailable.";
+  return mapped;
+}
+
+function classifyScanSettlementError(error) {
+  const message = String(error?.message || "").toUpperCase();
+  const mapped = new Error("Scan settlement failed.");
+  mapped.statusCode = Number(error?.statusCode || 503);
+  mapped.code = "CREDIT_RESERVATION_UNAVAILABLE";
+  mapped.category = "scan_result_persistence";
+
+  if (message.includes("SCAN_REQUEST_ALREADY_REFUNDED")) {
+    mapped.statusCode = 409;
+    mapped.code = "SCAN_REQUEST_ALREADY_REFUNDED";
+    mapped.message = "This scan reservation was already refunded.";
+  } else if (message.includes("SCAN_REQUEST_ID_MISMATCH")) {
+    mapped.statusCode = 409;
+    mapped.code = "SCAN_REQUEST_ID_MISMATCH";
+    mapped.message = "This scan no longer matches its original reservation.";
+  } else if (message.includes("SCAN_RESULT_USER_MISMATCH") || message.includes("SCAN_RESULT_NOT_OWNED")) {
+    mapped.statusCode = 403;
+    mapped.code = "SCAN_RESULT_OWNERSHIP_INVALID";
+    mapped.message = "The scan result does not belong to the reserved user.";
+  } else if (
+    message.includes("SCAN_RESULT_PAYLOAD_REQUIRED") ||
+    message.includes("SCAN_RESULT_TYPE_MISMATCH") ||
+    message.includes("SCAN_RESULT_CREDIT_MISMATCH")
+  ) {
+    mapped.statusCode = 503;
+    mapped.code = "SCAN_RESULT_STORAGE_FAILED";
+    mapped.message = "The completed scan could not be safely stored.";
+  } else if (message.includes("SCAN_RESERVATION_NOT_FOUND")) {
+    mapped.statusCode = 409;
+    mapped.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    mapped.message = "The scan reservation could not be found.";
+  }
+
   return mapped;
 }
 
@@ -1432,8 +1589,10 @@ module.exports = {
   getCreditUsage,
   getDeepScanUsage,
   getCreditAllowance,
+  requireAccountEntitlement,
   canAccessCachedScan,
   canRunScan,
+  completeScanCreditReservation,
   reserveScanCredits,
   refundScanCreditReservation,
   recordSuccessfulScan,

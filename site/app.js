@@ -2778,6 +2778,11 @@
           window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}${inviteParam}`;
           return;
         }
+        if (!inviteStatus?.ok) {
+          if (status) status.textContent = `Account created. ${inviteStatus?.message || "Apply your access code again to continue."}`;
+          window.location.href = `invite-access.html?reason=${encodeURIComponent(inviteStatus?.status || "not_applied")}`;
+          return;
+        }
         if (await completeExtensionAuthIfRequested(status)) return;
         if (status) status.textContent = inviteStatus?.ok
           ? `Account created. ${inviteStatus.message} Opening setup...`
@@ -2829,7 +2834,7 @@
       status.textContent = "Account created. Your access code was accepted; confirm your email, then log in.";
       status.classList.add("success");
     } else if (status && inviteStatus) {
-      status.textContent = "Account created, but the access code could not be applied. Request a fresh code before continuing.";
+      status.textContent = "Account created, but the access code could not be applied. Confirm your email, log in, then apply the code again.";
       status.classList.add("error");
     }
 
@@ -5212,16 +5217,6 @@
     if (btn) { btn.disabled = true; btn.textContent = "Exporting…"; }
 
     try {
-      if (!window.XLSX) {
-        await new Promise((resolve, reject) => {
-          const s = document.createElement("script");
-          s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
-          s.onload = resolve;
-          s.onerror = reject;
-          document.head.appendChild(s);
-        });
-      }
-
       const rows = state.applications.map((a) => ({
         "Date": a.application_date || a.created_at || "",
         "Company": a.company || "",
@@ -5236,10 +5231,13 @@
         "Notes": a.notes || "",
       }));
 
-      const ws = window.XLSX.utils.json_to_sheet(rows);
-      const wb = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(wb, ws, "Applications");
-      window.XLSX.writeFile(wb, "rolesift-applications.xlsx");
+      if (!window.RoleSiftXlsxExport?.download) {
+        throw new Error("Local XLSX export helper is unavailable.");
+      }
+      window.RoleSiftXlsxExport.download(rows, {
+        filename: "rolesift-applications.xlsx",
+        sheetName: "Applications"
+      });
     } catch (err) {
       console.error("XLSX export failed", err);
       alert("Export failed. Please check your connection and try again.");
@@ -7414,10 +7412,11 @@
     const state = window.__rolesiftScanHistoryState;
     if (!state?.token) return;
     const allowance = await fetchScanAllowance(state.token);
-    const quick = allowance?.quick || { cost: 2, allowed: true };
-    const full = allowance?.full || { cost: 5, allowed: true };
-    const deep = allowance?.deep || { cost: 10, allowed: true };
-    const firstAllowed = quick.allowed ? "quick" : full.allowed ? "full" : "deep";
+    const quick = pasteScanOption(allowance, "quick");
+    const full = pasteScanOption(allowance, "full");
+    const deep = pasteScanOption(allowance, "deep");
+    const firstAllowed = [quick, full, deep].find((option) => option.allowed)?.value || "";
+    const allowanceUnavailable = !allowance?.ok;
     const modal = document.createElement("div");
     modal.className = "paste-job-overlay";
     modal.setAttribute("data-paste-job-overlay", "");
@@ -7465,8 +7464,8 @@
               `).join("")}
             </div>
           </div>
-          <p class="paste-job-error" data-paste-job-error hidden></p>
-          <button class="paste-job-submit" type="submit">Scan this job — ${escapeHtml(String(quick.cost))} credits</button>
+          <p class="paste-job-error" data-paste-job-error${allowanceUnavailable ? "" : " hidden"}>${allowanceUnavailable ? "Scan allowance could not be loaded. Close this window and try again." : ""}</p>
+          <button class="paste-job-submit" type="submit"${firstAllowed ? "" : " disabled"}>${firstAllowed ? `Scan this job — ${escapeHtml(String(([quick, full, deep].find((option) => option.value === firstAllowed) || quick).cost))} credits` : "Scanning unavailable"}</button>
         </form>
       </div>
     `;
@@ -7495,6 +7494,31 @@
     form?.addEventListener("submit", handlePasteJobSubmit);
   }
 
+  function pasteScanOption(allowance, scanType) {
+    const normalizedType = scanType === "full" ? "full_cv" : scanType;
+    const allowedTypes = new Set(Array.isArray(allowance?.allowedScanTypes) ? allowance.allowedScanTypes : []);
+    const costs = allowance?.scanCreditCosts && typeof allowance.scanCreditCosts === "object"
+      ? allowance.scanCreditCosts
+      : {};
+    const fallbackCosts = { quick: 2, full_cv: 5, deep: 10 };
+    const cost = Math.max(0, Number(costs[normalizedType] ?? fallbackCosts[normalizedType]));
+    const creditsRemaining = Number(allowance?.creditsRemaining);
+    const hasCredits = allowance?.creditsRemaining === null || (Number.isFinite(creditsRemaining) && creditsRemaining >= cost);
+    const deepRemaining = allowance?.deepScansRemaining;
+    const hasDeepAllowance = scanType !== "deep" || deepRemaining === null || Number(deepRemaining) > 0;
+    return {
+      value: scanType,
+      cost,
+      allowed: Boolean(
+        allowance?.ok &&
+        !allowance.privateBetaBlocked &&
+        allowedTypes.has(normalizedType) &&
+        hasCredits &&
+        hasDeepAllowance
+      )
+    };
+  }
+
   function pasteJobEscHandler(e) {
     if (e.key === "Escape") closePasteJobModal();
   }
@@ -7521,15 +7545,19 @@
     const originalLabel = submitBtn?.textContent || "Scan this job";
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Scanning…"; }
     if (errorEl) errorEl.hidden = true;
+    const requestId = form.dataset.scanRequestId || createSiteScanRequestId();
+    form.dataset.scanRequestId = requestId;
     try {
       const response = await fetch("/api/analyze-job", {
         method: "POST",
         headers: {
           "Accept": "application/json",
           "Authorization": `Bearer ${state.token}`,
-          "Content-Type": "application/json"
+          "Content-Type": "application/json",
+          "X-RoleSift-Request-Id": requestId
         },
         body: JSON.stringify({
+          request_id: requestId,
           job_text: jobText,
           job_title: String(data.get("job_title") || "").trim(),
           company: String(data.get("company") || "").trim(),
@@ -7544,6 +7572,9 @@
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) {
+        if (["SCAN_RESERVATION_EXPIRED", "SCAN_RESULT_UNAVAILABLE"].includes(payload?.error)) {
+          form.dataset.scanRequestId = "";
+        }
         const msg = payload?.message || "Scan failed. Please try again.";
         if (errorEl) { errorEl.textContent = msg; errorEl.hidden = false; }
         if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalLabel; }
@@ -7561,6 +7592,13 @@
       if (errorEl) { errorEl.textContent = "Network error. Please try again."; errorEl.hidden = false; }
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalLabel; }
     }
+  }
+
+  function createSiteScanRequestId() {
+    const randomPart = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID().replace(/-/g, "")
+      : Math.random().toString(36).slice(2, 14);
+    return `web_scan_${Date.now().toString(36)}_${randomPart}`.slice(0, 120);
   }
 
   function renderScanHistoryDetail(scan = {}, state = window.__rolesiftScanHistoryState || {}, options = {}) {

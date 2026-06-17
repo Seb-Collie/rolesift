@@ -1,4 +1,4 @@
-const { getAuthenticatedUser } = require("./scan-access");
+const { getAuthenticatedUser, requireAccountEntitlement } = require("./scan-access");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
@@ -69,6 +69,7 @@ async function handleApplications(req, res) {
 
   try {
     const context = await getApplicationsContext(req);
+    await requireAccountEntitlement(context.user, context.accessToken);
     if (!(await enforceRateLimit(req, res, {
       namespace: "applications:user",
       key: context.user.id,
@@ -696,7 +697,7 @@ function applicationStatusCode(error) {
 
 function applicationErrorCode(error, statusCode) {
   if (statusCode === 401) return "AUTHENTICATION_REQUIRED";
-  if (statusCode === 403) return "APPLICATION_FORBIDDEN";
+  if (statusCode === 403) return error.code || "APPLICATION_FORBIDDEN";
   if (statusCode === 404) return error.code || "APPLICATION_NOT_FOUND";
   if (statusCode === 424) return "APPLICATIONS_MIGRATION_REQUIRED";
   if (statusCode === 400) return error.code || "INVALID_APPLICATION_REQUEST";
@@ -706,6 +707,7 @@ function applicationErrorCode(error, statusCode) {
 
 function applicationErrorMessage(error, statusCode) {
   if (statusCode === 401) return "Log in to manage applications.";
+  if (statusCode === 403) return error.message || "Invite access is required to manage applications.";
   if (statusCode === 424) return "Apply the applications Supabase migration before using the Applications tracker.";
   if (statusCode === 400 || statusCode === 404 || statusCode === 413) return error.message || "Application request is invalid.";
   return "Could not manage applications.";

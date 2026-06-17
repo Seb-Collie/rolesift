@@ -1,0 +1,306 @@
+# Production Migration History Repair Plan
+
+Status: review required before any linked database mutation.
+
+## Guardrails
+
+- Do not delete or rewrite user rows.
+- The pending migrations contain no top-level DML against user-owned rows.
+- Do not mark a migration applied until its production objects are mapped.
+- Keep the legacy three-argument refund RPC until the compatible application
+  caller is deployed and verified.
+- Run all schema changes through committed migrations.
+- Stop if any pre- or post-action catalog check differs from this plan.
+
+## Current State
+
+Production records `20260612090000` as applied while these earlier local
+versions are absent from `supabase_migrations.schema_migrations`:
+
+| Version | Production object mapping | Repair decision |
+| --- | --- | --- |
+| `20260513120000` | `scan_results` structured columns, checks, indexes, update trigger, owner policies and grants exist | Mark applied after final catalog snapshot |
+| `20260513130000` | score output columns and `scan_results_scoring_outputs_check` exist | Mark applied |
+| `20260514100000` | source-policy columns/index exist; final constraint semantics were superseded by `20260514110000` | Mark applied with supersession noted |
+| `20260514110000` | private-history columns, checks, indexes, trigger, RLS policies and grants exist | Mark applied |
+| `20260514120000` | `applications` table, columns, constraints, indexes, trigger and owner policies exist | Mark applied |
+| `20260514130000` | authenticated application writes are revoked; authenticated retains `SELECT` | Mark applied |
+| `20260516100000` | `scan_events`, privacy helper, constraints and indexes exist; table is service-role-only | Mark applied |
+| `20260601090000` | playbook table, columns, checks, indexes, trigger and select policy exist; authenticated write grants are broader than intended | Mark applied only as part of the sequence that immediately applies `20260615170000` |
+| `20260615160000` | production beta-credit mirror trigger and six-argument reserve RPC exist out of band, but the six-argument body has an ambiguous column reference; the five-argument compatibility overload is absent | Do not mark applied; apply the compatibility migration |
+| `20260615170000` | authenticated playbook writes remain broadly granted | Do not mark applied; apply the grant repair |
+| `20260615171000` | multiple user tables retain `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN`, or broader DML grants from out-of-band `GRANT ALL` statements | Do not mark applied; apply the exact-grant repair |
+| `20260615180000` | settlement column, indexes, functions and signatures are absent | Do not mark applied; apply the migration |
+
+The linked read-only migration list was refreshed successfully. It shows the
+same twelve local-only versions: the eight mapped historical migrations above,
+followed by the four pending repair migrations.
+
+The three new reproducibility repairs before settlement:
+
+- codify the production beta-credit behavior without removing either reserve
+  overload and fix the ambiguous `quick_scan_credits` update,
+- revoke unintended authenticated writes on `application_playbook_steps`,
+- make authenticated table grants match the committed least-privilege schema.
+
+## Schema Comparison
+
+A clean PostgreSQL 17 replay and a read-only production `public` schema dump
+were compared before changing migration metadata.
+
+- All 22 application table sets exist in both databases.
+- Column and constraint hashes match for every table except `scan_results`;
+  the replay-only difference is the settlement migration's
+  `reservation_event_id` column and foreign key.
+- RLS enablement and the full policy-name/command sets match for every table.
+- Application indexes match except the two settlement indexes.
+- Common application function hashes match. Remaining function drift is:
+  - the settlement functions updated by `20260615180000`,
+  - the beta-credit compatibility functions captured by
+    `20260615160000`,
+  - the harmless legacy `set_rolecheck_updated_at` helper captured and
+    restricted by `20260615160000`.
+- Production's `ensure_rls` event trigger, schema/default ACLs, and other
+  Supabase-managed objects are platform state and are excluded from the
+  application-owned diff.
+- A bounded production query found zero reservation IDs with conflicting
+  terminal ledger events, zero such conflicts since the settlement index
+  cutoff, and zero active results attached to a completion/refund conflict.
+  The settlement migration therefore installs a forward-only invariant without
+  rewriting historical rows.
+- Current production RPC grants are already service-role-only for the active
+  scan reservation/refund functions. The remaining unsafe function grants are
+  `set_rolecheck_updated_at()` and `sync_beta_access_credit_mirrors()`, both of
+  which are restricted by `20260615160000`.
+
+## Caller Verification
+
+- The current checkout calls the nine-argument `reserve_scan_credits`.
+- The last locally available production commit also calls the nine-argument
+  reserve RPC.
+- The active Vercel production deployment reports commit `6113c617...`, which
+  is not present in this checkout.
+- The last inspectable production source calls the legacy three-argument
+  `refund_scan_credit_reservation`.
+- The current checkout does not call `reserve_beta_access_scan`,
+  `consume_beta_access_scan`, or `refund_beta_access_scan_reservation`; invite
+  access reserves through the canonical nine-argument `reserve_scan_credits`.
+- Static caller verifier `npm run verify:rpc-callers` passes for the current
+  checkout. It checks the canonical `reserve_scan_credits`,
+  `complete_scan_credit_reservation`, `refund_scan_credit_reservation`,
+  `recover_stale_scan_credit_reservations`, and legacy
+  `finalize_scan_credit_reservation` payload shapes, confirms application code
+  does not call beta RPCs, and confirms compatibility overloads remain in the
+  pending migrations. It also fails if the pending repair migrations try to
+  drop the protected seven- or eight-argument `reserve_scan_credits`, legacy
+  three-argument refund, or beta reserve compatibility overloads.
+- Vercel runtime-log observation was unavailable during this review because
+  the connected account reached its query limit.
+
+Therefore:
+
+- Do not drop the three-argument refund overload during the database rollout.
+- Do not remove seven- or eight-argument reserve overloads in this repair.
+- Keep both five- and six-argument beta reserve overloads service-role-only.
+- Remove obsolete overloads only in a later migration after the active deployed
+  source and a post-deploy observation window confirm no callers.
+
+## Minimal Production Sequence
+
+1. Capture the linked migration list and the bounded production catalog queries
+   used for this review. Linked read-only access is currently available.
+   Run `npm run verify:supabase:preapproval`; stop unless it passes. It
+   creates a fresh disposable replay, compares production to that replay,
+   checks mapped-history evidence, validates RPC callers, runs the local
+   Postgres acceptance suite, validates the manual production runbook, verifies
+   pending migration safety, and runs the read-only repair preflight. This command
+   requires `ROLESIFT_DISPOSABLE_DB=1` and a local
+   `ROLESIFT_REPLAY_ADMIN_DB_URL`. Also run
+   `supabase migration list --linked` from an authenticated shell immediately
+   before repair and stop unless it still shows the same twelve reviewed
+   local-only versions.
+2. Confirm the application release containing the four-argument refund caller
+   and atomic completion caller is ready, but do not deploy it before the
+   compatibility database migration.
+3. Repair these eight out-of-band versions to `applied`:
+
+   ```sh
+   supabase migration repair --linked --status applied \
+     20260513120000 20260513130000 20260514100000 20260514110000 \
+     20260514120000 20260514130000 20260516100000 20260601090000
+   ```
+
+4. Run `npm run verify:supabase:push-ready` after the metadata repair. Stop
+   unless it passes; this proves the only remaining local-only versions are:
+   - `20260615160000`
+   - `20260615170000`
+   - `20260615171000`
+   - `20260615180000`
+5. Run `npm run verify:supabase:push-dry-run` after the push-ready check. Stop
+   unless the linked dry-run succeeds and the output contains only the same
+   four repair migrations. Run `npm run verify:supabase:terminal-conflicts`
+   and stop if any count is nonzero; do not repair those rows as part of this
+   sequence.
+6. Immediately run `supabase db push --linked`. Expected new migrations:
+   `20260615160000`, `20260615170000`, `20260615171000`, then
+   `20260615180000`.
+7. Re-run the production verifier and catalog checks. Start with
+   `npm run verify:supabase:repair-postcheck` and stop unless it passes.
+   The bundle covers migration history, production verifier, and
+   production-to-replay catalog diff. If `ROLESIFT_REPLAY_DB_URL` is not set,
+   it requires `ROLESIFT_DISPOSABLE_DB=1` plus a local
+   `ROLESIFT_REPLAY_ADMIN_DB_URL`, creates a fresh replay for the diff, and
+   drops it afterward. Also confirm:
+   - `npm run verify:supabase:history-aligned` passes,
+   - playbook authenticated writes are absent,
+   - every authenticated table has its exact committed privilege set,
+   - both beta reserve overloads are service-role-only and pass the
+     reservation/replay/refund compatibility test,
+   - both three- and four-argument refund RPCs are service-role-only,
+   - atomic settlement objects and indexes exist.
+8. Deploy the compatible application release.
+9. Run smoke, settlement, RPC signature, and two-user RLS negative tests.
+10. After deployed caller verification and an observation window, create a
+   separate migration to remove only confirmed-unused RPC overloads.
+
+## Pre-Production Evidence
+
+- Clean replay from empty on disposable PostgreSQL 17: passed.
+  Repeatable command:
+  `npm run verify:supabase:migration-replay` with
+  `ROLESIFT_DISPOSABLE_DB=1` and a local `ROLESIFT_REPLAY_ADMIN_DB_URL`.
+- Local disposable Postgres acceptance bundle:
+  `npm run verify:supabase:local-postgres`: passed. It runs static RPC caller
+  checks, settlement compatibility/concurrency tests, creates a disposable
+  replay, runs beta-credit compatibility and two-user RLS negative tests
+  against that replay, then drops the replay database.
+- Manual production runbook verifier:
+  `npm run verify:supabase:production-runbook`: passed. It prints the exact
+  reviewed manual command sequence and validates that the repair plan still
+  contains the required stop gates, metadata repair command, pending repair
+  versions, and post-repair verifier.
+- Bounded terminal-conflict verifier:
+  `npm run verify:supabase:terminal-conflicts`: passed. It checks the same
+  reviewed conflict counts used by the preflight and is safe to re-run after
+  metadata repair, before pushing the four repair migrations.
+- Settlement compatibility and concurrency test:
+  `npm run test:scan-settlement:postgres`: passed. The test now refuses to run
+  unless `ROLESIFT_DISPOSABLE_DB=1` is set and `SUPABASE_DB_URL` points at a
+  local database/socket.
+- Beta-credit mirror, overload, replay, refund, and execute-grant test:
+  `npm run test:beta-credit:postgres`: passed.
+- Static RPC caller signature check:
+  `npm run verify:rpc-callers`: passed.
+- Direct disposable two-user RLS negative test:
+  `npm run test:rls:postgres`: passed.
+- Linked migration-list inspection:
+  `supabase migration list --linked`: passed from the authenticated shell. It
+  shows no remote-only versions and the same twelve reviewed local-only
+  versions.
+- Read-only mapped-history verifier:
+  `npm run verify:supabase:mapped-history`: passed. It verifies the eight
+  historical local-only migrations are unrecorded remotely while their
+  corresponding production tables, columns, constraints, indexes, triggers,
+  RLS policies, known current table grants, and helper functions already exist.
+  It also confirms the known `application_playbook_steps` authenticated write
+  grants are still present before `20260615170000` removes them.
+- Expected pre-repair application-owned catalog diff:
+  `npm run verify:supabase:pre-repair-diff`: passed with
+  `ROLESIFT_REPLAY_DB_URL` set to a fresh disposable replay. It verifies the
+  current 63 differences are exactly the reviewed repair-plan differences.
+- Pre-approval verifier bundle:
+  `npm run verify:supabase:preapproval`: passed. It runs static RPC caller
+  checks, migration repair safety checks, repair plan consistency checks,
+  the manual production runbook verifier, the bounded terminal-conflict
+  verifier, the local disposable Postgres acceptance suite, expected-red
+  pre-repair gate checks, mapped-history production checks, a fresh disposable
+  migration replay, the expected pre-repair production diff, and the read-only
+  production repair preflight, then drops the replay database.
+- Production verifier before repair: 243 passed, 34 failed. Every failure maps
+  to the four pending repair migrations above.
+- Clean replay catalog verifier: 225 passed, 0 warned, 0 failed.
+- Migration repair safety checker:
+  `npm run verify:migration-repair-safety`: passed. It verifies the four
+  pending repair migrations have no top-level user-row DML and no destructive
+  table/function/column drops.
+- Repair plan consistency checker:
+  `npm run verify:supabase:repair-plan`: passed. It verifies the documented
+  metadata repair command marks only the eight mapped historical versions,
+  confirms the preflight local-only list equals historical plus pending repair
+  versions, confirms push-ready and dry-run expected versions match, and checks
+  every referenced version has a local migration file.
+- Aggregate expected-red checker:
+  `npm run verify:supabase:expected-red`: passed. It verifies `push-ready`,
+  `history-aligned`, and `repair-postcheck` fail before production repair for
+  the reviewed missing-history reason, not for an unrelated verifier drift.
+- Read-only production repair preflight:
+  `npm run verify:supabase:repair-preflight`: passed. It verifies the current
+  remote migration-history shape, zero terminal conflicts, and current
+  pre-repair RPC/object grant state still match this plan.
+- Push-ready migration history checker:
+  `npm run verify:supabase:push-ready`: expected-red before metadata repair,
+  failing because the eight mapped historical versions are still remote-missing.
+  It must pass after the `supabase migration repair --linked --status applied`
+  command and before `supabase db push --linked --dry-run`.
+- Linked push dry-run checker:
+  `npm run verify:supabase:push-dry-run`: expected-red before metadata repair
+  and currently requires `SUPABASE_ACCESS_TOKEN`/linked push access. It runs
+  `verify:supabase:push-ready` first, then runs
+  `supabase db push --linked --dry-run` and fails if the dry-run output
+  includes any migration outside the reviewed four repair migrations.
+- Post-repair migration history checker:
+  `npm run verify:supabase:history-aligned`: expected-red before repair,
+  failing on the same twelve local-only versions. It must pass after metadata
+  repair and migration push.
+- Post-push repair verifier bundle:
+  `npm run verify:supabase:repair-postcheck`: expected-red before repair,
+  failing first on migration history alignment. It must pass after metadata
+  repair and migration push; it runs history alignment, the production verifier,
+  and the production-to-replay application catalog diff in sequence. When no
+  `ROLESIFT_REPLAY_DB_URL` is supplied, it creates a fresh disposable replay
+  after history and production verification pass, then drops it after the diff.
+- Application-owned catalog diff before repair: 63 concrete differences, all
+  mapped to the four pending repair migrations.
+- Linked migration list before repair: eight mapped historical versions plus
+  the four repair migrations are local-only.
+- Bounded production terminal-conflict query before repair:
+  `terminal_conflicts_total=0`, `terminal_conflicts_since_cutoff=0`,
+  `active_results_in_conflict=0`.
+- The application-owned schema diff must be rerun after the production repair;
+  it is expected to be clean after excluding Supabase-managed platform state.
+- Run the repeatable diff with `SUPABASE_DB_URL` for production and
+  `ROLESIFT_REPLAY_DB_URL` for the disposable replay:
+  `npm run verify:supabase:diff`.
+- The live API two-user harness remains a post-deploy check because it requires
+  two disposable Supabase access tokens.
+
+## Completion Audit
+
+Current evidence before production mutation:
+
+| Requirement | Current evidence | Status |
+| --- | --- | --- |
+| Inspect `supabase/migrations` | 46 local migrations replay cleanly from empty via `verify:supabase:preapproval` | Proven pre-approval |
+| Inspect linked migration list | `supabase migration list --linked` passed from the authenticated shell and shows the reviewed local-only versions | Proven pre-approval |
+| Inspect production catalog before repair | `verify:supabase:mapped-history`, `verify:supabase:pre-repair-diff`, and `verify:supabase:repair-preflight` pass | Proven pre-approval |
+| Map every missing historical migration to existing objects | Mapping table above plus `verify:supabase:mapped-history` | Proven pre-approval |
+| Produce minimal repair sequence | Ten-step sequence above plus `verify:supabase:repair-plan` consistency checks | Proven pre-approval |
+| Do not apply destructive schema changes or touch user rows | `verify:migration-repair-safety` passes for the four pending repair migrations; no production mutation has been run from this plan | Proven pre-approval |
+| Reconfirm grants, RLS, and function privileges | Production preflight, mapped-history, pre-repair diff, and production verifier evidence cover current grants/RLS/function state | Proven pre-approval |
+| Remove obsolete RPC overloads only after caller verification | Plan explicitly keeps compatibility overloads and defers removal to a later migration after deployed caller observation | Proven pre-approval |
+| Clean replay on disposable DB | `verify:supabase:preapproval` creates a fresh replay and passes | Proven pre-approval |
+| Local/remote history aligned | `verify:supabase:expected-red` confirms `verify:supabase:history-aligned` is expected-red until approved metadata repair and migration push complete | Pending production action |
+| Production schema matches replay | `verify:supabase:diff` is expected-red before repair with the reviewed 63 differences | Pending production action |
+| Post-repair verifiers pass | `verify:supabase:expected-red` confirms `verify:supabase:repair-postcheck` is expected-red before repair; postcheck creates its own disposable replay after history/prod checks pass | Pending production action |
+| Linked dry-run only includes reviewed repairs | `verify:supabase:expected-red` confirms `verify:supabase:push-ready` is expected-red until metadata repair; `verify:supabase:push-dry-run` remains expected-red until metadata repair and linked push credentials are available | Pending production action |
+| RLS negative tests | Disposable Postgres RLS test passes; live API two-user harness remains a post-deploy check requiring disposable tokens | Partially proven; live check pending |
+
+The goal is not complete until the pending production-action rows above are
+green after manual approval and the production sequence has run.
+
+## Rollback Boundary
+
+Migration-history repair has no automatic rollback because deleting history
+rows can make later pushes unsafe. If a check fails, stop before applying
+additional migrations and investigate the catalog difference. Do not use a
+destructive schema rollback and do not modify user rows.

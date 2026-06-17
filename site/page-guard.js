@@ -35,7 +35,7 @@
   async function privateBetaState() {
     try {
       const token = await window.RoleSiftAuth.getAccessToken();
-      if (!token) return { blocked: false };
+      if (!token) return { blocked: true, reason: "service_unavailable" };
       const response = await fetch("/api/account-status", {
         headers: {
           "Accept": "application/json",
@@ -43,7 +43,7 @@
         }
       });
       const account = await response.json().catch(() => null);
-      if (!account?.ok) return { blocked: false };
+      if (!account?.ok) return { blocked: true, reason: "service_unavailable" };
       if (account.private_beta_blocked) {
         return {
           blocked: true,
@@ -51,7 +51,7 @@
         };
       }
     } catch {
-      return { blocked: false };
+      return { blocked: true, reason: "service_unavailable" };
     }
     return { blocked: false };
   }

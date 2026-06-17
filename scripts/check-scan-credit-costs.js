@@ -124,6 +124,10 @@ function createScanAccessFetchMock({ remainingCredits, grantRows = [], debitRows
     const body = options.body ? JSON.parse(String(options.body)) : null;
     calls.push({ url: requestUrl, method: options.method || "GET", body });
 
+    if (requestUrl.includes("/rest/v1/rpc/recover_stale_scan_credit_reservations")) {
+      return jsonResponse(200, [{ refunds_created: 0 }]);
+    }
+
     if (requestUrl.includes("/rest/v1/rpc/reserve_scan_credits")) {
       return jsonResponse(200, [{
         event_id: "22222222-2222-4222-8222-222222222222",

@@ -52,14 +52,16 @@ const STRUCTURED_SCAN_RISK_LEVELS = ["low", "medium", "high", "unknown"];
 const STRUCTURED_SCAN_MATCH_STATUSES = ["strong", "partial", "weak", "not_visible", "unknown"];
 const STRUCTURED_SCAN_ROI_LEVELS = ["high", "medium", "low", "unclear"];
 const SCAN_CACHE_DAYS = 30;
-const DEFAULT_OPENAI_TIMEOUT_MS = 45_000;
+const SCAN_EXECUTION_BUDGET_MS = 52_000;
+const POST_AI_EXECUTION_RESERVE_MS = 12_000;
+const DEFAULT_OPENAI_TIMEOUT_MS = 28_000;
 const DEFAULT_OPENAI_TIMEOUTS_BY_SCAN = {
-  quick: 20_000,
-  full: 35_000,
-  deep: 50_000
+  quick: 18_000,
+  full: 28_000,
+  deep: 34_000
 };
 const MIN_OPENAI_TIMEOUT_MS = 3_000;
-const MAX_OPENAI_TIMEOUT_MS = 55_000;
+const MAX_OPENAI_TIMEOUT_MS = 36_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 1_200;
 const DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN = {
   quick: 1_200,
@@ -124,6 +126,7 @@ const ALLOWED_SCAN_INPUT_MODES = new Set(["auto_current_job", "manual_paste", "u
 const {
   canAccessCachedScan,
   canRunScan,
+  completeScanCreditReservation,
   getCreditAllowance,
   getAuthenticatedUser,
   getScanCreditCost,
@@ -395,8 +398,20 @@ async function handleAnalyzeJob(req, res) {
     }));
     const result = attachScanBillingMetadata(analysis, input, upgradeContext);
     const storedScan = await timedStage(timing, "saveMs", () =>
-      storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge)
+      storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge, {
+        reservation: creditReservation,
+        source: creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
+        requestId: billingRequestId,
+        billingFingerprint
+      })
     );
+    if (storedScan?.settlement) {
+      creditReservation = {
+        ...creditReservation,
+        settlement: storedScan.settlement
+      };
+      creditReservationFinalized = true;
+    }
     recordScannerDebugStage(req, timing, "persistence", {
       scanHistorySaveAttempted: true,
       scanHistorySaveSucceeded: Boolean(storedScan?.id),
@@ -454,13 +469,21 @@ async function handleAnalyzeJob(req, res) {
     const status = Number(error.statusCode || 500);
     const errorCode = error.code || (status === 401 ? "AUTHENTICATION_REQUIRED" : status >= 500 ? "ANALYSIS_SERVICE_ERROR" : "ANALYSIS_REQUEST_FAILED");
     if (scanUserId && !creditReservationFinalized && creditReservation?.reserved && reservationOwnedByCurrentRequest(creditReservation)) {
-      let refunded = false;
+      let refundOutcome = null;
       try {
-        refunded = await refundScanCreditReservation(scanUserId, creditReservation, error.code || "scan_failed");
+        refundOutcome = await refundScanCreditReservation(
+          scanUserId,
+          creditReservation,
+          error.code || "scan_failed",
+          scanResultId
+        );
       } catch (refundError) {
         await recordCreditRefundFailure(req, timing, scanUserId, creditReservation, refundError).catch(() => {});
       }
-      if (refunded) {
+      if (refundOutcome?.completed) {
+        creditReservationFinalized = true;
+      }
+      if (refundOutcome?.refunded) {
         await recordCreditsRefunded(scanEventContext(timing, scanUserId, scanInput, {
           scanId: scanResultId,
           errorCode,
@@ -579,13 +602,42 @@ async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cach
     return;
   }
 
+  const idempotencyState = reservation?.idempotencyState || "work_duplicate";
+  if (idempotencyState === "stale_refunded") {
+    sendJson(res, 409, withDebugTiming(req, timing, {
+      ok: false,
+      error: "SCAN_RESERVATION_EXPIRED",
+      message: "The previous scan timed out and its credits were restored. Start the scan again.",
+      credits_charged: 0,
+      cached: false,
+      reservation_idempotency_state: idempotencyState,
+      scan_result_id: null,
+      result: null
+    }, { cacheHit: false, cacheStored: null, scanType: input.scanType, statusCode: 409 }));
+    return;
+  }
+
+  if (idempotencyState === "completed_replay" || idempotencyState === "completed_without_cache") {
+    sendJson(res, 409, withDebugTiming(req, timing, {
+      ok: false,
+      error: "SCAN_RESULT_UNAVAILABLE",
+      message: "That scan already finished, but its saved result is no longer available. Start a new scan.",
+      credits_charged: 0,
+      cached: false,
+      reservation_idempotency_state: idempotencyState,
+      scan_result_id: null,
+      result: null
+    }, { cacheHit: false, cacheStored: null, scanType: input.scanType, statusCode: 409 }));
+    return;
+  }
+
   sendJson(res, 409, withDebugTiming(req, timing, {
     ok: false,
     error: "SCAN_ALREADY_IN_PROGRESS",
     message: "This scan is already being processed. Please wait a moment and try again.",
     credits_charged: 0,
     cached: false,
-    reservation_idempotency_state: reservation?.idempotencyState || "work_duplicate",
+    reservation_idempotency_state: idempotencyState,
     scan_result_id: null,
     result: null
   }, { cacheHit: false, cacheStored: null, scanType: input.scanType, statusCode: 409 }));
@@ -1132,7 +1184,9 @@ function assertOpenAIConfigured(scanType = "full") {
 
 async function callOpenAIForAnalysis(input, timing) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), openAITimeoutMs(input.scanType));
+  const timeoutMs = openAITimeoutMs(input.scanType, timing);
+  setTimingMeta(timing, "openAiTimeoutMs", timeoutMs);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await sendOpenAIRequest(input, controller.signal, timing);
@@ -2899,6 +2953,7 @@ async function findCachedScanResult(accessToken, userId, cacheKey) {
     scan_type: `eq.${cacheKey.scanType}`,
     job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
     cv_fingerprint: `eq.${cacheKey.cvFingerprint}`,
+    deleted_at: "is.null",
     expires_at: `gt.${new Date().toISOString()}`,
     select: "id,result_json,credits_charged,created_at,expires_at",
     order: "created_at.desc",
@@ -3018,7 +3073,7 @@ function upgradeResponse(upgradeContext) {
   };
 }
 
-async function storeScanResult(accessToken, userId, result, cacheKey, creditsCharged) {
+async function storeScanResult(accessToken, userId, result, cacheKey, creditsCharged, settlementContext = null) {
   const payload = {
     user_id: userId,
     scan_type: cacheKey.scanType,
@@ -3053,6 +3108,22 @@ async function storeScanResult(accessToken, userId, result, cacheKey, creditsCha
     sourceUrl: payload.source_url,
     rawJobDescriptionPersisted: false
   });
+
+  if (settlementContext?.reservation?.reserved) {
+    const settlement = await completeScanCreditReservation(
+      userId,
+      settlementContext.reservation,
+      payload,
+      settlementContext.source,
+      settlementContext.requestId,
+      settlementContext.billingFingerprint
+    );
+    if (!settlement?.scanResultId) throw createScanResultStorageError();
+    return {
+      id: settlement.scanResultId,
+      settlement
+    };
+  }
 
   try {
     const rows = await supabaseCacheRest(accessToken, "scan_results", {
@@ -5782,7 +5853,7 @@ function isAbortError(error) {
   return error?.name === "AbortError" || String(error?.message || "").toLowerCase().includes("aborted");
 }
 
-function openAITimeoutMs(scanType = "full") {
+function openAITimeoutMs(scanType = "full", timing = null) {
   const normalizedScanType = normalizeScanType(scanType);
   const envKey = {
     quick: ["OPENAI_SCAN_TIMEOUT_QUICK_MS", "OPENAI_TIMEOUT_QUICK_MS"],
@@ -5791,7 +5862,13 @@ function openAITimeoutMs(scanType = "full") {
   }[normalizedScanType];
   const tierDefault = DEFAULT_OPENAI_TIMEOUTS_BY_SCAN[normalizedScanType] || DEFAULT_OPENAI_TIMEOUT_MS;
   const configured = envNumber(firstConfiguredEnv(envKey), envNumber(process.env.OPENAI_TIMEOUT_MS, tierDefault));
-  return clampInteger(configured, MIN_OPENAI_TIMEOUT_MS, MAX_OPENAI_TIMEOUT_MS, tierDefault);
+  const configuredTimeout = clampInteger(configured, MIN_OPENAI_TIMEOUT_MS, MAX_OPENAI_TIMEOUT_MS, tierDefault);
+  const elapsedMs = timing?.startedAt ? Math.max(0, Date.now() - timing.startedAt) : 0;
+  const remainingProviderBudget = SCAN_EXECUTION_BUDGET_MS - elapsedMs - POST_AI_EXECUTION_RESERVE_MS;
+  if (remainingProviderBudget < MIN_OPENAI_TIMEOUT_MS) {
+    throw createOpenAIError("OPENAI_TIMEOUT", "The scan could not start within the safe processing window. Your credits were restored; please try again.");
+  }
+  return Math.min(configuredTimeout, remainingProviderBudget);
 }
 
 function openAIModelForScan(scanType = "full") {

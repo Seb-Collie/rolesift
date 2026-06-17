@@ -30,7 +30,8 @@ const requiredOwnedTables = [
   "consent_records",
   "scan_results",
   "scan_credit_events",
-  "applications"
+  "applications",
+  "application_playbook_steps"
 ];
 const optionalOwnedTables = [
   "profile_preferences",

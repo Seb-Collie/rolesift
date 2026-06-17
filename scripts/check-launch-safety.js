@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const root = path.resolve(__dirname, "..");
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function main() {
+  checkReservationRecovery();
+  checkAtomicScanSettlement();
+  checkTimeoutBudget();
+  checkServerEntitlementGates();
+  checkDeletedCacheFilter();
+  checkSignupRecovery();
+  checkPasteScannerContract();
+  checkLocalXlsxAndCsp();
+  await checkGeneratedWorkbook();
+  console.log("Launch safety checks passed.");
+}
+
+function checkAtomicScanSettlement() {
+  const sql = read("supabase/migrations/20260615180000_atomic_scan_result_settlement.sql");
+  assert.match(sql, /^\s*--[\s\S]*\bbegin;\s*$/im);
+  assert.match(sql, /\bcommit;\s*$/i);
+  assert.match(sql, /create or replace function public\.complete_scan_credit_reservation/i);
+  assert.match(sql, /perform pg_advisory_xact_lock\(hashtext\(target_user_id::text\)::bigint\)/i);
+  assert.match(sql, /insert into public\.scan_results[\s\S]*insert into public\.scan_credit_events/i);
+  assert.match(sql, /idempotency_state := 'already_completed'/i);
+  assert.match(sql, /idempotency_state := 'already_refunded'/i);
+  assert.match(sql, /event_type = 'scan_completed'[\s\S]*idempotency_state := 'already_completed'/i);
+  assert.match(sql, /set deleted_at = coalesce\(result\.deleted_at, now\(\)\)/i);
+  assert.match(sql, /create or replace function public\.recover_stale_scan_credit_reservations[\s\S]*result\.reservation_event_id = debit_row\.id/i);
+  assert.match(sql, /grant execute on function public\.complete_scan_credit_reservation\(uuid, uuid, jsonb, text, text, text\)[\s\S]*to service_role/i);
+  assert.match(sql, /grant execute on function public\.refund_scan_credit_reservation\(uuid, uuid, text, uuid\)[\s\S]*to service_role/i);
+
+  const analyze = read("api/analyze-job.js");
+  assert.match(analyze, /storeScanResult\([\s\S]*reservation: creditReservation/);
+  assert.match(analyze, /creditReservationFinalized = true/);
+
+  const access = read("api/scan-access.js");
+  assert.match(access, /async function completeScanCreditReservation/);
+  assert.match(access, /rpc\/complete_scan_credit_reservation/);
+  assert.match(access, /attempt < 2/);
+  assert.match(access, /refundOutcome\?\.completed|completed: idempotencyState === "already_completed"/);
+}
+
+function checkReservationRecovery() {
+  const sql = read("supabase/migrations/20260612090000_recover_stale_scan_reservations.sql");
+  assert.match(sql, /^\s*--[\s\S]*\bbegin;\s*$/im);
+  assert.match(sql, /\bcommit;\s*$/i);
+  assert.match(sql, /create or replace function public\.recover_stale_scan_credit_reservations/i);
+  assert.match(sql, /debit\.source like '%:reserved'/i);
+  assert.match(sql, /created_at <= now\(\) - make_interval/i);
+  assert.match(sql, /completed\.related_event_id = debit\.id[\s\S]*completed\.event_type = 'scan_completed'/i);
+  assert.match(sql, /idempotency_state := 'stale_refunded'/i);
+  assert.match(sql, /idempotency_state := 'completed_replay'/i);
+  assert.match(sql, /idempotency_state := 'completed_without_cache'/i);
+  assert.match(sql, /candidate\.created_at > now\(\) - interval '2 minutes'/i);
+  assert.match(sql, /grant execute on function public\.recover_stale_scan_credit_reservations\(uuid, integer\)[\s\S]*to service_role/i);
+
+  const access = read("api/scan-access.js");
+  assert.match(access, /recoverStaleScanCreditReservations\(userId\)/);
+  assert.match(access, /"completed_replay"[\s\S]*"completed_without_cache"[\s\S]*"stale_refunded"/);
+
+  const analyze = read("api/analyze-job.js");
+  assert.match(analyze, /SCAN_RESERVATION_EXPIRED/);
+  assert.match(analyze, /SCAN_RESULT_UNAVAILABLE/);
+}
+
+function checkTimeoutBudget() {
+  const analyze = read("api/analyze-job.js");
+  assert.match(analyze, /SCAN_EXECUTION_BUDGET_MS = 52_000/);
+  assert.match(analyze, /POST_AI_EXECUTION_RESERVE_MS = 12_000/);
+  assert.match(analyze, /deep: 34_000/);
+  assert.match(analyze, /MAX_OPENAI_TIMEOUT_MS = 36_000/);
+  assert.match(analyze, /remainingProviderBudget < MIN_OPENAI_TIMEOUT_MS/);
+}
+
+function checkServerEntitlementGates() {
+  const access = read("api/scan-access.js");
+  const history = read("api/dashboard-data.js");
+  const applications = read("api/applications-data.js");
+  const guard = read("site/page-guard.js");
+  const historyStart = history.indexOf("async function handleScanHistory");
+  const historyEnd = history.indexOf("async function getDashboardContext", historyStart);
+  assert.match(access, /async function requireAccountEntitlement/);
+  assert.match(history.slice(historyStart, historyEnd), /await requireAccountEntitlement\(context\.user, context\.accessToken\)/);
+  assert.match(applications, /await requireAccountEntitlement\(context\.user, context\.accessToken\)/);
+  assert.match(guard, /if \(!token\) return \{ blocked: true, reason: "service_unavailable" \}/);
+  assert.match(guard, /if \(!account\?\.ok\) return \{ blocked: true, reason: "service_unavailable" \}/);
+  assert.match(guard, /catch \{[\s\S]*return \{ blocked: true, reason: "service_unavailable" \}/);
+}
+
+function checkDeletedCacheFilter() {
+  const analyze = read("api/analyze-job.js");
+  const cacheStart = analyze.indexOf("async function findCachedScanResult");
+  const cacheEnd = analyze.indexOf("function cachedScanLooksLikeMissingJobDetails", cacheStart);
+  assert.match(analyze.slice(cacheStart, cacheEnd), /deleted_at: "is\.null"/);
+}
+
+function checkSignupRecovery() {
+  const auth = read("api/auth-routes.js");
+  assert.match(auth, /data\.inviteRecoveryRequired = !data\.inviteCodeStatus\?\.ok/);
+  assert.doesNotMatch(auth, /if \(!data\.inviteCodeStatus\?\.ok\) throw accessCodeError/);
+  assert.match(read("site/app.js"), /if \(!inviteStatus\?\.ok\)[\s\S]*invite-access\.html/);
+}
+
+function checkPasteScannerContract() {
+  const app = read("site/app.js");
+  assert.match(app, /allowance\?\.scanCreditCosts/);
+  assert.match(app, /allowance\?\.allowedScanTypes/);
+  assert.match(app, /X-RoleSift-Request-Id/);
+  assert.match(app, /request_id: requestId/);
+  assert.match(app, /form\.dataset\.scanRequestId/);
+}
+
+function checkLocalXlsxAndCsp() {
+  const app = read("site/app.js");
+  const applications = read("site/applications.html");
+  const vercel = read("vercel.json");
+  const config = JSON.parse(vercel);
+  const csp = config.headers[0].headers.find((header) => header.key === "Content-Security-Policy")?.value || "";
+  const scriptDirective = csp.split(";").find((directive) => directive.trim().startsWith("script-src")) || "";
+  assert.doesNotMatch(app, /cdn\.sheetjs\.com|window\.XLSX/);
+  assert.match(applications, /\/site\/xlsx-export\.js/);
+  assert.match(scriptDirective, /script-src 'self' 'unsafe-inline'/);
+  assert.doesNotMatch(scriptDirective, /https:/);
+}
+
+async function checkGeneratedWorkbook() {
+  const sandbox = {
+    Blob,
+    TextEncoder,
+    URL: {
+      createObjectURL: () => "blob:test",
+      revokeObjectURL: () => {}
+    },
+    document: {},
+    setTimeout,
+    window: { setTimeout }
+  };
+  vm.runInNewContext(read("site/xlsx-export.js"), sandbox, { filename: "site/xlsx-export.js" });
+  const blob = sandbox.window.RoleSiftXlsxExport.createWorkbookBlob([
+    { Company: "A & B", "Job Title": "Graduate Analyst" }
+  ], { sheetName: "Applications" });
+  assert.equal(blob.type, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  const entries = readStoredZipEntries(Buffer.from(await blob.arrayBuffer()));
+  assert.ok(entries.has("[Content_Types].xml"));
+  assert.ok(entries.has("xl/workbook.xml"));
+  assert.ok(entries.has("xl/worksheets/sheet1.xml"));
+  const worksheet = entries.get("xl/worksheets/sheet1.xml").toString("utf8");
+  assert.match(worksheet, /Graduate Analyst/);
+  assert.match(worksheet, /A &amp; B/);
+}
+
+function readStoredZipEntries(buffer) {
+  const entries = new Map();
+  let offset = 0;
+  while (offset + 30 <= buffer.length && buffer.readUInt32LE(offset) === 0x04034b50) {
+    const compression = buffer.readUInt16LE(offset + 8);
+    const size = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    assert.equal(compression, 0);
+    const nameStart = offset + 30;
+    const dataStart = nameStart + nameLength + extraLength;
+    const name = buffer.subarray(nameStart, nameStart + nameLength).toString("utf8");
+    entries.set(name, buffer.subarray(dataStart, dataStart + size));
+    offset = dataStart + size;
+  }
+  return entries;
+}
+
+function read(relativePath) {
+  return fs.readFileSync(path.join(root, relativePath), "utf8");
+}
