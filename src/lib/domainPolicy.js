@@ -78,6 +78,20 @@
     "127.0.0.1"
   ]);
 
+  const scannerProviderDomains = Object.freeze([
+    ["linkedin", ["linkedin.com"]],
+    ["indeed", ["indeed.com", "indeed.co.uk"]],
+    ["greenhouse", ["greenhouse.io", "greenhouse.com"]],
+    ["lever", ["lever.co"]],
+    ["workday", ["workdayjobs.com", "myworkdayjobs.com"]],
+    ["ashby", ["ashbyhq.com"]],
+    ["welcome_to_the_jungle", ["otta.com", "welcometothejungle.com"]],
+    ["brightnetwork", ["brightnetwork.co.uk"]],
+    ["targetjobs", ["targetjobs.co.uk"]],
+    ["handshake", ["handshake.co.uk", "joinhandshake.com"]],
+    ["gradcracker", ["gradcracker.com"]]
+  ]);
+
   function getScanModeForUrl(url, options = {}) {
     const hostname = hostnameFromUrl(url);
     if (!hostname) {
@@ -168,6 +182,15 @@
     return host === cleanDomain || host.endsWith(`.${cleanDomain}`);
   }
 
+  function scannerProviderForUrl(url) {
+    const hostname = hostnameFromUrl(url);
+    if (!hostname) return "unknown";
+    for (const [provider, domains] of scannerProviderDomains) {
+      if (domains.some((domain) => domainMatches(hostname, domain))) return provider;
+    }
+    return "generic";
+  }
+
   function approvedDomainList(domains) {
     const source = Array.isArray(domains) && domains.length ? domains : approvedDirectScanDomains;
     return [...new Set(source.map(normalizeHostname).filter(Boolean))];
@@ -194,6 +217,7 @@
     EXTRACTION_METHODS,
     restrictedDomains,
     approvedDirectScanDomains,
+    scannerProviderDomains,
     getScanModeForUrl,
     getScanModeForDomain,
     isRestrictedUrl,
@@ -203,7 +227,8 @@
     hostnameFromUrl,
     normalizeHostname,
     matchingDomain,
-    domainMatches
+    domainMatches,
+    scannerProviderForUrl
   };
 
   root.RoleSiftDomainPolicy = api;

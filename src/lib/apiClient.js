@@ -2,16 +2,19 @@
   const root = typeof window !== "undefined" ? window : self;
   const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
   const LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH = "linkedin_active_detail_panel";
+  const ANALYSIS_CLIENT_TIMEOUT_MS = 55_000;
+  const ANALYSIS_RECONCILIATION_TIMEOUT_MS = 5_000;
   async function analyzeJob(job, profile, scanType, accessToken = "", requestId = "") {
     const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
     if (!backendUrl) {
       return root.RoleSiftShared.createMockAnalysis(job, profile, scanType);
     }
 
-    const safeRequestId = sanitizeRequestId(requestId);
+    const safeRequestId = sanitizeRequestId(requestId) || createRequestId();
     const scannerDebugEnabled = isScannerDebugRequest(job);
     const payload = buildAnalysisPayload(job, profile, scanType, safeRequestId);
-    const response = await fetch(`${backendUrl}/api/analyze-job`, {
+    const url = `${backendUrl}/api/analyze-job`;
+    const requestOptions = {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -20,9 +23,41 @@
         ...(accessToken ? { "Authorization": `Bearer ${accessToken}` } : {})
       },
       body: JSON.stringify(payload)
-    });
+    };
+    let response;
+    try {
+      response = await analysisFetch(url, requestOptions, ANALYSIS_CLIENT_TIMEOUT_MS);
+    } catch (error) {
+      if (!isAmbiguousAnalysisTransportError(error)) throw error;
+      try {
+        response = await analysisFetch(url, requestOptions, ANALYSIS_RECONCILIATION_TIMEOUT_MS);
+      } catch (reconcileError) {
+        throw apiClientError(
+          "The scan response is still being reconciled. It may still complete, so retry this scan before starting another one.",
+          0,
+          "SCAN_STATUS_PENDING",
+          {
+            request_id: safeRequestId,
+            correlation_id: safeRequestId,
+            settlement_state: "pending",
+            reconciliation_required: true,
+            initial_transport_error: error?.code || "",
+            cause: reconcileError?.message || error.message || ""
+          }
+        );
+      }
+    }
 
     const data = await response.json().catch(() => ({}));
+    const responseRequestId = sanitizeRequestId(
+      data.request_id ||
+      data.correlation_id ||
+      response.headers?.get?.("x-rolesift-request-id") ||
+      response.headers?.get?.("x-correlation-id") ||
+      safeRequestId
+    );
+    if (!data.request_id) data.request_id = responseRequestId;
+    if (!data.correlation_id) data.correlation_id = responseRequestId;
     if (!response.ok) {
       const error = new Error(formatAnalysisError(data, response.status));
       error.statusCode = response.status;
@@ -42,6 +77,10 @@
         creditsCharged: Number(data.credits_charged ?? 0),
         cacheStored: data.cache_stored !== false,
         scanResultId: data.scan_result_id || "",
+        requestId: data.request_id || safeRequestId,
+        correlationId: data.correlation_id || data.request_id || safeRequestId,
+        settlementState: data.settlement_state || "saved",
+        repairApplied: Boolean(data.repair?.applied),
         upgradeApplied: Boolean(data.upgrade?.applied),
         upgradeFromScanType: data.upgrade?.from_scan_type || "",
         upgradeCreditDiscount: Number(data.upgrade?.credit_discount ?? 0),
@@ -51,6 +90,46 @@
       };
     }
     return result;
+  }
+
+  function isAmbiguousAnalysisTransportError(error) {
+    return error?.code === "ANALYSIS_REQUEST_TIMEOUT" || error?.code === "BACKEND_UNAVAILABLE";
+  }
+
+  async function analysisFetch(url, options, timeoutMs) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller
+      ? setTimeout(() => controller.abort(), Math.max(1, Number(timeoutMs || ANALYSIS_CLIENT_TIMEOUT_MS)))
+      : null;
+    try {
+      return await fetch(url, {
+        ...options,
+        ...(controller ? { signal: controller.signal } : {})
+      });
+    } catch (cause) {
+      if (cause?.name === "AbortError") {
+        throw apiClientError(
+          "The scan request exceeded the client response deadline.",
+          0,
+          "ANALYSIS_REQUEST_TIMEOUT",
+          { timeoutMs }
+        );
+      }
+      throw apiClientError(
+        "RoleSift could not reach the analysis backend.",
+        0,
+        "BACKEND_UNAVAILABLE",
+        { cause: cause?.message || "" }
+      );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  function createRequestId() {
+    const randomUuid = root.crypto?.randomUUID?.();
+    if (randomUuid) return sanitizeRequestId(randomUuid);
+    return sanitizeRequestId(`scan-${Date.now()}-${Math.random().toString(16).slice(2)}`);
   }
 
   async function getScanAllowance(backendUrl, accessToken = "") {
@@ -109,6 +188,16 @@
     return data;
   }
 
+  async function recordScannerFailure(backendUrl, accessToken = "", event = {}) {
+    const baseUrl = String(backendUrl || "").replace(/\/$/, "");
+    if (!baseUrl || !accessToken) return { ok: false, skipped: true };
+    return authenticatedJsonFetch(`${baseUrl}/api/scanner-event`, accessToken, "SCANNER_EVENT_ERROR", {
+      timeoutMs: 2500,
+      method: "POST",
+      body: event
+    });
+  }
+
   async function authenticatedJsonFetch(url, accessToken, fallbackCode, options = {}) {
     const retries = Math.max(0, Number(options.retries || 0));
     let lastError = null;
@@ -145,12 +234,14 @@
     let response;
     try {
       response = await fetch(url, {
-        method: "GET",
+        method: options.method || "GET",
         signal: controller?.signal,
         headers: {
           "Accept": "application/json",
-          "Authorization": `Bearer ${accessToken}`
-        }
+          "Authorization": `Bearer ${accessToken}`,
+          ...(options.body ? { "Content-Type": "application/json" } : {})
+        },
+        ...(options.body ? { body: JSON.stringify(options.body) } : {})
       });
     } catch (error) {
       const aborted = error?.name === "AbortError";
@@ -274,7 +365,6 @@
     });
     const payload = {
       job_text: jobDescription,
-      jobDescription,
       cv_text: "",
       job_fit_profile: null,
       scan_type: scanType,
@@ -294,18 +384,14 @@
       about_the_job_found: Boolean(job.aboutTheJobFound),
       about_anchor_search_attempted: Boolean(job.aboutAnchorSearchAttempted),
       about_the_job_anchor_path: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPath || ""),
-      about_the_job_anchor_preview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
-      about_the_job_anchor_bounding_box: job.aboutTheJobAnchorBoundingBox || null,
       about_the_job_anchor_visibility: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorVisibility || ""),
       about_anchor_only_node_text_length: Number(job.aboutAnchorOnlyNodeTextLength || 0),
       about_the_job_selected_parent_path: root.RoleSiftShared.cleanText(job.aboutTheJobSelectedParentPath || ""),
       about_the_job_selected_parent_text_length: Number(job.aboutTheJobSelectedParentTextLength || 0),
-      about_the_job_parent_candidates: Array.isArray(job.aboutTheJobParentCandidates) ? job.aboutTheJobParentCandidates.slice(0, 12) : [],
       about_the_job_container_path: root.RoleSiftShared.cleanText(job.aboutTheJobContainerPath || ""),
       about_the_job_container_tag: root.RoleSiftShared.cleanText(job.aboutTheJobContainerTag || ""),
       about_the_job_container_text_length: Number(job.aboutTheJobContainerTextLength || 0),
       extracted_about_job_length: Number(job.extractedAboutJobLength || 0),
-      extracted_about_job_preview: root.RoleSiftShared.cleanText(job.extractedAboutJobPreview || "").slice(0, 150),
       about_job_stop_boundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
       route_type: root.RoleSiftShared.cleanText(job.routeType || ""),
       current_job_id_from_url: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
@@ -375,19 +461,15 @@
         extractionMode: root.RoleSiftShared.cleanText(job.extractionMode || ""),
         aboutTheJobFound: Boolean(job.aboutTheJobFound),
         aboutTheJobAnchorPath: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPath || ""),
-        aboutTheJobAnchorPreview: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorPreview || "").slice(0, 150),
         aboutAnchorSearchAttempted: Boolean(job.aboutAnchorSearchAttempted),
-        aboutTheJobAnchorBoundingBox: job.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: root.RoleSiftShared.cleanText(job.aboutTheJobAnchorVisibility || ""),
         aboutAnchorOnlyNodeTextLength: Number(job.aboutAnchorOnlyNodeTextLength || 0),
         aboutTheJobSelectedParentPath: root.RoleSiftShared.cleanText(job.aboutTheJobSelectedParentPath || ""),
         aboutTheJobSelectedParentTextLength: Number(job.aboutTheJobSelectedParentTextLength || 0),
-        aboutTheJobParentCandidates: Array.isArray(job.aboutTheJobParentCandidates) ? job.aboutTheJobParentCandidates.slice(0, 12) : [],
         aboutTheJobContainerPath: root.RoleSiftShared.cleanText(job.aboutTheJobContainerPath || ""),
         aboutTheJobContainerTag: root.RoleSiftShared.cleanText(job.aboutTheJobContainerTag || ""),
         aboutTheJobContainerTextLength: Number(job.aboutTheJobContainerTextLength || 0),
         extractedAboutJobLength: Number(job.extractedAboutJobLength || 0),
-        extractedAboutJobPreview: root.RoleSiftShared.cleanText(job.extractedAboutJobPreview || "").slice(0, 150),
         aboutJobStopBoundary: root.RoleSiftShared.cleanText(job.aboutJobStopBoundary || ""),
         routeType: root.RoleSiftShared.cleanText(job.routeType || ""),
         currentJobIdFromUrl: root.RoleSiftShared.cleanText(job.currentJobIdFromUrl || ""),
@@ -432,7 +514,6 @@
         activePanelFound: job.activePanelFound === undefined ? undefined : Boolean(job.activePanelFound),
         activeColumnFound: Boolean(job.activeColumnFound),
         activeColumnReason: root.RoleSiftShared.cleanText(job.activeColumnReason || ""),
-        activeColumnDomPathPreview: root.RoleSiftShared.cleanText(job.activeColumnDomPathPreview || ""),
         activeColumnTextLength: Number(job.activeColumnTextLength || 0),
         titleFound: Boolean(job.titleFound || jobTitle),
         titleSource: root.RoleSiftShared.cleanText(job.titleSource || ""),
@@ -563,7 +644,7 @@
     });
     const isManual = scanInputMode === "manual_paste";
     const isSelectedSection = scanInputMode === "user_selected_section";
-    const minChars = isManual ? 120 : 500;
+    const minChars = (isManual || isSelectedSection) ? 120 : 500;
     const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, metadata);
     const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, metadata);
     if (linkedInReason) return linkedInReason;
@@ -925,7 +1006,6 @@
         jobTitle: details.jobTitle || "",
         companyName: details.companyName || "",
         jobDescriptionLength: description.length,
-        jobDescriptionPreview: description.slice(0, 120),
         scanDepth: details.scanType || "",
         sourceUrl: details.sourceUrl || "",
         provider: details.provider || "",
@@ -1032,6 +1112,9 @@
     if (data?.error === "JOB_TEXT_INVALID") return data.message || "This page does not look like a single job posting. Open a specific job advert and try again.";
     if (data?.error === "PROFILE_SETUP_REQUIRED") return data.message || "Complete your RoleSift profile before scanning jobs.";
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
+    if (data?.error === "SCAN_REPAIR_PENDING" || data?.error === "SCAN_ALREADY_IN_PROGRESS" || data?.settlement_state === "pending") {
+      return data.message || "The scan is still being processed. Retry shortly to retrieve the result.";
+    }
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";
     if (category === "payload_too_large") return "This job posting could not be processed safely.";
@@ -1046,5 +1129,5 @@
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }
 
-  root.RoleSiftApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback };
+  root.RoleSiftApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback, recordScannerFailure };
 })();

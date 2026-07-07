@@ -21,14 +21,16 @@ let baseUrl = (EXPLICIT_BASE_URL || `http://${DEFAULT_HOST}:${DEFAULT_PORT}`).re
 let smokeServer = null;
 const results = [];
 
-run()
-  .catch((error) => {
-    console.error(`Smoke harness failed: ${error.message || error}`);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await stopSmokeServer();
-  });
+if (require.main === module) {
+  run()
+    .catch((error) => {
+      console.error(`Smoke harness failed: ${error.message || error}`);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await stopSmokeServer();
+    });
+}
 
 async function run() {
   await prepareSmokeTarget();
@@ -333,6 +335,7 @@ async function run() {
 
   await test("POST /api/analyze-job missing OpenAI config returns AI_BACKEND_NOT_CONFIGURED without deducting credits", async () => {
     const harness = loadAnalyzeJobWithMockAuth();
+    const originalFetch = global.fetch;
     const env = preserveEnv([
       "ROLESIFT_USE_OPENAI",
       "ROLE" + "CHECK_USE_OPENAI",
@@ -340,9 +343,15 @@ async function run() {
       "OPENAI_MODEL",
       "OPENAI_MODEL_QUICK",
       "OPENAI_MODEL_FULL",
-      "OPENAI_MODEL_DEEP"
+      "OPENAI_MODEL_DEEP",
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_SERVICE_ROLE_KEY"
     ]);
     try {
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
+      global.fetch = async (url, options) => persistenceFetch(url, options) || originalFetch(url, options);
       process.env.ROLESIFT_USE_OPENAI = "false";
       delete process.env["ROLE" + "CHECK_USE_OPENAI"];
       delete process.env.OPENAI_API_KEY;
@@ -359,6 +368,7 @@ async function run() {
       expectError(response, "AI_BACKEND_NOT_CONFIGURED");
       expectNoCreditDeduction(harness);
     } finally {
+      global.fetch = originalFetch;
       restoreEnv(env);
       harness.restore();
     }
@@ -444,7 +454,8 @@ async function run() {
               overallScore: 81,
               overallVerdict: "apply",
               confidence: "high",
-              summary: "Cached fit result from a previous successful scan."
+              summary: "Cached fit result from a previous successful scan.",
+              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v2" }
             },
             credits_charged: 2,
             created_at: new Date().toISOString(),
@@ -517,7 +528,8 @@ async function run() {
               overallScore: 91,
               overallVerdict: "apply",
               confidence: "high",
-              summary: "This cached result must not be returned after entitlement denial."
+              summary: "This cached result must not be returned after entitlement denial.",
+              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v2" }
             },
             credits_charged: 10,
             created_at: new Date().toISOString(),
@@ -621,15 +633,17 @@ async function run() {
       });
 
       expectStatus(first, 200);
-      expectStatus(second, 409);
-      expectError(second, "SCAN_RESULT_UNAVAILABLE");
+      expectStatus(second, 200);
+      if (second.json?.cached !== true || second.json?.credits_charged !== 0 || second.json?.scan_result_id !== "smoke-repeat-scan-result-1") {
+        throw new Error(`Completed request replay should return its saved result without charging: ${JSON.stringify(second.json)}.`);
+      }
       expectStatus(changedJob, 409);
       expectError(changedJob, "SCAN_REQUEST_ID_MISMATCH");
       expectStatus(changedScanType, 409);
       expectError(changedScanType, "SCAN_REQUEST_ID_MISMATCH");
 
-      if (harness.reserveCalls.length !== 4) {
-        throw new Error(`Expected 4 credit reservation attempts, received ${harness.reserveCalls.length}.`);
+      if (harness.reserveCalls.length !== 3) {
+        throw new Error(`Expected 3 credit reservation attempts after the cached replay, received ${harness.reserveCalls.length}.`);
       }
       if (harness.creditDebits.length !== 1) {
         throw new Error(`Expected one accepted credit debit for repeated identical request id, received ${harness.creditDebits.length}.`);
@@ -654,13 +668,10 @@ async function run() {
       if (!fingerprints.every((value) => /^[a-f0-9]{64}$/.test(String(value || "")))) {
         throw new Error(`Expected server billing fingerprints, received ${JSON.stringify(fingerprints)}.`);
       }
-      if (fingerprints[0] !== fingerprints[1]) {
-        throw new Error("Same request id and same payload should produce the same billing fingerprint.");
-      }
-      if (fingerprints[0] === fingerprints[2]) {
+      if (fingerprints[0] === fingerprints[1]) {
         throw new Error("Same request id with different job text should produce a different billing fingerprint.");
       }
-      if (fingerprints[0] === fingerprints[3]) {
+      if (fingerprints[0] === fingerprints[2]) {
         throw new Error("Same request id with different scan type/cost should produce a different billing fingerprint.");
       }
       assertNoIdempotencySideEffects("job text mismatch", beforeJobMismatch, harness, openAiCalls);
@@ -725,13 +736,12 @@ async function run() {
       const second = await harness.postAnalyze({ ...baseBody, request_id: "smoke-same-work-b" });
 
       expectStatus(first, 200);
-      expectStatus(second, 409);
-      expectError(second, "SCAN_RESULT_UNAVAILABLE");
-      if (second.json?.credits_charged !== 0 || second.json?.result !== null) {
-        throw new Error(`Duplicate in-progress response must not charge or return a result: ${JSON.stringify(second.json)}.`);
+      expectStatus(second, 200);
+      if (second.json?.cached !== true || second.json?.credits_charged !== 0 || second.json?.scan_result_id !== "smoke-same-work-scan-result-1") {
+        throw new Error(`Completed duplicate work should return its saved result without charging: ${JSON.stringify(second.json)}.`);
       }
-      if (harness.creditDebits.length !== 1 || harness.reserveCalls.length !== 2) {
-        throw new Error(`Expected one debit across two reservation attempts: ${JSON.stringify({
+      if (harness.creditDebits.length !== 1 || harness.reserveCalls.length !== 1) {
+        throw new Error(`Expected one debit and no second reservation after cache reconciliation: ${JSON.stringify({
           debits: harness.creditDebits.length,
           reserves: harness.reserveCalls.length
         })}`);
@@ -876,10 +886,12 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
 
       global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) aiCalled = true;
-        return originalFetch(url, options);
+        return persistenceFetch(url, options) || originalFetch(url, options);
       };
 
       const response = await harness.postAnalyze({
@@ -927,10 +939,12 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
 
       global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) aiCalled = true;
-        return originalFetch(url, options);
+        return persistenceFetch(url, options) || originalFetch(url, options);
       };
 
       const response = await harness.postAnalyze({
@@ -975,16 +989,15 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
 
-      global.fetch = async (url) => {
+      global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
           openAiCalls += 1;
           throw new Error("simulated provider outage");
         }
-        return originalFetch(url);
+        return persistenceFetch(url, options) || originalFetch(url, options);
       };
 
       const response = await harness.postAnalyze({
@@ -1555,15 +1568,14 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
 
       global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
           aiCalled = true;
         }
-        return originalFetch(url, options);
+        return persistenceFetch(url, options) || originalFetch(url, options);
       };
 
       const response = await harness.postAnalyze({
@@ -1610,15 +1622,14 @@ async function run() {
       process.env.OPENAI_API_KEY = "smoke-openai-key";
       process.env.OPENAI_MODEL = "gpt-smoke";
       process.env.OPENAI_MODEL_QUICK = "gpt-smoke";
-      delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-      delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      setSmokeSupabasePersistenceEnv();
+      const persistenceFetch = createScanPersistenceFetchMock();
 
-      global.fetch = async (url) => {
+      global.fetch = async (url, options) => {
         if (String(url || "").includes("api.openai.com")) {
           throw new Error("simulated provider outage");
         }
-        return originalFetch(url);
+        return persistenceFetch(url, options) || originalFetch(url, options);
       };
 
       const response = await harness.postAnalyze({
@@ -2886,12 +2897,18 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
   const supabaseDbPath = require.resolve(path.join("..", "api", "supabase-db"));
   const analyzeJobPath = require.resolve(path.join("..", "api", "analyze-job"));
+  const scanEventsPath = require.resolve(path.join("..", "api", "scan-events"));
+  const monitoringPath = require.resolve(path.join("..", "api", "monitoring"));
   const originalScanAccess = require.cache[scanAccessPath];
   const originalSupabaseDb = require.cache[supabaseDbPath];
   const originalAnalyzeJob = require.cache[analyzeJobPath];
+  const originalScanEvents = require.cache[scanEventsPath];
+  const originalMonitoring = require.cache[monitoringPath];
   const recordCalls = [];
   const reserveCalls = [];
   const settlementCalls = [];
+  const repairReserveCalls = [];
+  const repairSettlementCalls = [];
   const refundCalls = [];
   const cachedEntitlementCalls = [];
   const creditDebits = [];
@@ -2899,6 +2916,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   const reservationLedger = new Map();
   const currentPlan = options.currentPlan || "starter";
   const userId = options.userId || `smoke-user-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const profileUpdatedAt = options.profileUpdatedAt || "2026-06-20T12:00:00.000Z";
   const profileCompletion = options.profileCompletion || {
     ok: true,
     profileComplete: true,
@@ -2946,6 +2964,31 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
   };
 
   delete require.cache[analyzeJobPath];
+  if (typeof options.telemetryRecorder === "function") {
+    const record = (...args) => options.telemetryRecorder(...args);
+    require.cache[scanEventsPath] = {
+      id: scanEventsPath,
+      filename: scanEventsPath,
+      loaded: true,
+      exports: {
+        recordAiRequestCompleted: record,
+        recordAiRequestStarted: record,
+        recordCreditsCommitted: record,
+        recordCreditsRefunded: record,
+        recordCreditsReserved: record,
+        recordPayloadValidated: record,
+        recordScanFailed: record,
+        recordScanSaved: record,
+        recordScanStarted: record
+      }
+    };
+    require.cache[monitoringPath] = {
+      id: monitoringPath,
+      filename: monitoringPath,
+      loaded: true,
+      exports: { recordOperationalError: record }
+    };
+  }
   require.cache[scanAccessPath] = {
     id: scanAccessPath,
     filename: scanAccessPath,
@@ -3030,6 +3073,57 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
         });
         return settlement;
       },
+      reserveScanResultRepair: async (...args) => {
+        repairReserveCalls.push(args);
+        if (typeof options.reserveScanResultRepair === "function") {
+          return options.reserveScanResultRepair(...args);
+        }
+        const [targetUserId, _invalidScanResultId, requestId, repairFingerprint] = args;
+        return reserveScanCreditsWithIdempotency(
+          [targetUserId, {}, "quick", 0, "analyze-job-cache-repair", requestId, repairFingerprint],
+          reservationLedger,
+          creditDebits,
+          reservationMismatches
+        );
+      },
+      completeScanResultRepair: async (...args) => {
+        repairSettlementCalls.push(args);
+        if (typeof options.completeScanResultRepair === "function") {
+          return options.completeScanResultRepair(...args);
+        }
+        const [_targetUserId, reservation, invalidScanResultId, scanResult] = args;
+        const response = await global.fetch("https://smoke.supabase.co/rest/v1/scan_results", {
+          method: "POST",
+          headers: {
+            "apikey": "smoke-service-role-key",
+            "Authorization": "Bearer smoke-service-role-key",
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Prefer": "return=representation"
+          },
+          body: JSON.stringify(scanResult)
+        });
+        const rows = JSON.parse(await response.text() || "[]");
+        if (!response.ok || !rows[0]?.id) {
+          const error = new Error(rows?.message || "Scan repair settlement failed.");
+          error.statusCode = 503;
+          error.code = "SCAN_RESULT_STORAGE_FAILED";
+          throw error;
+        }
+        const settlement = {
+          completionEventId: `smoke-repair-completion-${repairSettlementCalls.length}`,
+          reservationEventId: reservation?.eventId || null,
+          scanResultId: rows[0].id,
+          invalidScanResultId,
+          idempotencyState: "completed"
+        };
+        markReservationLedgerEntry(reservationLedger, reservation?.eventId, {
+          completed: true,
+          scanResultId: rows[0].id,
+          settlement
+        });
+        return settlement;
+      },
       refundScanCreditReservation: async (...args) => {
         refundCalls.push(args);
         if (typeof options.refundScanCreditReservation === "function") {
@@ -3064,7 +3158,7 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
         id: "smoke-job-fit-profile",
         user_id: userId,
         profile_json: validJobFitProfile(),
-        updated_at: new Date().toISOString()
+        updated_at: profileUpdatedAt
       })
     }
   };
@@ -3074,6 +3168,8 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     recordCalls,
     reserveCalls,
     settlementCalls,
+    repairReserveCalls,
+    repairSettlementCalls,
     refundCalls,
     cachedEntitlementCalls,
     creditDebits,
@@ -3085,6 +3181,8 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
       restoreRequireCache(scanAccessPath, originalScanAccess);
       restoreRequireCache(supabaseDbPath, originalSupabaseDb);
       restoreRequireCache(analyzeJobPath, originalAnalyzeJob);
+      restoreRequireCache(scanEventsPath, originalScanEvents);
+      restoreRequireCache(monitoringPath, originalMonitoring);
     }
   };
 }
@@ -3229,6 +3327,7 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
     }
     return {
       ...existing.response,
+      replayScanResultId: existing.scanResultId || existing.settlement?.scanResultId || null,
       idempotencyState: existing.refunded
         ? "stale_refunded"
         : existing.completed
@@ -3249,6 +3348,7 @@ function reserveScanCreditsWithIdempotency(args, reservationLedger, creditDebits
       ) {
         return {
           ...entry.response,
+          replayScanResultId: entry.scanResultId || entry.settlement?.scanResultId || null,
           idempotencyState: entry.completed ? "completed_replay" : "work_duplicate",
           duplicateReservation: true,
           ownsReservation: false
@@ -3524,6 +3624,7 @@ async function startSmokeServer(port) {
     cwd: PROJECT_ROOT,
     env: {
       ...process.env,
+      NODE_ENV: "production",
       HOST: DEFAULT_HOST,
       PORT: String(port),
       ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true"
@@ -3721,12 +3822,27 @@ function setSmokeSupabasePersistenceEnv() {
 
 function createScanPersistenceFetchMock(config = {}) {
   const idPrefix = config.idPrefix || "smoke-scan-result";
-  const cachedRows = Array.isArray(config.cachedRows) ? config.cachedRows : [];
+  const cachedRows = Array.isArray(config.cachedRows) ? [...config.cachedRows] : [];
   let insertCount = 0;
   return (url, options = {}) => {
     const requestUrl = String(url || "");
     if (requestUrl.includes("/rest/v1/scan_results?")) {
-      return fetchResponse(200, cachedRows);
+      const query = new URL(requestUrl).searchParams;
+      const matches = cachedRows.filter((row) => {
+        if (config.ignoreQueryFilters) return !row.deleted_at;
+        for (const [key, value] of query.entries()) {
+          if (!String(value).startsWith("eq.")) continue;
+          if (String(row[key] ?? "") !== String(value).slice(3)) return false;
+        }
+        if (query.get("deleted_at") === "is.null" && row.deleted_at) return false;
+        if (String(query.get("expires_at") || "").startsWith("gt.")) {
+          const cutoff = new Date(String(query.get("expires_at")).slice(3)).getTime();
+          const expires = new Date(row.expires_at || 0).getTime();
+          if (!Number.isFinite(expires) || expires <= cutoff) return false;
+        }
+        return true;
+      });
+      return fetchResponse(200, matches);
     }
     if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
       if (options.headers?.Authorization !== "Bearer smoke-service-role-key" || options.headers?.apikey !== "smoke-service-role-key") {
@@ -3734,7 +3850,9 @@ function createScanPersistenceFetchMock(config = {}) {
       }
       insertCount += 1;
       const body = JSON.parse(String(options.body || "{}"));
-      return fetchResponse(201, [{ id: `${idPrefix}-${insertCount}`, ...body }]);
+      const stored = { id: `${idPrefix}-${insertCount}`, created_at: new Date(Date.UTC(2026, 5, 20, 12, 0, insertCount)).toISOString(), ...body };
+      cachedRows.unshift(stored);
+      return fetchResponse(201, [stored]);
     }
     return null;
   };
@@ -3755,7 +3873,9 @@ function parseJson(text, label, contentType = "", url = "") {
 function validJobText() {
   return [
     "Graduate software engineer role focused on JavaScript, testing, and customer-facing product work.",
-    "The listing includes clear responsibilities, location expectations, salary discussion, and interview stages."
+    "The listing includes a graduate programme with clear responsibilities, location expectations, salary discussion, and interview stages.",
+    "This graduate analyst role includes a clear development programme and customer research with analytical and stakeholder evidence.",
+    "Responsibilities include analyse product usage, communicate insight to stakeholders, use Excel reporting, and show willingness to learn SQL."
   ].join(" ");
 }
 
@@ -3857,6 +3977,17 @@ function restoreRequireCache(resolvedPath, cacheEntry) {
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+module.exports = {
+  createScanPersistenceFetchMock,
+  fetchResponse,
+  loadAnalyzeJobWithMockAuth,
+  preserveEnv,
+  restoreEnv,
+  setSmokeSupabasePersistenceEnv,
+  validJobText,
+  validJobFitProfile
+};
 
 function printSummary() {
   const failed = results.filter((result) => !result.ok);

@@ -6,28 +6,13 @@
 
   const HELPER_VERSION = "active-job-visible-anchor-v1";
   const READINESS_MESSAGE_TYPES = new Set([
-    "ROLESIFT_GET_CURRENT_JOB_READINESS",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V7",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V6",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V5",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V4",
-    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V3"
+    "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8"
   ]);
   const EXTRACTION_MESSAGE_TYPES = new Set([
-    "ROLESIFT_EXTRACT_CURRENT_JOB_FOR_SCAN",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V7",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V6",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V5",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V4",
-    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3"
+    "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8"
   ]);
   const DEBUG_MESSAGE_TYPES = new Set([
-    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4",
-    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V3",
-    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V2",
-    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V1"
+    "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4"
   ]);
   const SNAPSHOT_MESSAGE_TYPES = new Set([
     "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1"
@@ -261,8 +246,9 @@
     "[id*='cookie' i]",
     "[class*='banner' i]",
     "[id*='banner' i]",
-    "[class*='advert' i]",
-    "[id*='advert' i]",
+    ".advertisement",
+    "[aria-label*='advertisement' i]",
+    "[data-ad]",
     "[class*='recommend' i]",
     "[id*='recommend' i]",
     "[class*='similar' i]",
@@ -1019,18 +1005,9 @@
 	  }
 
 	  function detectProvider(url = currentUrl(), doc = root.document) {
+    const routedProvider = DomainPolicy.scannerProviderForUrl?.(url) || "";
+    if (routedProvider && routedProvider !== "generic" && routedProvider !== "unknown") return routedProvider;
     const host = hostnameFromUrl(url);
-    if (/linkedin\.com$/i.test(host) || host.endsWith(".linkedin.com")) return "linkedin";
-    if (/indeed\./i.test(host)) return "indeed";
-    if (/greenhouse\.io|greenhouse\.com/i.test(host)) return "greenhouse";
-    if (/lever\.co/i.test(host)) return "lever";
-    if (/workdayjobs\.com|myworkdayjobs\.com/i.test(host)) return "workday";
-    if (/ashbyhq\.com/i.test(host)) return "ashby";
-    if (/otta\.com|welcometothejungle\.com/i.test(host)) return "welcome_to_the_jungle";
-    if (/brightnetwork\.co\.uk/i.test(host)) return "brightnetwork";
-    if (/targetjobs\.co\.uk/i.test(host)) return "targetjobs";
-    if (/handshake\.co\.uk|joinhandshake\.com/i.test(host)) return "handshake";
-    if (/gradcracker\.com/i.test(host)) return "gradcracker";
     if (Metadata.extractJsonLdJobMetadata?.(doc)?.title) return "schema_job_posting";
     return host ? "generic" : "unknown";
   }
@@ -2562,22 +2539,19 @@
         scanInputMode: details.scanInputMode || "",
         activeColumnFound: Boolean(details.activeColumnFound),
         activeColumnReason: details.activeColumnReason || "",
-        activeColumnDomPathPreview: details.activeColumnDomPathPreview || "",
         activeColumnTextLength: Number(details.activeColumnTextLength || 0),
         aboutTheJobFound: Boolean(details.aboutTheJobFound),
         aboutTheJobAnchorPath: details.aboutTheJobAnchorPath || "",
-        aboutTheJobAnchorPreview: details.aboutTheJobAnchorPreview || "",
         aboutTheJobAnchorBoundingBox: details.aboutTheJobAnchorBoundingBox || null,
         aboutTheJobAnchorVisibility: details.aboutTheJobAnchorVisibility || "",
         aboutAnchorOnlyNodeTextLength: Number(details.aboutAnchorOnlyNodeTextLength || 0),
         aboutTheJobSelectedParentPath: details.aboutTheJobSelectedParentPath || "",
         aboutTheJobSelectedParentTextLength: Number(details.aboutTheJobSelectedParentTextLength || 0),
-        aboutTheJobParentCandidates: Array.isArray(details.aboutTheJobParentCandidates) ? details.aboutTheJobParentCandidates.slice(0, 12) : [],
+        aboutTheJobParentCandidateCount: Array.isArray(details.aboutTheJobParentCandidates) ? details.aboutTheJobParentCandidates.length : 0,
         aboutTheJobContainerPath: details.aboutTheJobContainerPath || "",
         aboutTheJobContainerTag: details.aboutTheJobContainerTag || "",
         aboutTheJobContainerTextLength: Number(details.aboutTheJobContainerTextLength || 0),
         extractedAboutJobLength: Number(details.extractedAboutJobLength || 0),
-        extractedAboutJobPreview: details.extractedAboutJobPreview || "",
         aboutJobStopBoundary: details.aboutJobStopBoundary || "",
         titleFound: Boolean(details.titleFound),
         titleSource: details.titleSource || "",
@@ -2599,7 +2573,6 @@
         activeDomJobId: details.activeDomJobId || "",
         rejectedCandidateCount: Number(details.rejectedCandidateCount || 0),
         topRejectedCandidateReasons: Array.isArray(details.topRejectedCandidateReasons) ? details.topRejectedCandidateReasons.slice(0, 8) : [],
-        topRejectedCandidatePreview: details.topRejectedCandidatePreview || "",
         aboutJobFound: Boolean(details.aboutJobFound),
         selector: details.selector || "",
         candidateSourceType: details.candidateSourceType || "",
@@ -2609,14 +2582,12 @@
         companyPresent: Boolean(details.companyPresent),
         locationPresent: Boolean(details.locationPresent),
         descriptionLength: Number(details.descriptionLength || 0),
-        descriptionPreview: details.descriptionPreview || "",
         primaryExtractorStatus: details.primaryExtractorStatus || "",
         primaryExtractorRejectionReason: details.primaryExtractorRejectionReason || "",
         fallbackExtractorStatus: details.fallbackExtractorStatus || "",
         fallbackExtractorUsed: Boolean(details.fallbackExtractorUsed),
         fallbackSourceType: details.fallbackSourceType || "",
         fallbackTextLength: Number(details.fallbackTextLength || 0),
-        fallbackPreview: details.fallbackPreview || "",
         fallbackPositiveReasons: Array.isArray(details.fallbackPositiveReasons) ? details.fallbackPositiveReasons.slice(0, 8) : [],
         fallbackNegativeReasons: Array.isArray(details.fallbackNegativeReasons) ? details.fallbackNegativeReasons.slice(0, 8) : [],
         fallbackContaminationReasons: Array.isArray(details.fallbackContaminationReasons) ? details.fallbackContaminationReasons.slice(0, 8) : [],
@@ -2634,7 +2605,7 @@
         contaminated: Boolean(details.contaminated),
         linkedInExtractionRejectedReason: details.linkedInExtractionRejectedReason || "",
         contaminationScore: Number(details.contaminationScore || 0),
-        candidates: Array.isArray(details.candidates) ? details.candidates.slice(0, 10) : []
+        candidateDiagnosticCount: Array.isArray(details.candidates) ? details.candidates.length : 0
       };
       updateScannerDebugState("content", payload);
       root.console.debug("[RoleSift scanner]", payload);
@@ -2645,8 +2616,7 @@
 
   function isScannerDebugEnabled() {
     try {
-      return root.__ROLESIFT_DEBUG_SCANNER__ === true ||
-        root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";
+      return root.__ROLESIFT_DEBUG_SCANNER__ === true;
     } catch {
       return false;
     }
@@ -2681,7 +2651,7 @@
     const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
     const next = {};
     for (const [key, value] of Object.entries(source)) {
-      if (/preview/i.test(key)) next[key] = cleanText(value).slice(0, 150);
+      if (/preview/i.test(key)) next[key] = value ? "[redacted]" : "";
       else if (Array.isArray(value)) next[key] = value.map((item) => cleanText(item).slice(0, 150)).filter(Boolean).slice(0, 20);
       else if (typeof value === "boolean") next[key] = value;
       else if (typeof value === "number") next[key] = Number.isFinite(value) ? value : 0;
@@ -3865,7 +3835,15 @@
     try {
       if (!isScannerDebugEnabled() || !root.console?.groupCollapsed) return;
       root.console.groupCollapsed("RoleSift LinkedIn extraction debug");
-      root.console.debug(report);
+      root.console.debug({
+        provider: report?.provider || "linkedin",
+        routeType: report?.route?.routeType || report?.extraction?.routeType || "",
+        currentJobId: report?.route?.currentJobId || "",
+        candidateCount: Array.isArray(report?.candidates) ? report.candidates.length : Number(report?.extraction?.candidateCount || 0),
+        selectedExtractionPath: report?.extraction?.selectedExtractionPath || "",
+        descriptionLength: Number(report?.extraction?.descriptionLength || report?.extraction?.extractedAboutJobLength || 0),
+        rejectionReasonCount: Array.isArray(report?.extraction?.rejectionReasons) ? report.extraction.rejectionReasons.length : 0
+      });
       root.console.groupEnd();
     } catch {
       // Debug output should never affect extraction.
@@ -7450,10 +7428,15 @@
       LISTING_SIGNAL_PATTERN.test(bodyText) ||
       /(?:^|\/)(?:search|results|browse|jobs|vacancies|careers)(?:\/)?$/i.test(root.location?.pathname || "")
     );
-    if (listingSignals) return null;
-    const candidates = postings.map((posting) => structuredJobFromJsonLd(posting, url)).filter(Boolean);
-    candidates.sort((a, b) => b.score - a.score);
-    return candidates[0] || null;
+    const candidates = postings
+      .map((posting) => structuredJobFromJsonLd(posting, url, doc))
+      .filter(Boolean)
+      .filter((candidate) => !candidate.identityConflict)
+      .sort((a, b) => b.identityScore - a.identityScore || b.score - a.score);
+    const best = candidates[0] || null;
+    if (postings.length > 1 && (!best || best.identityScore <= 0)) return null;
+    if (listingSignals && (!best || best.identityScore < 30)) return null;
+    return best;
   }
 
   function readJsonLdJobPostings(doc = root.document) {
@@ -7463,7 +7446,7 @@
       .filter(isJobPostingSchema);
   }
 
-  function structuredJobFromJsonLd(posting, url = currentUrl()) {
+  function structuredJobFromJsonLd(posting, url = currentUrl(), doc = root.document) {
     const jobTitle = usefulJobTitle([readSchemaText(posting.title || posting.name)]);
     const companyName = usefulCompanyName([
       readSchemaText(posting.hiringOrganization?.name),
@@ -7492,15 +7475,57 @@
     if (location) score += 1;
     if (jobDescription.length >= MIN_EXPANDED_DESCRIPTION_CHARS) score += 2;
     if (JOB_KEYWORD_PATTERN.test(jobDescription)) score += 2;
+    const declaredSourceUrl = cleanText(posting.url || posting.sameAs || "");
+    const sourceUrl = declaredSourceUrl || cleanText(url);
+    const identity = structuredJobIdentityAffinity({ sourceUrl: declaredSourceUrl, jobTitle, companyName }, doc, url);
     return {
       provider: detectProvider(url),
-      sourceUrl: cleanText(posting.url || posting.sameAs || url),
+      sourceUrl,
       jobTitle,
       companyName,
       location,
       jobDescription,
-      score
+      score,
+      identityScore: identity.score,
+      identityConflict: identity.conflict
     };
+  }
+
+  function structuredJobIdentityAffinity(candidate = {}, doc = root.document, activeUrl = currentUrl()) {
+    if (root.RoleSiftScanContext?.candidateAffinity) {
+      const title = usefulJobTitle([
+        ...safeQueryAll(doc, "h1").map((node) => node?.innerText || node?.textContent || ""),
+        doc?.title || ""
+      ]);
+      return root.RoleSiftScanContext.candidateAffinity(candidate, { url: activeUrl, title, contentHash: "" });
+    }
+    const cleanUrl = (value) => {
+      try {
+        const parsed = new URL(String(value || ""), activeUrl);
+        parsed.hash = "";
+        return parsed.toString().replace(/\/$/, "");
+      } catch {
+        return "";
+      }
+    };
+    const active = cleanUrl(activeUrl);
+    const target = cleanUrl(candidate.sourceUrl);
+    const activeId = genericJobIdFromUrl(active);
+    const targetId = genericJobIdFromUrl(target);
+    if (activeId && targetId && activeId !== targetId) return { score: 0, conflict: true };
+    let score = active && target && active === target ? 100 : activeId && targetId && activeId === targetId ? 120 : 0;
+    const pageTitle = usefulJobTitle([...safeQueryAll(doc, "h1").map((node) => node?.innerText || node?.textContent || ""), doc?.title || ""]);
+    if (pageTitle && candidate.jobTitle && cleanText(pageTitle).toLowerCase() === cleanText(candidate.jobTitle).toLowerCase()) score += 30;
+    return { score, conflict: Boolean(active && target && active !== target && !score) };
+  }
+
+  function genericJobIdFromUrl(value = "") {
+    try {
+      const parsed = new URL(value);
+      return cleanText(parsed.searchParams.get("currentJobId") || parsed.searchParams.get("jobId") || parsed.searchParams.get("gh_jid") || parsed.pathname.match(/\/(\d{5,})(?:\/|$)/)?.[1] || "");
+    } catch {
+      return "";
+    }
   }
 
   function parseJson(value) {
@@ -8101,9 +8126,9 @@
 
   function sourceSiteFromDomain(domain) {
     const cleanDomain = String(domain || "").replace(/^www\./i, "").toLowerCase();
-    if (cleanDomain.includes("linkedin.com")) return "linkedin";
-    if (cleanDomain.includes("indeed.")) return "indeed";
-    if (cleanDomain.includes("reed.co.uk")) return "reed";
+    const provider = DomainPolicy.scannerProviderForUrl?.(`https://${cleanDomain}/`) || "";
+    if (provider && provider !== "generic" && provider !== "unknown") return provider;
+    if (DomainPolicy.domainMatches?.(cleanDomain, "reed.co.uk")) return "reed";
     if (cleanDomain) return cleanDomain.replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "unknown";
     return "unknown";
   }
@@ -8172,17 +8197,6 @@
         return report;
       };
       root.__ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT = () => createLinkedInExtractionSnapshot(root.document, currentUrl());
-      root.addEventListener?.("message", (event) => {
-        if (event.source !== root) return;
-        if (event.data?.type !== "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_REQUEST") return;
-        if (!isScannerDebugEnabled()) return;
-        const report = debugLinkedInExtraction(root.document, currentUrl());
-        logLinkedInDebugReport(report);
-        root.postMessage?.({
-          type: "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_RESULT",
-          debug: report
-        }, "*");
-      });
     } catch {
       // Debug command installation is best-effort only.
     }

@@ -2,6 +2,12 @@
   const Metadata = window.RoleSiftJobMetadata || {};
 
   function extractLinkedInJob() {
+    const isLinkedInHost = window.RoleSiftDomainPolicy?.domainMatches?.(
+      window.RoleSiftDomainPolicy.hostnameFromUrl(location.href),
+      "linkedin.com"
+    ) || false;
+    if (!isLinkedInHost) return null;
+
     if (window.RoleSiftPreview && typeof window.RoleSiftPreview.getCurrentJob === "function") {
       return window.RoleSiftShared.makeExtractedJob({
         ...window.RoleSiftPreview.getCurrentJob(),
@@ -10,7 +16,7 @@
     }
 
     const pageTextForDetection = window.RoleSiftShared.getVisibleText(document.body);
-    if (!/linkedin\.com\/jobs/i.test(location.href) && !/Easy Apply|applicants|About the job|Apply/i.test(pageTextForDetection)) {
+    if (!/\/jobs(?:\/|$)/i.test(location.pathname || "")) {
       return null;
     }
 

@@ -28,6 +28,7 @@ async function main() {
     applyMigration("supabase/migrations/20260612090000_recover_stale_scan_reservations.sql");
     seedLegacyConflict();
     applyMigration("supabase/migrations/20260615180000_atomic_scan_result_settlement.sql");
+    applyMigration("supabase/migrations/20260620120000_scan_result_repair_integrity.sql");
 
     testMigrationPreservesLegacyRows();
     testPrivilegesAndOwnership();
@@ -35,6 +36,9 @@ async function main() {
     testSaveFailureAndRefund();
     testStaleRecoveryAndReplay();
     testRefundedResultIsUnusable();
+    await testInvalidCacheRepairConverges();
+    testRepairDoesNotResurrectDeletedResult();
+    await testConcurrentRepairSettlementWins();
     await testConcurrentSettlementWins();
     await testConcurrentRefundWins();
 
@@ -229,6 +233,19 @@ function testPrivilegesAndOwnership() {
     `), ["false", "false", "true"]);
   }
 
+  for (const repairSignature of [
+    `${schema}.reserve_scan_work(uuid,text,integer,integer,text,integer,text,text,text)`,
+    `${schema}.reserve_scan_result_repair(uuid,uuid,text,text)`,
+    `${schema}.complete_scan_result_repair(uuid,uuid,uuid,jsonb,text,text,text)`
+  ]) {
+    assert.deepEqual(row(`
+      select
+        has_function_privilege('anon', '${repairSignature}', 'execute')::text,
+        has_function_privilege('authenticated', '${repairSignature}', 'execute')::text,
+        has_function_privilege('service_role', '${repairSignature}', 'execute')::text;
+    `), ["false", "false", "true"]);
+  }
+
   const legacyReservationId = insertReservation(userA, "legacy-refund-wrapper", "b".repeat(64));
   assert.ok(scalar(`
     select refund_event_id::text
@@ -376,6 +393,212 @@ function testRefundedResultIsUnusable() {
       'legacy', '${requestId}', '${fingerprint}'
     );
   `), "already_refunded");
+}
+
+async function testInvalidCacheRepairConverges() {
+  const invalidResultId = crypto.randomUUID();
+  const jobFingerprint = "4".repeat(64);
+  const repairFingerprint = "5".repeat(64);
+  runSql(`
+    insert into ${quotedSchema}.scan_results (
+      id, user_id, scan_type, scan_level, job_fingerprint,
+      job_description_hash, cv_fingerprint, result_json, credits_charged
+    ) values (
+      '${invalidResultId}', '${userA}', 'quick', 'quick', '${jobFingerprint}',
+      '${"6".repeat(64)}', 'none', '{"summary":"job details were not visible"}'::jsonb, 2
+    );
+  `);
+
+  const concurrentReservations = await Promise.all([
+    runSqlAsync(`
+      select event_id::text, idempotency_state, credits_delta::text, reservation_request_id
+      from ${quotedSchema}.reserve_scan_result_repair(
+        '${userA}', '${invalidResultId}', 'repair-owner-a', '${repairFingerprint}'
+      );
+    `),
+    runSqlAsync(`
+      select event_id::text, idempotency_state, credits_delta::text, reservation_request_id
+      from ${quotedSchema}.reserve_scan_result_repair(
+        '${userA}', '${invalidResultId}', 'repair-owner-b', '${repairFingerprint}'
+      );
+    `)
+  ]);
+  const reservationRows = concurrentReservations.map((output) => output.trim().split("|"));
+  const first = reservationRows.find((item) => item[1] === "new");
+  const duplicate = reservationRows.find((item) => item[1] === "work_duplicate");
+  assert.ok(first, "Concurrent repair reservations must produce one owner.");
+  assert.ok(duplicate, "Concurrent repair reservations must produce one duplicate.");
+  assert.deepEqual(first.slice(1, 3), ["new", "0"]);
+  assert.equal(duplicate[0], first[0]);
+  assert.deepEqual(duplicate.slice(1, 3), ["work_duplicate", "0"]);
+  assert.equal(duplicate[3], first[3]);
+  const repairRequestId = first[3];
+
+  const replacementPayload = scanPayload(userA, {
+    marker: "repair-replacement",
+    job_fingerprint: jobFingerprint,
+    cv_fingerprint: "none",
+    credits_charged: 0
+  });
+  expectSqlFailure(`
+    select * from ${quotedSchema}.complete_scan_result_repair(
+      '${userB}', '${first[0]}', '${invalidResultId}', ${jsonLiteral({ ...replacementPayload, user_id: userB })},
+      'test-repair', '${repairRequestId}', '${repairFingerprint}'
+    );
+  `, /SCAN_REPAIR_RESULT_NOT_AVAILABLE/);
+  expectSqlFailure(`
+    select * from ${quotedSchema}.complete_scan_result_repair(
+      '${userA}', '${first[0]}', '${invalidResultId}', ${jsonLiteral({ ...replacementPayload, job_fingerprint: "f".repeat(64) })},
+      'test-repair', '${repairRequestId}', '${repairFingerprint}'
+    );
+  `, /SCAN_REPAIR_RESULT_MISMATCH/);
+  expectSqlFailure(`
+    select * from ${quotedSchema}.complete_scan_result_repair(
+      '${userA}', '${crypto.randomUUID()}', '${invalidResultId}', ${jsonLiteral(replacementPayload)},
+      'test-repair', '${repairRequestId}', '${repairFingerprint}'
+    );
+  `, /SCAN_REPAIR_RESERVATION_INVALID/);
+  assertTerminalCounts(first[0], { completed: 0, refunded: 0, results: 0 });
+  const settled = row(`
+    select scan_result_id::text, invalid_scan_result_id::text, idempotency_state
+    from ${quotedSchema}.complete_scan_result_repair(
+      '${userA}', '${first[0]}', '${invalidResultId}', ${jsonLiteral(replacementPayload)},
+      'test-repair', '${repairRequestId}', '${repairFingerprint}'
+    );
+  `);
+  assert.equal(settled[1], invalidResultId);
+  assert.equal(settled[2], "completed");
+  assert.equal(settled[0], invalidResultId);
+  assert.equal(scalar(`select (deleted_at is null)::text from ${quotedSchema}.scan_results where id = '${invalidResultId}';`), "true");
+  assert.equal(scalar(`select credits_charged::text from ${quotedSchema}.scan_results where id = '${settled[0]}';`), "2");
+  assert.equal(scalar(`select result_json ->> 'marker' from ${quotedSchema}.scan_results where id = '${settled[0]}';`), "repair-replacement");
+  assert.equal(scalar(`select count(*)::text from ${quotedSchema}.scan_credit_events where related_event_id = '${first[0]}' and scan_type is not null;`), "0");
+  assertTerminalCounts(first[0], { completed: 1, refunded: 0, results: 0 });
+
+  const replay = row(`
+    select scan_result_id::text, idempotency_state
+    from ${quotedSchema}.complete_scan_result_repair(
+      '${userA}', '${first[0]}', '${invalidResultId}', ${jsonLiteral(replacementPayload)},
+      'test-repair', '${repairRequestId}', '${repairFingerprint}'
+    );
+  `);
+  assert.deepEqual(replay, [settled[0], "already_completed"]);
+  assertTerminalCounts(first[0], { completed: 1, refunded: 0, results: 0 });
+}
+
+async function testConcurrentRepairSettlementWins() {
+  const invalidResultId = crypto.randomUUID();
+  const jobFingerprint = "7".repeat(64);
+  const repairFingerprint = "8".repeat(64);
+  runSql(`
+    insert into ${quotedSchema}.scan_results (
+      id, user_id, scan_type, scan_level, job_fingerprint,
+      job_description_hash, cv_fingerprint, result_json, credits_charged
+    ) values (
+      '${invalidResultId}', '${userA}', 'quick', 'quick', '${jobFingerprint}',
+      '${"9".repeat(64)}', 'none', '{"summary":"job details were not visible"}'::jsonb, 2
+    );
+  `);
+  const reservation = row(`
+    select event_id::text, idempotency_state
+    from ${quotedSchema}.reserve_scan_result_repair(
+      '${userA}', '${invalidResultId}', 'repair-race-owner', '${repairFingerprint}'
+    );
+  `);
+  assert.equal(reservation[1], "new");
+  const replacementPayload = scanPayload(userA, {
+    marker: "repair-race-replacement",
+    job_fingerprint: jobFingerprint,
+    cv_fingerprint: "none",
+    credits_charged: 0
+  });
+
+  runSql(`
+    create or replace function ${quotedSchema}.delay_scan_result_repair_update()
+    returns trigger language plpgsql as $$
+    begin
+      if old.id = '${invalidResultId}' then perform pg_sleep(0.8); end if;
+      return new;
+    end;
+    $$;
+    create trigger delay_scan_result_repair_update
+    before update on ${quotedSchema}.scan_results
+    for each row execute function ${quotedSchema}.delay_scan_result_repair_update();
+  `);
+  try {
+    const settle = runSqlAsync(`
+      select idempotency_state
+      from ${quotedSchema}.complete_scan_result_repair(
+        '${userA}', '${reservation[0]}', '${invalidResultId}', ${jsonLiteral(replacementPayload)},
+        'test-repair-race', 'repair-race-owner', '${repairFingerprint}'
+      );
+    `);
+    await sleep(150);
+    const refund = runSqlAsync(`
+      select idempotency_state
+      from ${quotedSchema}.refund_scan_credit_reservation(
+        '${userA}', '${reservation[0]}', 'concurrent_repair_refund', null
+      );
+    `);
+    const [settleState, refundState] = (await Promise.all([settle, refund])).map((value) => value.trim());
+    assert.equal(settleState, "completed");
+    assert.equal(refundState, "already_completed");
+    assertTerminalCounts(reservation[0], { completed: 1, refunded: 0, results: 0 });
+  } finally {
+    runSql(`drop trigger if exists delay_scan_result_repair_update on ${quotedSchema}.scan_results;`);
+    runSql(`drop function if exists ${quotedSchema}.delay_scan_result_repair_update();`);
+  }
+}
+
+function testRepairDoesNotResurrectDeletedResult() {
+  const invalidResultId = crypto.randomUUID();
+  const jobFingerprint = "a".repeat(64);
+  const repairFingerprint = "b".repeat(64);
+  runSql(`
+    insert into ${quotedSchema}.scan_results (
+      id, user_id, scan_type, scan_level, job_fingerprint,
+      job_description_hash, cv_fingerprint, result_json, credits_charged
+    ) values (
+      '${invalidResultId}', '${userA}', 'quick', 'quick', '${jobFingerprint}',
+      '${"c".repeat(64)}', 'none', '{"summary":"job details were not visible"}'::jsonb, 2
+    );
+  `);
+  const reservation = row(`
+    select event_id::text, idempotency_state
+    from ${quotedSchema}.reserve_scan_result_repair(
+      '${userA}', '${invalidResultId}', 'repair-delete-owner', '${repairFingerprint}'
+    );
+  `);
+  assert.equal(reservation[1], "new");
+  runSql(`
+    update ${quotedSchema}.scan_results
+    set deleted_at = now()
+    where id = '${invalidResultId}';
+  `);
+  const replacementPayload = scanPayload(userA, {
+    marker: "must-not-resurrect",
+    job_fingerprint: jobFingerprint,
+    cv_fingerprint: "none",
+    credits_charged: 0
+  });
+  expectSqlFailure(`
+    select * from ${quotedSchema}.complete_scan_result_repair(
+      '${userA}', '${reservation[0]}', '${invalidResultId}', ${jsonLiteral(replacementPayload)},
+      'test-repair-delete', 'repair-delete-owner', '${repairFingerprint}'
+    );
+  `, /SCAN_REPAIR_RESULT_NOT_AVAILABLE/);
+  assert.equal(scalar(`
+    select (deleted_at is not null)::text
+    from ${quotedSchema}.scan_results
+    where id = '${invalidResultId}';
+  `), "true");
+  assert.equal(scalar(`
+    select idempotency_state
+    from ${quotedSchema}.refund_scan_credit_reservation(
+      '${userA}', '${reservation[0]}', 'repair_target_deleted', null
+    );
+  `), "refunded");
+  assertTerminalCounts(reservation[0], { completed: 0, refunded: 1, results: 0 });
 }
 
 async function testConcurrentSettlementWins() {

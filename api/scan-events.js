@@ -4,6 +4,7 @@ const TABLE_NAME = "scan_events";
 const MAX_TEXT_CHARS = 120;
 const MAX_DOMAIN_CHARS = 255;
 const MAX_METADATA_KEYS = 40;
+const TELEMETRY_DATABASE_TIMEOUT_MS = 1_500;
 
 const EVENT_STATUSES = {
   scan_started: "started",
@@ -194,7 +195,7 @@ async function supabaseServiceRest(path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+  const response = await fetchTelemetry(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
     method: options.method || "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
@@ -208,6 +209,16 @@ async function supabaseServiceRest(path, options = {}) {
   }
   if (Array.isArray(data)) return data;
   return data ? [data] : [];
+}
+
+async function fetchTelemetry(url, options) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), TELEMETRY_DATABASE_TIMEOUT_MS) : null;
+  try {
+    return await fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 function safeEventType(value) {

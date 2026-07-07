@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const DomainPolicy = require("../src/lib/domainPolicy");
 const Metadata = require("../src/lib/jobMetadata");
 const Shared = require("../src/lib/shared");
+const ScanContext = require("../src/lib/scanContext");
 
 const repoRoot = path.resolve(__dirname, "..");
 const sourcePath = path.join(repoRoot, "src", "content", "currentJobScan.js");
@@ -16,10 +17,12 @@ const popupHtml = fs.readFileSync(path.join(repoRoot, "src", "popup", "popup.htm
 const publicManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.json"), "utf8"));
 const privateManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.private-test.json"), "utf8"));
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
 
 async function main() {
   assertNoPageAutomation();
@@ -86,6 +89,8 @@ async function main() {
   assertGenericMetadataUsesSelectedJobContext();
   assertMissingGenericMetadataDoesNotUseDescriptionSentence();
   assertStructuredDataActiveJobScans();
+  assertMultipleStructuredJobsSelectActiveIdentity();
+  assertMultipleStructuredJobsWithoutUrlsUseActiveTitle();
   assertStructuredDataGraphAndMalformedJsonLdScans();
   assertReadableDomTextCanBeBelowViewport();
   assertPopupCopyMatchesSafeScanMode();
@@ -367,10 +372,12 @@ function assertNoPageAutomation() {
 }
 
 function assertRestrictedNoiseSelectorsPresent() {
-  ["comment", "message", "recruiter", "profile", "recommend", "similar", "advert"].forEach((token) => {
+  ["comment", "message", "recruiter", "profile", "recommend", "similar"].forEach((token) => {
     assert.match(source, new RegExp(`\\[class\\*='${token}' i\\]`), `${token} side sections should be removed before text extraction`);
     assert.match(source, new RegExp(`\\[id\\*='${token}' i\\]`), `${token} side sections should be removed before text extraction`);
   });
+  assert.doesNotMatch(source, /\[(?:class|id)\*='advert' i\]/, "generic advert substring selectors must not remove real .job-advert containers");
+  assert.match(source, /\.advertisement/, "explicit advertisement chrome should still be removed");
 }
 
 function assertReadinessAndExtractionStates() {
@@ -1855,6 +1862,73 @@ function assertStructuredDataActiveJobScans() {
   assert.equal(extracted.job.scanQuality, "expanded_current_job");
 }
 
+function assertMultipleStructuredJobsSelectActiveIdentity() {
+  const activeUrl = "https://jobs.example.test/roles/active-123";
+  const activeDescription = Array.from({ length: 8 }, (_, index) => `Active responsibility ${index + 1} covers analysis, evidence, stakeholder reporting, and graduate development.`).join(" ");
+  const recommendedDescription = Array.from({ length: 18 }, (_, index) => `Recommended responsibility ${index + 1} covers unrelated leadership, strategy, requirements, and benefits.`).join(" ");
+  const helper = loadHelper(makeDocument({
+    description: "Active role page with recommended jobs below.",
+    title: "Graduate Active Analyst",
+    company: "Example Analytics",
+    documentTitle: "Graduate Active Analyst | Example Analytics",
+    bodyText: "Graduate Active Analyst current job Recommended jobs Similar jobs",
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "JobPosting",
+          title: "Recommended Strategy Director",
+          url: "https://jobs.example.test/roles/recommended-999",
+          hiringOrganization: { name: "Other Company" },
+          description: recommendedDescription
+        },
+        {
+          "@type": "JobPosting",
+          title: "Graduate Active Analyst",
+          url: activeUrl,
+          hiringOrganization: { name: "Example Analytics" },
+          description: activeDescription
+        }
+      ]
+    }]
+  }), activeUrl);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, "Graduate Active Analyst", "active structured job must beat richer recommended data");
+  assert.equal(extracted.job.description.includes("Recommended responsibility"), false);
+}
+
+function assertMultipleStructuredJobsWithoutUrlsUseActiveTitle() {
+  const activeTitle = "Graduate Evidence Analyst";
+  const helper = loadHelper(makeDocument({
+    description: "Current role and recommended jobs.",
+    title: activeTitle,
+    company: "Example Analytics",
+    documentTitle: `${activeTitle} | Example Analytics`,
+    bodyText: `${activeTitle} current role Recommended jobs Similar jobs`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "JobPosting",
+          title: "Recommended Strategy Director",
+          hiringOrganization: { name: "Other Company" },
+          description: Array.from({ length: 18 }, (_, index) => `Recommended duty ${index + 1} covers unrelated leadership and strategy requirements.`).join(" ")
+        },
+        {
+          "@type": "JobPosting",
+          title: activeTitle,
+          hiringOrganization: { name: "Example Analytics" },
+          description: Array.from({ length: 8 }, (_, index) => `Active duty ${index + 1} covers evidence analysis, reporting, communication, and requirements.`).join(" ")
+        }
+      ]
+    }]
+  }), "https://jobs.example.test/current-role");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.job.title, activeTitle, "unique active title must win when structured candidates omit URLs");
+}
+
 function assertStructuredDataGraphAndMalformedJsonLdScans() {
   const helper = loadHelper(makeDocument({
     description: "Fallback careers page text that should lose to structured JobPosting data.",
@@ -1954,14 +2028,10 @@ function assertReadableDomTextCanBeBelowViewport() {
 }
 
 function assertReadinessMessageDoesNotExtract() {
-  assert.match(source, /"ROLESIFT_GET_CURRENT_JOB_READINESS"/, "legacy readiness message should still be supported");
   assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V8"/, "latest versioned readiness message should be supported");
   assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8"/, "latest versioned extraction message should be supported");
   assert.match(source, /"ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4"/, "latest versioned debug message should be supported");
-  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V4"/, "legacy v4 readiness message should still be supported");
-  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V4"/, "legacy v4 extraction message should still be supported");
-  assert.match(source, /"ROLESIFT_GET_ACTIVE_JOB_READINESS_V3"/, "legacy v3 readiness message should still be supported");
-  assert.match(source, /"ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V3"/, "legacy v3 extraction message should still be supported");
+  assert.doesNotMatch(source, /ROLESIFT_(?:GET|EXTRACT)_ACTIVE_JOB_[A-Z_]+_V[3-7]/, "retired helper message versions must not remain accepted");
   const handleStart = source.indexOf("function handleMessage");
   assert.notEqual(handleStart, -1, "message handler should exist");
   const handleSource = source.slice(handleStart, source.indexOf("try {", handleStart));
@@ -1986,6 +2056,7 @@ function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
 	      RoleSiftDomainPolicy: DomainPolicy,
 	      RoleSiftJobMetadata: Metadata,
 	      RoleSiftShared: Shared,
+	      RoleSiftScanContext: ScanContext,
 	      setTimeout,
 	      clearTimeout,
 	      chrome: {
@@ -2085,7 +2156,8 @@ function makeLinkedInTwoPaneDocument({
   directRightSelectors = true,
   separateHeaderDescription = false,
   activeJobId = "",
-  leftCurrentJobCard = false
+  leftCurrentJobCard = false,
+  hiddenStaleText = ""
 }) {
   const expansionButton = collapsed ? fakeElement({ text: "Read more", attrs: { "aria-expanded": "false", tag: "button" } }) : null;
   const titleNode = fakeElement({ text: title });
@@ -2151,6 +2223,12 @@ function makeLinkedInTwoPaneDocument({
       : rightPanelMap,
     rect: { left: 650, top: 0, width: 700, height: 1200 }
   });
+  const hiddenStaleNode = hiddenStaleText ? fakeElement({
+    text: hiddenStaleText,
+    innerText: hiddenStaleText,
+    attrs: { class: "jobs-search__job-details jobs-details__main-content", hidden: true, "aria-hidden": "true" },
+    rect: { left: 650, top: 0, width: 700, height: 1000 }
+  }) : null;
   const leftCards = Array.from({ length: 6 }, (_, index) => fakeElement({
     text: index === 0 && leftCurrentJobCard
       ? `Sales Development Representative (SDR)\nGuidepoint London\nLondon\nViewed Promoted Easy Apply`
@@ -2166,28 +2244,29 @@ function makeLinkedInTwoPaneDocument({
   });
   const mainText = [leftText, rightPanelText].filter(Boolean).join("\n");
   const rightNodes = includeRightPanel ? [rightPanel] : [];
-  const documentRightNodes = directRightSelectors ? rightNodes : [];
+  const candidateRightNodes = [hiddenStaleNode, ...rightNodes].filter(Boolean);
+  const documentRightNodes = directRightSelectors ? candidateRightNodes : [];
   const mainNode = fakeElement({
     text: mainText,
     attrs: { class: "scaffold-layout jobs-search-two-pane", tag: "main" },
-    children: [leftPanel, ...rightNodes],
+    children: [leftPanel, ...candidateRightNodes],
     selectorMap: {
       ...rightPanelMap,
       ".jobs-search-results-list": [leftPanel],
       ".scaffold-layout__list": [leftPanel],
-      ".jobs-search__job-details--container": rightNodes,
-      ".jobs-search__job-details": rightNodes,
-      ".jobs-details__main-content": rightNodes,
-      ".jobs-details": rightNodes,
-      ".job-view-layout": rightNodes,
+      ".jobs-search__job-details--container": candidateRightNodes,
+      ".jobs-search__job-details": candidateRightNodes,
+      ".jobs-details__main-content": candidateRightNodes,
+      ".jobs-details": candidateRightNodes,
+      ".job-view-layout": candidateRightNodes,
       ".job-details-jobs-unified-top-card": separateHeaderDescription ? [headerNode] : rightNodes,
       ".jobs-unified-top-card": separateHeaderDescription ? [headerNode] : rightNodes,
       "#job-details": separateHeaderDescription ? [descriptionNode] : rightNodes,
       ".jobs-description-content__text": separateHeaderDescription ? [descriptionNode] : rightNodes,
       ".jobs-description": separateHeaderDescription ? [descriptionNode] : rightNodes,
-      "[class*='jobs-search__job-details' i]": rightNodes,
-      "[class*='jobs-details' i]": rightNodes,
-      "[class*='job-view-layout' i]": rightNodes,
+      "[class*='jobs-search__job-details' i]": candidateRightNodes,
+      "[class*='jobs-details' i]": candidateRightNodes,
+      "[class*='job-view-layout' i]": candidateRightNodes,
       "h1": includeRightPanel ? [titleNode] : [],
       "[role='heading']": includeRightPanel ? [titleNode] : []
     },
@@ -2218,6 +2297,8 @@ function makeLinkedInTwoPaneDocument({
     "main": [mainNode],
     "[role='main']": documentRightNodes,
     "section": documentRightNodes,
+    "[hidden]": hiddenStaleNode ? [hiddenStaleNode] : [],
+    "[aria-hidden='true']": hiddenStaleNode ? [hiddenStaleNode] : [],
     "h1": includeRightPanel ? [titleNode] : [],
     "[role='heading']": includeRightPanel ? [titleNode] : []
   };
@@ -3593,3 +3674,11 @@ function validDescription() {
     "Location: Manchester, hybrid. Salary is competitive. Apply by 30 June 2026."
   ].join("\n").repeat(3);
 }
+
+module.exports = {
+  loadHelper,
+  makeDocument,
+  makeLinkedInTwoPaneDocument,
+  fakeElement,
+  validDescription
+};

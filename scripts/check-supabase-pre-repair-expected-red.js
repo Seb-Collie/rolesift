@@ -22,7 +22,8 @@ const expectedLocalOnlyVersions = [
   "20260615160000",
   "20260615170000",
   "20260615171000",
-  "20260615180000"
+  "20260615180000",
+  "20260620120000"
 ];
 
 main();
@@ -35,7 +36,7 @@ function main() {
   );
 
   assertExpectedFailure("verify:supabase:push-ready", [
-    "Database is not ready for the reviewed four-migration push",
+    "Database is not ready for the reviewed pending-migration push",
     `Actual pending versions:   ${expectedLocalOnlyVersions.join(", ")}`
   ]);
 

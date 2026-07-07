@@ -3,6 +3,7 @@ const { getSupabasePublicConfig } = require("./supabase-auth");
 
 const localBuckets = new Map();
 let lastSweepAt = 0;
+const RATE_LIMIT_DATABASE_TIMEOUT_MS = 2_500;
 
 async function enforceRateLimit(req, res, options = {}) {
   try {
@@ -11,7 +12,7 @@ async function enforceRateLimit(req, res, options = {}) {
     sendRateLimitResponse(res, result, options);
     return false;
   } catch (error) {
-    sendRateLimitUnavailableResponse(res, error);
+    sendRateLimitUnavailableResponse(res, error, options);
     return false;
   }
 }
@@ -54,11 +55,12 @@ function sendRateLimitResponse(res, result, options = {}) {
     ok: false,
     error: "RATE_LIMITED",
     message: options.message || "Too many requests. Please wait before trying again.",
-    retryAfterSeconds
+    retryAfterSeconds,
+    ...responseIdentifiers(options)
   }));
 }
 
-function sendRateLimitUnavailableResponse(res, error) {
+function sendRateLimitUnavailableResponse(res, error, options = {}) {
   res.writeHead(503, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
@@ -66,8 +68,24 @@ function sendRateLimitUnavailableResponse(res, error) {
   res.end(JSON.stringify({
     ok: false,
     error: "RATE_LIMIT_UNAVAILABLE",
-    message: "Abuse protection is temporarily unavailable. Please try again shortly."
+    message: "Abuse protection is temporarily unavailable. Please try again shortly.",
+    ...responseIdentifiers(options)
   }));
+}
+
+function responseIdentifiers(options = {}) {
+  const requestId = safeResponseIdentifier(options.requestId || options.correlationId || "");
+  if (!requestId) return {};
+  return {
+    request_id: requestId,
+    correlation_id: safeResponseIdentifier(options.correlationId || requestId) || requestId,
+    settlement_state: options.settlementState === "pending" ? "pending" : "not_started",
+    reconciliation_required: options.settlementState === "pending"
+  };
+}
+
+function safeResponseIdentifier(value) {
+  return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
 }
 
 async function consumePersistentRateLimit(namespace, keyHash, windowMs, max) {
@@ -114,11 +132,25 @@ async function supabaseServiceRest(path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), RATE_LIMIT_DATABASE_TIMEOUT_MS) : null;
+  let response;
+  try {
+    response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      ...(controller ? { signal: controller.signal } : {})
+    });
+  } catch (error) {
+    if (error?.name !== "AbortError") throw error;
+    const timeoutError = new Error("Rate-limit database request timed out.");
+    timeoutError.statusCode = 503;
+    timeoutError.code = "RATE_LIMIT_UNAVAILABLE";
+    throw timeoutError;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
   const text = await response.text();
   const data = text ? parseJsonResponse(text) : null;
 

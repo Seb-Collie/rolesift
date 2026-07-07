@@ -14,7 +14,8 @@ const expectedPendingRepairVersions = [
   "20260615160000",
   "20260615170000",
   "20260615171000",
-  "20260615180000"
+  "20260615180000",
+  "20260620120000"
 ];
 
 main();
@@ -38,7 +39,7 @@ function main() {
   assert.deepEqual(
     localOnly,
     expectedPendingRepairVersions,
-    `Database is not ready for the reviewed four-migration push.\nExpected pending versions: ${expectedPendingRepairVersions.join(", ")}\nActual pending versions:   ${localOnly.join(", ")}`
+    `Database is not ready for the reviewed pending-migration push.\nExpected pending versions: ${expectedPendingRepairVersions.join(", ")}\nActual pending versions:   ${localOnly.join(", ")}`
   );
 
   console.log(`Supabase push-ready check passed (${expectedPendingRepairVersions.length} pending repair migrations).`);

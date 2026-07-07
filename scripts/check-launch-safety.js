@@ -15,6 +15,7 @@ main().catch((error) => {
 async function main() {
   checkReservationRecovery();
   checkAtomicScanSettlement();
+  checkAtomicScanRepair();
   checkTimeoutBudget();
   checkServerEntitlementGates();
   checkDeletedCacheFilter();
@@ -76,8 +77,12 @@ function checkReservationRecovery() {
 
 function checkTimeoutBudget() {
   const analyze = read("api/analyze-job.js");
-  assert.match(analyze, /SCAN_EXECUTION_BUDGET_MS = 52_000/);
-  assert.match(analyze, /POST_AI_EXECUTION_RESERVE_MS = 12_000/);
+  assert.match(analyze, /SCAN_EXECUTION_BUDGET_MS = 44_000/);
+  assert.match(analyze, /POST_AI_EXECUTION_RESERVE_MS = 10_000/);
+  assert.match(analyze, /DEFAULT_DATABASE_STAGE_TIMEOUT_MS = 6_000/);
+  assert.match(analyze, /REFUND_STAGE_TIMEOUT_MS = 5_000/);
+  assert.match(analyze, /boundedTimedStage/);
+  assert.match(analyze, /queueBestEffortTelemetry/);
   assert.match(analyze, /deep: 34_000/);
   assert.match(analyze, /MAX_OPENAI_TIMEOUT_MS = 36_000/);
   assert.match(analyze, /remainingProviderBudget < MIN_OPENAI_TIMEOUT_MS/);
@@ -100,9 +105,22 @@ function checkServerEntitlementGates() {
 
 function checkDeletedCacheFilter() {
   const analyze = read("api/analyze-job.js");
-  const cacheStart = analyze.indexOf("async function findCachedScanResult");
+  const cacheStart = analyze.indexOf("async function findCachedScanCandidate");
   const cacheEnd = analyze.indexOf("function cachedScanLooksLikeMissingJobDetails", cacheStart);
   assert.match(analyze.slice(cacheStart, cacheEnd), /deleted_at: "is\.null"/);
+}
+
+function checkAtomicScanRepair() {
+  const sql = read("supabase/migrations/20260620120000_scan_result_repair_integrity.sql");
+  assert.match(sql, /create or replace function public\.reserve_scan_result_repair/i);
+  assert.match(sql, /create or replace function public\.complete_scan_result_repair/i);
+  assert.match(sql, /create or replace function public\.reserve_scan_work/i);
+  assert.match(sql, /perform pg_advisory_xact_lock\(hashtext\(target_user_id::text\)::bigint\)/i);
+  assert.match(sql, /credits_delta[\s\S]*0[\s\S]*analyze-job-cache-repair:reserved/i);
+  assert.match(sql, /update public\.scan_results[\s\S]*result_json = payload\.result_json/i);
+  assert.match(sql, /target_user_id, 'scan_completed', null, 0, target_invalid_scan_result_id/i);
+  assert.match(sql, /revoke all on function public\.reserve_scan_result_repair[\s\S]*from public, anon, authenticated/i);
+  assert.match(sql, /grant execute on function public\.complete_scan_result_repair[\s\S]*to service_role/i);
 }
 
 function checkSignupRecovery() {

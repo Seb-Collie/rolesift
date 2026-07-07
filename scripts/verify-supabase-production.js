@@ -209,6 +209,47 @@ const ANON_BLOCKED_TABLES = [
 
 const RPC_CHECKS = [
   {
+    name: "reserve_scan_work",
+    migration: "20260620120000_scan_result_repair_integrity.sql",
+    body: {
+      target_user_id: null,
+      target_scan_type: "quick",
+      target_credit_cost: 2,
+      target_credits_allowed: 30,
+      target_credit_window: "week",
+      target_deep_scans_allowed: 0,
+      target_source: "schema-verifier",
+      target_request_id: "schema-verifier-noop",
+      target_work_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
+  {
+    name: "reserve_scan_result_repair",
+    migration: "20260620120000_scan_result_repair_integrity.sql",
+    body: {
+      target_user_id: null,
+      target_invalid_scan_result_id: null,
+      target_request_id: "schema-verifier-noop",
+      target_repair_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "SCAN_REPAIR_TARGET_REQUIRED"
+  },
+  {
+    name: "complete_scan_result_repair",
+    migration: "20260620120000_scan_result_repair_integrity.sql",
+    body: {
+      target_user_id: null,
+      target_event_id: null,
+      target_invalid_scan_result_id: null,
+      target_scan_result: null,
+      target_source: "schema-verifier",
+      target_request_id: "schema-verifier-noop",
+      target_repair_fingerprint: "schema-verifier-noop"
+    },
+    expectedError: "SCAN_REPAIR_TARGET_REQUIRED"
+  },
+  {
     name: "complete_scan_credit_reservation",
     migration: "20260615180000_atomic_scan_result_settlement.sql",
     body: {
@@ -1193,6 +1234,29 @@ function runCatalogChecks(catalog) {
   checkServiceRoleOnlyFunction(functions, "finalize_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
   checkServiceRoleOnlyFunction(functions, "recover_stale_scan_credit_reservations", "20260615180000_atomic_scan_result_settlement.sql");
   checkServiceRoleOnlyFunction(functions, "reserve_scan_credits", "20260612090000_recover_stale_scan_reservations.sql");
+  checkFunctionSignature(functions, "reserve_scan_work", "target_work_fingerprint text", "20260620120000_scan_result_repair_integrity.sql");
+  checkFunctionDefinitionContains(functions, "reserve_scan_work", [
+    "pg_advisory_xact_lock",
+    "work_duplicate",
+    "reserve_scan_credits"
+  ], "20260620120000_scan_result_repair_integrity.sql");
+  checkServiceRoleOnlyFunction(functions, "reserve_scan_work", "20260620120000_scan_result_repair_integrity.sql");
+  checkFunctionSignature(functions, "reserve_scan_result_repair", "target_invalid_scan_result_id uuid", "20260620120000_scan_result_repair_integrity.sql");
+  checkFunctionDefinitionContains(functions, "reserve_scan_result_repair", [
+    "pg_advisory_xact_lock",
+    "credits_delta",
+    "work_duplicate",
+    "analyze-job-cache-repair:reserved"
+  ], "20260620120000_scan_result_repair_integrity.sql");
+  checkFunctionSignature(functions, "complete_scan_result_repair", "target_repair_fingerprint text", "20260620120000_scan_result_repair_integrity.sql");
+  checkFunctionDefinitionContains(functions, "complete_scan_result_repair", [
+    "update public.scan_results",
+    "event_type in ('scan_completed', 'scan_credit_refund')",
+    "scan_type, credits_delta",
+    "SCAN_REPAIR_RESULT_MISMATCH"
+  ], "20260620120000_scan_result_repair_integrity.sql");
+  checkServiceRoleOnlyFunction(functions, "reserve_scan_result_repair", "20260620120000_scan_result_repair_integrity.sql");
+  checkServiceRoleOnlyFunction(functions, "complete_scan_result_repair", "20260620120000_scan_result_repair_integrity.sql");
   checkFunctionSignature(functions, "consume_beta_access_scan", "target_scan_type text", "20260508010000_add_beta_profile_match_allowance.sql");
   checkFunctionDefinitionContains(functions, "consume_beta_access_scan", [
     "scan_credit_cost",
@@ -1628,6 +1692,9 @@ function catalogQuery() {
     "finalize_scan_credit_reservation",
     "recover_stale_scan_credit_reservations",
     "reserve_scan_credits",
+    "reserve_scan_work",
+    "reserve_scan_result_repair",
+    "complete_scan_result_repair",
     "refund_scan_credit_reservation",
     "consume_beta_access_scan",
     "reserve_beta_access_scan",

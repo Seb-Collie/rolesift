@@ -1,0 +1,21 @@
+{
+  "schema_version": "rolesift_scan_analysis_evidence_v1",
+  "role_category": "product analyst",
+  "sector": "technology",
+  "seniority_level": "graduate",
+  "matched_skills": ["Excel reporting", "stakeholder communication", "customer research"],
+  "missing_skills": ["SQL"],
+  "transferable_skills": ["university analytics project", "presentation experience"],
+  "hard_blockers": [{ "label": "Existing UK work authorisation is mandatory", "evidence": "Applicants must already have unrestricted right to work in the United Kingdom.", "severity": "high" }],
+  "soft_risks": [],
+  "education_match_evidence": { "status": "partial", "summary": "The role is graduate-level and the profile has relevant education.", "profile_evidence": ["Recent graduate profile"], "job_evidence": ["Graduate programme"] },
+  "experience_match_evidence": { "status": "partial", "summary": "The profile has adjacent project evidence.", "profile_evidence": ["University analytics project"], "job_evidence": ["Own the weekly product usage report", "Communicate insight to stakeholders"] },
+  "skills_match_evidence": { "status": "partial", "summary": "Excel and communication match.", "profile_evidence": ["Excel reporting"], "job_evidence": ["Excel", "Analytical problem solving"] },
+  "seniority_risk": { "level": "low", "summary": "The listing is graduate-level.", "evidence": "Graduate Product Analyst" },
+  "competition_risk": { "level": "medium", "summary": "The role may attract many applicants.", "evidence": "Graduate analyst role" },
+  "application_roi": { "level": "high", "reasoning": "The skill match is otherwise strong.", "recommended_time_investment": "45 minutes" },
+  "recommended_action": "strong_apply",
+  "cv_improvement_suggestions": ["Highlight Excel reporting."],
+  "evidence_quotes_from_job": ["unrestricted right to work in the United Kingdom", "cannot provide visa sponsorship", "Own the weekly product usage report"],
+  "uncertainty_flags": []
+}

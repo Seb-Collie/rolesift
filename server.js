@@ -22,6 +22,7 @@ const { handleDeleteProfileData, handleDeleteScanHistory, handleExportData } = r
 const { handleProfileSettings } = require("./api/profile-settings");
 const { handleScanAllowance } = require("./api/scan-allowance");
 const { handleScanFeedback } = require("./api/scan-feedback");
+const { handleScannerEvent } = require("./api/scanner-event");
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
 const { recordOperationalError } = require("./api/monitoring");
@@ -207,6 +208,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/scan-feedback") {
     await handleScanFeedback(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/scanner-event") {
+    await handleScannerEvent(req, res);
     return;
   }
 

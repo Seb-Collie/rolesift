@@ -1,4 +1,4 @@
-importScripts("../lib/buildInfo.js", "../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
+importScripts("../lib/buildInfo.js", "../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/scanContext.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
 
 const DomainPolicy = self.RoleSiftDomainPolicy;
 const Shared = self.RoleSiftShared;
@@ -6,21 +6,29 @@ const ApiClient = self.RoleSiftApiClient;
 const Auth = self.RoleSiftSupabaseAuth;
 const MessageSecurity = self.RoleSiftMessageSecurity;
 const BuildInfo = self.RoleSiftBuildInfo || {};
+const ScanContext = self.RoleSiftScanContext;
 
-const SCAN_CACHE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-const LOCAL_SCAN_CACHE_VERSION = "description-hash-v1";
 const MIN_SCAN_JOB_TEXT_CHARS = 120;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
 const SCAN_SELECTION_CONTEXT_MENU_ID = "rolesift-scan-selection";
+const PENDING_MANUAL_SELECTION_KEY = "rolesift_pending_manual_selection";
+const PENDING_MANUAL_SELECTION_TTL_MS = 2 * 60 * 1000;
+const MAX_PENDING_MANUAL_SELECTION_CHARS = 30000;
+const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
+const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 6500;
 const contentScriptTabIds = new Set();
 let lastActiveWebTab = { tabId: 0, windowId: 0, url: "", updatedAt: 0 };
+let pendingManualSelectionMemory = null;
+// Approved-direct RoleSift/local preview overlay only. Third-party scans must use
+// the popup's SAFE_CURRENT_JOB_SCRIPT_FILES route and never this legacy stack.
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
+  "src/lib/scanContext.js",
   "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
@@ -28,13 +36,30 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/content/extractors/genericSelection.js",
   "src/content/index.js"
 ];
+const SAFE_CURRENT_JOB_SCRIPT_FILES = [
+  "src/lib/domainPolicy.js",
+  "src/lib/jobMetadata.js",
+  "src/lib/shared.js",
+  "src/lib/scanContext.js",
+  "src/content/currentJobScan.js"
+];
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
   credits: "rolesift_credits",
   permissions: "rolesift_permissions",
   cache: "rolesift_scan_cache",
+  scanGeneration: "rolesift_scan_identity_generation",
   accountStatus: "rolesift_account_status"
 };
+STORAGE_KEYS.scannerEvents = "rolesift_scanner_failure_events";
+const MAX_SCANNER_FAILURE_EVENTS = 50;
+const SCANNER_FAILURE_STAGES = new Set(["permission", "injection", "extraction", "runtime_message", "validation"]);
+const SCANNER_FAILURE_CODES = new Set([
+  "ACTIVE_JOB_EXTRACTION_TIMEOUT", "ACTIVE_TAB_ACCESS_FAILED", "FRAME_HELPER_UNAVAILABLE",
+  "HOST_PERMISSION_REQUIRED", "JOB_EXTRACTION_FAILED", "JOB_LISTING_PAGE", "JOB_TEXT_INVALID",
+  "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE", "LOW_CONFIDENCE_EXTRACTION", "NO_JOB_DETECTED",
+  "NO_JOB_TEXT", "RUNTIME_INJECTION_FAILED", "RUNTIME_MESSAGE_FAILED"
+]);
 const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
 const LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH = "linkedin_active_detail_panel";
 const LEGACY_STORAGE_KEYS = {
@@ -45,6 +70,7 @@ const LEGACY_STORAGE_KEYS = {
 };
 
 setTrustedStorageAccessLevel().catch(() => {});
+clearScannerLocalResultCache().catch(() => {});
 configureSidePanel().catch(() => {});
 trackActiveWebTabs();
 
@@ -98,7 +124,9 @@ function isDuplicateContextMenuError(error) {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== SCAN_SELECTION_CONTEXT_MENU_ID || !tab?.id) return;
   if (!canUseDirectScanForUrl(tab.url || info.pageUrl || "")) {
-    openManualScanSurface(tab).catch(() => {});
+    preserveManualSelectionForFallback(info, tab)
+      .then(() => openManualScanSurface(tab))
+      .catch(() => openManualScanSurface(tab).catch(() => {}));
     return;
   }
   sendSelectionToTab(tab.id, {
@@ -107,6 +135,53 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     sourceUrl: tab.url || ""
   });
 });
+
+async function preserveManualSelectionForFallback(info = {}, tab = {}) {
+  const text = Shared.cleanText(info.selectionText || "").slice(0, MAX_PENDING_MANUAL_SELECTION_CHARS);
+  if (!text) return;
+  const pending = {
+    text,
+    sourceUrl: sanitizeReturnUrl(tab.url || info.pageUrl || ""),
+    tabId: Number(tab.id || 0),
+    createdAt: Date.now()
+  };
+  pendingManualSelectionMemory = pending;
+  if (chrome.storage?.session?.set) {
+    await chrome.storage.session.set({ [PENDING_MANUAL_SELECTION_KEY]: pending });
+  }
+}
+
+async function consumePendingManualSelection() {
+  const stored = chrome.storage?.session?.get
+    ? await chrome.storage.session.get(PENDING_MANUAL_SELECTION_KEY)
+    : {};
+  const pending = stored?.[PENDING_MANUAL_SELECTION_KEY] || pendingManualSelectionMemory;
+  await clearPendingManualSelection();
+  if (!pending || Date.now() - Number(pending.createdAt || 0) > PENDING_MANUAL_SELECTION_TTL_MS) {
+    return { ok: true, selection: null };
+  }
+  const activeTab = await getActiveWebTabContext().catch(() => null);
+  const pendingTabId = Number(pending.tabId || 0);
+  const activeTabId = Number(activeTab?.tabId || 0);
+  if (pendingTabId && activeTabId && pendingTabId !== activeTabId) {
+    return { ok: true, selection: null };
+  }
+  return {
+    ok: true,
+    selection: {
+      text: Shared.cleanText(pending.text || "").slice(0, MAX_PENDING_MANUAL_SELECTION_CHARS),
+      sourceUrl: sanitizeReturnUrl(pending.sourceUrl || ""),
+      tabId: Number(pending.tabId || 0)
+    }
+  };
+}
+
+async function clearPendingManualSelection() {
+  pendingManualSelectionMemory = null;
+  if (chrome.storage?.session?.remove) {
+    await chrome.storage.session.remove(PENDING_MANUAL_SELECTION_KEY);
+  }
+}
 
 async function sendSelectionToTab(tabId, message) {
   if (!canUseDirectScanForUrl(message.sourceUrl || "")) {
@@ -275,10 +350,14 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "SYNC_SITE_PROFILE_CONTEXT") {
     const profile = await syncProfileContextFromSite(message.profileContext || {}, message.backendUrl);
+    await clearScannerLocalResultCache();
+    await bumpScanIdentityGeneration();
     return { ok: true, profile: contentSafeProfile(profile) };
   }
 
   if (message.type === "CLEAR_SITE_AUTH_SESSION") {
+    await clearScannerLocalResultCache();
+    await bumpScanIdentityGeneration();
     return { ok: true, auth: await Auth.getAuthState() };
   }
 
@@ -289,6 +368,8 @@ async function handleMessage(message, sender = {}) {
   if (message.type === "SAVE_PROFILE") {
     const nextProfile = sanitizeProfileForSave(message.profile || {});
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
+    await clearScannerLocalResultCache();
+    await bumpScanIdentityGeneration();
     return { ok: true, profile: nextProfile };
   }
 
@@ -302,6 +383,7 @@ async function handleMessage(message, sender = {}) {
     };
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
     await clearAccountStatusCache();
+    await clearScannerLocalResultCache();
     return { ok: true, profile: nextProfile };
   }
 
@@ -311,6 +393,14 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "GET_ACTIVE_TAB_CONTEXT") {
     return getActiveWebTabContext();
+  }
+
+  if (message.type === "GET_PENDING_MANUAL_SELECTION") {
+    return consumePendingManualSelection();
+  }
+
+  if (message.type === "RECORD_SCANNER_FAILURE") {
+    return recordScannerFailureEvent(message.event || {});
   }
 
   if (message.type === "RESET_LOCAL_DATA") {
@@ -344,7 +434,26 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "SCAN_JOB") {
     const profileOverride = authorization.context?.kind === "job_content_script" ? null : message.profile || null;
-    const response = await scanJob(message.job, message.scanType || "full", profileOverride, message.requestId || "");
+    const job = message.job || {};
+    const sourceRoute = message.scanContext?.sourceRoute || authorization.context?.kind || "extension";
+    const manualPaste = /manual_paste/i.test(sourceRoute || job.sourceMode || job.scanInputMode || "");
+    const contextUrl = manualPaste
+      ? message.scanContext?.canonicalUrl || message.scanContext?.url || job.sourceUrl || job.applicationUrl || ""
+      : job.sourceUrl || job.applicationUrl || message.scanContext?.canonicalUrl || message.scanContext?.url || "";
+    const scanContext = ScanContext.create({
+      tabId: Number(sender?.tab?.id || message.scanContext?.tabId || 0),
+      frameId: Number(sender?.frameId ?? message.scanContext?.frameId ?? 0),
+      sourceRoute,
+      url: contextUrl,
+      providerJobId: ScanContext.providerJobId(job, contextUrl),
+      title: job.title || job.jobTitle || "",
+      company: job.company || job.companyName || "",
+      location: job.location || "",
+      contentHash: ScanContext.contentHash(job),
+      requestId: message.requestId || message.scanContext?.requestId || "",
+      job
+    });
+    const response = await scanJob(job, message.scanType || "full", profileOverride, message.requestId || "", scanContext);
     return authorization.context?.kind === "job_content_script"
       ? contentSafeScanResponse(response)
       : response;
@@ -359,6 +468,36 @@ async function handleMessage(message, sender = {}) {
   }
 
   return { ok: false, error: `Unhandled message type: ${message.type}` };
+}
+
+async function recordScannerFailureEvent(input = {}) {
+  const sourceDomain = DomainPolicy.hostnameFromUrl(input.sourceUrl || input.sourceDomain || "");
+  const stage = SCANNER_FAILURE_STAGES.has(String(input.stage || "").toLowerCase())
+    ? String(input.stage).toLowerCase()
+    : "validation";
+  const candidateCode = Shared.cleanText(input.errorCode || input.code || "").toUpperCase();
+  const event = {
+    createdAt: new Date().toISOString(),
+    stage,
+    errorCode: SCANNER_FAILURE_CODES.has(candidateCode) ? candidateCode : "RUNTIME_MESSAGE_FAILED",
+    sourceDomain,
+    provider: Shared.cleanText(input.provider || DomainPolicy.scannerProviderForUrl(input.sourceUrl || "")).replace(/[^a-z0-9_:-]/gi, "").slice(0, 60),
+    scanType: normalizeScanType(input.scanType || "full"),
+    requestId: Shared.cleanText(input.requestId || "").replace(/[^a-z0-9_.:-]/gi, "").slice(0, 120),
+    jobChars: Math.max(0, Math.min(100000, Math.round(Number(input.jobChars || 0) || 0)))
+  };
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.scannerEvents);
+  const events = Array.isArray(stored?.[STORAGE_KEYS.scannerEvents]) ? stored[STORAGE_KEYS.scannerEvents] : [];
+  await chrome.storage.local.set({ [STORAGE_KEYS.scannerEvents]: [...events, event].slice(-MAX_SCANNER_FAILURE_EVENTS) });
+
+  try {
+    const [profile, auth] = await Promise.all([getProfile(), Auth.getAuthState()]);
+    const accessToken = auth?.authenticated ? await Auth.getAccessToken(profile.backendUrl) : "";
+    if (accessToken && profile.backendUrl) await ApiClient.recordScannerFailure(profile.backendUrl, accessToken, event);
+  } catch {
+    // The local record is durable; remote observability is best-effort.
+  }
+  return { ok: true };
 }
 
 function bootstrapResponseForContext(response, context = {}) {
@@ -812,9 +951,170 @@ async function clearExtensionSessionState(options = {}) {
   }
   await Promise.all([
     clearAccountStatusCache(),
-    clearExtensionAuthFlow()
+    clearExtensionAuthFlow(),
+    clearScannerLocalResultCache(),
+    clearPendingManualSelection()
   ]);
+  await bumpScanIdentityGeneration();
   return Auth.getAuthState();
+}
+
+async function clearScannerLocalResultCache() {
+  await chrome.storage.local.remove([
+    STORAGE_KEYS.cache,
+    LEGACY_STORAGE_KEYS[STORAGE_KEYS.cache]
+  ].filter(Boolean));
+}
+
+async function getScanIdentityGeneration() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.scanGeneration);
+  return Math.max(0, Number(data?.[STORAGE_KEYS.scanGeneration] || 0));
+}
+
+async function bumpScanIdentityGeneration() {
+  const next = (await getScanIdentityGeneration()) + 1;
+  await chrome.storage.local.set({ [STORAGE_KEYS.scanGeneration]: next });
+  return next;
+}
+
+async function validateLiveScanContext(scanContext = {}, options = {}) {
+  const expected = ScanContext.create(scanContext);
+  if (!expected.requestId || !expected.tabId || !expected.canonicalUrl || /_0$/.test(expected.contentHash || "")) {
+    return { ok: false, code: "SCAN_CONTEXT_INVALID", error: "The scan could not be bound to the active job page." };
+  }
+  try {
+    const tab = await chrome.tabs.get(expected.tabId);
+    const current = ScanContext.create({
+      tabId: Number(tab?.id || 0),
+      url: tab?.url || tab?.pendingUrl || "",
+      requestId: expected.requestId,
+      contentHash: expected.contentHash
+    });
+    if (!ScanContext.pageMatches(expected, current)) {
+      return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job changed before the scan could finish." };
+    }
+    if (options?.requireVisibleContent && shouldValidateLiveVisibleJobContext(expected, options.job || {})) {
+      const liveValidation = await validateLiveVisibleJobContext(expected, tab);
+      if (!liveValidation.ok) return liveValidation;
+      return { ok: true, context: liveValidation.context || expected };
+    }
+    return { ok: true, context: expected };
+  } catch {
+    return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The original job tab is no longer available." };
+  }
+}
+
+function shouldValidateLiveVisibleJobContext(expected = {}, job = {}) {
+  const sourceRoute = Shared.cleanText(expected.sourceRoute || job.sourceRoute || job.sourceMode || job.scanInputMode || "");
+  if (/manual_paste|user_selected_section|selected_text/i.test(sourceRoute)) return false;
+  return /popup_current_job|current_job|expanded_current_job|user_initiated_expanded_current_job_scan/i.test(sourceRoute);
+}
+
+async function validateLiveVisibleJobContext(expected = {}, tab = {}) {
+  const liveContexts = await extractLiveVisibleJobScanContexts(expected, tab);
+  if (!liveContexts.length) {
+    return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job could not be re-read before the scan result rendered." };
+  }
+  const match = liveContexts.find((current) => ScanContext.matches(expected, current));
+  if (!match) {
+    return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job changed before the scan could finish." };
+  }
+  return { ok: true, context: expected };
+}
+
+async function extractLiveVisibleJobScanContexts(expected = {}, tab = {}) {
+  if (!chrome.scripting?.executeScript || !tab?.id) return [];
+  const targetUrl = expected.canonicalUrl || tab.url || tab.pendingUrl || "";
+  try {
+    await promiseWithTimeout(chrome.scripting.executeScript({
+      target: { tabId: Number(tab.id), allFrames: true },
+      files: SAFE_CURRENT_JOB_SCRIPT_FILES
+    }), 3000, null);
+    const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
+      target: { tabId: Number(tab.id), allFrames: true },
+      func: rolesiftReadLiveVisibleJobFrame,
+      args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
+    }), SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS, null);
+    return (Array.isArray(frameResults) ? frameResults : [])
+      .map((frame) => liveVisibleFrameScanContext(frame, expected, tab))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function liveVisibleFrameScanContext(frame = {}, expected = {}, tab = {}) {
+  const result = frame?.result || {};
+  const job = result?.job && typeof result.job === "object" ? result.job : null;
+  if (!result?.ok || !job) return null;
+  return ScanContext.create({
+    tabId: Number(tab?.id || expected.tabId || 0),
+    frameId: Number(frame?.frameId ?? job.selectedFrameId ?? result?.readiness?.selectedFrameId ?? expected.frameId ?? 0),
+    url: job.sourceUrl || job.applicationUrl || result?.frameContext?.url || tab?.url || tab?.pendingUrl || expected.canonicalUrl || "",
+    sourceRoute: expected.sourceRoute,
+    requestId: expected.requestId,
+    job
+  });
+}
+
+async function rolesiftReadLiveVisibleJobFrame(targetUrl, requiredHelperVersion) {
+  const clean = (value) => String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  const bodyText = clean(document?.body?.innerText || document?.body?.textContent || "");
+  const api = window.RoleSiftCurrentJobScan || null;
+  const frameContext = {
+    isTopFrame: window.top === window,
+    url: String(window.location?.href || ""),
+    documentReadyState: String(document?.readyState || ""),
+    rawTextLength: bodyText.length
+  };
+  if (!api?.extractCurrentJobForScanWithReadinessWait) {
+    return {
+      ok: false,
+      helperVersion: "",
+      code: "FRAME_HELPER_UNAVAILABLE",
+      error: "RoleSift frame helper was not available.",
+      frameContext,
+      backendCallAttempted: false,
+      creditReservationReached: false,
+      cost: 0
+    };
+  }
+  const result = await api.extractCurrentJobForScanWithReadinessWait({
+    url: targetUrl || String(window.location?.href || ""),
+    readinessWaitMaxMs: frameContext.isTopFrame ? 600 : 1200,
+    readinessWaitPollMs: 120
+  });
+  return {
+    ...result,
+    helperVersion: result?.helperVersion || result?.readiness?.helperVersion || requiredHelperVersion,
+    frameContext,
+    backendCallAttempted: false,
+    creditReservationReached: false,
+    cost: 0
+  };
+}
+
+function staleScanContextResponse(validation = {}, credits, scanContext, scanStartedAt, timing, scanType, usesBackend, job, profile) {
+  return {
+    ok: false,
+    code: validation.code || "STALE_SCAN_CONTEXT",
+    error: validation.error || "The active job changed before the scan could finish.",
+    stale: true,
+    credits,
+    cost: 0,
+    scanContext,
+    elapsedMs: elapsedSince(scanStartedAt),
+    timing: scanTimingPayload(timing, null, {
+      requestId: scanContext?.requestId || "",
+      scanType,
+      usesBackend,
+      job,
+      profile,
+      cacheHit: false,
+      cacheStored: null,
+      startedAt: scanStartedAt
+    })
+  };
 }
 
 async function clearExtensionAuthFlow() {
@@ -1005,7 +1305,10 @@ async function startExtensionAuthFlow(message = {}) {
     const authFlowContext = latestContext || authContext;
     const session = await exchangeExtensionAuthCode(backendUrl, callback.code, callback.state, authFlowContext.redirectUri);
     await clearAccountStatusCache();
+    await clearScannerLocalResultCache();
+    await clearPendingManualSelection();
     await Auth.setSession(session, { authSource: "chrome_identity" });
+    await bumpScanIdentityGeneration();
     const auth = await Auth.getAuthState();
     const nextProfile = await adoptBackendUrlFromSite(backendUrl);
     await chrome.storage.local.remove(EXTENSION_AUTH_FLOW_KEY);
@@ -1189,10 +1492,11 @@ function sanitizeReturnUrl(url = "") {
   return value.slice(0, 2048);
 }
 
-async function scanJob(job, scanType, profileOverride, requestId = "") {
+async function scanJob(job, scanType, profileOverride, requestId = "", submittedScanContext = {}) {
   const scanStartedAt = Date.now();
   const timing = { startedAt: scanStartedAt };
   const scanRequestId = sanitizeTimingRequestId(requestId) || createScanRequestId();
+  const scanContext = ScanContext.create({ ...submittedScanContext, requestId: scanRequestId, job: job || {} });
   const normalizedScanType = normalizeScanType(scanType);
   const scannerDebugEnabled = isScannerDebugJob(job);
   if (!job) {
@@ -1279,24 +1583,13 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     return response;
   }
 
-  const [storedProfile, credits, cache] = await Promise.all([
+  const [storedProfile, credits] = await Promise.all([
     timedBackgroundStage(timing, "profileLoadMs", () => getProfile()),
-    timedBackgroundStage(timing, "creditsLoadMs", () => getCredits()),
-    timedBackgroundStage(timing, "cacheLookupMs", () => getCache())
+    timedBackgroundStage(timing, "creditsLoadMs", () => getCredits())
   ]);
   const profile = { ...storedProfile, ...(profileOverride || {}) };
-  const jobDescriptionHash = scanDescriptionHash(scanJobDescription);
-  const cacheMatch = {
-    cacheVersion: LOCAL_SCAN_CACHE_VERSION,
-    jobDescriptionHash,
-    requireDescriptionHash: true
-  };
-  const jobHash = computeLocalScanCacheJobHash(job, scanJobDescription);
-  const cacheKey = `${jobHash}:${normalizedScanType}`;
-  const cached = cache[cacheKey];
   const usesBackend = Boolean(profile.backendUrl);
-  const isSameScanCached = isRecentCachedScan(cached, normalizedScanType, cacheMatch);
-  const cost = scanCostForCachedJob(cache, jobHash, normalizedScanType, isSameScanCached, cacheMatch);
+  const cost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
 
   if (!usesBackend && credits.remaining < cost) {
     return {
@@ -1320,52 +1613,66 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
 
   let result;
   let backendCacheBypassRetried = false;
-  if (isSameScanCached) {
-    result = cached.result;
-  } else {
-    let accessToken = "";
-    if (usesBackend) {
-      accessToken = await timedBackgroundStage(timing, "authMs", () => Auth.getAccessToken(profile.backendUrl));
-      if (!accessToken) {
-        return {
-          ok: false,
-          error: "Log in to RoleSift before running backend scans.",
-          loggedOut: true,
-          credits,
-          cost,
-          elapsedMs: elapsedSince(scanStartedAt),
-          timing: scanTimingPayload(timing, null, {
-            requestId: scanRequestId,
-            scanType: normalizedScanType,
-            usesBackend,
-            job,
-            profile,
-            cacheHit: false,
-            cacheStored: null,
-            startedAt: scanStartedAt
-          })
-        };
-      }
+  let accessToken = "";
+  let authenticatedScanUserId = "";
+  const scanIdentityGeneration = await getScanIdentityGeneration();
+  if (usesBackend) {
+    accessToken = await timedBackgroundStage(timing, "authMs", () => Auth.getAccessToken(profile.backendUrl));
+    if (!accessToken) {
+      return {
+        ok: false,
+        code: "AUTHENTICATION_REQUIRED",
+        error: "Log in to RoleSift before running backend scans.",
+        loggedOut: true,
+        credits,
+        cost,
+        scanContext,
+        elapsedMs: elapsedSince(scanStartedAt),
+        timing: scanTimingPayload(timing, null, {
+          requestId: scanRequestId,
+          scanType: normalizedScanType,
+          usesBackend,
+          job,
+          profile,
+          cacheHit: false,
+          cacheStored: null,
+          startedAt: scanStartedAt
+        })
+      };
     }
-    try {
-      // The backend now fetches the trusted compact profile summary for scans.
-      // Avoid copying full structured CV/profile data into extension scan payloads.
-      result = await timedBackgroundStage(timing, "apiRequestMs", async () => {
-        const firstResult = await ApiClient.analyzeJob(job, profile, normalizedScanType, accessToken, scanRequestId);
-        const firstMeta = firstResult?.roleSiftMeta || firstResult?.["role" + "CheckMeta"] || {};
-        if (usesBackend && firstMeta.cached && cachedScanLooksLikeMissingJobDetails(firstResult)) {
-          backendCacheBypassRetried = true;
-          return ApiClient.analyzeJob({
-            ...job,
-            cacheBypass: true,
-            cacheBypassReason: "cached_missing_job_details"
-          }, profile, normalizedScanType, accessToken, scanRequestId);
-        }
-        return firstResult;
-      });
-    } catch (error) {
+    const authenticatedScanIdentity = await Auth.getAuthState();
+    authenticatedScanUserId = Shared.cleanText(authenticatedScanIdentity?.userId || "");
+    if (!authenticatedScanIdentity?.authenticated || !authenticatedScanUserId) {
+      return staleScanContextResponse({
+        code: "AUTHENTICATION_REQUIRED",
+        error: "Log in to RoleSift before running backend scans."
+      }, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+    }
+  }
+
+  const preflightContext = await validateLiveScanContext(scanContext);
+  if (!preflightContext.ok) return staleScanContextResponse(preflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+
+  try {
+    // The backend fetches the trusted compact profile summary and partitions its
+    // cache by authenticated user plus trusted profile fingerprint.
+    result = await timedBackgroundStage(timing, "apiRequestMs", async () => {
+      const firstResult = await ApiClient.analyzeJob(job, profile, normalizedScanType, accessToken, scanRequestId);
+      const firstMeta = firstResult?.roleSiftMeta || firstResult?.["role" + "CheckMeta"] || {};
+      if (usesBackend && firstMeta.cached && cachedScanLooksLikeMissingJobDetails(firstResult)) {
+        backendCacheBypassRetried = true;
+        return ApiClient.analyzeJob({
+          ...job,
+          cacheBypass: true,
+          cacheBypassReason: "cached_missing_job_details"
+        }, profile, normalizedScanType, accessToken, scanRequestId);
+      }
+      return firstResult;
+    });
+  } catch (error) {
       const failure = {
         ...analysisFailureResponse(error, credits, cost),
+        scanContext,
         elapsedMs: elapsedSince(scanStartedAt),
         timing: scanTimingPayload(timing, error?.details?.debugTiming || null, {
           requestId: scanRequestId,
@@ -1388,10 +1695,28 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
         });
       }
       return failure;
+  }
+
+  if (usesBackend) {
+    const [completedAuthIdentity, completedGeneration] = await Promise.all([
+      Auth.getAuthState(),
+      getScanIdentityGeneration()
+    ]);
+    if (!completedAuthIdentity?.authenticated ||
+        Shared.cleanText(completedAuthIdentity.userId || "") !== authenticatedScanUserId ||
+        completedGeneration !== scanIdentityGeneration) {
+      return staleScanContextResponse({
+        code: "SCAN_IDENTITY_CHANGED",
+        error: "The signed-in account or profile changed before the scan could finish. Start a new scan."
+      }, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
     }
   }
+
+  const completedContext = await validateLiveScanContext(scanContext, { requireVisibleContent: true, job });
+  if (!completedContext.ok) return staleScanContextResponse(completedContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+
   const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
-  const backendCached = Boolean(serverMeta.cached || (usesBackend && isSameScanCached));
+  const backendCached = Boolean(serverMeta.cached);
   const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
   if (usesBackend && backendCached && cachedScanLooksLikeMissingJobDetails(result)) {
     const response = {
@@ -1436,6 +1761,21 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
     }
   }
 
+  if (usesBackend) {
+    const [finalAuthIdentity, finalGeneration] = await Promise.all([
+      Auth.getAuthState(),
+      getScanIdentityGeneration()
+    ]);
+    if (!finalAuthIdentity?.authenticated ||
+        Shared.cleanText(finalAuthIdentity.userId || "") !== authenticatedScanUserId ||
+        finalGeneration !== scanIdentityGeneration) {
+      return staleScanContextResponse({
+        code: "SCAN_IDENTITY_CHANGED",
+        error: "The signed-in account or profile changed before the scan could finish. Start a new scan."
+      }, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+    }
+  }
+
   const nextCredits = usesBackend
     ? credits
     : {
@@ -1444,55 +1784,41 @@ async function scanJob(job, scanType, profileOverride, requestId = "") {
         totalUsed: credits.totalUsed + cost
       };
 
-  const nextCache = {
-    ...cache,
-    [cacheKey]: {
-      result,
-      scanType: normalizedScanType,
-      sourceUrl: job.sourceUrl || job.applicationUrl,
-      cacheVersion: LOCAL_SCAN_CACHE_VERSION,
-      jobDescriptionHash,
-      cachedAt: Date.now()
-    }
-  };
-
-  const storageUpdate = usesBackend
-    ? { [STORAGE_KEYS.cache]: nextCache }
-    : { [STORAGE_KEYS.credits]: nextCredits, [STORAGE_KEYS.cache]: nextCache };
-  await timedBackgroundStage(timing, "cacheWriteMs", () => chrome.storage.local.set(storageUpdate));
+  if (!usesBackend) await chrome.storage.local.set({ [STORAGE_KEYS.credits]: nextCredits });
   const responseTiming = scanTimingPayload(timing, result?.roleSiftMeta?.debugTiming || null, {
     requestId: scanRequestId,
     scanType: normalizedScanType,
     usesBackend,
     job,
     profile,
-    cacheHit: usesBackend ? backendCached : isSameScanCached,
-    cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : true,
+    cacheHit: usesBackend ? backendCached : false,
+    cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : false,
     startedAt: scanStartedAt
   });
 
   const response = {
     ok: true,
     result,
+    scanContext,
     credits: nextCredits,
     cost: usesBackend ? backendCreditsCharged : cost,
-    cached: usesBackend ? backendCached : isSameScanCached,
-    cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : true,
+    cached: usesBackend ? backendCached : false,
+    cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : false,
     serverUsage: refreshedAccountState?.scanAllowance || result?.serverUsage || null,
     accountStatus: refreshedAccountState?.accountStatus || null,
     backendScan: usesBackend,
-    isRescan: usesBackend ? backendCached : isSameScanCached,
+    isRescan: usesBackend ? backendCached : false,
     elapsedMs: elapsedSince(scanStartedAt),
     timing: responseTiming
   };
   if (scannerDebugEnabled) {
     response.scannerDebug = buildScannerDebugPayload(job, normalizedScanType, "accepted", {
-      backendCallAttempted: usesBackend && !isSameScanCached,
-      localCacheHit: isSameScanCached,
+      backendCallAttempted: usesBackend,
+      localCacheHit: false,
       backendCacheHit: usesBackend ? backendCached : false,
       cacheBypassRetried: backendCacheBypassRetried,
       backendDebugReturned: Boolean(serverMeta.scannerDebug),
-      cacheVersion: LOCAL_SCAN_CACHE_VERSION,
+      cacheVersion: "backend-user-profile-cache-only",
       returnedErrorCode: "",
       cost: usesBackend ? backendCreditsCharged : cost,
       serverDebug: serverMeta.scannerDebug || null
@@ -1771,7 +2097,6 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
     returnedErrorCode: Shared.cleanText(extras.returnedErrorCode || ""),
     cost: Number(extras.cost || 0),
     manualPasteTextLength: scanInputMode === "manual_paste" ? description.length : 0,
-    manualPastePreview: scanInputMode === "manual_paste" ? description.slice(0, 120) : "",
     manualPasteJobSignals: scanInputMode === "manual_paste" ? manualPasteJobSignals(description) : [],
     manualPasteRejectedReasons
   };
@@ -1790,7 +2115,7 @@ function sanitizeServerScannerDebugStage(stage = null) {
   if (!stage || typeof stage !== "object" || Array.isArray(stage)) return null;
   const next = {};
   for (const [key, value] of Object.entries(stage)) {
-    if (/preview/i.test(key)) next[key] = Shared.cleanText(value).slice(0, 120);
+    if (/preview/i.test(key)) next[key] = value ? "[redacted]" : "";
     else if (Array.isArray(value)) next[key] = value.map((item) => Shared.cleanText(item).slice(0, 120)).filter(Boolean).slice(0, 20);
     else if (typeof value === "boolean") next[key] = value;
     else if (typeof value === "number") next[key] = Number.isFinite(value) ? value : 0;
@@ -1821,53 +2146,6 @@ function canonicalScanJobDescription(job = {}) {
   return Shared.cleanText(match ? match[1] : prepared);
 }
 
-function computeLocalScanCacheJobHash(job = {}, description = "") {
-  const safeJob = job && typeof job === "object" && !Array.isArray(job) ? job : {};
-  const sourceUrl = Shared.cleanText(safeJob.sourceUrl || safeJob.applicationUrl || "");
-  const sourceKey = sourceCacheKey(sourceUrl);
-  const input = [
-    LOCAL_SCAN_CACHE_VERSION,
-    sourceKey,
-    Shared.cleanText(safeJob.sourceMode || safeJob.source_mode || ""),
-    Shared.cleanText(safeJob.title || safeJob.jobTitle || ""),
-    Shared.cleanText(safeJob.company || safeJob.companyName || ""),
-    Shared.cleanText(safeJob.location || ""),
-    scanDescriptionHash(description || canonicalScanJobDescription(safeJob))
-  ].join("|").toLowerCase();
-  return `scan_${stableLocalHash(input)}`;
-}
-
-function sourceCacheKey(sourceUrl = "") {
-  const cleanUrl = Shared.cleanText(sourceUrl);
-  if (!cleanUrl) return "";
-  try {
-    const url = new URL(cleanUrl);
-    const currentJobId = Shared.cleanText(url.searchParams.get("currentJobId") || url.searchParams.get("current_job_id") || "");
-    const jobPath = currentJobId ? `?currentJobId=${currentJobId}` : "";
-    return `${url.hostname.toLowerCase()}${url.pathname}${jobPath}`;
-  } catch {
-    return cleanUrl.toLowerCase();
-  }
-}
-
-function scanDescriptionHash(description = "") {
-  return stableLocalHash(Shared.cleanText(description).toLowerCase());
-}
-
-function stableLocalHash(value = "") {
-  const input = String(value || "");
-  let hashA = 5381;
-  let hashB = 0;
-  for (let index = 0; index < input.length; index += 1) {
-    const code = input.charCodeAt(index);
-    hashA = ((hashA << 5) + hashA) ^ code;
-    hashA |= 0;
-    hashB = ((hashB << 5) - hashB) + code;
-    hashB |= 0;
-  }
-  return `${Math.abs(hashA).toString(36)}_${Math.abs(hashB).toString(36)}`;
-}
-
 function invalidScanJobDescriptionReason(description = "", job = {}) {
   const text = Shared.cleanText(description);
   const sourceMode = String(job.sourceMode || job.source_mode || "").toLowerCase();
@@ -1875,7 +2153,7 @@ function invalidScanJobDescriptionReason(description = "", job = {}) {
   const scanInputMode = scanInputModeDetails.mode;
   const isManual = scanInputMode === "manual_paste";
   const isSelectedSection = scanInputMode === "user_selected_section";
-  const minChars = isManual ? MIN_SCAN_JOB_TEXT_CHARS : 500;
+  const minChars = (isManual || isSelectedSection) ? MIN_SCAN_JOB_TEXT_CHARS : 500;
   const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, job);
   const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, job);
   if (linkedInReason) return linkedInReason;
@@ -2332,20 +2610,6 @@ function sanitizeTimingRequestId(value) {
   return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120);
 }
 
-function scanCostForCachedJob(cache, jobHash, scanType, isSameScanCached, cacheMatch = {}) {
-  const normalizedScanType = normalizeScanType(scanType);
-  if (isSameScanCached) return Shared.RESCAN_COST;
-
-  const targetCost = Shared.SCAN_COSTS[normalizedScanType] || Shared.SCAN_COSTS.full;
-  const previousCost = ["quick", "full"]
-    .filter((candidateType) => candidateType !== normalizedScanType)
-    .filter((candidateType) => (Shared.SCAN_COSTS[candidateType] || 0) < targetCost)
-    .filter((candidateType) => isRecentCachedScan(cache[`${jobHash}:${candidateType}`], candidateType, cacheMatch))
-    .reduce((highest, candidateType) => Math.max(highest, Shared.SCAN_COSTS[candidateType] || 0), 0);
-
-  return Math.max(0, targetCost - previousCost);
-}
-
 function normalizeScanType(scanType) {
   const cleanType = String(scanType || "full").toLowerCase();
   if (cleanType === "full_cv") return "full";
@@ -2437,6 +2701,10 @@ function analysisFailureResponse(error, credits, cost) {
     ok: false,
     code: error.code || "ANALYSIS_API_FAILED",
     error: error.message || "Analysis failed.",
+    requestId: details.request_id || details.correlation_id || "",
+    correlationId: details.correlation_id || details.request_id || "",
+    settlementState: details.settlement_state || "not_started",
+    reconciliationRequired: Boolean(details.reconciliation_required),
     errorCategory: details.error_category || details.category || "",
     providerStatus: details.providerStatus || null,
     providerErrorType: details.providerErrorType || "",
@@ -2452,6 +2720,7 @@ function analysisHelpText(code = "", category = "") {
   const cleanCategory = String(category || "");
   if (cleanCode === "PROFILE_SETUP_REQUIRED") return "Open RoleSift setup, save your structured job-fit profile, then refresh the extension.";
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
+  if (cleanCode === "SCAN_STATUS_PENDING" || cleanCode === "SCAN_REPAIR_PENDING" || cleanCode === "SCAN_ALREADY_IN_PROGRESS") return "Retry this scan shortly. RoleSift will use the same request identity to retrieve the saved result without another charge.";
   if (cleanCategory === "payload_too_large") return "Try Quick Check, select the job description text, or paste the main job description.";
   if (cleanCategory === "timeout") return "Try Quick Check or paste the main job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
@@ -2617,10 +2886,6 @@ function normalizeStoredCreditsPlan(rawCredits, storedCredits = {}) {
   return Object.prototype.hasOwnProperty.call(Shared.PLAN_LIMITS, cleanPlan) ? cleanPlan : "free";
 }
 
-async function getCache() {
-  return getStoredValue(STORAGE_KEYS.cache, {});
-}
-
 async function getStoredValue(key, fallback) {
   const legacyKey = LEGACY_STORAGE_KEYS[key] || "";
   const data = await chrome.storage.local.get(legacyKey ? [key, legacyKey] : key);
@@ -2633,32 +2898,42 @@ async function getStoredValue(key, fallback) {
   return fallback;
 }
 
-function isRecentCachedScan(cached, scanType, expected = {}) {
-  if (!cached || cached.scanType !== scanType) return false;
-  const expectedDescriptionHash = Shared.cleanText(expected.jobDescriptionHash || "");
-  if (expectedDescriptionHash) {
-    const cachedDescriptionHash = Shared.cleanText(cached.jobDescriptionHash || "");
-    if (!cachedDescriptionHash && expected.requireDescriptionHash) return false;
-    if (cachedDescriptionHash && cachedDescriptionHash !== expectedDescriptionHash) return false;
+function cachedScanLooksLikeMissingJobDetails(result = {}) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return true;
+  const meta = result.roleSiftMeta && typeof result.roleSiftMeta === "object" ? result.roleSiftMeta : {};
+  const explicitRepairSignals = [
+    meta.cacheRepairReason,
+    meta.invalidCacheReason,
+    meta.extractionFailureCode,
+    meta.serializationFailureCode,
+    result.cacheRepairReason,
+    result.invalidCacheReason,
+    result.extractionFailureCode,
+    result.serializationFailureCode
+  ].map((value) => Shared.cleanText(value || "")).join(" ");
+  if (/\b(?:invalid_cached_result|invalid_cache|extract(?:ion|or)_failure|serialization_failure|missing_job_payload|missing_job_details|placeholder_job_text|legacy_missing_job_details)\b/i.test(explicitRepairSignals)) {
+    return true;
   }
-  const expectedCacheVersion = Shared.cleanText(expected.cacheVersion || "");
-  if (expectedCacheVersion) {
-    const cachedCacheVersion = Shared.cleanText(cached.cacheVersion || "");
-    if (!cachedCacheVersion && expected.requireDescriptionHash) return false;
-    if (cachedCacheVersion && cachedCacheVersion !== expectedCacheVersion) return false;
+  if (meta.cacheRepairRequired === true || meta.invalidCachedResult === true || result.cacheRepairRequired === true || result.invalidCachedResult === true) {
+    return true;
   }
-  if (cachedScanLooksLikeMissingJobDetails(cached.result)) return false;
-  const cachedAt = Number(cached.cachedAt || 0);
-  return Number.isFinite(cachedAt) && cachedAt > 0 && Date.now() - cachedAt < SCAN_CACHE_WINDOW_MS;
+  const structured = result.structuredScanAnalysis || result.structured_scan_analysis;
+  if (structured && typeof structured === "object" && !Array.isArray(structured)) return false;
+
+  const hasLegacyAnalysisShape = Boolean(
+    Shared.cleanText(result.recommendation || result.summary || result.overallFit || result.resultSummary || result.result_summary || "") ||
+    cachedArrayHasItems(result.topReasons) ||
+    cachedArrayHasItems(result.flags) ||
+    cachedArrayHasItems(result.positiveSignals) ||
+    cachedArrayHasItems(result.missingInformation) ||
+    cachedArrayHasItems(result.tailoringSuggestions) ||
+    cachedArrayHasItems(result.howToImproveFit)
+  );
+  return !hasLegacyAnalysisShape;
 }
 
-function cachedScanLooksLikeMissingJobDetails(result = {}) {
-  try {
-    const text = JSON.stringify(result || {}).slice(0, 12_000);
-    return /\b(?:job posting details were not visible|job details were not visible|job description (?:was )?not visible|listing (?:lacks|does not include) enough|not visible enough for a confident comparison|no specific job title or responsibilities are visible|no salary, contract type, or start date is visible|no clear education or experience requirements are visible|listing appears to be a recommendations feed)\b/i.test(text);
-  } catch {
-    return false;
-  }
+function cachedArrayHasItems(value) {
+  return Array.isArray(value) && value.length > 0;
 }
 
 async function maybeResetWeeklyCredits(credits) {

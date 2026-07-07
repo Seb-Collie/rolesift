@@ -4,6 +4,7 @@ const MAX_TEXT_CHARS = 300;
 const MAX_PATH_CHARS = 500;
 const MAX_METADATA_DEPTH = 4;
 const MAX_METADATA_KEYS = 40;
+const TELEMETRY_DATABASE_TIMEOUT_MS = 1_500;
 const MAX_METADATA_ARRAY_ITEMS = 20;
 const SENSITIVE_KEY_PATTERN = /(authorization|cookie|token|secret|password|stripe[-_]?signature|cv[_-]?text|resume|job[_-]?text|jobdescription|raw|prompt|response|profile[_-]?json|profile[_-]?text|email|full[_-]?name)/i;
 const TABLE_NAME = "operational_error_events";
@@ -85,7 +86,7 @@ async function supabaseServiceRest(path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+  const response = await fetchTelemetry(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
     method: options.method || "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
@@ -99,6 +100,16 @@ async function supabaseServiceRest(path, options = {}) {
   }
   if (Array.isArray(data)) return data;
   return data ? [data] : [];
+}
+
+async function fetchTelemetry(url, options) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), TELEMETRY_DATABASE_TIMEOUT_MS) : null;
+  try {
+    return await fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 function sanitizeMetadata(value, depth = 0) {

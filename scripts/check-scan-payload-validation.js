@@ -64,7 +64,7 @@ function main() {
   assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
   assertBackendDebugRoundTripIsGated();
-  assertExtensionLocalCacheUsesCanonicalDescriptionHash();
+  assertExtensionUsesBackendOnlyPersonalizedResultCache();
   assertBadBackendCachedScanCanBeBypassed();
   assertRawJobTextIsNotPersisted();
   assertScanEventsKeepOnlySafeMetadata();
@@ -92,7 +92,7 @@ function assertFrontendLinkedInPayloadPreservesDescription() {
     ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" })
   }, { backendUrl: "https://rolesift.com" }, "quick", "payload-test");
   assert.equal(payload.job_text, description);
-  assert.equal(payload.jobDescription, description);
+  assert.equal(payload.jobDescription, undefined);
   assert.equal(payload.jobMetadata.title, "Sales Development Representative (SDR)");
   assert.equal(payload.jobMetadata.company, "Decagon");
   const input = validateAnalysisPayload(payload);
@@ -131,7 +131,7 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
   }, { backendUrl: "https://rolesift.com" }, "quick", "debug-payload");
   assert.equal(payload.debug_scanner, true);
   assert.equal(payload.debug_build_marker.buildId, "debug-test");
-  assert.equal(payload.jobDescription, description);
+  assert.equal(payload.jobDescription, undefined);
   assert.equal(validateAnalysisPayload(payload).jobDescription, description);
 }
 
@@ -1144,7 +1144,9 @@ function assertScanEventsKeepOnlySafeMetadata() {
 
 function assertPromptUsesValidatedJobDescription() {
   const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
-  assert.match(source, /function buildProviderPrompt\(input\)[\s\S]*invalidJobDescriptionReason\(promptInput\.jobDescription,\s*promptInput\)/, "final prompt build should re-check the validated job description");
+  assert.match(source, /function preparePromptInput\(input\)[\s\S]*invalidJobDescriptionReason\(promptInput\.jobDescription,\s*promptInput\)/, "prompt preflight should re-check the budgeted job description");
+  assert.match(source, /const preparedPromptInput = timedSyncStage\(timing, "promptPreflightMs"[\s\S]*const allowance =/, "prompt preflight should run before credit allowance and reservation");
+  assert.match(source, /function buildProviderPrompt\(input, preparedPromptInput[\s\S]*preparedPromptInput \|\| preparePromptInput\(input\)/, "final prompt build should consume or defensively rebuild preflight input");
   assert.match(source, /jobDescription:\s*promptInput\.jobDescription/, "model prompt should use the canonical validated jobDescription field");
   assert.doesNotMatch(source, /jobDescription:\s*['"`]Job posting details were not visible/, "prompt must not insert a placeholder as jobDescription");
   assert.match(source, /debugScanPayloadStage\("final-model-input"/, "backend should expose development-only final model input diagnostics");
@@ -1173,20 +1175,17 @@ function assertLinkedInValidationRunsBeforeCreditReservation() {
   assert.equal(validationIndex < creditIndex, true, "payload validation should run before credit reservation");
 }
 
-function assertExtensionLocalCacheUsesCanonicalDescriptionHash() {
+function assertExtensionUsesBackendOnlyPersonalizedResultCache() {
   const backgroundSource = fs.readFileSync(path.join(__dirname, "..", "src", "background", "index.js"), "utf8");
   const popupSource = fs.readFileSync(path.join(__dirname, "..", "src", "popup", "popup.js"), "utf8");
-  assert.match(backgroundSource, /const LOCAL_SCAN_CACHE_VERSION = "description-hash-v1"/, "extension scan cache should carry a description-aware version");
-  assert.match(backgroundSource, /computeLocalScanCacheJobHash\(job,\s*scanJobDescription\)/, "extension scan cache key should use canonical scan job description");
-  assert.match(backgroundSource, /jobDescriptionHash = scanDescriptionHash\(scanJobDescription\)/, "extension scan cache should derive a canonical description hash");
-  assert.match(backgroundSource, /isRecentCachedScan\(cached,\s*normalizedScanType,\s*cacheMatch\)/, "local cache hits should require matching description hash metadata");
-  assert.match(backgroundSource, /jobDescriptionHash,\s*\n\s*cachedAt:/, "local cache entries should store only a hash of the job description, not raw text");
-  assert.match(backgroundSource, /backendCallAttempted:\s*usesBackend && !isSameScanCached/, "scanner debug should not claim a backend call when a local cache hit skipped the backend");
+  assert.doesNotMatch(backgroundSource, /cached\.result|\[STORAGE_KEYS\.cache\]:\s*nextCache|isRecentCachedScan/, "extension must not reuse or persist personalized scan results locally");
+  assert.match(backgroundSource, /clearScannerLocalResultCache\(\)\.catch/, "background startup should purge legacy scanner result caches");
+  assert.match(backgroundSource, /Auth\.getAccessToken[\s\S]*validateLiveScanContext[\s\S]*ApiClient\.analyzeJob/, "backend scans should authenticate and validate immutable context before API submission");
+  assert.match(backgroundSource, /const scanContext = ScanContext\.create[\s\S]*scanJob\([^\n]+scanContext\)/, "background scan messages should carry immutable scan context alongside the payload");
   assert.match(backgroundSource, /function looksLikeReadableCurrentJobScanText/, "background validation should recognise readable current-job detail text before blocking weak heading structure");
   assert.match(backgroundSource, /invalidScanJobDescriptionReason[\s\S]*looksLikeReadableCurrentJobScanText/, "background validation should use readable current-job detection");
   assert.match(backgroundSource, /invalidLinkedInCurrentJobPayloadReason/, "background validation should reject contaminated LinkedIn current-job payloads before backend calls");
   assert.match(backgroundSource, /company_promo_or_recommended_content/, "background diagnostics should expose the LinkedIn promo/recommended-content rejection reason");
-  assert.match(popupSource, /\["Local cache",\s*boolDebug\(background\.localCacheHit\)\]/, "sidebar debug panel should show when local cache skipped backend/model stages");
   assert.match(popupSource, /\["Backend call",\s*boolDebug\(background\.backendCallAttempted\)\]/, "sidebar debug panel should show whether backend was actually called");
   assert.match(popupSource, /if \(!response\?\.ok\)[\s\S]*recordResponseScannerDebug\(response\)/, "current-job failures should preserve background scanner debug details instead of replacing them with zeros");
 }

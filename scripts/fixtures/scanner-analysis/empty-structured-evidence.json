@@ -1,0 +1,21 @@
+{
+  "schema_version": "rolesift_scan_analysis_evidence_v1",
+  "role_category": "",
+  "sector": "",
+  "seniority_level": "unknown",
+  "matched_skills": [],
+  "missing_skills": [],
+  "transferable_skills": [],
+  "hard_blockers": [],
+  "soft_risks": [],
+  "education_match_evidence": { "status": "unknown", "summary": "", "profile_evidence": [], "job_evidence": [] },
+  "experience_match_evidence": { "status": "unknown", "summary": "", "profile_evidence": [], "job_evidence": [] },
+  "skills_match_evidence": { "status": "unknown", "summary": "", "profile_evidence": [], "job_evidence": [] },
+  "seniority_risk": { "level": "unknown", "summary": "", "evidence": "" },
+  "competition_risk": { "level": "unknown", "summary": "", "evidence": "" },
+  "application_roi": { "level": "unclear", "reasoning": "", "recommended_time_investment": "" },
+  "recommended_action": "strong_apply",
+  "cv_improvement_suggestions": [],
+  "evidence_quotes_from_job": [],
+  "uncertainty_flags": []
+}

@@ -96,7 +96,7 @@ async function assertInviteReservationUsesCanonicalLedger(scanAccess) {
     "scan-costs-fingerprint"
   );
 
-  const reserveCall = calls.find((call) => call.url.includes("/rest/v1/rpc/reserve_scan_credits"));
+  const reserveCall = calls.find((call) => call.url.includes("/rest/v1/rpc/reserve_scan_work"));
   assert.ok(reserveCall, "Invite access should reserve through the canonical scan credit ledger RPC.");
   assert.equal(calls.some((call) => call.url.includes("/rest/v1/rpc/reserve_beta_access_scan")), false);
   assert.equal(reserveCall.body.target_credit_cost, 10);
@@ -128,7 +128,7 @@ function createScanAccessFetchMock({ remainingCredits, grantRows = [], debitRows
       return jsonResponse(200, [{ refunds_created: 0 }]);
     }
 
-    if (requestUrl.includes("/rest/v1/rpc/reserve_scan_credits")) {
+    if (requestUrl.includes("/rest/v1/rpc/reserve_scan_work")) {
       return jsonResponse(200, [{
         event_id: "22222222-2222-4222-8222-222222222222",
         credits_delta: -Number(body?.target_credit_cost || 0),
@@ -137,7 +137,7 @@ function createScanAccessFetchMock({ remainingCredits, grantRows = [], debitRows
         deep_scans_allowed: body?.target_deep_scans_allowed ?? null,
         idempotency_state: "new",
         reservation_request_id: body?.target_request_id || null,
-        reservation_billing_fingerprint: body?.target_billing_fingerprint || null
+        reservation_billing_fingerprint: body?.target_work_fingerprint || null
       }]);
     }
 

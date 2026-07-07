@@ -267,6 +267,7 @@
         hasResult: Boolean(state.result)
       });
       if (jobChanged) {
+        invalidateActiveScanForContextChange();
         resetResult();
         resetValidation();
         render({ reason: "job_changed", preserveScroll: false });
@@ -403,10 +404,11 @@
     if (isContentScriptInactive()) return null;
     let job = null;
     state.extractionRejection = null;
-    if (window.RoleSiftExtractors?.extractLinkedInJob) {
+    const provider = window.RoleSiftDomainPolicy?.scannerProviderForUrl?.(window.location.href) || "generic";
+    if (provider === "linkedin" && window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
     }
-    if (!job && window.RoleSiftExtractors?.extractGoogleJob) {
+    if (!job && provider !== "linkedin" && /(^|\.)google\./i.test(window.location.hostname || "") && window.RoleSiftExtractors?.extractGoogleJob) {
       job = window.RoleSiftExtractors.extractGoogleJob();
     }
     if (!job && window.RoleSiftExtractors?.extractGenericJobBoard) {
@@ -820,6 +822,22 @@
     state.scanStatusMessage = "";
   }
 
+  function invalidateActiveScanForContextChange() {
+    if (!state.activeScanRequestId) return;
+    state.activeScanRequestId = "";
+    state.scanStatusMessage = "";
+    state.overlayState = state.currentJob ? "job_detected" : "idle";
+  }
+
+  function discardStaleScanResponse(requestId) {
+    if (state.activeScanRequestId && state.activeScanRequestId !== requestId) return;
+    clearActiveScanRequest(requestId);
+    resetResult();
+    state.overlayState = state.currentJob ? "job_detected" : "idle";
+    state.scanStatusMessage = "The active job changed. Start a new scan for this job.";
+    render({ reason: "stale_scan_context_discarded", preserveScroll: false });
+  }
+
   function mutationTouchesRoleSift(mutation) {
     return [mutation.target, ...mutation.addedNodes, ...mutation.removedNodes].some(isRoleSiftNode);
   }
@@ -842,6 +860,7 @@
     const checkUrlChange = debounce((reason) => {
       if (isContentScriptInactive()) return;
       if (window.location.href === lastKnownPageUrl) return;
+      invalidateActiveScanForContextChange();
       const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
       lastKnownPageUrl = window.location.href;
       detectJob({ preserveResultJob: true });
@@ -908,6 +927,25 @@
     state.scanInFlight = true;
     try {
       await runScanImpl(scanType);
+    } catch (error) {
+      if (!isContentScriptInactive()) {
+        const requestId = state.activeScanRequestId || "";
+        state.overlayState = "error";
+        state.errorCode = "RUNTIME_MESSAGE_FAILED";
+        state.errorDetails = {
+          code: "RUNTIME_MESSAGE_FAILED",
+          helpText: "Retry the scan. If it still fails, refresh the job page and reopen RoleSift."
+        };
+        state.error = "RoleSift lost contact with the extension while scanning.";
+        state.panelOpen = true;
+        clearActiveScanRequest(requestId);
+        trackRoleSiftEvent("scan_failed", {
+          scanType: normalizeScanType(scanType),
+          code: "RUNTIME_MESSAGE_FAILED",
+          stage: "runtime_message"
+        });
+        render({ reason: "runtime_message_failed", preserveScroll: false });
+      }
     } finally {
       if (!isContentScriptInactive()) state.scanInFlight = false;
     }
@@ -952,6 +990,11 @@
           extensionTiming,
           job: state.currentJob,
           profile: state.profile
+        });
+        trackRoleSiftEvent("scan_failed", {
+          scanType: normalizedScanType,
+          code: state.errorCode,
+          stage: "extraction"
         });
         debugScanTiming(state.lastTiming);
         return;
@@ -1012,6 +1055,11 @@
         profile: state.profile
       });
       clearActiveScanRequest(requestId);
+      trackRoleSiftEvent("scan_failed", {
+        scanType: normalizedScanType,
+        code: "JOB_EXTRACTION_FAILED",
+        stage: "extraction"
+      });
       withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "job_text_extraction_failed", preserveScroll: false }));
       return;
     }
@@ -1034,6 +1082,12 @@
         profile: state.profile
       });
       clearActiveScanRequest(requestId);
+      trackRoleSiftEvent("scan_failed", {
+        scanType: normalizedScanType,
+        code: "NO_JOB_TEXT",
+        stage: "validation",
+        jobChars: preparedJob.length
+      });
       withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "job_text_too_short", preserveScroll: false }));
       debugOverlay("job_text_too_short", {
         reason: "scan_preflight",
@@ -1042,7 +1096,25 @@
       return;
     }
 
-    state.scanStatusMessage = preparedJob.job?.scanTextWasTruncated || preparedJob.job?.scanTextMeta?.wasTruncated
+    const scanJob = preparedJob.job;
+    const scanContext = window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: "content_overlay",
+      requestId,
+      job: scanJob
+    });
+    const livePreSubmitContext = window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: "content_overlay",
+      requestId,
+      job: state.currentJob || {}
+    });
+    if (!window.RoleSiftScanContext.matches(scanContext, livePreSubmitContext)) {
+      discardStaleScanResponse(requestId);
+      return;
+    }
+
+    state.scanStatusMessage = scanJob?.scanTextWasTruncated || scanJob?.scanTextMeta?.wasTruncated
       ? LONG_JOB_SCAN_NOTICE_TEXT
       : "";
     render({ reason: "scan_started", preserveScroll: true });
@@ -1058,7 +1130,8 @@
         withAsyncContentTiming(extensionTiming, "messageRoundTripMs", () => sendMessage({
           type: "SCAN_JOB",
           requestId,
-          job: state.currentJob,
+          scanContext,
+          job: scanJob,
           scanType: normalizedScanType
         })),
         EXTENSION_SCAN_TIMEOUT_MS
@@ -1102,6 +1175,19 @@
     if (isContentScriptInactive()) return;
     if (state.activeScanRequestId !== requestId) return;
 
+    const liveRenderJob = detectJob({ preserveResultJob: false }) || state.currentJob || {};
+    const liveRenderContext = window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: "content_overlay",
+      requestId,
+      job: liveRenderJob
+    });
+    if (!window.RoleSiftScanContext.matches(scanContext, liveRenderContext) ||
+        !window.RoleSiftScanContext.matches(scanContext, response?.scanContext || {})) {
+      discardStaleScanResponse(requestId);
+      return;
+    }
+
     if (!response?.ok) {
       state.overlayState = "error";
       state.errorCode = response?.code || "";
@@ -1138,8 +1224,8 @@
       return;
     }
 
-    state.result = Shared.enrichDecisionAnalysis({ ...(response.result || {}), scanType: normalizedScanType }, state.currentJob, state.profile);
-    state.resultJobHash = Shared.computeJobHash(state.currentJob);
+    state.result = Shared.enrichDecisionAnalysis({ ...(response.result || {}), scanType: normalizedScanType }, scanJob, state.profile);
+    state.resultJobHash = Shared.computeJobHash(scanJob);
     state.resultScanType = normalizedScanType;
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
@@ -2902,7 +2988,7 @@
           ${options.map(([type, label, hint, promise]) => {
             const typeCost = scanCostForType(type);
             const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost.cost) : null;
-            const disabled = Boolean(typeBlock && typeBlock.code !== "SCAN_LIMIT_REACHED");
+            const disabled = Boolean(typeBlock);
             return `
             <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" title="${escapeHtml(`${hint}: ${promise}`)}" ${disabled ? "disabled" : ""}>
               <span>${label}</span>
@@ -3290,6 +3376,25 @@
 
   function markContentScriptDisposed(reason = "extension context invalidated") {
     if (rolesiftDisposed) return;
+    if (state.scanInFlight || state.overlayState === "scanning") {
+      const requestId = state.activeScanRequestId || "";
+      state.scanInFlight = false;
+      state.overlayState = "error";
+      state.errorCode = "EXTENSION_CONTEXT_INVALIDATED";
+      state.errorDetails = {
+        code: "EXTENSION_CONTEXT_INVALIDATED",
+        helpText: "Refresh the job page, reopen RoleSift, and retry the scan."
+      };
+      state.error = "RoleSift was updated or reloaded while scanning.";
+      state.panelOpen = true;
+      clearActiveScanRequest(requestId);
+      try {
+        app.dataset.renderReason = "extension_context_invalidated";
+        app.innerHTML = state.panelOpen ? renderPanel() : "";
+      } catch {
+        // Teardown must continue even if the stale overlay cannot be redrawn.
+      }
+    }
     rolesiftDisposed = true;
     clearTrackedTimeouts();
     disconnectTrackedObservers();
@@ -3657,7 +3762,7 @@
       cache[cacheKey] = { result, scanType: message.scanType, cachedAt: Date.now() };
       localStorage.setItem(key, JSON.stringify({ profile, cache, feedback }));
       await new Promise((resolve) => setTimeout(resolve, 900));
-      return { ok: true, result, credits, cost: 0, isRescan, elapsedMs: 1900, previewMode: true };
+      return { ok: true, result, scanContext: message.scanContext || null, credits, cost: 0, isRescan, elapsedMs: 1900, previewMode: true };
     }
     if (message.type === "SUBMIT_SCAN_FEEDBACK") {
       feedback.unshift({
@@ -3873,10 +3978,20 @@
 
   function trackRoleSiftEvent(name, detail = {}) {
     if (rolesiftDisposed) return;
-    if (!name) return;
-    window.dispatchEvent(new CustomEvent("rolesift:analytics", {
-      detail: { name, detail, created_at: new Date().toISOString() }
-    }));
+    if (name !== "scan_failed" || !hasChromeRuntime()) return;
+    const jobChars = jobTextLength(state.currentJob || {});
+    chrome.runtime.sendMessage({
+      type: "RECORD_SCANNER_FAILURE",
+      event: {
+        stage: detail.stage || "validation",
+        errorCode: detail.code || "RUNTIME_MESSAGE_FAILED",
+        sourceUrl: window.location.href,
+        provider: window.RoleSiftDomainPolicy?.scannerProviderForUrl?.(window.location.href) || "generic",
+        scanType: detail.scanType || state.scanType || "full",
+        requestId: state.activeScanRequestId || "",
+        jobChars
+      }
+    }).catch(() => {});
   }
 
   function getOverlayCss() {

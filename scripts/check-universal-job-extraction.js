@@ -7,7 +7,9 @@ const vm = require("node:vm");
 
 const rootDir = path.resolve(__dirname, "..");
 const sharedSource = fs.readFileSync(path.join(rootDir, "src", "lib", "shared.js"), "utf8");
+const domainPolicySource = fs.readFileSync(path.join(rootDir, "src", "lib", "domainPolicy.js"), "utf8");
 const jobMetadataSource = fs.readFileSync(path.join(rootDir, "src", "lib", "jobMetadata.js"), "utf8");
+const scanContextSource = fs.readFileSync(path.join(rootDir, "src", "lib", "scanContext.js"), "utf8");
 const contentIndexSource = fs.readFileSync(path.join(rootDir, "src", "content", "index.js"), "utf8");
 const genericJobBoardsSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "genericJobBoards.js"), "utf8");
 const linkedInSource = fs.readFileSync(path.join(rootDir, "src", "content", "extractors", "linkedinJobs.js"), "utf8");
@@ -20,6 +22,8 @@ function main() {
   assertLinkedInJobHeaderBeatsNotificationChrome();
   assertLinkedInListingShellRejected();
   assertJsonLdJobPostingExtracts();
+  assertMultipleJsonLdSelectsActiveJobIdentity();
+  assertMultipleJsonLdWithoutUrlsUsesUniqueActiveTitle();
   assertGenericCompanyDomExtracts();
   assertListingPageRejected();
   assertNonJobPageRejected();
@@ -134,6 +138,83 @@ function assertJsonLdJobPostingExtracts() {
   assert.equal(job.company, "Example Analytics");
   assert.equal(job.extractionSource, "jsonld");
   assert.match(job.description, /willingness to learn SQL/i);
+}
+
+function assertMultipleJsonLdSelectsActiveJobIdentity() {
+  const activeDescription = Array.from({ length: 8 }, (_, index) => `Responsibility ${index + 1} includes analysing active-role data and reporting distinct evidence to stakeholders.`).join(" ");
+  const recommendedDescription = Array.from({ length: 20 }, (_, index) => `Recommended responsibility ${index + 1} includes leading recommended-role strategy, requirements, benefits, and global delivery.`).join(" ");
+  const activeUrl = "https://boards.example.com/jobs/active-123";
+  const document = fakeDocument({
+    url: activeUrl,
+    title: "Graduate Active Analyst | Example Analytics",
+    scripts: [{
+      type: "application/ld+json",
+      text: JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "JobPosting",
+            title: "Recommended Senior Strategist",
+            url: "https://boards.example.com/jobs/recommended-999",
+            hiringOrganization: { name: "Other Company" },
+            description: recommendedDescription
+          },
+          {
+            "@type": "JobPosting",
+            title: "Graduate Active Analyst",
+            url: activeUrl,
+            hiringOrganization: { name: "Example Analytics" },
+            description: activeDescription
+          }
+        ]
+      })
+    }],
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], "Graduate Active Analyst"),
+        el("section", {}, [], "Current job details"),
+        el("aside", {}, [], "Recommended jobs and similar jobs")
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, activeUrl, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractJsonLdJobPosting();
+  assert.ok(job, "an active JobPosting match should survive recommended/listing signals");
+  assert.equal(job.title, "Graduate Active Analyst", "active URL/title identity must beat a richer recommended JobPosting");
+  assert.equal(job.applicationUrl, activeUrl);
+  assert.doesNotMatch(job.description, /recommended-role strategy/i);
+}
+
+function assertMultipleJsonLdWithoutUrlsUsesUniqueActiveTitle() {
+  const activeTitle = "Graduate Evidence Analyst";
+  const document = fakeDocument({
+    url: "https://jobs.example.com/current-role",
+    title: `${activeTitle} | Example Analytics`,
+    scripts: [{
+      type: "application/ld+json",
+      text: JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "JobPosting",
+            title: "Recommended Strategy Director",
+            hiringOrganization: { name: "Other Company" },
+            description: Array.from({ length: 20 }, (_, index) => `Recommended duty ${index + 1} covers unrelated strategy and leadership requirements.`).join(" ")
+          },
+          {
+            "@type": "JobPosting",
+            title: activeTitle,
+            hiringOrganization: { name: "Example Analytics" },
+            description: Array.from({ length: 8 }, (_, index) => `Active duty ${index + 1} covers evidence analysis, reporting, communication, and requirements.`).join(" ")
+          }
+        ]
+      })
+    }],
+    body: el("body", {}, [el("main", {}, [el("h1", {}, [], activeTitle), el("aside", {}, [], "Recommended jobs")])])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractJsonLdJobPosting();
+  assert.equal(job?.title, activeTitle, "unique active title must win when JSON-LD candidates omit URLs");
 }
 
 function assertGenericCompanyDomExtracts() {
@@ -281,6 +362,8 @@ function loadExtractorSandbox(document, href, sources) {
   document.location = sandbox.location;
   document.defaultView = sandbox.window;
   vm.runInNewContext(sharedSource, sandbox, { filename: "shared.js" });
+  vm.runInNewContext(domainPolicySource, sandbox, { filename: "domainPolicy.js" });
+  vm.runInNewContext(scanContextSource, sandbox, { filename: "scanContext.js" });
   vm.runInNewContext(jobMetadataSource, sandbox, { filename: "jobMetadata.js" });
   for (const source of sources) {
     vm.runInNewContext(source, sandbox, { filename: "extractor.js" });

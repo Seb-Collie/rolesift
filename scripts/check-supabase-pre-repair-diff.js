@@ -7,7 +7,7 @@ const { pendingRepairVersions } = require("./check-supabase-production-runbook.j
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env.local") });
 
 const root = path.resolve(__dirname, "..");
-const expectedDifferenceCount = 63;
+const expectedDifferenceCount = 66;
 const expectedDifferenceEvidenceByMigration = new Map([
   ["20260615160000", [
     "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
@@ -24,12 +24,18 @@ const expectedDifferenceEvidenceByMigration = new Map([
   ["20260615180000", [
     "$.columns.scan_results.reservation_event_id: missing from production",
     "$.functions.complete_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_billing_fingerprint text): missing from production"
+  ]],
+  ["20260620120000", [
+    "$.functions.reserve_scan_work(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_credits_allowed integer, target_credit_window text, target_deep_scans_allowed integer, target_source text, target_request_id text, target_work_fingerprint text): missing from production",
+    "$.functions.reserve_scan_result_repair(target_user_id uuid, target_invalid_scan_result_id uuid, target_request_id text, target_repair_fingerprint text): missing from production",
+    "$.functions.complete_scan_result_repair(target_user_id uuid, target_event_id uuid, target_invalid_scan_result_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_repair_fingerprint text): missing from production"
   ]]
 ]);
 const expectedDifferencePrefixes = [
   "$.columns.scan_results.reservation_event_id: missing from production",
   "$.constraints.scan_results.scan_results_reservation_event_id_fkey: missing from production",
   "$.functions.complete_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
+  "$.functions.complete_scan_result_repair(target_user_id uuid, target_event_id uuid, target_invalid_scan_result_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_repair_fingerprint text): missing from production",
   "$.functions.consume_beta_access_scan(target_user_id uuid, target_scan_type text).definition:",
   "$.functions.finalize_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_scan_result_id uuid, target_source text, target_request_id text, target_billing_fingerprint text).definition:",
   "$.functions.recover_stale_scan_credit_reservations(target_user_id uuid, target_stale_after_seconds integer).definition:",
@@ -38,6 +44,8 @@ const expectedDifferencePrefixes = [
   "$.functions.refund_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_reason text, target_scan_result_id uuid): missing from production",
   "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_source text, target_request_id text, target_billing_fingerprint text).definition:",
   "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
+  "$.functions.reserve_scan_result_repair(target_user_id uuid, target_invalid_scan_result_id uuid, target_request_id text, target_repair_fingerprint text): missing from production",
+  "$.functions.reserve_scan_work(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_credits_allowed integer, target_credit_window text, target_deep_scans_allowed integer, target_source text, target_request_id text, target_work_fingerprint text): missing from production",
   "$.functions.set_rolecheck_updated_at().executeAnon: true != false",
   "$.functions.set_rolecheck_updated_at().executeAuthenticated: true != false",
   "$.functions.sync_beta_access_credit_mirrors().executeAnon: true != false",

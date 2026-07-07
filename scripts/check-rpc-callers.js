@@ -10,7 +10,8 @@ const pendingRepairMigrations = [
   "supabase/migrations/20260615160000_capture_beta_credit_compatibility.sql",
   "supabase/migrations/20260615170000_restrict_application_playbook_authenticated_writes.sql",
   "supabase/migrations/20260615171000_restrict_authenticated_table_privileges.sql",
-  "supabase/migrations/20260615180000_atomic_scan_result_settlement.sql"
+  "supabase/migrations/20260615180000_atomic_scan_result_settlement.sql",
+  "supabase/migrations/20260620120000_scan_result_repair_integrity.sql"
 ];
 const protectedOverloadSignatures = [
   "public.reserve_scan_credits(uuid, text, integer, integer, text, integer, text)",
@@ -31,7 +32,7 @@ function main() {
 }
 
 function checkCanonicalScanCreditCallers() {
-  assertFunctionRpcBodyKeys("reserveScanCredits", "reserve_scan_credits", [
+  assertFunctionRpcBodyKeys("reserveScanCredits", "reserve_scan_work", [
     "target_user_id",
     "target_scan_type",
     "target_credit_cost",
@@ -40,7 +41,7 @@ function checkCanonicalScanCreditCallers() {
     "target_deep_scans_allowed",
     "target_source",
     "target_request_id",
-    "target_billing_fingerprint"
+    "target_work_fingerprint"
   ]);
 
   assertFunctionRpcBodyKeys("completeScanCreditReservation", "complete_scan_credit_reservation", [
@@ -50,6 +51,23 @@ function checkCanonicalScanCreditCallers() {
     "target_source",
     "target_request_id",
     "target_billing_fingerprint"
+  ]);
+
+  assertFunctionRpcBodyKeys("reserveScanResultRepair", "reserve_scan_result_repair", [
+    "target_user_id",
+    "target_invalid_scan_result_id",
+    "target_request_id",
+    "target_repair_fingerprint"
+  ]);
+
+  assertFunctionRpcBodyKeys("completeScanResultRepair", "complete_scan_result_repair", [
+    "target_user_id",
+    "target_event_id",
+    "target_invalid_scan_result_id",
+    "target_scan_result",
+    "target_source",
+    "target_request_id",
+    "target_repair_fingerprint"
   ]);
 
   assertFunctionRpcBodyKeys("refundScanCreditReservation", "refund_scan_credit_reservation", [

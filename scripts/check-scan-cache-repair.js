@@ -1,0 +1,383 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  createScanPersistenceFetchMock,
+  fetchResponse,
+  loadAnalyzeJobWithMockAuth,
+  preserveEnv,
+  restoreEnv,
+  setSmokeSupabasePersistenceEnv,
+  validJobText
+} = require("./smoke-api");
+const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function main() {
+  assertRepairAccountingAndWorkIdentity();
+  await assertValidUncertainCacheResultDoesNotRepair();
+  await assertBrokenCachedResultStillRepairs();
+  await assertCompletedReplayUsesAuthoritativeResultId();
+  console.log("Scan cache repair checks passed.");
+}
+
+async function assertValidUncertainCacheResultDoesNotRepair() {
+  const harness = loadAnalyzeJobWithMockAuth({
+    enforceCreditIdempotency: true,
+    creditsAllowed: 30,
+    creditsRemaining: 0,
+    cachedScanEntitlement: { allowed: true, scanCreditCost: 0 }
+  });
+  const env = preserveEnv([
+    "ROLESIFT_USE_OPENAI",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_QUICK",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]);
+  const originalFetch = global.fetch;
+  let modelCalls = 0;
+
+  try {
+    process.env.ROLESIFT_USE_OPENAI = "true";
+    process.env.OPENAI_API_KEY = "cache-repair-test-key";
+    process.env.OPENAI_MODEL = "gpt-test";
+    process.env.OPENAI_MODEL_QUICK = "gpt-test";
+    setSmokeSupabasePersistenceEnv();
+
+    const persistenceFetch = createScanPersistenceFetchMock({
+      ignoreQueryFilters: true,
+      cachedRows: [{
+        id: "valid-uncertain-scan-result",
+        user_id: "cache-repair-user",
+        result_json: cachedResultJson({
+          summary: "This valid scan has normal uncertainty: no salary, contract type, or start date is visible.",
+          missingInformation: ["No salary, contract type, or start date is visible"],
+          structuredScanAnalysis: validStructuredScanAnalysis({
+            uncertainty_flags: ["No salary, contract type, or start date is visible"]
+          })
+        }),
+        credits_charged: 2,
+        created_at: "2026-06-19T12:00:00.000Z",
+        expires_at: "2099-01-01T00:00:00.000Z"
+      }]
+    });
+
+    global.fetch = async (url, options = {}) => {
+      if (String(url).includes("api.openai.com")) {
+        modelCalls += 1;
+        throw new Error("Valid uncertain cache rows must not call OpenAI.");
+      }
+      const persistenceResponse = persistenceFetch(url, options);
+      if (persistenceResponse) return persistenceResponse;
+      throw new Error(`Unexpected valid-cache fetch: ${String(url)}`);
+    };
+
+    const body = scanBody("https://example.com/jobs/valid-uncertain-cache");
+    const response = await harness.postAnalyze({ ...body, request_id: "valid-uncertain-cache" });
+    assert.equal(response.status, 200);
+    assert.equal(response.json.ok, true);
+    assert.equal(response.json.cached, true);
+    assert.equal(response.json.credits_charged, 0);
+    assert.equal(response.json.scan_result_id, "valid-uncertain-scan-result");
+
+    const bypassResponse = await harness.postAnalyze({
+      ...body,
+      request_id: "valid-uncertain-cache-bypass",
+      cache_bypass: true,
+      cache_bypass_reason: "cached_missing_job_details"
+    });
+    assert.equal(bypassResponse.status, 200);
+    assert.equal(bypassResponse.json.cached, true, "Client cache bypass must not authorize repair for a valid uncertain cache row.");
+
+    assert.equal(modelCalls, 0, "Valid uncertain cache rows must not re-run the model.");
+    assert.equal(harness.repairReserveCalls.length, 0, "Valid uncertain cache rows must not reserve zero-credit repair work.");
+    assert.equal(harness.reserveCalls.length, 0, "Valid uncertain cache rows must not reserve fresh paid work.");
+  } finally {
+    global.fetch = originalFetch;
+    restoreEnv(env);
+    harness.restore();
+  }
+}
+
+async function assertBrokenCachedResultStillRepairs() {
+  const harness = loadAnalyzeJobWithMockAuth({
+    enforceCreditIdempotency: true,
+    creditsAllowed: 30,
+    creditsRemaining: 0,
+    cachedScanEntitlement: { allowed: true, scanCreditCost: 0 }
+  });
+  const env = preserveEnv([
+    "ROLESIFT_USE_OPENAI",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_QUICK",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]);
+  const originalFetch = global.fetch;
+  let releaseModel;
+  const modelGate = new Promise((resolve) => { releaseModel = resolve; });
+  let modelCalls = 0;
+
+  try {
+    process.env.ROLESIFT_USE_OPENAI = "true";
+    process.env.OPENAI_API_KEY = "cache-repair-test-key";
+    process.env.OPENAI_MODEL = "gpt-test";
+    process.env.OPENAI_MODEL_QUICK = "gpt-test";
+    setSmokeSupabasePersistenceEnv();
+
+    const persistenceFetch = createScanPersistenceFetchMock({
+      idPrefix: "repair-result",
+      ignoreQueryFilters: true,
+      cachedRows: [{
+        id: "invalid-scan-result",
+        user_id: "cache-repair-user",
+        scan_type: "quick",
+        job_fingerprint: "server-computed-in-test",
+        cv_fingerprint: "server-computed-in-test",
+        result_json: {
+          summary: "The saved scan result is missing its job analysis payload.",
+          roleSiftMeta: {
+            pipelineVersion: "rolesift_scan_pipeline_v2",
+            cacheRepairRequired: true,
+            invalidCacheReason: "missing_job_payload"
+          }
+        },
+        credits_charged: 2,
+        created_at: "2026-06-19T12:00:00.000Z",
+        expires_at: "2099-01-01T00:00:00.000Z"
+      }]
+    });
+
+    global.fetch = async (url, options = {}) => {
+      if (String(url).includes("api.openai.com")) {
+        modelCalls += 1;
+        await modelGate;
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            output_text: JSON.stringify(validStructuredScanAnalysis({
+              recommended_action: "apply_after_tailoring"
+            }))
+          })
+        };
+      }
+      const persistenceResponse = persistenceFetch(url, options);
+      if (persistenceResponse) return persistenceResponse;
+      throw new Error(`Unexpected cache repair fetch: ${String(url)}`);
+    };
+
+    const body = scanBody("https://example.com/jobs/cache-repair");
+
+    const firstPromise = harness.postAnalyze({ ...body, request_id: "repair-a" });
+    await waitFor(() => modelCalls === 1);
+    const concurrent = await harness.postAnalyze({ ...body, request_id: "repair-b" });
+
+    assert.equal(concurrent.status, 409);
+    assert.equal(concurrent.json.error, "SCAN_REPAIR_PENDING");
+    assert.equal(concurrent.json.settlement_state, "pending");
+    assert.equal(concurrent.json.credits_charged, 0);
+    assert.equal(concurrent.json.request_id, "repair-b");
+
+    releaseModel();
+    const first = await firstPromise;
+    assert.equal(first.status, 200);
+    assert.equal(first.json.ok, true);
+    assert.equal(first.json.cached, false);
+    assert.equal(first.json.credits_charged, 0);
+    assert.equal(first.json.settlement_state, "saved");
+    assert.equal(first.json.repair?.applied, true);
+    assert.equal(first.json.repair?.invalid_scan_result_id, "invalid-scan-result");
+
+    const replay = await harness.postAnalyze({ ...body, request_id: "repair-b" });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.json.cached, true);
+    assert.equal(replay.json.credits_charged, 0);
+    assert.equal(replay.json.scan_result_id, "repair-result-1");
+    assert.equal(replay.json.settlement_state, "saved");
+
+    const clientBypassAgainstValidCache = await harness.postAnalyze({
+      ...body,
+      request_id: "valid-cache-bypass",
+      cache_bypass: true,
+      cache_bypass_reason: "client_requested"
+    });
+    assert.equal(clientBypassAgainstValidCache.status, 200);
+    assert.equal(clientBypassAgainstValidCache.json.cached, true, "Client cache bypass must not authorize repair or fresh work for a valid cache row.");
+
+    assert.equal(modelCalls, 1, "Concurrent repair requests must run the model once.");
+    assert.equal(harness.creditDebits.length, 1, "Repair race must create one zero-credit reservation.");
+    assert.equal(harness.creditDebits[0]?.creditCost, 0, "Repair reservation must not charge credits.");
+    assert.equal(harness.repairReserveCalls.length, 2, "Both repair requests should converge through the repair reservation RPC.");
+    assert.equal(harness.repairSettlementCalls.length, 1, "Repair result must settle exactly once.");
+    assert.equal(harness.recordCalls.length, 0, "Repair must not emit a second scan-completed usage event.");
+    assert.equal(harness.repairReserveCalls[0][2], harness.repairReserveCalls[1][2], "Repair coordination must use a stable internal request ID.");
+    assert.match(harness.repairReserveCalls[0][2], /^repair:/);
+  } finally {
+    global.fetch = originalFetch;
+    restoreEnv(env);
+    harness.restore();
+  }
+}
+
+async function assertCompletedReplayUsesAuthoritativeResultId() {
+  const harness = loadAnalyzeJobWithMockAuth({
+    enforceCreditIdempotency: true,
+    creditsAllowed: 30,
+    creditsRemaining: 30,
+    cachedScanEntitlement: { allowed: true, scanCreditCost: 0 }
+  });
+  const env = preserveEnv([
+    "ROLESIFT_USE_OPENAI",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_QUICK",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]);
+  const originalFetch = global.fetch;
+  const storedRows = [];
+  let modelCalls = 0;
+  let cacheKeyLookups = 0;
+  let idLookups = 0;
+
+  try {
+    process.env.ROLESIFT_USE_OPENAI = "true";
+    process.env.OPENAI_API_KEY = "cache-replay-test-key";
+    process.env.OPENAI_MODEL = "gpt-test";
+    process.env.OPENAI_MODEL_QUICK = "gpt-test";
+    setSmokeSupabasePersistenceEnv();
+
+    global.fetch = async (url, options = {}) => {
+      const requestUrl = String(url || "");
+      if (requestUrl.includes("api.openai.com")) {
+        modelCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            output_text: JSON.stringify(validStructuredScanAnalysis({
+              recommended_action: "apply_after_tailoring"
+            }))
+          })
+        };
+      }
+      if (requestUrl.endsWith("/rest/v1/scan_results") && String(options.method || "").toUpperCase() === "POST") {
+        const body = JSON.parse(String(options.body || "{}"));
+        const stored = {
+          id: "completed-replay-result",
+          created_at: "2026-06-20T12:00:00.000Z",
+          expires_at: "2099-01-01T00:00:00.000Z",
+          ...body
+        };
+        storedRows.unshift(stored);
+        return fetchResponse(201, [stored]);
+      }
+      if (requestUrl.includes("/rest/v1/scan_results?")) {
+        const query = new URL(requestUrl).searchParams;
+        const idFilter = String(query.get("id") || "");
+        if (idFilter === "eq.completed-replay-result") {
+          idLookups += 1;
+          return fetchResponse(200, storedRows.filter((row) => row.id === "completed-replay-result"));
+        }
+        cacheKeyLookups += 1;
+        return fetchResponse(200, []);
+      }
+      throw new Error(`Unexpected completed replay fetch: ${requestUrl}`);
+    };
+
+    const body = scanBody("https://example.com/jobs/completed-replay");
+    const first = await harness.postAnalyze({ ...body, request_id: "completed-replay-request" });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.ok, true);
+    assert.equal(first.json.cached, false);
+    assert.equal(first.json.scan_result_id, "completed-replay-result");
+    const cacheKeyLookupsAfterFirst = cacheKeyLookups;
+
+    const replay = await harness.postAnalyze({ ...body, request_id: "completed-replay-request" });
+    assert.equal(replay.status, 200);
+    assert.equal(replay.json.ok, true);
+    assert.equal(replay.json.cached, true);
+    assert.equal(replay.json.scan_result_id, "completed-replay-result");
+    assert.notEqual(replay.json.error, "SCAN_RESULT_UNAVAILABLE");
+    assert.equal(modelCalls, 1, "Completed replay must not re-run the model.");
+    assert.equal(idLookups, 1, "Completed replay must use the authoritative scan_result_id.");
+    assert.ok(cacheKeyLookupsAfterFirst >= 1, "The first request should prove cache-key reads were empty before model work.");
+    assert.equal(cacheKeyLookups, cacheKeyLookupsAfterFirst + 1, "Completed replay may perform its normal pre-reservation cache lookup, but must not need another cache-key fallback after the authoritative ID lookup succeeds.");
+  } finally {
+    global.fetch = originalFetch;
+    restoreEnv(env);
+    harness.restore();
+  }
+}
+
+function assertRepairAccountingAndWorkIdentity() {
+  const root = path.resolve(__dirname, "..");
+  const migration = fs.readFileSync(path.join(root, "supabase/migrations/20260620120000_scan_result_repair_integrity.sql"), "utf8");
+  const analyze = fs.readFileSync(path.join(root, "api/analyze-job.js"), "utf8");
+  const workFingerprintBody = analyze.match(/function buildScanBillingFingerprint[\s\S]*?\n}\n/)?.[0] || "";
+  assert.match(migration, /create or replace function public\.reserve_scan_work/i);
+  assert.match(migration, /'scan_credit_debit',\s*null,\s*0[\s\S]*'analyze-job-cache-repair:reserved'/i);
+  assert.match(migration, /target_user_id, 'scan_completed', null, 0, target_invalid_scan_result_id/i);
+  assert.match(migration, /complete_scan_result_repair[\s\S]*where id = target_invalid_scan_result_id[\s\S]*and deleted_at is null[\s\S]*for update/i);
+  assert.doesNotMatch(migration, /set[\s\S]*deleted_at = null/);
+  assert.match(analyze, /if \(!repairContext\) \{[\s\S]*recordSuccessfulScan/);
+  assert.match(workFingerprintBody, /operation: "scan_work"/);
+  assert.doesNotMatch(workFingerprintBody, /creditCost|upgradeCreditDiscount|upgradeFromScanResultId|ledgerSource/);
+}
+
+function scanBody(sourceUrl) {
+  return {
+    scan_type: "quick",
+    job_text: validJobText(),
+    jobMetadata: {
+      title: "Graduate Analyst",
+      company: "Example Group",
+      sourceUrl
+    }
+  };
+}
+
+function cachedResultJson(overrides = {}) {
+  return {
+    scanType: "quick",
+    fitScore: 62,
+    overallScore: 62,
+    overallVerdict: "maybe",
+    decision: "Tailor then apply",
+    confidence: "medium",
+    summary: "Valid cached scan result.",
+    topReasons: ["The role has relevant graduate analyst evidence."],
+    positiveSignals: ["Graduate analyst role"],
+    missingInformation: [],
+    structuredScanAnalysis: validStructuredScanAnalysis(),
+    roleSiftMeta: {
+      pipelineVersion: "rolesift_scan_pipeline_v2",
+      scanType: "quick"
+    },
+    ...overrides
+  };
+}
+
+async function waitFor(predicate) {
+  const deadline = Date.now() + 2_000;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("Timed out waiting for deterministic cache repair stage.");
+}

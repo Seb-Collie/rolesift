@@ -24,6 +24,7 @@ function main() {
 
   let replayDatabaseName = "";
   try {
+    bootstrapSupabaseRoles();
     runNpm("verify:rpc-callers", "static RPC caller signatures");
     runNpm("test:scan-settlement:postgres", "settlement compatibility and concurrency", {
       SUPABASE_DB_URL: adminDbUrl
@@ -49,6 +50,32 @@ function main() {
       dropReplayDatabase(replayDatabaseName);
     }
   }
+}
+
+function bootstrapSupabaseRoles() {
+  run(psqlBin, [
+    "-X",
+    "-q",
+    "-v",
+    "ON_ERROR_STOP=1",
+    `--dbname=${adminDbUrl}`,
+    "-c",
+    `
+      do $roles$
+      begin
+        if not exists (select 1 from pg_roles where rolname = 'anon') then
+          create role anon nologin;
+        end if;
+        if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+          create role authenticated nologin;
+        end if;
+        if not exists (select 1 from pg_roles where rolname = 'service_role') then
+          create role service_role nologin bypassrls;
+        end if;
+      end
+      $roles$;
+    `
+  ], { label: "bootstrap disposable Supabase roles" });
 }
 
 function createDisposableReplay() {

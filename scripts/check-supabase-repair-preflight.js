@@ -26,7 +26,8 @@ const expectedLocalOnlyVersions = [
   "20260615160000",
   "20260615170000",
   "20260615171000",
-  "20260615180000"
+  "20260615180000",
+  "20260620120000"
 ];
 
 main();
@@ -62,6 +63,9 @@ function main() {
   assert.equal(objectState.scan_results_reservation_event_id, false, "Production already has scan_results.reservation_event_id; refresh the repair plan.");
   assert.equal(objectState.complete_scan_credit_reservation, false, "Production already has complete_scan_credit_reservation; refresh the repair plan.");
   assert.equal(objectState.refund_scan_credit_reservation_4arg, false, "Production already has the four-argument refund RPC; refresh the repair plan.");
+  assert.equal(objectState.reserve_scan_result_repair, false, "Production already has the scan repair reservation RPC; refresh the repair plan.");
+  assert.equal(objectState.complete_scan_result_repair, false, "Production already has the scan repair completion RPC; refresh the repair plan.");
+  assert.equal(objectState.reserve_scan_work, false, "Production already has the immutable scan work reservation RPC; refresh the repair plan.");
   assert.equal(objectState.reserve_beta_access_scan_5arg, false, "Production already has the five-argument beta reserve RPC; refresh the repair plan.");
 
   const grants = readJson(functionGrantQuery());
@@ -159,6 +163,15 @@ function objectStateQuery() {
       ) is not null,
       'refund_scan_credit_reservation_4arg', to_regprocedure(
         'public.refund_scan_credit_reservation(uuid,uuid,text,uuid)'
+      ) is not null,
+      'reserve_scan_result_repair', to_regprocedure(
+        'public.reserve_scan_result_repair(uuid,uuid,text,text)'
+      ) is not null,
+      'complete_scan_result_repair', to_regprocedure(
+        'public.complete_scan_result_repair(uuid,uuid,uuid,jsonb,text,text,text)'
+      ) is not null,
+      'reserve_scan_work', to_regprocedure(
+        'public.reserve_scan_work(uuid,text,integer,integer,text,integer,text,text,text)'
       ) is not null,
       'reserve_beta_access_scan_5arg', to_regprocedure(
         'public.reserve_beta_access_scan(uuid,text,text,text,text)'

@@ -80,10 +80,13 @@ const SCAN_LOADING_STEPS = [
   "Comparing against your profile",
   "Building your RoleSift report"
 ];
+// Approved-direct RoleSift/local preview overlay only. This stack is not evidence
+// for, and must never be injected by, the third-party production scanner route.
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
+  "src/lib/scanContext.js",
   "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
@@ -95,6 +98,7 @@ const SAFE_CURRENT_JOB_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
+  "src/lib/scanContext.js",
   "src/content/currentJobScan.js"
 ];
 let currentProfile = null;
@@ -117,6 +121,7 @@ let activeContextSignature = "";
 let manualScanInProgress = false;
 let currentJobScanInProgress = false;
 let manualFallbackActive = false;
+let pendingManualSelectionActive = false;
 let pendingDirectJobUrl = "";
 let pendingBackToLinkedInListUrl = "";
 let pendingOptionalHostPermissionPattern = "";
@@ -131,7 +136,7 @@ let accountRefreshTimer = null;
 let authFlowInProgress = false;
 let scannerDebugState = createInitialScannerDebugState();
 
-init();
+if (!(typeof module !== "undefined" && module.exports)) init();
 
 function init() {
   renderExtensionVersion();
@@ -234,10 +239,10 @@ function sanitizeScannerDebugDetails(details = {}) {
   const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
   const next = {};
   for (const [key, value] of Object.entries(source)) {
-    if (Array.isArray(value)) {
+    if (/descriptionPreview|preview/i.test(key)) {
+      next[key] = Array.isArray(value) ? [] : value ? "[redacted]" : "";
+    } else if (Array.isArray(value)) {
       next[key] = value.map((item) => cleanDebugValue(item, 120)).filter(Boolean).slice(0, 20);
-    } else if (/descriptionPreview|preview/i.test(key)) {
-      next[key] = cleanDebugValue(value, 120);
     } else if (/descriptionLength|TextLength|RawLength|CleanedLength|Score|candidateContainerCount|candidateCount|cost|statusCode/i.test(key)) {
       next[key] = Number(value || 0);
     } else if (/keys|warnings|Reasons|rejectionReasons|contaminationReasons/i.test(key)) {
@@ -258,7 +263,7 @@ function sanitizeScannerDebugDetails(details = {}) {
 function sanitizeNestedDebugObject(value = {}) {
   const next = {};
   for (const [key, item] of Object.entries(value || {})) {
-    if (/preview/i.test(key)) next[key] = cleanDebugValue(item, 120);
+    if (/preview/i.test(key)) next[key] = Array.isArray(item) ? [] : item ? "[redacted]" : "";
     else if (Array.isArray(item)) next[key] = item.map((entry) => cleanDebugValue(entry, 120)).filter(Boolean).slice(0, 20);
     else if (typeof item === "boolean") next[key] = item;
     else if (typeof item === "number") next[key] = Number.isFinite(item) ? item : 0;
@@ -1209,7 +1214,7 @@ function bindPopupControls() {
   });
   document.getElementById("finishProfileButton")?.addEventListener("click", openProfilePage);
   document.getElementById("refreshProfileButton")?.addEventListener("click", () => {
-    statusEl.textContent = "Refreshing profile status...";
+    statusEl.textContent = "Refreshing profile status…";
     refreshAccountStatus().then(() => renderPopupState()).catch(() => {
       statusEl.textContent = "Could not refresh profile status. Try again.";
     });
@@ -1219,6 +1224,7 @@ function bindPopupControls() {
     button.addEventListener("click", () => selectScanType(button.dataset.scan));
   });
   manualJobText?.addEventListener("input", () => {
+    pendingManualSelectionActive = false;
     clearManualResultState({ clearInputs: false });
     statusEl.textContent = "";
     renderScanSelection();
@@ -1324,7 +1330,26 @@ async function loadInitialState() {
 
   currentTabContext = await loadActiveTabScanContext();
   activeContextSignature = scanContextSignature(currentTabContext);
+  await applyPendingManualSelectionFallback();
   renderPopupState();
+}
+
+async function applyPendingManualSelectionFallback() {
+  let response = null;
+  try {
+    response = await sendRuntimeMessageWithTimeout({ type: "GET_PENDING_MANUAL_SELECTION" }, 900, null);
+  } catch {
+    return;
+  }
+  const selection = response?.ok ? response.selection : null;
+  const text = RoleSiftShared.cleanText(selection?.text || "");
+  if (!text) return;
+  pendingManualSelectionActive = true;
+  openManualScanFallback();
+  if (manualJobText) manualJobText.value = text;
+  if (manualJobUrl && selection.sourceUrl) manualJobUrl.value = selection.sourceUrl;
+  statusEl.textContent = "Selected job text is ready to review. Scan when you are ready.";
+  renderScanSelection();
 }
 
 function renderLoadingShell() {
@@ -1339,7 +1364,7 @@ function renderLoadingShell() {
   accountStatusRefreshing = true;
   accountStatusCached = false;
   accountNameEl.textContent = "Checking account";
-  accountStateEl.textContent = "Checking account...";
+  accountStateEl.textContent = "Checking account…";
   setPlanBadge("Checking", "blocked");
   creditsRemaining.textContent = "-- / --";
   creditsPlan.textContent = "Checking account";
@@ -1656,6 +1681,9 @@ async function refreshActiveTabContext(reason = "refresh") {
     manualResultState.contextKey !== nextManualKey
   );
   if (manualJobChanged || staleManualResult) {
+    if (activeManualScanRequestId) {
+      discardPopupStaleScan(activeManualScanRequestId, selectedScanType, manualScanInProgress);
+    }
     clearManualResultState({ clearInputs: true, sourceUrl: nextContext.url || activeTabUrl || "" });
   }
   if (manualJobChanged || contextSourceKey(currentTabContext) !== contextSourceKey(nextContext)) {
@@ -1890,14 +1918,14 @@ function renderScanSelection() {
     const cost = scanCost(selectedScanType, currentAccountStatus);
     const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
     if (manualMode) {
-      scanButton.textContent = manualScanInProgress ? "Scanning..." : `Scan pasted job — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
+      scanButton.textContent = manualScanInProgress ? "Scanning…" : `Scan pasted job — ${cost} credits${betaSuffix}`;
+      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
     } else if (safeCurrentJobMode) {
-      scanButton.textContent = currentJobScanInProgress ? "Scanning..." : `Scan this job — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || currentJobScanInProgress;
+      scanButton.textContent = currentJobScanInProgress ? "Scanning…" : `Scan this job — ${cost} credits${betaSuffix}`;
+      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || currentJobScanInProgress;
     } else {
       scanButton.textContent = `${manualMode ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked && scanBlocked.code !== "SCAN_LIMIT_REACHED") || manualScanInProgress;
+      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress;
     }
   }
 }
@@ -1913,7 +1941,7 @@ function renderAccount(auth, accountStatus, backendReady) {
 
   if (isAccountChecking()) {
     accountNameEl.textContent = signedIn ? (displayName || "Signed in") : "Checking account";
-    accountStateEl.textContent = "Checking account...";
+    accountStateEl.textContent = "Checking account…";
     setPlanBadge(accountStatus?.planDisplayName || "Checking", accountReady ? "paid" : "blocked");
     return;
   }
@@ -2005,7 +2033,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   const inviteAccessBlocked = signedIn && accountReady && accountStatus?.private_beta_blocked;
 
   if (checkingAccount) {
-    authStatusEl.textContent = "Checking account...";
+    authStatusEl.textContent = "Checking account…";
   } else if (!signedIn) {
     authStatusEl.textContent = "Sign in to start scanning jobs.";
   } else if (!currentProfile?.backendUrl) {
@@ -2030,7 +2058,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
 
   loginButton.hidden = !requiresLogin;
   loginButton.disabled = authFlowInProgress;
-  loginButton.textContent = authFlowInProgress ? "Opening secure login..." : "Log in / Create account";
+  loginButton.textContent = authFlowInProgress ? "Opening secure login…" : "Log in / Create account";
   const showPricing = !inviteAccessBlocked && (
     hasNoCredits ||
     hasSomeInsufficientScans && !needsEmailConfirmation && !profileSetupRequired
@@ -2107,7 +2135,7 @@ function handleScanClick(scanType) {
   }
 
   const block = scanBlockInfo(scanType, currentAccountStatus);
-  if (block && block.code !== "SCAN_LIMIT_REACHED") {
+  if (block) {
     statusEl.textContent = block.message;
     pricingButton.hidden = !block.showPricing;
     if (!shouldUseManualScanMode(currentTabContext) && !currentTabContext?.safeCurrentJobMode) {
@@ -2163,6 +2191,13 @@ function handleScanClick(scanType) {
 async function startCurrentJobScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
+  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus);
+  if (accessBlock) {
+    statusEl.textContent = accessBlock.message;
+    pricingButton.hidden = !accessBlock.showPricing;
+    renderPopupState();
+    return;
+  }
   clearManualResultState({ clearInputs: false });
   currentJobScanInProgress = true;
   manualResultActiveTab = "decision";
@@ -2246,6 +2281,14 @@ async function startCurrentJobScan(scanType, options = {}) {
     const message = hostPermissionRequired
       ? SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE
       : jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
+    recordPreBackendScannerFailure({
+      stage: hostPermissionRequired ? "permission" : "extraction",
+      errorCode: responseCode || (hostPermissionRequired ? "HOST_PERMISSION_REQUIRED" : "NO_JOB_TEXT"),
+      sourceUrl: targetUrl,
+      provider: RoleSiftDomainPolicy.scannerProviderForUrl(targetUrl),
+      scanType: normalizedScanType,
+      requestId
+    });
     const directJobOpenRequired = responseCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE;
     const directJobOpenIsOptional = responseCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE ||
       Boolean(extracted?.directJobOpenIsOptional || extracted?.readiness?.directJobOpenIsOptional);
@@ -2472,9 +2515,26 @@ async function startCurrentJobScan(scanType, options = {}) {
     scanHistorySaveSucceeded: false,
     ...(isPopupScannerDebugEnabled() ? { debugScanner: scannerDebugEnvelope() } : {})
   };
+  const scanContext = RoleSiftScanContext.create({
+    tabId: tab.id,
+    frameId: Number(job.selectedFrameId || extracted.readiness?.selectedFrameId || 0),
+    url: sourceUrl,
+    sourceRoute: "popup_current_job",
+    requestId,
+    job
+  });
   const canonicalDescription = RoleSiftShared.cleanText(job.description || job.rawText || "");
   const frontendContamination = detectLinkedInFrontendContamination(canonicalDescription, job);
   if (frontendContamination.detected) {
+    recordPreBackendScannerFailure({
+      stage: "validation",
+      errorCode: "JOB_TEXT_INVALID",
+      sourceUrl,
+      provider: job.provider || sourceDomain,
+      scanType: normalizedScanType,
+      requestId,
+      jobChars: canonicalDescription.length
+    });
     recordScannerDebugStage("frontend", {
       extractionResponseReceived: true,
       responseKeys: Object.keys(extracted || {}).sort(),
@@ -2687,6 +2747,10 @@ async function startCurrentJobScan(scanType, options = {}) {
 
   let response;
   try {
+    if (!await revalidateCurrentJobScanContext(scanContext)) {
+      discardPopupStaleScan(requestId, normalizedScanType, false);
+      return;
+    }
     job.backendScanAttempted = true;
     recordScannerDebugStage("frontend", {
       backendScanAttempted: true,
@@ -2710,12 +2774,22 @@ async function startCurrentJobScan(scanType, options = {}) {
     });
     response = await sendRuntimeMessageWithTimeout({
       type: "SCAN_JOB",
+      scanContext,
       job,
       scanType: normalizedScanType,
       requestId
     }, 90_000);
   } catch (error) {
     if (activeManualScanRequestId !== requestId) return;
+    recordPreBackendScannerFailure({
+      stage: "runtime_message",
+      errorCode: "RUNTIME_MESSAGE_FAILED",
+      sourceUrl,
+      provider: job.provider || sourceDomain,
+      scanType: normalizedScanType,
+      requestId,
+      jobChars: canonicalDescription.length
+    });
     activeManualScanRequestId = "";
     currentJobScanInProgress = false;
     setCurrentJobScanBusy(false, normalizedScanType);
@@ -2729,19 +2803,26 @@ async function startCurrentJobScan(scanType, options = {}) {
   }
 
   if (activeManualScanRequestId !== requestId) return;
+  const currentJobContextValid = await revalidateCurrentJobScanContext(scanContext);
+  if (activeManualScanRequestId !== requestId) return;
+  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) || !currentJobContextValid) {
+    discardPopupStaleScan(requestId, normalizedScanType, false);
+    return;
+  }
   activeManualScanRequestId = "";
   currentJobScanInProgress = false;
   setCurrentJobScanBusy(false, normalizedScanType);
 
   if (!response?.ok) {
     const message = response?.error || "Could not scan the active job posting.";
+    const pendingSettlement = response?.settlementState === "pending" || ["SCAN_STATUS_PENDING", "SCAN_REPAIR_PENDING", "SCAN_ALREADY_IN_PROGRESS"].includes(String(response?.code || ""));
     const payloadQualityError = ["NO_JOB_TEXT", "JOB_LISTING_PAGE", "JOB_TEXT_INVALID", "CACHED_SCAN_STALE_JOB_TEXT"].includes(String(response.code || ""));
     recordResponseScannerDebug(response);
     statusEl.textContent = message;
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: payloadQualityError ? "Job description not captured" : "Scan could not finish",
+      title: pendingSettlement ? "Scan still processing" : payloadQualityError ? "Job description not captured" : "Scan could not finish",
       message,
       helpText: response?.helpText || "",
       fallbackActions: payloadQualityError
@@ -2773,16 +2854,28 @@ async function startCurrentJobScan(scanType, options = {}) {
   renderPopupState();
 }
 
+function recordPreBackendScannerFailure(event = {}) {
+  sendRuntimeMessageWithTimeout({
+    type: "RECORD_SCANNER_FAILURE",
+    event: {
+      stage: event.stage || "validation",
+      errorCode: event.errorCode || "RUNTIME_MESSAGE_FAILED",
+      sourceUrl: event.sourceUrl || activeTabUrl || "",
+      provider: event.provider || RoleSiftDomainPolicy.scannerProviderForUrl(event.sourceUrl || activeTabUrl || ""),
+      scanType: event.scanType || selectedScanType || "full",
+      requestId: event.requestId || "",
+      jobChars: Number(event.jobChars || 0)
+    }
+  }, 2500, null).catch(() => {});
+}
+
 async function tryExtractActiveJobWithTemporaryAccess(tabId, targetUrl = "") {
   return tryExtractActiveJobAcrossFrames(tabId, targetUrl || activeTabUrl || "");
 }
 
-async function tryExtractLinkedInActiveJobAcrossFrames(tabId, targetUrl = "") {
-  return tryExtractActiveJobAcrossFrames(tabId, targetUrl || activeTabUrl || "", { provider: "linkedin" });
-}
-
-async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "", options = {}) {
-  const provider = options.provider || (/linkedin\.com/i.test(targetUrl || activeTabUrl || "") ? "linkedin" : "generic");
+async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
+  const routedProvider = RoleSiftDomainPolicy.scannerProviderForUrl(targetUrl || activeTabUrl || "");
+  const provider = routedProvider === "linkedin" ? "linkedin" : "generic";
   const baseDebug = activeTabPermissionDebugFields({
     activeTabAvailable: Boolean(tabId),
     activeTabInjectionAttempted: true,
@@ -2982,7 +3075,10 @@ function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
     .map(normalizeSafeCurrentJobFrameExtraction)
     .filter(Boolean);
   const topFrame = frames.find((frame) => frame.isTopFrame) || null;
-  const validFrames = frames.filter(isValidGenericFrameExtraction).sort(compareGenericFrameExtractions);
+  const validFrames = frames
+    .filter(isValidGenericFrameExtraction)
+    .filter((frame) => frameMatchesTargetIdentity(frame, targetUrl))
+    .sort((a, b) => compareGenericFrameExtractions(a, b, targetUrl));
   const selectedFrame = validFrames[0] || null;
   const iframeDetected = frames.some((frame) => frame.iframeProbeDetected) ||
     frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
@@ -3106,11 +3202,36 @@ function isValidGenericFrameExtraction(frame = {}) {
   return true;
 }
 
-function compareGenericFrameExtractions(a = {}, b = {}) {
+function compareGenericFrameExtractions(a = {}, b = {}, targetUrl = "") {
+  const identityDiff = frameTargetAffinity(b, targetUrl) - frameTargetAffinity(a, targetUrl);
+  if (identityDiff) return identityDiff;
+  const topFrameDiff = Number(Boolean(b.isTopFrame)) - Number(Boolean(a.isTopFrame));
+  if (topFrameDiff) return topFrameDiff;
   const confidenceRank = { high: 3, medium: 2, low: 1 };
   const confidenceDiff = (confidenceRank[b.confidence] || 0) - (confidenceRank[a.confidence] || 0);
   if (confidenceDiff) return confidenceDiff;
-  return b.descriptionLength - a.descriptionLength || Number(Boolean(a.isTopFrame)) - Number(Boolean(b.isTopFrame));
+  return b.descriptionLength - a.descriptionLength;
+}
+
+function frameTargetAffinity(frame = {}, targetUrl = "") {
+  const active = RoleSiftScanContext.create({ url: targetUrl, contentHash: "" });
+  const affinity = RoleSiftScanContext.candidateAffinity({
+    url: frame.url,
+    title: frame.title,
+    company: frame.company
+  }, active);
+  if (affinity.conflict) return -1000;
+  return affinity.score + (frame.isTopFrame ? 20 : 0);
+}
+
+function frameMatchesTargetIdentity(frame = {}, targetUrl = "") {
+  const target = RoleSiftScanContext.create({ url: targetUrl, contentHash: "" });
+  const candidate = RoleSiftScanContext.create({ url: frame.url, title: frame.title, company: frame.company, contentHash: "" });
+  if (target.providerJobId && candidate.providerJobId && target.providerJobId !== candidate.providerJobId) return false;
+  if (candidate.canonicalUrl && target.canonicalUrl !== candidate.canonicalUrl &&
+      !(target.providerJobId && candidate.providerJobId && target.providerJobId === candidate.providerJobId)) return false;
+  if (frame.isTopFrame) return Boolean(candidate.canonicalUrl);
+  return frameTargetAffinity(frame, targetUrl) >= 80;
 }
 
 function mergeGenericFrameExtractionWithPermissionFields(extracted = {}, frame = {}, targetUrl = "", fields = {}) {
@@ -3148,10 +3269,13 @@ function aggregateLinkedInFrameExtractions(frameResults = [], targetUrl = "") {
     .map(normalizeLinkedInFrameExtraction)
     .filter(Boolean);
   const topFrame = frames.find((frame) => frame.isTopFrame) || null;
-  const selectedCard = bestLinkedInSelectedCard(frames);
+  const selectedCard = bestLinkedInSelectedCard(frames, targetUrl);
   const currentJobId = selectedCard.currentJobIdFromUrl || resolveLinkedInJobRoute(targetUrl).currentJobId || "";
   const mismatch = Boolean(selectedCard.selectedCardJobId && currentJobId && selectedCard.selectedCardJobId !== currentJobId);
-  const validFrames = frames.filter(isValidLinkedInFrameExtraction).sort(compareLinkedInFrameExtractions);
+  const validFrames = frames
+    .filter(isValidLinkedInFrameExtraction)
+    .filter((frame) => frameMatchesTargetIdentity(frame, targetUrl))
+    .sort((a, b) => compareLinkedInFrameExtractions(a, b, targetUrl));
   const selectedFrame = validFrames[0] || null;
   const iframeDetected = frames.some((frame) => frame.iframeProbeDetected) ||
     frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
@@ -3325,7 +3449,11 @@ function isValidLinkedInFrameExtraction(frame = {}) {
   return true;
 }
 
-function compareLinkedInFrameExtractions(a = {}, b = {}) {
+function compareLinkedInFrameExtractions(a = {}, b = {}, targetUrl = "") {
+  const identityDiff = frameTargetAffinity(b, targetUrl) - frameTargetAffinity(a, targetUrl);
+  if (identityDiff) return identityDiff;
+  const topFrameDiff = Number(Boolean(b.isTopFrame)) - Number(Boolean(a.isTopFrame));
+  if (topFrameDiff) return topFrameDiff;
   const aboutDiff = Number(Boolean(b.textContainsAboutJob)) - Number(Boolean(a.textContainsAboutJob));
   if (aboutDiff) return aboutDiff;
   const pathDiff = Number(b.selectedExtractionPath === "linkedin_about_anchor_bounded") - Number(a.selectedExtractionPath === "linkedin_about_anchor_bounded");
@@ -3334,10 +3462,12 @@ function compareLinkedInFrameExtractions(a = {}, b = {}) {
   return (confidenceRank[b.confidence] || 0) - (confidenceRank[a.confidence] || 0) || b.descriptionLength - a.descriptionLength;
 }
 
-function bestLinkedInSelectedCard(frames = []) {
+function bestLinkedInSelectedCard(frames = [], targetUrl = "") {
+  const activeJobId = resolveLinkedInJobRoute(targetUrl).currentJobId || "";
   return frames
     .map((frame) => frame.selectedCard || {})
     .filter((card) => card.selectedCardFound || card.selectedCardTitle || card.selectedCardCompany || card.selectedCardLocation || card.selectedCardJobId)
+    .filter((card) => !activeJobId || !card.selectedCardJobId || String(card.selectedCardJobId) === String(activeJobId))
     .sort((a, b) => Number(b.selectedCardScore || 0) - Number(a.selectedCardScore || 0))[0] || {
       selectedCardExtractionAttempted: frames.some((frame) => frame.selectedCardExtractionAttempted),
       selectedCardTitle: "",
@@ -3453,7 +3583,13 @@ async function readSafeCurrentJobDebug(tabId) {
     }
     if (response?.debug) {
       console.groupCollapsed?.("RoleSift LinkedIn extraction debug");
-      console.debug?.(response.debug);
+      console.debug?.({
+        helperVersion: response.debug.helperVersion || "",
+        provider: response.debug.provider || "",
+        descriptionLength: Number(response.debug.descriptionLength || 0),
+        candidateCount: Number(response.debug.candidateCount || 0),
+        warningCount: Array.isArray(response.debug.warnings) ? response.debug.warnings.length : 0
+      });
       console.groupEnd?.();
     }
     return response;
@@ -3503,7 +3639,6 @@ function debugPopupScanner(event, details = {}) {
       companyFound: Boolean(details.companyFound),
       locationFound: Boolean(details.locationFound),
       descriptionLength: Number(details.descriptionLength || 0),
-      descriptionPreview: details.descriptionPreview || "",
       directJobUrl: details.directJobUrl || "",
       directJobOpenRequired: Boolean(details.directJobOpenRequired),
       directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
@@ -3552,6 +3687,13 @@ function debugPopupScanner(event, details = {}) {
 async function startManualScan(scanType) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
+  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus);
+  if (accessBlock) {
+    statusEl.textContent = accessBlock.message;
+    pricingButton.hidden = !accessBlock.showPricing;
+    renderPopupState();
+    return;
+  }
   const text = RoleSiftShared.cleanText(manualJobText?.value || "");
   clearManualResultState({ clearInputs: false });
   if (isPopupScannerDebugEnabled()) resetScannerDebugState();
@@ -3559,9 +3701,9 @@ async function startManualScan(scanType) {
     scanButtonClicked: true,
     activeTabIdPresent: Boolean(activeTabId),
     sourceUrl: RoleSiftShared.cleanText(manualJobUrl?.value || activeTabUrl || ""),
-    provider: "manual_paste",
-    scanInputMode: "manual_paste",
-    scanInputModeSource: "manual_paste_form",
+    provider: pendingManualSelectionActive ? "user_selected_section" : "manual_paste",
+    scanInputMode: pendingManualSelectionActive ? "user_selected_section" : "manual_paste",
+    scanInputModeSource: pendingManualSelectionActive ? "context_menu_selection" : "manual_paste_form",
     contentHelperRequired: false,
     contentHelperSkippedReason: "manual_paste",
     routeGuardApplied: false,
@@ -3596,6 +3738,11 @@ async function startManualScan(scanType) {
   renderPopupState();
   await waitForPaint();
 
+  const tab = await getActiveWebTab();
+  if (!tab?.id) {
+    discardPopupStaleScan(requestId, normalizedScanType, true, "The original job tab is no longer available.");
+    return;
+  }
   const sourceUrl = RoleSiftShared.cleanText(manualJobUrl?.value || activeTabUrl || "");
   const policy = scanPolicyForUrl(sourceUrl || activeTabUrl || "");
   const sourceDomain = policy.domain || RoleSiftDomainPolicy.hostnameFromUrl(sourceUrl || activeTabUrl || "");
@@ -3612,16 +3759,16 @@ async function startManualScan(scanType) {
     applicationUrl: sourceUrl,
     sourceUrl,
     sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
-    scanInputMode: "manual_paste",
-    scanInputModeSource: "manual_paste_form",
+    scanInputMode: pendingManualSelectionActive ? "user_selected_section" : "manual_paste",
+    scanInputModeSource: pendingManualSelectionActive ? "context_menu_selection" : "manual_paste_form",
     sourceDomain,
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
     extractorId: "manual-paste"
     }),
     sourceMode: RoleSiftDomainPolicy.SOURCE_MODES.manualPaste,
-    scanInputMode: "manual_paste",
-    scanInputModeSource: "manual_paste_form",
+    scanInputMode: pendingManualSelectionActive ? "user_selected_section" : "manual_paste",
+    scanInputModeSource: pendingManualSelectionActive ? "context_menu_selection" : "manual_paste_form",
     sourceDomain,
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
@@ -3630,6 +3777,13 @@ async function startManualScan(scanType) {
     extractionMethod: "manual_paste",
     ...(isPopupScannerDebugEnabled() ? { debugScanner: scannerDebugEnvelope() } : {})
   };
+  const scanContext = RoleSiftScanContext.create({
+    tabId: tab.id,
+    url: tab.url || sourceUrl || "",
+    sourceRoute: pendingManualSelectionActive ? "popup_user_selected_section" : "popup_manual_paste",
+    requestId,
+    job
+  });
   recordScannerDebugStage("frontend", {
     normalisedPayloadKeys: Object.keys(job).sort(),
     jobTitle: job.title || "",
@@ -3654,11 +3808,16 @@ async function startManualScan(scanType) {
 
   let response;
   try {
+    if (!await popupScanContextMatchesActiveTab(scanContext)) {
+      discardPopupStaleScan(requestId, normalizedScanType, true);
+      return;
+    }
     recordScannerDebugStage("frontend", {
       apiCallAttempted: true
     });
     response = await sendRuntimeMessageWithTimeout({
       type: "SCAN_JOB",
+      scanContext,
       job,
       scanType: normalizedScanType,
       requestId
@@ -3678,17 +3837,26 @@ async function startManualScan(scanType) {
   }
 
   if (activeManualScanRequestId !== requestId) return;
+  const manualContextValid = await popupScanContextMatchesActiveTab(scanContext);
+  if (activeManualScanRequestId !== requestId) return;
+  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) ||
+      !manualContextValid ||
+      !manualPasteInputsMatchScanContext(scanContext)) {
+    discardPopupStaleScan(requestId, normalizedScanType, true);
+    return;
+  }
   activeManualScanRequestId = "";
 
   manualScanInProgress = false;
   setManualScanBusy(false, normalizedScanType);
   if (!response?.ok) {
     const message = response?.error || "Could not scan the pasted job text.";
+    const pendingSettlement = response?.settlementState === "pending" || ["SCAN_STATUS_PENDING", "SCAN_REPAIR_PENDING", "SCAN_ALREADY_IN_PROGRESS"].includes(String(response?.code || ""));
     statusEl.textContent = message;
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: "Scan could not finish",
+      title: pendingSettlement ? "Scan still processing" : "Scan could not finish",
       message,
       helpText: response?.helpText || ""
     });
@@ -3739,7 +3907,7 @@ function setManualScanBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Scanning..." : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Scanning…" : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
 function setCurrentJobScanBusy(isBusy, scanType) {
@@ -3748,7 +3916,7 @@ function setCurrentJobScanBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Scanning..." : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Scanning…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
 function setDirectScanLaunchBusy(isBusy, scanType) {
@@ -3756,7 +3924,7 @@ function setDirectScanLaunchBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Opening scan..." : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Opening scan…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
 }
 
 function handleManualResultAction(action) {
@@ -3954,6 +4122,7 @@ function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
     delete manualResultPanel.dataset.resultMode;
   }
   if (!clearInputs) return;
+  pendingManualSelectionActive = false;
   if (manualJobText) manualJobText.value = "";
   if (manualJobTitle) manualJobTitle.value = "";
   if (manualCompany) manualCompany.value = "";
@@ -3981,7 +4150,7 @@ async function openDirectLinkedInJobPage(url = "") {
       directJobUrl: targetRoute.directJobUrl || url
     });
   }
-  statusEl.textContent = "Opening full LinkedIn job page...";
+  statusEl.textContent = "Opening full LinkedIn job page…";
   await chrome.tabs.update(tab.id, { url });
   clearManualResultState({ clearInputs: false });
   currentTabContext = {
@@ -4127,7 +4296,7 @@ async function backToLinkedInJobList(url = "") {
   if (!targetUrl) throw new Error("RoleSift could not identify the original LinkedIn job list.");
   const tab = await getActiveWebTab();
   if (!tab?.id) throw new Error("No active tab found.");
-  statusEl.textContent = "Opening LinkedIn job list...";
+  statusEl.textContent = "Opening LinkedIn job list…";
   await chrome.tabs.update(tab.id, { url: targetUrl });
   await clearLinkedInDirectJobHandoff();
   clearManualResultState({ clearInputs: false });
@@ -4142,14 +4311,73 @@ async function backToLinkedInJobList(url = "") {
   renderPopupState();
 }
 
+async function popupScanContextMatchesActiveTab(expected = {}) {
+  const tab = await getActiveWebTab();
+  if (!tab?.id) return false;
+  return RoleSiftScanContext.pageMatches(expected, {
+    tabId: tab.id,
+    url: tab.url || tab.pendingUrl || "",
+    requestId: expected.requestId,
+    contentHash: expected.contentHash
+  });
+}
+
+async function revalidateCurrentJobScanContext(expected = {}) {
+  const tab = await getActiveWebTab();
+  if (!tab?.id || !RoleSiftScanContext.pageMatches(expected, { tabId: tab.id, url: tab.url || "" })) return false;
+  const extracted = await tryExtractActiveJobWithTemporaryAccess(tab.id, tab.url || "");
+  if (!extracted?.ok || !extracted.job) return false;
+  const current = RoleSiftScanContext.create({
+    tabId: tab.id,
+    frameId: Number(extracted.job.selectedFrameId || extracted.readiness?.selectedFrameId || 0),
+    url: extracted.job.sourceUrl || tab.url || "",
+    sourceRoute: "popup_current_job",
+    requestId: expected.requestId,
+    job: extracted.job
+  });
+  return RoleSiftScanContext.matches(expected, current);
+}
+
+function manualPasteInputsMatchScanContext(expected = {}) {
+  const current = RoleSiftScanContext.create({
+    tabId: expected.tabId,
+    url: expected.canonicalUrl,
+    sourceRoute: "popup_manual_paste",
+    requestId: expected.requestId,
+    job: {
+      title: RoleSiftShared.cleanText(manualJobTitle?.value || "Pasted job description"),
+      company: RoleSiftShared.cleanText(manualCompany?.value || ""),
+      location: "",
+      description: RoleSiftShared.cleanText(manualJobText?.value || "")
+    }
+  });
+  return RoleSiftScanContext.matches(expected, current);
+}
+
+function discardPopupStaleScan(requestId, scanType, manual, message = "The active job changed. Start a new scan for this job.") {
+  if (activeManualScanRequestId && activeManualScanRequestId !== requestId) return;
+  activeManualScanRequestId = "";
+  manualScanInProgress = false;
+  currentJobScanInProgress = false;
+  clearScanLongRunningNotice();
+  if (manual) setManualScanBusy(false, scanType);
+  else setCurrentJobScanBusy(false, scanType);
+  clearManualResultState({ clearInputs: false });
+  statusEl.textContent = message;
+  renderPopupState();
+}
+
 function manualScanContextKey(context = {}) {
-  const contextUrl = RoleSiftShared.cleanText(context.url || activeTabUrl || "");
-  if (contextUrl) return contextUrl;
+  const contextUrl = RoleSiftScanContext.canonicalizeUrl(context.url || activeTabUrl || "");
+  const providerJobId = RoleSiftScanContext.providerJobId(context, contextUrl);
   const parts = [
+    contextUrl,
+    providerJobId,
     context.domain || "",
     context.scanMode || "",
     context.title || "",
-    context.company || ""
+    context.company || "",
+    context.location || ""
   ].filter(Boolean);
   return parts.length ? parts.join("|") : "";
 }
@@ -5076,7 +5304,7 @@ function accountStateLabel(signedIn, accountReady, backendReady) {
   if (!currentProfile?.backendUrl) return "Backend URL missing";
   if (accountReady && accountRequiresSetup(currentAccountStatus)) return "Profile setup required";
   if (accountReady && backendReady) return "Account connected";
-  if (isAccountChecking()) return "Checking account...";
+  if (isAccountChecking()) return "Checking account…";
   if (currentBackendError === "AUTHENTICATION_REQUIRED") return "Please log in again";
   if (currentBackendError === "ACCOUNT_STATUS_ERROR") return "Account status error";
   if (currentBackendError === "REQUEST_TIMEOUT") return "Account check timed out";
@@ -5108,7 +5336,7 @@ function accountStatusErrorCopy(code = "", message = "", suffix = "") {
   if (cleanCode === "REQUEST_TIMEOUT") return "RoleSift account status took too long to respond. Try again in a moment.";
   if (cleanCode === "NON_JSON_RESPONSE") return "RoleSift returned a webpage instead of account data. Check the API base URL in Settings.";
   if (cleanCode === "BACKEND_URL_MISSING") return "Open Settings to confirm the RoleSift backend connection.";
-  if (cleanCode === "ACCOUNT_STATUS_REFRESHING") return "Checking account status...";
+  if (cleanCode === "ACCOUNT_STATUS_REFRESHING") return "Checking account status…";
   if (cleanCode === "BACKEND_UNAVAILABLE") return "Could not reach RoleSift. Check your connection and try again.";
   if (message) return `Account status error${suffix}: ${message}`;
   return `Account status temporarily unavailable${suffix}. Try again shortly.`;
@@ -5282,7 +5510,7 @@ function cleanDisplayName(value) {
 }
 
 async function sendToActiveTab(message) {
-  statusEl.textContent = "Sending to active tab...";
+  statusEl.textContent = "Sending to active tab…";
   const tab = await getActiveWebTab();
   if (!tab?.id) {
     statusEl.textContent = "No active tab found.";
@@ -5315,8 +5543,8 @@ async function openLoginPage() {
   if (authFlowInProgress) return;
   authFlowInProgress = true;
   loginButton.disabled = true;
-  loginButton.textContent = "Opening secure login...";
-  statusEl.textContent = "Opening secure RoleSift login...";
+  loginButton.textContent = "Opening secure login…";
+  statusEl.textContent = "Opening secure RoleSift login…";
   statusPill.textContent = "Signing in";
 
   try {
@@ -5349,11 +5577,14 @@ async function openLoginPage() {
 }
 
 async function logoutFromPopup() {
+  if (activeManualScanRequestId) {
+    discardPopupStaleScan(activeManualScanRequestId, selectedScanType, manualScanInProgress, "Logged out. The pending scan was discarded.");
+  }
   if (logoutButton) {
     logoutButton.disabled = true;
-    logoutButton.textContent = "Logging out...";
+    logoutButton.textContent = "Logging out…";
   }
-  statusEl.textContent = "Logging out...";
+  statusEl.textContent = "Logging out…";
   try {
     const response = await sendRuntimeMessageWithTimeout({
       type: "AUTH_LOGOUT",
@@ -5414,5 +5645,19 @@ function promiseWithTimeout(promise, timeoutMs, fallbackValue) {
   });
   return Promise.race([promise, timeoutPromise]).finally(() => {
     if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = Object.freeze({
+    SAFE_CURRENT_JOB_SCRIPT_FILES,
+    FULL_CONTENT_SCRIPT_FILES,
+    rolesiftExtractCurrentJobFrame,
+    aggregateGenericFrameExtractions,
+    aggregateLinkedInFrameExtractions,
+    normalizeSafeCurrentJobFrameExtraction,
+    tryExtractActiveJobAcrossFrames,
+    scanBlockInfo,
+    sanitizeScannerDebugDetails
   });
 }

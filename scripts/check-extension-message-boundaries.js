@@ -27,6 +27,10 @@ const supabaseAuthSource = fs.readFileSync(
   path.join(__dirname, "..", "src", "lib", "supabaseAuth.js"),
   "utf8"
 );
+const scanContextSource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "lib", "scanContext.js"),
+  "utf8"
+);
 const popupSource = fs.readFileSync(
   path.join(__dirname, "..", "src", "popup", "popup.js"),
   "utf8"
@@ -73,8 +77,12 @@ async function main() {
   assertOverlayReceivesAsyncAccountStatusRefresh();
   assertLogoutAndInvalidSessionClearing();
   assertContextMenuSetupIsIdempotent();
+  await assertRestrictedSelectionHandoffIsOneShot();
+  await assertRestrictedSelectionCannotCrossTabs();
+  await assertScannerFailureRecordIsDurableAndMinimized();
   await assertBackgroundAuthLogoutClearsSessionAndCache();
   await assertBackgroundBackend401ClearsStalePopupAuthAndCache();
+  await assertInFlightScanRejectedAcrossLogoutAndUserChange();
   assertBackendScanCostsUsedInExtensionUi();
   assertRedirectAudienceAllowlist();
   assertNoSensitiveConsoleLogging(new Map([
@@ -132,6 +140,8 @@ function assertMessageBoundaries() {
   assertAllowed("job content can scan", "SCAN_JOB", jobSender);
   assertAllowed("job content can submit feedback", "SUBMIT_SCAN_FEEDBACK", jobSender);
   assertAllowed("job content can report context", "ROLESIFT_JOB_CONTEXT_CHANGED", jobSender);
+  assertAllowed("popup can report a pre-backend scanner failure", "RECORD_SCANNER_FAILURE", popupSender);
+  assertAllowed("approved job content can report a pre-backend scanner failure", "RECORD_SCANNER_FAILURE", jobSender);
   assertDenied("restricted content cannot bootstrap overlay state", "GET_BOOTSTRAP", restrictedJobSender);
   assertDenied("restricted content cannot scan", "SCAN_JOB", restrictedJobSender);
   assertDenied("unknown universal content cannot bootstrap overlay state", "GET_BOOTSTRAP", universalJobSender);
@@ -256,6 +266,78 @@ function assertContextMenuSetupIsIdempotent() {
   assert.match(backgroundSource, /chrome\.runtime\.onInstalled\.addListener\([\s\S]*setupContextMenus\(\)/, "context menu setup should run from install/update lifecycle");
   assert.match(backgroundSource, /chrome\.runtime\.onStartup\?\.\s*addListener\?\.\([\s\S]*setupContextMenus\(\)/, "context menu setup should run from startup lifecycle without top-level repeated creation");
   assert.equal(backgroundSource.includes("chrome.contextMenus.removeAll"), false, "context menu setup should not use broad removeAll");
+}
+
+async function assertRestrictedSelectionHandoffIsOneShot() {
+  const sandbox = createBackgroundSandbox({
+    activeTabs: [{ id: 22, windowId: 4, url: "https://www.linkedin.com/jobs/view/123" }]
+  });
+  const selectedText = "Responsibilities include analysis, reporting, and stakeholder communication. Requirements include Excel and clear writing.";
+  sandbox.contextMenuClicked({
+    menuItemId: "rolesift-scan-selection",
+    selectionText: selectedText,
+    pageUrl: "https://www.linkedin.com/jobs/view/123"
+  }, {
+    id: 22,
+    windowId: 4,
+    url: "https://www.linkedin.com/jobs/view/123"
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(sandbox.sidePanelOpens.length, 1, "restricted selection should open the manual scan surface");
+  const first = await sandbox.handleMessage({ type: "GET_PENDING_MANUAL_SELECTION" }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(first.ok, true);
+  assert.equal(first.selection.text, selectedText, "manual fallback must receive the selected text intact");
+  assert.equal(first.selection.sourceUrl, "https://www.linkedin.com/jobs/view/123");
+  const second = await sandbox.handleMessage({ type: "GET_PENDING_MANUAL_SELECTION" }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(second.selection, null, "selected text handoff must be consumed exactly once");
+}
+
+async function assertRestrictedSelectionCannotCrossTabs() {
+  const sandbox = createBackgroundSandbox({
+    activeTabs: [{ id: 23, windowId: 4, url: "https://www.linkedin.com/jobs/view/456" }]
+  });
+  sandbox.contextMenuClicked({
+    menuItemId: "rolesift-scan-selection",
+    selectionText: "Private selected job text from a different tab must not be handed off.",
+    pageUrl: "https://www.linkedin.com/jobs/view/123"
+  }, {
+    id: 22,
+    windowId: 4,
+    url: "https://www.linkedin.com/jobs/view/123"
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const response = await sandbox.handleMessage({ type: "GET_PENDING_MANUAL_SELECTION" }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(response.ok, true);
+  assert.equal(response.selection, null, "selected text must be discarded when the active tab differs from the source tab");
+}
+
+async function assertScannerFailureRecordIsDurableAndMinimized() {
+  const storage = createStorageArea();
+  const sandbox = createBackgroundSandbox({ storage });
+  const rawSentinel = "RAW_JOB_SNIPPET_MUST_NOT_PERSIST";
+  const response = await sandbox.handleMessage({
+    type: "RECORD_SCANNER_FAILURE",
+    event: {
+      stage: "extraction",
+      errorCode: "NO_JOB_TEXT",
+      sourceUrl: "https://targetjobs.co.uk/jobs/private?id=123",
+      provider: "targetjobs",
+      scanType: "full",
+      requestId: "failure-test",
+      jobChars: 321,
+      rawText: rawSentinel,
+      message: rawSentinel
+    }
+  }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(response.ok, true);
+  const stored = await storage.get("rolesift_scanner_failure_events");
+  const events = stored.rolesift_scanner_failure_events;
+  assert.equal(events.length, 1, "pre-backend failure should be durable in extension storage");
+  assert.equal(events[0].sourceDomain, "targetjobs.co.uk");
+  assert.equal(events[0].errorCode, "NO_JOB_TEXT");
+  assert.equal(events[0].jobChars, 321);
+  assert.equal(JSON.stringify(events).includes(rawSentinel), false, "durable failure events must exclude raw page text and messages");
+  assert.equal(JSON.stringify(events).includes("private?id=123"), false, "durable failure events must store a domain, not the full URL");
 }
 
 function assertBackendScanCostsUsedInExtensionUi() {
@@ -418,10 +500,12 @@ async function assertSecureAuthHelpers() {
 
 async function assertBackgroundAuthLogoutClearsSessionAndCache() {
   const storage = createStorageArea();
+  const sessionStorage = createStorageArea();
   const fetchCalls = [];
   const guardedConsole = createGuardedConsole();
   const sandbox = createBackgroundSandbox({
     storage,
+    sessionStorage,
     console: guardedConsole,
     fetch: async (url, options = {}) => {
       fetchCalls.push({ url: String(url), options });
@@ -448,6 +532,16 @@ async function assertBackgroundAuthLogoutClearsSessionAndCache() {
     },
     rolesift_extension_auth_flow: {
       state: "pending-auth-flow"
+    },
+    rolesift_scan_cache: { "job-a:full": { result: { owner: "user-a" } } },
+    rolecheck_scan_cache: { "job-a:full": { result: { owner: "user-a-legacy" } } }
+  });
+  await sessionStorage.set({
+    rolesift_pending_manual_selection: {
+      text: "private selected job text",
+      sourceUrl: "https://www.linkedin.com/jobs/view/123",
+      tabId: 22,
+      createdAt: Date.now()
     }
   });
   await auth.setSession({
@@ -475,12 +569,18 @@ async function assertBackgroundAuthLogoutClearsSessionAndCache() {
     "rolesift_auth_session",
     "rolecheck_auth_session",
     "rolesift_account_status",
-    "rolesift_extension_auth_flow"
+    "rolesift_extension_auth_flow",
+    "rolesift_scan_cache",
+    "rolecheck_scan_cache"
   ]);
   assert.equal(cleared.rolesift_auth_session, undefined, "AUTH_LOGOUT should clear the current extension auth session");
   assert.equal(cleared.rolecheck_auth_session, undefined, "AUTH_LOGOUT should clear the legacy extension auth session");
   assert.equal(cleared.rolesift_account_status, undefined, "AUTH_LOGOUT should clear cached account status");
   assert.equal(cleared.rolesift_extension_auth_flow, undefined, "AUTH_LOGOUT should clear pending auth-flow state");
+  assert.equal(cleared.rolesift_scan_cache, undefined, "AUTH_LOGOUT should clear current scanner result cache");
+  assert.equal(cleared.rolecheck_scan_cache, undefined, "AUTH_LOGOUT should clear legacy scanner result cache");
+  const clearedSession = await sessionStorage.get("rolesift_pending_manual_selection");
+  assert.equal(clearedSession.rolesift_pending_manual_selection, undefined, "AUTH_LOGOUT should clear pending raw selected text");
 
   const secondResponse = await sandbox.handleMessage({
     type: "AUTH_LOGOUT",
@@ -561,6 +661,84 @@ async function assertBackgroundBackend401ClearsStalePopupAuthAndCache() {
   assert.deepEqual(guardedConsole.messages, [], "backend 401 clearing should not log tokens");
 }
 
+async function assertInFlightScanRejectedAcrossLogoutAndUserChange() {
+  const storage = createStorageArea();
+  let resolveFirstScan;
+  let markFirstScanStarted;
+  const firstScanStarted = new Promise((resolve) => { markFirstScanStarted = resolve; });
+  let analyzeCalls = 0;
+  const sandbox = createBackgroundSandbox({
+    storage,
+    tabUrl: "https://jobs.example.test/roles/123",
+    analyzeJob: async () => {
+      analyzeCalls += 1;
+      if (analyzeCalls === 1) {
+        markFirstScanStarted();
+        return new Promise((resolve) => { resolveFirstScan = resolve; });
+      }
+      return { owner: "user-b", roleSiftMeta: { cached: false, creditsCharged: 0, cacheStored: true } };
+    },
+    fetch: async () => jsonResponse({ ok: true })
+  });
+  const auth = sandbox.self.RoleSiftSupabaseAuth;
+  const futureExpiresAt = Math.floor(Date.now() / 1000) + 3600;
+  await storage.set({
+    rolesift_profile: { backendUrl: "https://rolesift.test", backendUrlMode: "custom" }
+  });
+  await auth.setSession({
+    access_token: "user-a-token",
+    refresh_token: "user-a-refresh",
+    expires_at: futureExpiresAt,
+    user: { id: "user-a" }
+  }, { authSource: "chrome_identity" });
+
+  const job = {
+    title: "Graduate Analyst",
+    company: "Example",
+    description: "Responsibilities include analysis, reporting, stakeholder communication, and evidence review. Requirements include Excel, writing, teamwork, and attention to detail. ".repeat(4),
+    sourceUrl: "https://jobs.example.test/roles/123",
+    applicationUrl: "https://jobs.example.test/roles/123",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste"
+  };
+  const scanMessage = {
+    type: "SCAN_JOB",
+    requestId: "scan-user-a",
+    scanType: "full",
+    scanContext: {
+      tabId: 7,
+      sourceRoute: "popup_manual_paste",
+      canonicalUrl: "https://jobs.example.test/roles/123",
+      requestId: "scan-user-a"
+    },
+    job
+  };
+  const firstResponsePromise = sandbox.handleMessage(scanMessage, senderForExtensionPage("/src/popup/popup.html"));
+  await firstScanStarted;
+  await sandbox.handleMessage({ type: "AUTH_LOGOUT", backendUrl: "https://rolesift.test" }, senderForExtensionPage("/src/popup/popup.html"));
+  await auth.setSession({
+    access_token: "user-b-token",
+    refresh_token: "user-b-refresh",
+    expires_at: futureExpiresAt,
+    user: { id: "user-b" }
+  }, { authSource: "chrome_identity" });
+  resolveFirstScan({ owner: "user-a", roleSiftMeta: { cached: false, creditsCharged: 0, cacheStored: true } });
+
+  const firstResponse = await firstResponsePromise;
+  assert.equal(firstResponse.ok, false, "User A's delayed result must be rejected after logout/user change");
+  assert.equal(firstResponse.code, "SCAN_IDENTITY_CHANGED");
+  assert.equal(firstResponse.result, undefined, "stale personalized result must not be returned");
+
+  const secondResponse = await sandbox.handleMessage({
+    ...scanMessage,
+    requestId: "scan-user-b",
+    scanContext: { ...scanMessage.scanContext, requestId: "scan-user-b" }
+  }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(secondResponse.ok, true, "User B should receive a fresh backend evaluation");
+  assert.equal(secondResponse.result.owner, "user-b");
+  assert.equal(analyzeCalls, 2, "User B must not reuse User A's in-flight or local result");
+}
+
 function senderForExtensionPage(pagePath) {
   return {
     id: runtimeId,
@@ -605,8 +783,10 @@ function assertNoSensitiveConsoleLogging(files) {
 
 function createBackgroundSandbox(options = {}) {
   const storage = options.storage || createStorageArea();
+  const sessionStorage = options.sessionStorage || createStorageArea();
   const guardedConsole = options.console || createGuardedConsole();
   const runtimeMessages = [];
+  const sidePanelOpens = [];
   const sandbox = {
     self: {},
     chrome: null,
@@ -641,11 +821,19 @@ function createBackgroundSandbox(options = {}) {
     },
     contextMenus: {
       create() {},
-      onClicked: { addListener() {} }
+      remove(_id, callback) { callback?.(); },
+      onClicked: { addListener(listener) { sandbox.contextMenuClicked = listener; } }
     },
-    storage: { local: storage },
+    storage: { local: storage, session: sessionStorage },
+    sidePanel: {
+      setPanelBehavior: async () => {},
+      open: async (options) => { sidePanelOpens.push(options); }
+    },
+    action: { setPopup: async () => {}, onClicked: { addListener() {} } },
+    windows: { WINDOW_ID_NONE: -1, onFocusChanged: { addListener() {} } },
     tabs: {
-      query: async () => [],
+      query: async () => options.activeTabs || [],
+      get: options.getTab || (async (tabId) => ({ id: tabId, url: options.tabUrl || "https://jobs.example.test/roles/123" })),
       sendMessage: async () => ({}),
       update: async () => ({})
     },
@@ -684,6 +872,8 @@ function createBackgroundSandbox(options = {}) {
         vm.runInContext(supabaseAuthSource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("shared.js")) {
         sandbox.self.RoleSiftShared = createSharedStub();
+      } else if (scriptPath.endsWith("scanContext.js")) {
+        vm.runInContext(scanContextSource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("apiClient.js")) {
         sandbox.self.RoleSiftApiClient = createApiClientStub(options);
       } else if (scriptPath.endsWith("jobAnalysisPrompt.js")) {
@@ -697,6 +887,8 @@ function createBackgroundSandbox(options = {}) {
   context = vm.createContext(sandbox);
   vm.runInContext(backgroundSource, context, { filename: "src/background/index.js" });
   sandbox.runtimeMessages = runtimeMessages;
+  sandbox.sidePanelOpens = sidePanelOpens;
+  sandbox.handleMessage = context.handleMessage;
   return sandbox;
 }
 
@@ -718,6 +910,15 @@ function createSharedStub() {
       pro: 100,
       beta_pro: 50
     },
+    DEFAULT_PROFILE: { backendUrl: "https://rolesift.com", backendUrlMode: "production", cvText: "" },
+    SCAN_COSTS: { quick: 1, full: 2, deep: 4 },
+    RESCAN_COST: 0,
+    cleanText(value) {
+      return String(value || "").replace(/\s+/g, " ").trim();
+    },
+    jobTextFromJob(job = {}) {
+      return String(job.description || job.rawText || "").replace(/\s+/g, " ").trim();
+    },
     extensionAllowsDeveloperBackendControls: () => true,
     normalizePlanKey(plan) {
       return String(plan || "free").trim().toLowerCase() || "free";
@@ -736,9 +937,10 @@ function createApiClientStub(options = {}) {
       plan: "free"
     })),
     getScanAllowance: async () => null,
-    analyzeJob: async () => ({ verdict: "ok" }),
+    analyzeJob: options.analyzeJob || (async () => ({ verdict: "ok" })),
     getJobFitProfile: async () => null,
-    submitScanFeedback: async () => ({ ok: true })
+    submitScanFeedback: async () => ({ ok: true }),
+    recordScannerFailure: async () => ({ ok: true })
   };
 }
 

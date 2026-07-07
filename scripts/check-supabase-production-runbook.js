@@ -22,7 +22,8 @@ const pendingRepairVersions = [
   "20260615160000",
   "20260615170000",
   "20260615171000",
-  "20260615180000"
+  "20260615180000",
+  "20260620120000"
 ];
 
 const commands = [
@@ -34,7 +35,7 @@ const commands = [
   {
     title: "Linked migration list reinspection",
     command: "supabase migration list --linked",
-    stopUnless: "shows no remote-only versions and the same twelve reviewed local-only versions"
+    stopUnless: "shows no remote-only versions and the same thirteen reviewed local-only versions"
   },
   {
     title: "Metadata repair for mapped historical migrations",
@@ -48,12 +49,12 @@ const commands = [
   {
     title: "Post-metadata push readiness",
     command: "npm run verify:supabase:push-ready",
-    stopUnless: "only the four reviewed repair migrations remain local-only"
+    stopUnless: "only the five reviewed repair migrations remain local-only"
   },
   {
     title: "Linked push dry-run",
     command: "npm run verify:supabase:push-dry-run",
-    stopUnless: "the dry-run output includes only the four reviewed repair migrations"
+    stopUnless: "the dry-run output includes only the five reviewed repair migrations"
   },
   {
     title: "Terminal-conflict recheck",
@@ -63,7 +64,7 @@ const commands = [
   {
     title: "Apply reviewed repair migrations",
     command: "supabase db push --linked",
-    stopUnless: "the preceding dry-run output was reviewed and limited to the four repair migrations"
+    stopUnless: "the preceding dry-run output was reviewed and limited to the five repair migrations"
   },
   {
     title: "Post-repair verification",

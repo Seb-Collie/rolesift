@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  validateStructuredScanAnalysis,
+  validateStructuredScanSemantics
+} = require("../api/analyze-job");
+const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const {
+  createScanPersistenceFetchMock,
+  loadAnalyzeJobWithMockAuth,
+  preserveEnv,
+  restoreEnv,
+  setSmokeSupabasePersistenceEnv,
+  validJobText
+} = require("./smoke-api");
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function main() {
+  assertSemanticFixtures();
+  await assertOldPipelineCacheCannotBypassValidation();
+  await assertInvalidThenValidRetriesOnce();
+  await assertPersistentInvalidRefundsWithoutSave();
+  console.log("PASS structured scan semantic grounding, retry, and refund checks");
+}
+
+function assertSemanticFixtures() {
+  const jobDescription = groundedJobText();
+  const empty = validateStructuredScanAnalysis(readFixture("empty-structured-evidence.json"));
+  assertSemanticError(empty, { jobDescription, scanType: "full", profilePresent: true }, "EMPTY_EVIDENCE");
+
+  const invented = validateStructuredScanAnalysis(readFixture("invented-job-quotes.json"));
+  assertSemanticError(invented, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_QUOTE");
+
+  const inventedJobEvidence = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    skills_match_evidence: {
+      ...validStructuredScanAnalysis().skills_match_evidence,
+      job_evidence: ["Kubernetes certification required"]
+    }
+  }));
+  assertSemanticError(inventedJobEvidence, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+
+  const inventedRiskEvidence = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    soft_risks: [{
+      label: "Unsupported technical stack",
+      evidence: "The job requires Python and Kubernetes production experience.",
+      severity: "medium"
+    }]
+  }));
+  assertSemanticError(inventedRiskEvidence, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+
+  const inventedRoiReasoning = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    application_roi: {
+      ...validStructuredScanAnalysis().application_roi,
+      reasoning: "The role offers visa sponsorship and a 10000 joining bonus, so it is a high ROI application."
+    }
+  }));
+  assertSemanticError(inventedRoiReasoning, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+
+  const contradictory = validateStructuredScanAnalysis(readFixture("contradictory-recommendation.json"));
+  assertSemanticError(contradictory, { jobDescription, scanType: "full", profilePresent: true }, "ACTION_BLOCKER_CONTRADICTION");
+
+  const markedInference = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    competition_risk: {
+      level: "medium",
+      summary: "The role may be competitive.",
+      evidence: "Inference: competition may be medium because graduate programme and product analyst work are visible."
+    },
+    application_roi: {
+      ...validStructuredScanAnalysis().application_roi,
+      reasoning: "Inference: worth a focused application if the CV highlights analytics and communication evidence."
+    }
+  }));
+  assert.equal(validateStructuredScanSemantics(markedInference, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }), markedInference);
+
+  for (const scanType of ["quick", "full", "deep"]) {
+    const valid = validateStructuredScanAnalysis(validStructuredScanAnalysis());
+    assert.equal(validateStructuredScanSemantics(valid, {
+      jobDescription,
+      scanType,
+      profilePresent: true
+    }), valid);
+  }
+
+  const normalizedQuote = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    evidence_quotes_from_job: [
+      "  ANALYSE   PRODUCT USAGE ",
+      "COMMUNICATE INSIGHT TO STAKEHOLDERS",
+      "WILLINGNESS TO LEARN SQL"
+    ]
+  }));
+  assert.equal(validateStructuredScanSemantics(normalizedQuote, {
+    jobDescription,
+    scanType: "deep",
+    profilePresent: true
+  }), normalizedQuote);
+}
+
+async function assertInvalidThenValidRetriesOnce() {
+  const invalid = readFixture("empty-structured-evidence.json");
+  const valid = validStructuredScanAnalysis();
+  const outcome = await runHandlerSequence([invalid, valid], "grounding-retry-success");
+  assert.equal(outcome.response.status, 200);
+  assert.equal(outcome.modelCalls, 2);
+  assert.equal(outcome.harness.reserveCalls.length, 1);
+  assert.equal(outcome.harness.settlementCalls.length, 1);
+  assert.equal(outcome.harness.refundCalls.length, 0);
+  assert.equal(outcome.harness.recordCalls.length, 1);
+}
+
+async function assertOldPipelineCacheCannotBypassValidation() {
+  const outcome = await runHandlerSequence([validStructuredScanAnalysis()], "grounding-old-cache", {
+    ignoreQueryFilters: true,
+    cachedRows: [{
+      id: "old-pipeline-result",
+      result_json: {
+        overallScore: 99,
+        summary: "Old unvalidated result",
+        roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v1" }
+      },
+      deleted_at: null,
+      expires_at: "2099-01-01T00:00:00.000Z"
+    }]
+  });
+  assert.equal(outcome.response.status, 200);
+  assert.equal(outcome.response.json.cached, false);
+  assert.equal(outcome.modelCalls, 1);
+  assert.equal(outcome.harness.reserveCalls.length, 1);
+  assert.equal(outcome.harness.settlementCalls.length, 1);
+}
+
+async function assertPersistentInvalidRefundsWithoutSave() {
+  const invalid = readFixture("invented-job-quotes.json");
+  const outcome = await runHandlerSequence([invalid, invalid, validStructuredScanAnalysis()], "grounding-retry-failure");
+  assert.equal(outcome.response.status, 502);
+  assert.equal(outcome.response.json.error, "OPENAI_SEMANTIC_INVALID");
+  assert.equal(outcome.response.json.settlement_state, "refunded");
+  assert.equal(outcome.modelCalls, 2);
+  assert.equal(outcome.harness.reserveCalls.length, 1);
+  assert.equal(outcome.harness.settlementCalls.length, 0);
+  assert.equal(outcome.harness.refundCalls.length, 1);
+  assert.equal(outcome.harness.recordCalls.length, 0);
+}
+
+async function runHandlerSequence(modelResults, requestId, persistenceConfig = {}) {
+  const harness = loadAnalyzeJobWithMockAuth();
+  const env = preserveEnv([
+    "ROLESIFT_USE_OPENAI",
+    "ROLE" + "CHECK_USE_OPENAI",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_QUICK",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]);
+  const originalFetch = global.fetch;
+  let modelCalls = 0;
+  try {
+    process.env.ROLESIFT_USE_OPENAI = "true";
+    delete process.env["ROLE" + "CHECK_USE_OPENAI"];
+    process.env.OPENAI_API_KEY = "local-grounding-test-key";
+    process.env.OPENAI_MODEL = "gpt-local-grounding-test";
+    process.env.OPENAI_MODEL_QUICK = "gpt-local-grounding-test";
+    setSmokeSupabasePersistenceEnv();
+    const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: requestId, ...persistenceConfig });
+    global.fetch = async (url, options = {}) => {
+      if (String(url || "").includes("api.openai.com")) {
+        const result = modelResults[Math.min(modelCalls, modelResults.length - 1)];
+        modelCalls += 1;
+        return {
+          ok: true,
+          json: async () => ({ output_text: JSON.stringify(result) })
+        };
+      }
+      return persistenceFetch(url, options) || originalFetch(url, options);
+    };
+
+    const response = await harness.postAnalyze({
+      request_id: requestId,
+      scan_type: "quick",
+      job_text: validJobText()
+    });
+    return { harness, modelCalls, response };
+  } finally {
+    global.fetch = originalFetch;
+    restoreEnv(env);
+    harness.restore();
+  }
+}
+
+function assertSemanticError(structured, context, reason) {
+  assert.throws(
+    () => validateStructuredScanSemantics(structured, context),
+    (error) => error?.code === "OPENAI_SEMANTIC_INVALID" && error?.semanticReasons?.includes(reason)
+  );
+}
+
+function groundedJobText() {
+  return [
+    "Graduate programme for a Product Analyst in technology.",
+    "Responsibilities include analyse product usage and communicate insight to stakeholders.",
+    "Qualifications include Excel, analytical problem solving, and willingness to learn SQL.",
+    "Applicants must already have unrestricted right to work in the United Kingdom.",
+    "We cannot provide visa sponsorship for this role.",
+    "Own the weekly product usage report and work with customer teams."
+  ].join(" ");
+}
+
+function readFixture(name) {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "scanner-analysis", name), "utf8"));
+}

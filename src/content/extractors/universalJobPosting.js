@@ -95,19 +95,23 @@
     if (!postings.length) return null;
 
     const listingSignals = detectListingPageSignals();
-    if (postings.length > 1 && listingSignals.strong) {
-      return reject("LISTING_PAGE", {
-        source: "jsonld",
-        jsonLdPostingCount: postings.length,
-        listingSignals
-      });
-    }
-
     const candidates = postings
       .map(jobFromJsonLd)
       .filter(Boolean)
-      .sort((a, b) => b.confidence - a.confidence);
+      .filter((candidate) => !candidate.identityConflict)
+      .sort((a, b) => b.identityScore - a.identityScore || b.confidence - a.confidence);
     const best = candidates[0] || null;
+    if (postings.length > 1 && (!best || best.identityScore <= 0)) {
+      return reject(listingSignals.strong ? "LISTING_PAGE" : "WEAK_EXTRACTION", {
+        source: "jsonld",
+        jsonLdPostingCount: postings.length,
+        listingSignals,
+        reason: "ambiguous-jobposting-identity"
+      });
+    }
+    if (listingSignals.strong && best.identityScore < 30) {
+      return reject("LISTING_PAGE", { source: "jsonld", jsonLdPostingCount: postings.length, listingSignals });
+    }
     if (!best || best.descriptionText.length < MIN_DESCRIPTION_CHARS) {
       return reject("WEAK_EXTRACTION", { source: "jsonld", listingSignals });
     }
@@ -272,6 +276,7 @@
 
     if (!title || descriptionText.length < MIN_DESCRIPTION_CHARS) return null;
 
+    const declaredSourceUrl = cleanText(posting.url || posting.sameAs || "");
     const job = makeJob({
       source: "jsonld",
       title,
@@ -282,7 +287,7 @@
       confidence,
       deadline,
       jobType: employmentType,
-      applicationUrl: cleanText(posting.url || posting.sameAs || window.location.href),
+      applicationUrl: declaredSourceUrl || window.location.href,
       sourceUrl: window.location.href,
       warnings: confidence < 0.78 ? ["Structured job data was present, but some common fields were missing."] : [],
       detectedFields: {
@@ -293,7 +298,50 @@
       extractorId: "jsonld-job-posting"
     });
 
-    return { job, confidence, descriptionText };
+    const identity = jsonLdIdentityAffinity({
+      ...job,
+      applicationUrl: declaredSourceUrl,
+      sourceUrl: declaredSourceUrl
+    });
+    return {
+      job,
+      confidence,
+      descriptionText,
+      identityScore: identity.score,
+      identityConflict: identity.conflict
+    };
+  }
+
+  function jsonLdIdentityAffinity(job = {}) {
+    const active = {
+      url: window.location.href,
+      title: readDocumentTitle(),
+      company: "",
+      contentHash: ""
+    };
+    if (window.RoleSiftScanContext?.candidateAffinity) {
+      return window.RoleSiftScanContext.candidateAffinity({
+        url: job.applicationUrl || job.sourceUrl || "",
+        title: job.title || "",
+        company: job.company || ""
+      }, active);
+    }
+    const canonical = (value) => {
+      try {
+        const url = new URL(String(value || ""), window.location.href);
+        url.hash = "";
+        return url.toString().replace(/\/$/, "");
+      } catch {
+        return "";
+      }
+    };
+    const currentUrl = canonical(window.location.href);
+    const candidateUrl = canonical(job.applicationUrl || job.sourceUrl || "");
+    let score = currentUrl && candidateUrl && currentUrl === candidateUrl ? 100 : 0;
+    const pageTitle = cleanTitle(readDocumentTitle()).toLowerCase();
+    const jobTitle = cleanTitle(job.title || "").toLowerCase();
+    if (pageTitle && jobTitle && (pageTitle === jobTitle || pageTitle.startsWith(`${jobTitle} `))) score += 30;
+    return { score, conflict: Boolean(currentUrl && candidateUrl && currentUrl !== candidateUrl && score === 0) };
   }
 
   function confidenceForStructuredJob(fields) {

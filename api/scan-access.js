@@ -66,6 +66,7 @@ const PLAN_SCAN_RULES = {
 };
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
+const SCAN_DATABASE_TIMEOUT_MS = 6_000;
 
 async function getAuthenticatedUser(req) {
   const accessToken = extractBearerToken(req);
@@ -698,21 +699,18 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
     const creditWindow = allowance?.creditWindow === "private_beta"
       ? "lifetime"
       : allowance?.creditWindow || PLAN_LIMITS[normalizePlan(allowance?.currentPlan)].window;
-    const rows = await supabaseServiceRest("rpc/reserve_scan_credits", {
-      method: "POST",
-      prefer: "return=representation",
-      body: {
-        target_user_id: userId,
-        target_scan_type: normalizedScanType,
-        target_credit_cost: creditCost,
-        target_credits_allowed: allowance?.creditsAllowed,
-        target_credit_window: creditWindow,
-        target_deep_scans_allowed: allowance?.deepScansAllowed,
-        target_source: source,
-        target_request_id: safeRequestId,
-        target_billing_fingerprint: safeBillingFingerprint
-      }
-    });
+    const body = {
+      target_user_id: userId,
+      target_scan_type: normalizedScanType,
+      target_credit_cost: creditCost,
+      target_credits_allowed: allowance?.creditsAllowed,
+      target_credit_window: creditWindow,
+      target_deep_scans_allowed: allowance?.deepScansAllowed,
+      target_source: source,
+      target_request_id: safeRequestId,
+      target_work_fingerprint: safeBillingFingerprint
+    };
+    const rows = await reserveWithReconciliation("rpc/reserve_scan_work", body);
     const row = rows[0] || {};
     const idempotencyState = normalizeReservationIdempotencyState(row.idempotency_state);
     return {
@@ -724,6 +722,7 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
       idempotencyState,
       reservationRequestId: row.reservation_request_id || null,
       reservationBillingFingerprint: row.reservation_billing_fingerprint || null,
+      replayScanResultId: row.scan_result_id || null,
       duplicateReservation: idempotencyState !== "new",
       ownsReservation: idempotencyState === "new",
       source: "scan_credit_events_rpc"
@@ -731,6 +730,63 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
   } catch (error) {
     throw classifyCreditReservationError(error);
   }
+}
+
+async function reserveScanResultRepair(userId, invalidScanResultId, requestId = "", repairFingerprint = "") {
+  try {
+    const rows = await reserveWithReconciliation("rpc/reserve_scan_result_repair", {
+      target_user_id: userId,
+      target_invalid_scan_result_id: invalidScanResultId,
+      target_request_id: sanitizeCreditRequestId(requestId),
+      target_repair_fingerprint: sanitizeBillingFingerprint(repairFingerprint)
+    });
+    const row = rows[0] || {};
+    const idempotencyState = normalizeReservationIdempotencyState(row.idempotency_state);
+    return {
+      reserved: true,
+      eventId: row.event_id || row.id || null,
+      creditsDelta: 0,
+      creditsRemaining: row.credits_remaining ?? null,
+      deepScansUsed: row.deep_scans_used ?? null,
+      idempotencyState,
+      reservationRequestId: row.reservation_request_id || null,
+      reservationBillingFingerprint: row.reservation_billing_fingerprint || null,
+      replayScanResultId: row.scan_result_id || null,
+      duplicateReservation: idempotencyState !== "new",
+      ownsReservation: idempotencyState === "new",
+      repair: true,
+      invalidScanResultId,
+      source: "scan_result_repair_rpc"
+    };
+  } catch (error) {
+    throw classifyCreditReservationError(error);
+  }
+}
+
+async function reserveWithReconciliation(path, body) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      return await supabaseServiceRest(path, {
+        method: "POST",
+        prefer: "return=representation",
+        body,
+        timeoutMs: 2_500
+      });
+    } catch (error) {
+      lastError = error;
+      const retryable = !Number.isFinite(Number(error?.statusCode)) ||
+        Number(error.statusCode) >= 500 ||
+        String(error?.code || "") === "SCAN_DATABASE_TIMEOUT";
+      if (attempt === 0 && retryable) continue;
+    }
+  }
+  const error = classifyCreditReservationError(lastError || new Error("Scan reservation status is unknown."));
+  if (!Number.isFinite(Number(lastError?.statusCode)) || Number(lastError?.statusCode) >= 500) {
+    error.code = "CREDIT_RESERVATION_STATUS_UNKNOWN";
+    error.statusCode = 503;
+  }
+  throw error;
 }
 
 async function completeScanCreditReservation(userId, reservation, scanResult, source = "analyze-job-reserved-credit", requestId = "", billingFingerprint = "") {
@@ -755,7 +811,8 @@ async function completeScanCreditReservation(userId, reservation, scanResult, so
       rows = await supabaseServiceRest("rpc/complete_scan_credit_reservation", {
         method: "POST",
         prefer: "return=representation",
-        body
+        body,
+        timeoutMs: 3_500
       });
       break;
     } catch (error) {
@@ -794,6 +851,63 @@ async function completeScanCreditReservation(userId, reservation, scanResult, so
   };
 }
 
+async function completeScanResultRepair(userId, reservation, invalidScanResultId, scanResult, source = "analyze-job-cache-repair-reserved-credit", requestId = "", billingFingerprint = "") {
+  if (!reservation?.reserved || !reservation.eventId || !invalidScanResultId) {
+    const error = new Error("Scan result repair reservation could not be completed.");
+    error.statusCode = 503;
+    error.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    throw error;
+  }
+
+  const body = {
+    target_user_id: userId,
+    target_event_id: reservation.eventId,
+    target_invalid_scan_result_id: invalidScanResultId,
+    target_scan_result: scanResult,
+    target_source: source,
+    target_request_id: sanitizeCreditRequestId(requestId),
+    target_repair_fingerprint: sanitizeBillingFingerprint(billingFingerprint)
+  };
+  let rows;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      rows = await supabaseServiceRest("rpc/complete_scan_result_repair", {
+        method: "POST",
+        prefer: "return=representation",
+        body,
+        timeoutMs: 3_500
+      });
+      break;
+    } catch (error) {
+      const retryable = !Number.isFinite(Number(error?.statusCode)) || Number(error.statusCode) >= 500;
+      if (attempt === 0 && retryable) continue;
+      throw classifyScanSettlementError(error);
+    }
+  }
+
+  const completed = rows?.[0] || {};
+  const idempotencyState = String(completed.idempotency_state || "").trim().toLowerCase();
+  if (idempotencyState === "already_refunded") {
+    const error = new Error("This scan repair reservation was already refunded.");
+    error.statusCode = 409;
+    error.code = "SCAN_REQUEST_ALREADY_REFUNDED";
+    throw error;
+  }
+  if (!completed.scan_result_id || !["completed", "already_completed"].includes(idempotencyState)) {
+    const error = new Error("Scan result repair settlement returned an invalid response.");
+    error.statusCode = 503;
+    error.code = "SCAN_RESULT_STORAGE_FAILED";
+    throw error;
+  }
+  return {
+    completionEventId: completed.completion_event_id || null,
+    reservationEventId: completed.reservation_event_id || reservation.eventId,
+    scanResultId: completed.scan_result_id,
+    invalidScanResultId: completed.invalid_scan_result_id || invalidScanResultId,
+    idempotencyState
+  };
+}
+
 async function refundScanCreditReservation(userId, reservation, reason = "scan_failed", scanResultId = null) {
   if (!reservation?.reserved || !reservation.eventId) {
     return { refunded: false, completed: false, idempotencyState: "not_reserved" };
@@ -802,6 +916,7 @@ async function refundScanCreditReservation(userId, reservation, reason = "scan_f
     const rows = await supabaseServiceRest("rpc/refund_scan_credit_reservation", {
       method: "POST",
       prefer: "return=representation",
+      timeoutMs: 4_500,
       body: {
         target_user_id: userId,
         target_event_id: reservation.eventId,
@@ -1007,6 +1122,7 @@ async function getCreditLedgerDeepScanUsage(userId) {
     event_type: "eq.scan_completed",
     scan_type: "eq.deep",
     created_at: `gte.${start}`,
+    source: "not.like.analyze-job-cache-repair%",
     select: "id",
     limit: "10000"
   });
@@ -1115,6 +1231,18 @@ function classifyCreditReservationError(error) {
     mapped.message = "Scan request verification is missing. Please start the scan again.";
     return mapped;
   }
+  if (message.includes("SCAN_REPAIR_RESULT_NOT_AVAILABLE")) {
+    mapped.statusCode = 409;
+    mapped.code = "SCAN_REPAIR_RESULT_NOT_AVAILABLE";
+    mapped.message = "The unusable saved result is no longer available to repair.";
+    return mapped;
+  }
+  if (message.includes("SCAN_REPAIR_TARGET_REQUIRED") || message.includes("SCAN_REPAIR_RESERVATION_INVALID")) {
+    mapped.statusCode = 409;
+    mapped.code = "CREDIT_RESERVATION_UNAVAILABLE";
+    mapped.message = "The scan repair reservation could not be verified.";
+    return mapped;
+  }
   if (message.includes("BETA_ACCESS_USER_NOT_FOUND") || message.includes("BETA_ACCESS_NOT_APPROVED")) {
     mapped.statusCode = 403;
     mapped.code = "INVITE_ACCESS_REQUIRED";
@@ -1185,7 +1313,8 @@ function classifyScanSettlementError(error) {
   } else if (
     message.includes("SCAN_RESULT_PAYLOAD_REQUIRED") ||
     message.includes("SCAN_RESULT_TYPE_MISMATCH") ||
-    message.includes("SCAN_RESULT_CREDIT_MISMATCH")
+    message.includes("SCAN_RESULT_CREDIT_MISMATCH") ||
+    message.includes("SCAN_REPAIR_RESULT_MISMATCH")
   ) {
     mapped.statusCode = 503;
     mapped.code = "SCAN_RESULT_STORAGE_FAILED";
@@ -1245,11 +1374,11 @@ async function supabaseServiceRest(path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+  const response = await fetchWithTimeout(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
     method: options.method || "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  }, options.timeoutMs || SCAN_DATABASE_TIMEOUT_MS);
   const text = await response.text();
   const data = text ? parseJsonResponse(text) : null;
 
@@ -1286,11 +1415,11 @@ async function supabaseRestWithCount(accessToken, path, options = {}) {
   if (options.prefer) headers.Prefer = options.prefer;
   else if (options.method === undefined || options.method === "GET") headers.Prefer = "count=exact";
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+  const response = await fetchWithTimeout(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
     method: options.method || "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  }, options.timeoutMs || SCAN_DATABASE_TIMEOUT_MS);
   const text = await response.text();
   const data = text ? parseJsonResponse(text) : null;
 
@@ -1305,6 +1434,27 @@ async function supabaseRestWithCount(accessToken, path, options = {}) {
     rows: Array.isArray(data) ? data : data ? [data] : [],
     count
   };
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = SCAN_DATABASE_TIMEOUT_MS) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), Math.max(1, Number(timeoutMs || SCAN_DATABASE_TIMEOUT_MS)))
+    : null;
+  try {
+    return await fetch(url, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {})
+    });
+  } catch (cause) {
+    if (cause?.name !== "AbortError") throw cause;
+    const error = new Error("RoleSift database request timed out.");
+    error.statusCode = 503;
+    error.code = "SCAN_DATABASE_TIMEOUT";
+    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 function parseContentRangeCount(value) {
@@ -1593,7 +1743,9 @@ module.exports = {
   canAccessCachedScan,
   canRunScan,
   completeScanCreditReservation,
+  completeScanResultRepair,
   reserveScanCredits,
+  reserveScanResultRepair,
   refundScanCreditReservation,
   recordSuccessfulScan,
   getCurrentMonthWindow,

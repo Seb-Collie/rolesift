@@ -19,6 +19,11 @@ const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
 const { scoreStructuredScanEvidence } = require("./scan-scoring");
 const { sanitizeJobMetadata } = require("../src/lib/jobMetadata");
+const {
+  MAX_PROMPT_JOB_DESCRIPTION_CHARS,
+  SCAN_ANALYSIS_PIPELINE_VERSION,
+  budgetJobDescriptionForPrompt
+} = require("./scan-prompt-budget");
 
 const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
@@ -52,8 +57,12 @@ const STRUCTURED_SCAN_RISK_LEVELS = ["low", "medium", "high", "unknown"];
 const STRUCTURED_SCAN_MATCH_STATUSES = ["strong", "partial", "weak", "not_visible", "unknown"];
 const STRUCTURED_SCAN_ROI_LEVELS = ["high", "medium", "low", "unclear"];
 const SCAN_CACHE_DAYS = 30;
-const SCAN_EXECUTION_BUDGET_MS = 52_000;
-const POST_AI_EXECUTION_RESERVE_MS = 12_000;
+const SCAN_EXECUTION_BUDGET_MS = 44_000;
+const POST_AI_EXECUTION_RESERVE_MS = 10_000;
+const DEFAULT_DATABASE_STAGE_TIMEOUT_MS = 6_000;
+const SETTLEMENT_STAGE_TIMEOUT_MS = 8_000;
+const REFUND_STAGE_TIMEOUT_MS = 5_000;
+const TELEMETRY_TIMEOUT_MS = 1_000;
 const DEFAULT_OPENAI_TIMEOUT_MS = 28_000;
 const DEFAULT_OPENAI_TIMEOUTS_BY_SCAN = {
   quick: 18_000,
@@ -70,11 +79,6 @@ const DEFAULT_MAX_OUTPUT_TOKENS_BY_SCAN = {
 };
 const MIN_OPENAI_OUTPUT_TOKENS = 250;
 const MAX_OPENAI_OUTPUT_TOKENS = 6_000;
-const MAX_PROMPT_JOB_DESCRIPTION_CHARS = {
-  quick: 8_000,
-  full: 16_000,
-  deep: 22_000
-};
 const MAX_PROMPT_CV_TEXT_CHARS = {
   quick: 0,
   full: 18_000,
@@ -108,9 +112,16 @@ const SAFE_SERVER_ERROR_CODES = new Set([
   "OPENAI_EMPTY_RESPONSE",
   "OPENAI_INVALID_JSON",
   "OPENAI_SCHEMA_INVALID",
+  "OPENAI_SEMANTIC_INVALID",
   "OPENAI_OUTPUT_TRUNCATED",
   "SCAN_RESULT_STORAGE_FAILED",
+  "SCAN_BACKEND_TIMEOUT",
+  "SCAN_SETTLEMENT_TIMEOUT",
+  "SCAN_REFUND_TIMEOUT",
+  "SCAN_REPAIR_PENDING",
   "CREDIT_RESERVATION_UNAVAILABLE",
+  "CREDIT_RESERVATION_STATUS_UNKNOWN",
+  "SCAN_DATABASE_TIMEOUT",
   "SCAN_REQUEST_ID_MISMATCH",
   "PROFILE_SETUP_REQUIRED",
   "NO_JOB_TEXT",
@@ -127,6 +138,7 @@ const {
   canAccessCachedScan,
   canRunScan,
   completeScanCreditReservation,
+  completeScanResultRepair,
   getCreditAllowance,
   getAuthenticatedUser,
   getScanCreditCost,
@@ -135,7 +147,8 @@ const {
   recordBetaUsageEvent,
   recordSuccessfulScan,
   refundScanCreditReservation,
-  reserveScanCredits
+  reserveScanCredits,
+  reserveScanResultRepair
 } = require("./scan-access");
 
 function setCorsHeaders(req, res) {
@@ -147,6 +160,7 @@ function setCorsHeaders(req, res) {
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-RoleSift-Debug-Token, X-RoleSift-Request-Id");
+  res.setHeader("Access-Control-Expose-Headers", "X-RoleSift-Request-Id, X-Correlation-Id");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
 
@@ -159,7 +173,12 @@ async function handleAnalyzeJob(req, res) {
   let scanResultId = null;
   let betaScanStarted = false;
   let creditReservation = null;
+  let creditReservationAttempted = false;
   let creditReservationFinalized = false;
+  let settlementState = "not_started";
+  let repairContext = null;
+
+  setResponseCorrelationHeaders(res, timing.meta.requestId);
 
   if (req.method === "OPTIONS") {
     res.writeHead(204);
@@ -168,37 +187,53 @@ async function handleAnalyzeJob(req, res) {
   }
 
   if (req.method !== "POST") {
-    sendJson(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED", message: "Method not allowed." });
+    sendJson(res, 405, withDebugTiming(req, timing, {
+      ok: false,
+      error: "METHOD_NOT_ALLOWED",
+      message: "Method not allowed.",
+      settlement_state: settlementState
+    }, { statusCode: 405 }));
     return;
   }
 
-  if (!(await enforceRateLimit(req, res, {
+  if (!(await enforceScanRateLimit(req, res, timing, {
     namespace: "analyze-job:ip",
     windowMs: 10 * 60_000,
     max: 60
   }))) return;
 
-  if (!hasBearerToken(req) && !(await enforceRateLimit(req, res, {
+  if (!hasBearerToken(req) && !(await enforceScanRateLimit(req, res, timing, {
     namespace: "analyze-job:unauthenticated",
     windowMs: 10 * 60_000,
     max: 3
   }))) return;
 
   try {
-    const user = await timedStage(timing, "authMs", () => getAuthenticatedUser(req));
+    const user = await boundedTimedStage(timing, "authMs", () => getAuthenticatedUser(req));
     scanUserId = user.id;
-    if (!(await enforceRateLimit(req, res, {
+    if (!(await boundedTimedStage(timing, "userRateLimitMs", () => enforceRateLimit(req, res, {
       namespace: "analyze-job:user",
       key: user.id,
       windowMs: 10 * 60_000,
-      max: 20
-    }))) return;
+      max: 20,
+      requestId: timing.meta.requestId,
+      correlationId: timing.meta.requestId,
+      settlementState: "not_started"
+    })))) return;
 
     const rawBody = await timedStage(timing, "bodyReadMs", () => readRequestBody(req));
     const payload = timedSyncStage(timing, "bodyParseMs", () => parseJsonBody(rawBody));
     scanPayload = payload;
     let input = timedSyncStage(timing, "validateMs", () => validateAnalysisPayload(payload));
     scanInput = input;
+    const headerRequestId = requestIdFromRequest(req);
+    if (headerRequestId && input.requestId && headerRequestId !== input.requestId) {
+      const mismatch = new Error("The scan request identifier did not match the request header.");
+      mismatch.statusCode = 409;
+      mismatch.code = "SCAN_REQUEST_ID_MISMATCH";
+      mismatch.category = "invalid_request";
+      throw mismatch;
+    }
     recordScannerDebugStage(req, timing, "backend", {
       routeHit: true,
       requestKeys: Object.keys(payload || {}).sort(),
@@ -234,11 +269,9 @@ async function handleAnalyzeJob(req, res) {
       routeGuardSkippedReason: input.scanInputMode === "manual_paste" ? "manual_paste_text_validation" : "",
       validationProfile: input.scanInputMode || "",
       manualPasteTextLength: input.scanInputMode === "manual_paste" ? input.jobDescription.length : 0,
-      manualPastePreview: input.scanInputMode === "manual_paste" ? input.jobDescription.slice(0, 120) : "",
       manualPasteJobSignals: input.scanInputMode === "manual_paste" ? manualPasteJobSignals(input.jobDescription) : [],
       manualPasteRejectedReasons: input.scanInputMode === "manual_paste" ? manualPasteRejectedReasonsForText(input.jobDescription) : [],
       jobDescriptionLength: input.jobDescription.length,
-      jobDescriptionPreview: input.jobDescription.slice(0, 120),
       placeholderDetected: placeholderJobTextPattern().test(input.jobDescription || ""),
       validationResult: "accepted",
       creditValidationReached: false,
@@ -252,6 +285,7 @@ async function handleAnalyzeJob(req, res) {
       validationResult: "accepted"
     });
     setTimingMeta(timing, "requestId", input.requestId || timing.meta.requestId);
+    setResponseCorrelationHeaders(res, timing.meta.requestId);
     setTimingMeta(timing, "scanType", input.scanType);
     setTimingMeta(timing, "sourceDomain", input.sourceDomain || "");
     setTimingMeta(timing, "sourceMode", input.sourceMode || "");
@@ -260,7 +294,7 @@ async function handleAnalyzeJob(req, res) {
     setTimingMeta(timing, "extractionMethod", input.extractionMethod || "");
     setTimingMeta(timing, "jobChars", input.jobDescription.length);
     setTimingMeta(timing, "cvChars", input.cvText.length);
-    await recordScanStarted(scanEventContext(timing, user.id, input, {
+    queueBestEffortTelemetry(() => recordScanStarted(scanEventContext(timing, user.id, input, {
       provider: "openai",
       metadata: {
         sourceMode: input.sourceMode,
@@ -268,8 +302,8 @@ async function handleAnalyzeJob(req, res) {
         scanQuality: input.scanQuality,
         extractionMethod: input.extractionMethod
       }
-    }));
-    await recordPayloadValidated(scanEventContext(timing, user.id, input, {
+    })));
+    queueBestEffortTelemetry(() => recordPayloadValidated(scanEventContext(timing, user.id, input, {
       provider: "openai",
       metadata: {
         jobChars: input.jobDescription.length,
@@ -279,33 +313,48 @@ async function handleAnalyzeJob(req, res) {
         scanQuality: input.scanQuality,
         extractionMethod: input.extractionMethod
       }
-    }));
-    const profileCompletion = await timedStage(timing, "profileMs", () => getProfileCompletionStatus(req));
+    })));
+    const profileCompletion = await boundedTimedStage(timing, "profileMs", () => getProfileCompletionStatus(req));
     if (!profileCompletion.profileComplete) {
       throw createProfileSetupRequiredError(profileCompletion);
     }
-    input = await timedStage(timing, "profileSummaryMs", () => attachTrustedProfileContext(req, input));
+    input = await boundedTimedStage(timing, "profileSummaryMs", () => attachTrustedProfileContext(req, input));
     setTimingMeta(timing, "cvChars", input.cvText.length);
     setTimingMeta(timing, "profilePresent", Boolean(input.jobFitProfile || input.cvText));
     setTimingMeta(timing, "profileContext", input.profileContextSource || "none");
+    const preparedPromptInput = timedSyncStage(timing, "promptPreflightMs", () => preparePromptInput(input));
     const cacheKey = buildScanCacheKey(user.id, input);
-    if (input.cacheBypass) {
+    const cachedCandidate = await boundedTimedStage(timing, "cacheLookupMs", () => findCachedScanCandidate(user.accessToken, user.id, cacheKey));
+    const cachedCandidateNeedsRepair = Boolean(cachedCandidate && cachedScanLooksLikeMissingJobDetails(cachedCandidate.result_json));
+    if (cachedCandidateNeedsRepair) {
+      repairContext = {
+        invalidScanResultId: cachedCandidate.id,
+        repairFingerprint: buildScanRepairFingerprint(user.id, cacheKey, cachedCandidate.id)
+      };
+      recordScannerDebugStage(req, timing, "backend", {
+        cacheBypass: true,
+        cacheBypassReason: "server_detected_invalid_cache",
+        cacheHit: false,
+        modelCallAttempted: false
+      });
+    } else if (cachedCandidate) {
+      await sendCachedScanResult(req, res, timing, user, input, cachedCandidate);
+      return;
+    } else if (input.cacheBypass) {
       recordScannerDebugStage(req, timing, "backend", {
         cacheBypass: true,
         cacheBypassReason: input.cacheBypassReason || "",
         cacheHit: false,
         modelCallAttempted: false
       });
-    } else {
-      const cachedScan = await timedStage(timing, "cacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
-      if (cachedScan) {
-        await sendCachedScanResult(req, res, timing, user, input, cachedScan);
-        return;
-      }
     }
 
-    const upgradeContext = await timedStage(timing, "upgradeLookupMs", () => buildScanUpgradeContext(user.accessToken, user.id, cacheKey));
-    const allowance = await timedStage(timing, "creditCheckMs", () => canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged));
+    const upgradeContext = repairContext
+      ? repairUpgradeContext(input.scanType)
+      : await boundedTimedStage(timing, "upgradeLookupMs", () => buildScanUpgradeContext(user.accessToken, user.id, cacheKey));
+    const allowance = await boundedTimedStage(timing, "creditCheckMs", () => repairContext
+      ? canAccessCachedScan(user, user.accessToken, input.scanType)
+      : canRunScan(user, user.accessToken, input.scanType, upgradeContext.creditsCharged));
     recordScannerDebugStage(req, timing, "backend", {
       creditValidationReached: true,
       validationResult: allowance.allowed ? "accepted" : allowance.error || allowance.reason || "SCAN_LIMIT_REACHED",
@@ -314,7 +363,7 @@ async function handleAnalyzeJob(req, res) {
     if (!allowance.allowed) {
       recordBetaBlockEvent(user.id, allowance).catch(() => {});
       const blockedStatus = scanBlockStatus(allowance);
-      await recordScanFailed(scanEventContext(timing, user.id, input, {
+      queueBestEffortTelemetry(() => recordScanFailed(scanEventContext(timing, user.id, input, {
         provider: "openai",
         errorCode: allowance.error || allowance.reason || "SCAN_LIMIT_REACHED",
         metadata: {
@@ -325,11 +374,14 @@ async function handleAnalyzeJob(req, res) {
           creditsRemaining: allowance.creditsRemaining,
           creditCost: allowance.scanCreditCost
         }
-      }));
-      sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload(allowance), { cacheHit: false, scanType: input.scanType, statusCode: blockedStatus }));
+      })));
+      sendJson(res, blockedStatus, withDebugTiming(req, timing, {
+        ...scanBlockPayload(allowance),
+        settlement_state: settlementState
+      }, { cacheHit: false, scanType: input.scanType, statusCode: blockedStatus }));
       return;
     }
-    const creditsToCharge = Number.isFinite(Number(allowance.scanCreditCost))
+    const creditsToCharge = repairContext ? 0 : Number.isFinite(Number(allowance.scanCreditCost))
       ? Math.max(0, Number(allowance.scanCreditCost))
       : Math.max(0, Number(upgradeContext.creditsCharged || 0));
     if (allowance.currentPlan === "beta_pro" || allowance.currentPlan === "beta") {
@@ -339,14 +391,17 @@ async function handleAnalyzeJob(req, res) {
     }
 
     timedSyncStage(timing, "aiConfigMs", () => assertOpenAIConfigured(input.scanType));
-    const ledgerSource = creditLedgerSource(allowance, upgradeContext);
+    const ledgerSource = repairContext ? "analyze-job-cache-repair" : creditLedgerSource(allowance, upgradeContext);
     const billingRequestId = input.requestId || timing.meta.requestId || "";
-    const billingFingerprint = buildScanBillingFingerprint(user.id, input, cacheKey, creditsToCharge, ledgerSource, upgradeContext);
+    const billingFingerprint = repairContext?.repairFingerprint || buildScanBillingFingerprint(user.id, input, cacheKey);
+    const reservationRequestId = repairContext ? buildRepairReservationRequestId(billingFingerprint) : billingRequestId;
     setTimingMeta(timing, "billingFingerprint", billingFingerprint);
-    creditReservation = await timedStage(timing, "creditReserveMs", () =>
-      reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId, billingFingerprint)
-    );
-    await recordCreditsReserved(scanEventContext(timing, user.id, input, {
+    creditReservationAttempted = true;
+    creditReservation = await boundedTimedStage(timing, "creditReserveMs", () => repairContext
+      ? reserveScanResultRepair(user.id, repairContext.invalidScanResultId, reservationRequestId, billingFingerprint)
+      : reserveScanCredits(user.id, allowance, input.scanType, creditsToCharge, ledgerSource, billingRequestId, billingFingerprint));
+    settlementState = reservationSettlementState(creditReservation);
+    queueBestEffortTelemetry(() => recordCreditsReserved(scanEventContext(timing, user.id, input, {
       provider: "openai",
       metadata: {
         creditCost: creditsToCharge,
@@ -362,9 +417,9 @@ async function handleAnalyzeJob(req, res) {
         upgradeFromScanType: upgradeContext.fromScanType || "",
         targetTierCost: upgradeContext.targetTierCost
       }
-    }));
+    })));
     if (isDuplicateScanReservation(creditReservation)) {
-      await recordScanFailed(scanEventContext(timing, user.id, input, {
+      queueBestEffortTelemetry(() => recordScanFailed(scanEventContext(timing, user.id, input, {
         provider: "openai",
         errorCode: "SCAN_ALREADY_IN_PROGRESS",
         metadata: {
@@ -372,19 +427,20 @@ async function handleAnalyzeJob(req, res) {
           statusCode: 409,
           reservationIdempotencyState: creditReservation?.idempotencyState || ""
         }
-      }));
-      await sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, creditReservation);
+      })));
+      await sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, creditReservation, repairContext);
       return;
     }
-    await recordAiRequestStarted(scanEventContext(timing, user.id, input, {
+    settlementState = "pending";
+    queueBestEffortTelemetry(() => recordAiRequestStarted(scanEventContext(timing, user.id, input, {
       provider: "openai",
       metadata: {
         model: openAIModelForScan(input.scanType),
         maxOutputTokens: maxOutputTokensForScan(input.scanType)
       }
-    }));
-    const analysis = await analyzeJobServerSide(input, timing);
-    await recordAiRequestCompleted(scanEventContext(timing, user.id, input, {
+    })));
+    const analysis = await analyzeJobServerSide(input, timing, preparedPromptInput);
+    queueBestEffortTelemetry(() => recordAiRequestCompleted(scanEventContext(timing, user.id, input, {
       provider: "openai",
       metadata: {
         model: timing.meta.model || openAIModelForScan(input.scanType),
@@ -395,22 +451,24 @@ async function handleAnalyzeJob(req, res) {
         responseApproxChars: timing.meta.responseApproxChars,
         responseTextApproxChars: timing.meta.responseTextApproxChars
       }
-    }));
+    })));
     const result = attachScanBillingMetadata(analysis, input, upgradeContext);
-    const storedScan = await timedStage(timing, "saveMs", () =>
+    const storedScan = await boundedTimedStage(timing, "saveMs", () =>
       storeScanResult(user.accessToken, user.id, result, cacheKey, creditsToCharge, {
         reservation: creditReservation,
         source: creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
-        requestId: billingRequestId,
-        billingFingerprint
+        requestId: reservationRequestId,
+        billingFingerprint,
+        repairInvalidScanResultId: repairContext?.invalidScanResultId || ""
       })
-    );
+    , { timeoutMs: SETTLEMENT_STAGE_TIMEOUT_MS, code: "SCAN_SETTLEMENT_TIMEOUT" });
     if (storedScan?.settlement) {
       creditReservation = {
         ...creditReservation,
         settlement: storedScan.settlement
       };
       creditReservationFinalized = true;
+      settlementState = "saved";
     }
     recordScannerDebugStage(req, timing, "persistence", {
       scanHistorySaveAttempted: true,
@@ -422,26 +480,29 @@ async function handleAnalyzeJob(req, res) {
     });
     scanResultId = storedScan.id;
     setTimingMeta(timing, "scanResultId", scanResultId);
-    await recordScanSaved(scanEventContext(timing, user.id, input, {
+    queueBestEffortTelemetry(() => recordScanSaved(scanEventContext(timing, user.id, input, {
       scanId: scanResultId,
       metadata: {
         cacheStored: Boolean(storedScan),
         creditsCharged: creditsToCharge
       }
-    }));
-    await timedStage(timing, "creditRecordMs", () => recordSuccessfulScan(
-      user.id,
-      user.accessToken,
-      storedScan.id,
-      input.scanType,
-      creditsToCharge,
-      creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
-      billingRequestId,
-      billingFingerprint,
-      creditReservation
-    ));
+    })));
+    if (!repairContext) {
+      queueBestEffortTelemetry(() => recordSuccessfulScan(
+        user.id,
+        user.accessToken,
+        storedScan.id,
+        input.scanType,
+        creditsToCharge,
+        creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
+        billingRequestId,
+        billingFingerprint,
+        creditReservation
+      ));
+    }
     creditReservationFinalized = true;
-    await recordCreditsCommitted(scanEventContext(timing, user.id, input, {
+    settlementState = "saved";
+    queueBestEffortTelemetry(() => recordCreditsCommitted(scanEventContext(timing, user.id, input, {
       scanId: scanResultId,
       metadata: {
         creditsCharged: creditsToCharge,
@@ -449,11 +510,10 @@ async function handleAnalyzeJob(req, res) {
         reservationEventId: creditReservation?.eventId || "",
         reservationIdempotencyState: creditReservation?.idempotencyState || ""
       }
-    }));
-    const freshAllowance = await timedStage(timing, "allowanceRefreshMs", () =>
-      getCreditAllowance(user, user.accessToken).catch(() => null)
-    );
-    const responseUsage = freshAllowance ? usageSnapshot(freshAllowance, input.scanType) : usageAfterSuccessfulScan(allowance);
+    })));
+    const responseUsage = repairContext
+      ? usageSnapshot(allowance, input.scanType)
+      : usageAfterSuccessfulScan(allowance);
     sendJson(res, 200, withDebugTiming(req, timing, {
       ok: true,
       cached: false,
@@ -461,6 +521,8 @@ async function handleAnalyzeJob(req, res) {
       upgrade: upgradeResponse(upgradeContext),
       cache_stored: Boolean(storedScan),
       reservation_idempotency_state: creditReservation?.idempotencyState || null,
+      settlement_state: settlementState,
+      repair: repairContext ? { applied: true, invalid_scan_result_id: repairContext.invalidScanResultId } : { applied: false },
       scan_result_id: storedScan?.id || null,
       result,
       usage: responseUsage
@@ -471,20 +533,22 @@ async function handleAnalyzeJob(req, res) {
     if (scanUserId && !creditReservationFinalized && creditReservation?.reserved && reservationOwnedByCurrentRequest(creditReservation)) {
       let refundOutcome = null;
       try {
-        refundOutcome = await refundScanCreditReservation(
+        refundOutcome = await boundedPromise(() => refundScanCreditReservation(
           scanUserId,
           creditReservation,
           error.code || "scan_failed",
           scanResultId
-        );
+        ), REFUND_STAGE_TIMEOUT_MS, { code: "SCAN_REFUND_TIMEOUT", message: "Scan settlement is still being reconciled." });
       } catch (refundError) {
-        await recordCreditRefundFailure(req, timing, scanUserId, creditReservation, refundError).catch(() => {});
+        queueBestEffortTelemetry(() => recordCreditRefundFailure(req, timing, scanUserId, creditReservation, refundError));
       }
       if (refundOutcome?.completed) {
         creditReservationFinalized = true;
+        settlementState = "saved";
       }
       if (refundOutcome?.refunded) {
-        await recordCreditsRefunded(scanEventContext(timing, scanUserId, scanInput, {
+        settlementState = "refunded";
+        queueBestEffortTelemetry(() => recordCreditsRefunded(scanEventContext(timing, scanUserId, scanInput, {
           scanId: scanResultId,
           errorCode,
           metadata: {
@@ -493,9 +557,12 @@ async function handleAnalyzeJob(req, res) {
             reservationEventId: creditReservation.eventId || "",
             totalMs: timing?.startedAt ? roundTimingMs(Date.now() - timing.startedAt) : 0
           }
-        }));
+        })));
       }
+      if (!refundOutcome?.completed && !refundOutcome?.refunded) settlementState = "pending";
       creditReservation = null;
+    } else if (creditReservationAttempted && !creditReservationFinalized && reservationOutcomeIsAmbiguous(error)) {
+      settlementState = "pending";
     }
     if (scanUserId && betaScanStarted) {
       recordBetaUsageEvent(scanUserId, "beta_scan_failed").catch(() => {});
@@ -504,8 +571,11 @@ async function handleAnalyzeJob(req, res) {
       ok: false,
       error: errorCode,
       message: safeErrorMessage(error, status),
-      error_category: error.category || analysisErrorCategory(error.code, status, error.providerErrorType)
+      error_category: error.category || analysisErrorCategory(error.code, status, error.providerErrorType),
+      settlement_state: settlementState,
+      reconciliation_required: settlementState === "pending" || settlementState === "saved"
     };
+    payload.message = settlementAwareErrorMessage(payload.message, settlementState);
     if (error.code === "PROFILE_SETUP_REQUIRED") {
       payload.setupUrl = error.setupUrl || "/site/setup.html";
       payload.profileComplete = false;
@@ -524,7 +594,6 @@ async function handleAnalyzeJob(req, res) {
       companyName: scanInput?.jobMetadata?.company || scanPayload?.company || scanPayload?.companyName || scanPayload?.jobMetadata?.company || "",
       sourceUrl: scanInput?.sourceUrl || scanPayload?.source_url || scanPayload?.sourceUrl || "",
       jobDescriptionLength: fallbackDescription.length,
-      jobDescriptionPreview: fallbackDescription.slice(0, 120),
       placeholderDetected: placeholderJobTextPattern().test(fallbackDescription),
       validationResult: error.validationReason || payload.error || "",
       linkedInExtractionRejectedReason: error.linkedInExtractionRejectedReason || "",
@@ -533,7 +602,7 @@ async function handleAnalyzeJob(req, res) {
       creditValidationReached: Boolean(creditReservation || creditReservationFinalized),
       modelCallAttempted: Boolean(timing?.meta?.modelCallAttempted)
     });
-    await recordScanFailed(scanEventContext(timing, scanUserId, scanInput, {
+    queueBestEffortTelemetry(() => recordScanFailed(scanEventContext(timing, scanUserId, scanInput, {
       scanId: scanResultId,
       provider: String(error.code || "").startsWith("OPENAI_") ? "openai" : "",
       errorCode: payload.error,
@@ -546,17 +615,17 @@ async function handleAnalyzeJob(req, res) {
         validationReason: error.validationReason,
         totalMs: timing?.startedAt ? roundTimingMs(Date.now() - timing.startedAt) : 0
       }
-    })).catch(() => {});
-    await recordScanFailure(req, timing, scanUserId, error, payload, status).catch(() => {});
+    })));
+    queueBestEffortTelemetry(() => recordScanFailure(req, timing, scanUserId, error, payload, status));
     sendJson(res, status, withDebugTiming(req, timing, payload, { cacheHit: false, statusCode: status }));
   }
 }
 
 async function sendCachedScanResult(req, res, timing, user, input, cachedScan, reservation = null) {
-  const allowance = await timedStage(timing, "allowanceMs", () => canAccessCachedScan(user, user.accessToken, input.scanType));
+  const allowance = await boundedTimedStage(timing, "allowanceMs", () => canAccessCachedScan(user, user.accessToken, input.scanType));
   if (!allowance.allowed) {
     const blockedStatus = scanBlockStatus(allowance);
-    await recordScanFailed(scanEventContext(timing, user.id, input, {
+    queueBestEffortTelemetry(() => recordScanFailed(scanEventContext(timing, user.id, input, {
       errorCode: allowance.error || allowance.reason || "CACHED_SCAN_ACCESS_BLOCKED",
       metadata: {
         failedStage: "allowance",
@@ -565,7 +634,7 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
         currentPlan: allowance.currentPlan,
         planSource: allowance.planSource
       }
-    }));
+    })));
     sendJson(res, blockedStatus, withDebugTiming(req, timing, scanBlockPayload(allowance), {
       cacheHit: true,
       cacheStored: null,
@@ -588,6 +657,7 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
     ok: true,
     cached: true,
     credits_charged: 0,
+    settlement_state: "saved",
     reservation_idempotency_state: reservation?.idempotencyState || null,
     scan_result_id: cachedScan.id,
     result: cachedResult,
@@ -595,8 +665,12 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
   }, { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: 200 }));
 }
 
-async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, reservation) {
-  const cachedScan = await timedStage(timing, "duplicateCacheLookupMs", () => findCachedScanResult(user.accessToken, user.id, cacheKey));
+async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, reservation, repairContext = null) {
+  const replayScanResultId = cleanCacheText(reservation?.replayScanResultId || reservation?.scanResultId || "");
+  const cachedScan = await boundedTimedStage(timing, "duplicateCacheLookupMs", async () =>
+    (replayScanResultId ? await findCachedScanResultById(user.accessToken, user.id, replayScanResultId) : null) ||
+    await findCachedScanResult(user.accessToken, user.id, cacheKey)
+  );
   if (cachedScan) {
     await sendCachedScanResult(req, res, timing, user, input, cachedScan, reservation);
     return;
@@ -609,6 +683,7 @@ async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cach
       error: "SCAN_RESERVATION_EXPIRED",
       message: "The previous scan timed out and its credits were restored. Start the scan again.",
       credits_charged: 0,
+      settlement_state: "refunded",
       cached: false,
       reservation_idempotency_state: idempotencyState,
       scan_result_id: null,
@@ -623,6 +698,7 @@ async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cach
       error: "SCAN_RESULT_UNAVAILABLE",
       message: "That scan already finished, but its saved result is no longer available. Start a new scan.",
       credits_charged: 0,
+      settlement_state: "saved",
       cached: false,
       reservation_idempotency_state: idempotencyState,
       scan_result_id: null,
@@ -633,9 +709,13 @@ async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cach
 
   sendJson(res, 409, withDebugTiming(req, timing, {
     ok: false,
-    error: "SCAN_ALREADY_IN_PROGRESS",
-    message: "This scan is already being processed. Please wait a moment and try again.",
+    error: repairContext ? "SCAN_REPAIR_PENDING" : "SCAN_ALREADY_IN_PROGRESS",
+    message: repairContext
+      ? "RoleSift is replacing an unusable saved result. Retry shortly with the same scan request to retrieve it."
+      : "This scan is already being processed. Retry shortly with the same scan request to retrieve it.",
     credits_charged: 0,
+    settlement_state: "pending",
+    reconciliation_required: true,
     cached: false,
     reservation_idempotency_state: idempotencyState,
     scan_result_id: null,
@@ -652,6 +732,27 @@ function reservationOwnedByCurrentRequest(reservation) {
   if (reservation.ownsReservation === false) return false;
   if (reservation.idempotencyState && reservation.idempotencyState !== "new") return false;
   return true;
+}
+
+function reservationSettlementState(reservation) {
+  const state = String(reservation?.idempotencyState || "").trim().toLowerCase();
+  if (state === "stale_refunded") return "refunded";
+  if (state === "completed_replay" || state === "completed_without_cache") return "saved";
+  if (reservation?.reserved) return "pending";
+  return "not_started";
+}
+
+function settlementAwareErrorMessage(message, settlementState) {
+  if (settlementState === "pending") {
+    return "The scan response is still being reconciled. It may still complete, so retry with the same request before starting another scan.";
+  }
+  if (settlementState === "saved") {
+    return "The scan was saved, but the response could not be completed. Retry the same scan to retrieve the saved result without another charge.";
+  }
+  if (settlementState === "refunded" && /credit|restored|refund/i.test(String(message || ""))) {
+    return String(message || "");
+  }
+  return String(message || "Analysis service error.");
 }
 
 async function recordScanFailure(req, timing, userId, error, payload, status) {
@@ -954,6 +1055,75 @@ async function timedStage(timing, key, action) {
   }
 }
 
+async function boundedTimedStage(timing, key, action, options = {}) {
+  const startedAt = Date.now();
+  try {
+    const elapsedMs = timing?.startedAt ? Math.max(0, Date.now() - timing.startedAt) : 0;
+    const remainingMs = Math.max(1, SCAN_EXECUTION_BUDGET_MS - elapsedMs);
+    const configuredMs = Math.max(1, Number(options.timeoutMs || DEFAULT_DATABASE_STAGE_TIMEOUT_MS));
+    const timeoutMs = Math.min(configuredMs, remainingMs);
+    return await boundedPromise(action, timeoutMs, {
+      code: options.code || "SCAN_BACKEND_TIMEOUT",
+      message: options.message || "RoleSift could not complete a backend step within the safe scan deadline.",
+      fallback: options.fallback,
+      hasFallback: Object.prototype.hasOwnProperty.call(options, "fallback")
+    });
+  } finally {
+    setTimingStage(timing, key, Date.now() - startedAt);
+  }
+}
+
+async function enforceScanRateLimit(req, res, timing, options) {
+  try {
+    return await boundedTimedStage(timing, "rateLimitMs", () => enforceRateLimit(req, res, {
+      ...options,
+      requestId: timing.meta.requestId,
+      correlationId: timing.meta.requestId,
+      settlementState: "not_started"
+    }), {
+      timeoutMs: 3_000,
+      code: "RATE_LIMIT_UNAVAILABLE",
+      message: "Scan protection is temporarily unavailable. Please try again shortly."
+    });
+  } catch (error) {
+    sendJson(res, 503, withDebugTiming(req, timing, {
+      ok: false,
+      error: "RATE_LIMIT_UNAVAILABLE",
+      message: error.message,
+      error_category: "rate_limit",
+      settlement_state: "not_started"
+    }, { statusCode: 503 }));
+    return false;
+  }
+}
+
+async function boundedPromise(action, timeoutMs, options = {}) {
+  let timeoutId = null;
+  const timeoutPromise = new Promise((resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      if (options.hasFallback || Object.prototype.hasOwnProperty.call(options, "fallback")) {
+        resolve(options.fallback);
+        return;
+      }
+      const error = new Error(options.message || "The backend operation timed out.");
+      error.statusCode = 503;
+      error.code = options.code || "SCAN_BACKEND_TIMEOUT";
+      error.category = "timeout";
+      reject(error);
+    }, Math.max(1, Number(timeoutMs || 1)));
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(action), timeoutPromise]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function queueBestEffortTelemetry(action) {
+  boundedPromise(action, TELEMETRY_TIMEOUT_MS, { fallback: null })
+    .catch(() => {});
+}
+
 function setTimingStage(timing, key, value) {
   if (!timing || !key) return;
   timing.stages[key] = roundTimingMs(value);
@@ -965,14 +1135,22 @@ function setTimingMeta(timing, key, value) {
 }
 
 function withDebugTiming(req, timing, payload, context = {}) {
+  const requestId = sanitizeScanRequestId(timing?.meta?.requestId || requestIdFromRequest(req) || "") || createScanRequestId();
   const debugTiming = debugTimingPayload(req, timing, context);
   const scannerDebug = scannerDebugPayload(req, timing);
-  if (!debugTiming && !scannerDebug) return payload;
   return {
     ...payload,
+    request_id: requestId,
+    correlation_id: requestId,
     ...(debugTiming ? { debugTiming } : {}),
     ...(scannerDebug ? { debugScanner: scannerDebug } : {})
   };
+}
+
+function setResponseCorrelationHeaders(res, requestId) {
+  const safeRequestId = sanitizeScanRequestId(requestId || "") || createScanRequestId();
+  res.setHeader("X-RoleSift-Request-Id", safeRequestId);
+  res.setHeader("X-Correlation-Id", safeRequestId);
 }
 
 function debugTimingPayload(req, timing, context = {}) {
@@ -1071,7 +1249,6 @@ function debugScanPayloadStage(stage, details = {}) {
     companyName: cleanCacheText(details.companyName || ""),
     sourceUrl: cleanCacheText(details.sourceUrl || ""),
     jobDescriptionLength: description.length,
-    jobDescriptionPreview: description.slice(0, 120),
     validationResult: details.validationResult || "",
     placeholderPresent: Boolean(details.placeholderPresent),
     sourceMode: details.sourceMode || "",
@@ -1110,7 +1287,7 @@ function sanitizeScannerDebugDetails(details = {}) {
   const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
   const next = {};
   for (const [key, value] of Object.entries(source)) {
-    if (/preview/i.test(key)) next[key] = cleanText(value).slice(0, 120);
+    if (/preview/i.test(key)) next[key] = value ? "[redacted]" : "";
     else if (/keys|warnings|Reasons|rejectionReasons|contaminationReasons/i.test(key)) next[key] = Array.isArray(value) ? value.map((item) => cleanText(item).slice(0, 120)).filter(Boolean).slice(0, 30) : [];
     else if (typeof value === "boolean") next[key] = value;
     else if (typeof value === "number") next[key] = Number.isFinite(value) ? value : 0;
@@ -1154,11 +1331,11 @@ function safeDebugString(value) {
   return String(value || "").replace(/[^a-zA-Z0-9_.:/-]/g, "").slice(0, 120);
 }
 
-async function analyzeJobServerSide(input, timing) {
+async function analyzeJobServerSide(input, timing, preparedPromptInput = null) {
   assertOpenAIConfigured(input.scanType);
 
   try {
-    return await callOpenAIForAnalysis(input, timing);
+    return await callOpenAIForAnalysis(input, timing, preparedPromptInput);
   } catch (error) {
     if (error.code || error.statusCode) throw error;
     throw createOpenAIError("OPENAI_PROVIDER_ERROR", "OpenAI analysis failed before returning a usable response.");
@@ -1182,29 +1359,52 @@ function assertOpenAIConfigured(scanType = "full") {
   }
 }
 
-async function callOpenAIForAnalysis(input, timing) {
+async function callOpenAIForAnalysis(input, timing, preparedPromptInput = null) {
   const controller = new AbortController();
   const timeoutMs = openAITimeoutMs(input.scanType, timing);
   setTimingMeta(timing, "openAiTimeoutMs", timeoutMs);
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await sendOpenAIRequest(input, controller.signal, timing);
+    const promptInput = preparedPromptInput || preparePromptInput(input);
+    let retryReasonCodes = [];
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const prompt = timedSyncStage(timing, "promptBuildMs", () => buildProviderPrompt(input, promptInput, {
+          retryReasonCodes
+        }));
+        const response = await sendOpenAIRequest(input, controller.signal, timing, prompt, attempt);
 
-    if (!response.ok) {
-      throw await openAIHttpError(response);
+        if (!response.ok) {
+          throw await openAIHttpError(response);
+        }
+
+        const data = await timedStage(timing, "openAiReadMs", () => readOpenAIJson(response));
+        setTimingMeta(timing, "responseApproxChars", JSON.stringify(data || {}).length);
+        ensureOpenAIResponseComplete(data);
+        const text = timedSyncStage(timing, "responseExtractMs", () => extractResponseText(data));
+        setTimingMeta(timing, "responseTextApproxChars", text.length);
+        const parsed = timedSyncStage(timing, "parseMs", () => parseModelJson(text));
+        const structured = timedSyncStage(timing, "schemaValidateMs", () => validateStructuredScanAnalysis(parsed));
+        timedSyncStage(timing, "semanticValidateMs", () => validateStructuredScanSemantics(structured, {
+          jobDescription: input.jobDescription,
+          profilePresent: Boolean(input.jobFitProfile || input.cvText),
+          scanType: input.scanType
+        }));
+        return timedSyncStage(timing, "resultNormalizeMs", () => (
+          normalizeAnalysisResult(buildLegacyAnalysisFromStructuredScanAnalysis(structured, input), "openai", input)
+        ));
+      } catch (error) {
+        if (attempt === 1 && isRetryableStructuredOutputError(error) && !controller.signal.aborted) {
+          retryReasonCodes = semanticRetryReasonCodes(error);
+          setTimingMeta(timing, "modelValidationRetryCount", 1);
+          setTimingMeta(timing, "modelValidationRetryReason", error.code || "OPENAI_SCHEMA_INVALID");
+          continue;
+        }
+        throw error;
+      }
     }
-
-    const data = await timedStage(timing, "openAiReadMs", () => readOpenAIJson(response));
-    setTimingMeta(timing, "responseApproxChars", JSON.stringify(data || {}).length);
-    ensureOpenAIResponseComplete(data);
-    const text = timedSyncStage(timing, "responseExtractMs", () => extractResponseText(data));
-    setTimingMeta(timing, "responseTextApproxChars", text.length);
-    const parsed = timedSyncStage(timing, "parseMs", () => parseModelJson(text));
-    const structured = timedSyncStage(timing, "schemaValidateMs", () => validateStructuredScanAnalysis(parsed));
-    return timedSyncStage(timing, "resultNormalizeMs", () => (
-      normalizeAnalysisResult(buildLegacyAnalysisFromStructuredScanAnalysis(structured, input), "openai", input)
-    ));
+    throw createOpenAIError("OPENAI_SEMANTIC_INVALID", "OpenAI returned scan evidence that could not be safely validated.");
   } catch (error) {
     logOpenAIAnalysisFailure(input, error);
     throw error;
@@ -1213,12 +1413,12 @@ async function callOpenAIForAnalysis(input, timing) {
   }
 }
 
-async function sendOpenAIRequest(input, signal, timing) {
+async function sendOpenAIRequest(input, signal, timing, prompt, attempt = 1) {
   try {
     const model = openAIModelForScan(input.scanType);
     const maxOutputTokens = maxOutputTokensForScan(input.scanType);
-    const prompt = timedSyncStage(timing, "promptBuildMs", () => buildProviderPrompt(input));
     setTimingMeta(timing, "modelCallAttempted", true);
+    setTimingMeta(timing, "modelCallAttempts", attempt);
     recordScannerDebugStage({ headers: { "x-rolesift-debug-scanner": input.debugScanner ? "1" : "" } }, timing, "model", {
       modelInputBuilt: true,
       fieldUsedForJobDescription: "jobDescription",
@@ -1315,16 +1515,8 @@ function parseModelJson(text) {
   }
 }
 
-function buildProviderPrompt(input) {
-  const promptInput = promptSizedInput(input);
-  const invalidPromptInputReason = invalidJobDescriptionReason(promptInput.jobDescription, promptInput);
-  if (invalidPromptInputReason) {
-    const error = new Error("RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.");
-    error.statusCode = 400;
-    error.code = invalidPromptInputReason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT";
-    error.validationReason = invalidPromptInputReason;
-    throw error;
-  }
+function buildProviderPrompt(input, preparedPromptInput = null, retryContext = {}) {
+  const promptInput = preparedPromptInput || preparePromptInput(input);
   const startDatePreferences = startDatePreferencesForPromptInput(promptInput);
   return JSON.stringify({
     task: "Extract structured evidence for RoleSift job-fit analysis. Do not calculate the final RoleSift score; the backend will score later from this evidence.",
@@ -1338,6 +1530,13 @@ function buildProviderPrompt(input) {
     outputRules: structuredOutputRulesForScan(promptInput.scanType),
     graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
     evidenceClassificationInstructions: evidenceClassificationInstructions(promptInput.scanType),
+    validationRetryInstructions: Array.isArray(retryContext.retryReasonCodes) && retryContext.retryReasonCodes.length
+      ? [
+          "The previous response failed server-side evidence validation. Produce a fresh result from the supplied evidence only.",
+          "Populate tier-appropriate evidence, copy every job quote exactly from jobDescription, and keep recommended_action consistent with blockers, risks, ROI, and the evidence.",
+          `Validation reason codes: ${retryContext.retryReasonCodes.slice(0, 6).join(", ")}`
+        ]
+      : [],
     startDateAnalysisInstructions: [
       "Use user start date preferences to assess whether the job's start date, intake date, or implied urgency is realistic.",
       "If the job listing does not mention start date, intake, urgency, or timing information, mark start date fit as unknown.",
@@ -1587,12 +1786,25 @@ function startDatePreferencesForPromptInput(input = {}) {
   return result;
 }
 
+function preparePromptInput(input) {
+  const promptInput = promptSizedInput(input);
+  const invalidPromptInputReason = invalidJobDescriptionReason(promptInput.jobDescription, promptInput);
+  if (invalidPromptInputReason) {
+    const error = new Error("RoleSift could not capture enough of the job description to produce a reliable scan. Open the full job description and try again, or paste it manually.");
+    error.statusCode = 400;
+    error.code = invalidPromptInputReason === "listing_contamination" ? "JOB_LISTING_PAGE" : "NO_JOB_TEXT";
+    error.validationReason = invalidPromptInputReason;
+    throw error;
+  }
+  return promptInput;
+}
+
 function promptSizedInput(input) {
   const scanType = normalizeScanType(input.scanType);
   return {
     ...input,
     scanType,
-    jobDescription: trimForPrompt(input.jobDescription, MAX_PROMPT_JOB_DESCRIPTION_CHARS[scanType] || MAX_PROMPT_JOB_DESCRIPTION_CHARS.full),
+    jobDescription: budgetJobDescriptionForPrompt(input.jobDescription, scanType),
     jobFitProfile: input.jobFitProfile ? profileSummaryForPrompt(input.jobFitProfile, { scanType }) : null,
     cvText: scanType === "quick"
       ? ""
@@ -2297,7 +2509,7 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
   const scanInputMode = normalizeScanInputMode(sourceMetadata.scanInputMode || "");
   const isManual = scanInputMode === "manual_paste";
   const isSelectedSection = scanInputMode === "user_selected_section";
-  const minimumLength = isManual ? MIN_JOB_DESCRIPTION_CHARS : MIN_AUTO_JOB_DESCRIPTION_CHARS;
+  const minimumLength = (isManual || isSelectedSection) ? MIN_JOB_DESCRIPTION_CHARS : MIN_AUTO_JOB_DESCRIPTION_CHARS;
   const readableCurrentJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
   if (placeholderJobTextPattern().test(clean)) return "placeholder_text";
   if (isManual || isSelectedSection) {
@@ -2541,7 +2753,6 @@ function linkedInCurrentJobRejectionDiagnostic(jobDescription = "", sourceMetada
     titlePresent: Boolean(cleanText(jobMetadata.title || "")),
     companyPresent: Boolean(cleanText(jobMetadata.company || "")),
     descriptionLength: text.length,
-    descriptionPreview: text.slice(0, 150),
     contaminationScore: analysis.score,
     contaminationReasons: analysis.reasons
   };
@@ -2892,8 +3103,17 @@ function buildScanCacheKey(userId, input) {
   const jobTitle = normalizeFingerprintText(input.jobMetadata?.title || "");
   const company = normalizeFingerprintText(input.jobMetadata?.company || "");
   const jobTextHash = sha256(normalizeFingerprintText(input.jobDescription || ""));
+  const trustedProfileRevision = normalizeFingerprintText([
+    input.jobFitProfile?.profile_summary_source_hash,
+    input.jobFitProfile?.profile_summary_source_updated_at,
+    input.jobFitProfile?.profile_summary_updated_at,
+    input.jobFitProfile?.profile_summary_version
+  ].filter(Boolean).join("|"));
   const cvFingerprint = input.jobFitProfile
-    ? sha256(normalizeFingerprintText(JSON.stringify(profileSummaryForPrompt(input.jobFitProfile, { scanType: input.scanType }))))
+    ? sha256([
+      normalizeFingerprintText(JSON.stringify(profileSummaryForPrompt(input.jobFitProfile, { scanType: input.scanType }))),
+      trustedProfileRevision || "no_trusted_profile_revision"
+    ].join("|"))
     : input.scanType === "quick"
       ? "none"
       : input.cvText
@@ -2927,27 +3147,53 @@ function buildScanCacheKey(userId, input) {
   };
 }
 
-function buildScanBillingFingerprint(userId, input, cacheKey, creditsToCharge, ledgerSource, upgradeContext = {}) {
+function buildScanBillingFingerprint(userId, input, cacheKey) {
   const normalizedScanType = normalizeScanType(input.scanType);
-  const trustedCost = Math.max(0, Math.floor(Number(creditsToCharge || 0)));
   const payload = {
-    version: 1,
+    version: 3,
+    pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
+    operation: "scan_work",
     userId: String(userId || ""),
     scanType: normalizedScanType,
-    creditCost: trustedCost,
-    ledgerSource: cleanCacheText(ledgerSource || ""),
     jobFingerprint: cacheKey?.jobFingerprint || "",
-    cvFingerprint: cacheKey?.cvFingerprint || "",
-    targetTierCost: Math.max(0, Math.floor(Number(upgradeContext?.targetTierCost || getScanCreditCost(normalizedScanType)))),
-    previousTierCost: Math.max(0, Math.floor(Number(upgradeContext?.previousTierCost || 0))),
-    upgradeCreditDiscount: Math.max(0, Math.floor(Number(upgradeContext?.upgradeCreditDiscount || 0))),
-    upgradeFromScanType: upgradeContext?.fromScanType ? normalizeScanType(upgradeContext.fromScanType) : "",
-    upgradeFromScanResultId: cleanCacheText(upgradeContext?.fromScanResultId || "")
+    cvFingerprint: cacheKey?.cvFingerprint || ""
   };
   return sha256(JSON.stringify(payload));
 }
 
-async function findCachedScanResult(accessToken, userId, cacheKey) {
+function buildScanRepairFingerprint(userId, cacheKey, invalidScanResultId) {
+  return sha256(JSON.stringify({
+    version: 2,
+    pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
+    operation: "replace_invalid_scan_result",
+    userId: String(userId || ""),
+    invalidScanResultId: cleanCacheText(invalidScanResultId || ""),
+    scanType: normalizeScanType(cacheKey?.scanType || "full"),
+    jobFingerprint: cacheKey?.jobFingerprint || "",
+    cvFingerprint: cacheKey?.cvFingerprint || ""
+  }));
+}
+
+function buildRepairReservationRequestId(repairFingerprint) {
+  return `repair:${cleanCacheText(repairFingerprint || "").slice(0, 100)}`;
+}
+
+function repairUpgradeContext(scanType) {
+  const normalizedScanType = normalizeScanType(scanType);
+  return {
+    applied: false,
+    repairApplied: true,
+    fromScanType: "",
+    fromScanResultId: "",
+    previousTierCost: 0,
+    targetScanType: normalizedScanType,
+    targetTierCost: getScanCreditCost(normalizedScanType),
+    upgradeCreditDiscount: 0,
+    creditsCharged: 0
+  };
+}
+
+async function findCachedScanCandidate(accessToken, userId, cacheKey) {
   const query = new URLSearchParams({
     user_id: `eq.${userId}`,
     scan_type: `eq.${cacheKey.scanType}`,
@@ -2957,27 +3203,89 @@ async function findCachedScanResult(accessToken, userId, cacheKey) {
     expires_at: `gt.${new Date().toISOString()}`,
     select: "id,result_json,credits_charged,created_at,expires_at",
     order: "created_at.desc",
-    limit: "1"
+    limit: "20"
   });
 
   try {
     const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
-    const row = rows[0] || null;
+    return rows.find((row) => cachedResultUsesCurrentPipeline(row?.result_json)) || null;
+  } catch (error) {
+    if (isCacheUnavailableError(error)) return null;
+    throw error;
+  }
+}
+
+function cachedResultUsesCurrentPipeline(result = {}) {
+  return cleanText(result?.roleSiftMeta?.pipelineVersion || "") === SCAN_ANALYSIS_PIPELINE_VERSION;
+}
+
+async function findCachedScanResult(accessToken, userId, cacheKey) {
+  const row = await findCachedScanCandidate(accessToken, userId, cacheKey);
+  if (row && cachedScanLooksLikeMissingJobDetails(row.result_json)) return null;
+  return row;
+}
+
+async function findCachedScanResultById(accessToken, userId, scanResultId) {
+  const safeScanResultId = cleanCacheText(scanResultId);
+  if (!safeScanResultId || !userId) return null;
+  const query = new URLSearchParams({
+    id: `eq.${safeScanResultId}`,
+    user_id: `eq.${userId}`,
+    deleted_at: "is.null",
+    expires_at: `gt.${new Date().toISOString()}`,
+    select: "id,result_json,credits_charged,created_at,expires_at",
+    limit: "1"
+  });
+
+  try {
+    const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`, { serviceRole: true });
+    const row = rows.find((candidate) => cachedResultUsesCurrentPipeline(candidate?.result_json)) || null;
     if (row && cachedScanLooksLikeMissingJobDetails(row.result_json)) return null;
     return row;
   } catch (error) {
     if (isCacheUnavailableError(error)) return null;
-    return null;
+    throw error;
   }
 }
 
 function cachedScanLooksLikeMissingJobDetails(result = {}) {
-  try {
-    const text = JSON.stringify(result || {}).slice(0, 12_000);
-    return /\b(?:job posting details were not visible|job details were not visible|job description (?:was )?not visible|listing (?:lacks|does not include) enough|not visible enough for a confident comparison|no specific job title or responsibilities are visible|no salary, contract type, or start date is visible|no clear education or experience requirements are visible|listing appears to be a recommendations feed)\b/i.test(text);
-  } catch {
-    return false;
+  if (!result || typeof result !== "object" || Array.isArray(result)) return true;
+  const meta = result.roleSiftMeta && typeof result.roleSiftMeta === "object" ? result.roleSiftMeta : {};
+  const explicitRepairSignals = [
+    meta.cacheRepairReason,
+    meta.invalidCacheReason,
+    meta.extractionFailureCode,
+    meta.serializationFailureCode,
+    result.cacheRepairReason,
+    result.invalidCacheReason,
+    result.extractionFailureCode,
+    result.serializationFailureCode
+  ].map(cleanCacheText).join(" ");
+  if (/\b(?:invalid_cached_result|invalid_cache|extract(?:ion|or)_failure|serialization_failure|missing_job_payload|missing_job_details|placeholder_job_text|legacy_missing_job_details)\b/i.test(explicitRepairSignals)) {
+    return true;
   }
+  if (meta.cacheRepairRequired === true || meta.invalidCachedResult === true || result.cacheRepairRequired === true || result.invalidCachedResult === true) {
+    return true;
+  }
+  if (cleanText(meta.pipelineVersion || "") !== SCAN_ANALYSIS_PIPELINE_VERSION) return false;
+
+  const structured = result.structuredScanAnalysis || result.structured_scan_analysis;
+  if (structured && typeof structured === "object" && !Array.isArray(structured)) return false;
+
+  const hasLegacyAnalysisShape = Boolean(
+    cleanText(result.recommendation || result.summary || result.overallFit || result.resultSummary || result.result_summary) ||
+    cachedArrayHasItems(result.topReasons) ||
+    cachedArrayHasItems(result.flags) ||
+    cachedArrayHasItems(result.positiveSignals) ||
+    cachedArrayHasItems(result.missingInformation) ||
+    cachedArrayHasItems(result.tailoringSuggestions) ||
+    cachedArrayHasItems(result.howToImproveFit)
+  );
+  return !hasLegacyAnalysisShape;
+}
+
+function cachedArrayHasItems(value) {
+  return Array.isArray(value) && value.length > 0;
 }
 
 async function buildScanUpgradeContext(accessToken, userId, cacheKey) {
@@ -3007,6 +3315,7 @@ async function findHighestCompletedScanForJob(accessToken, userId, cacheKey, tar
   const query = new URLSearchParams({
     user_id: `eq.${userId}`,
     job_fingerprint: `eq.${cacheKey.jobFingerprint}`,
+    deleted_at: "is.null",
     expires_at: `gt.${new Date().toISOString()}`,
     select: "id,scan_type,cv_fingerprint,credits_charged,created_at,expires_at",
     order: "created_at.desc",
@@ -3040,6 +3349,7 @@ function attachScanBillingMetadata(result, input, upgradeContext) {
     roleSiftMeta: {
       ...(legacyMeta && typeof legacyMeta === "object" ? legacyMeta : {}),
       ...(safeResult.roleSiftMeta && typeof safeResult.roleSiftMeta === "object" ? safeResult.roleSiftMeta : {}),
+      pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
       scanType: normalizeScanType(input.scanType),
       sourceMode: sanitizeSourceMode(input.sourceMode),
       scanInputMode: normalizeScanInputMode(input.scanInputMode || input.jobMetadata?.scanInputMode || ""),
@@ -3110,14 +3420,24 @@ async function storeScanResult(accessToken, userId, result, cacheKey, creditsCha
   });
 
   if (settlementContext?.reservation?.reserved) {
-    const settlement = await completeScanCreditReservation(
-      userId,
-      settlementContext.reservation,
-      payload,
-      settlementContext.source,
-      settlementContext.requestId,
-      settlementContext.billingFingerprint
-    );
+    const settlement = settlementContext.repairInvalidScanResultId
+      ? await completeScanResultRepair(
+        userId,
+        settlementContext.reservation,
+        settlementContext.repairInvalidScanResultId,
+        payload,
+        settlementContext.source,
+        settlementContext.requestId,
+        settlementContext.billingFingerprint
+      )
+      : await completeScanCreditReservation(
+        userId,
+        settlementContext.reservation,
+        payload,
+        settlementContext.source,
+        settlementContext.requestId,
+        settlementContext.billingFingerprint
+      );
     if (!settlement?.scanResultId) throw createScanResultStorageError();
     return {
       id: settlement.scanResultId,
@@ -3258,11 +3578,11 @@ async function supabaseCacheRest(accessToken, path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+  const response = await fetchWithTimeout(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
     method: options.method || "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  }, options.timeoutMs || DEFAULT_DATABASE_STAGE_TIMEOUT_MS, "SCAN_DATABASE_TIMEOUT");
   const text = await response.text();
   const data = text ? parseSupabaseJson(text) : null;
   if (!response.ok) {
@@ -3272,6 +3592,29 @@ async function supabaseCacheRest(accessToken, path, options = {}) {
   }
   if (Array.isArray(data)) return data;
   return data ? [data] : [];
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_DATABASE_STAGE_TIMEOUT_MS, errorCode = "SCAN_BACKEND_TIMEOUT") {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), Math.max(1, Number(timeoutMs || DEFAULT_DATABASE_STAGE_TIMEOUT_MS)))
+    : null;
+  try {
+    return await fetch(url, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {})
+    });
+  } catch (cause) {
+    if (!isAbortError(cause)) throw cause;
+    const error = new Error("RoleSift database request timed out.");
+    error.statusCode = 503;
+    error.code = errorCode;
+    error.category = "timeout";
+    error.cause = cause;
+    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 function parseSupabaseJson(text) {
@@ -3295,8 +3638,17 @@ function isCacheUnavailableError(error) {
     error?.statusCode === 406 ||
     message.includes("does not exist") ||
     message.includes("not found") ||
-    message.includes("schema cache") ||
-    message.includes("scan result cache");
+    message.includes("schema cache");
+}
+
+function reservationOutcomeIsAmbiguous(error) {
+  const code = String(error?.code || "").toUpperCase();
+  const status = Number(error?.statusCode || 0);
+  return code === "SCAN_DATABASE_TIMEOUT" ||
+    code === "CREDIT_RESERVATION_STATUS_UNKNOWN" ||
+    code === "SCAN_EXECUTION_TIMEOUT" ||
+    !status ||
+    status >= 500;
 }
 
 function cacheExpiresAt() {
@@ -3359,6 +3711,239 @@ function validateStructuredScanAnalysis(value) {
     uncertainty_flags: requireStructuredStringArray(source.uncertainty_flags, "uncertainty_flags", 10, 160)
   };
   return structured;
+}
+
+function validateStructuredScanSemantics(structured, context = {}) {
+  const scanType = normalizeScanType(context.scanType);
+  const reasons = [];
+  const addReason = (code) => {
+    if (code && !reasons.includes(code)) reasons.push(code);
+  };
+  const density = structuredEvidenceDensity(structured);
+  const minimums = structuredEvidenceMinimums(scanType, Boolean(context.profilePresent));
+
+  if (!structured.role_category || !structured.sector) addReason("EMPTY_EVIDENCE");
+  if (!structured.application_roi.reasoning || !structured.application_roi.recommended_time_investment) {
+    addReason("EMPTY_EVIDENCE");
+  }
+  for (const match of [
+    structured.education_match_evidence,
+    structured.experience_match_evidence,
+    structured.skills_match_evidence
+  ]) {
+    if (!match.summary) addReason("EMPTY_EVIDENCE");
+    if (["strong", "partial"].includes(match.status) && (!match.job_evidence.length || !match.profile_evidence.length)) {
+      addReason("MATCH_EVIDENCE_MISSING");
+    }
+    if (match.status === "weak" && !match.job_evidence.length) addReason("MATCH_EVIDENCE_MISSING");
+  }
+  for (const risk of [...structured.hard_blockers, ...structured.soft_risks]) {
+    if (!risk.label || !risk.evidence) addReason("EMPTY_EVIDENCE");
+  }
+  for (const riskSummary of [structured.seniority_risk, structured.competition_risk]) {
+    if (!riskSummary.summary || (["medium", "high"].includes(riskSummary.level) && !riskSummary.evidence)) {
+      addReason("EMPTY_EVIDENCE");
+    }
+  }
+  if (
+    density.jobEvidence < minimums.jobEvidence ||
+    density.profileEvidence < minimums.profileEvidence ||
+    density.skillSignals < minimums.skillSignals ||
+    structured.evidence_quotes_from_job.length < minimums.quotes
+  ) {
+    addReason("INSUFFICIENT_EVIDENCE_DENSITY");
+  }
+
+  const normalizedJobDescription = normalizeGroundingText(context.jobDescription);
+  const normalizedQuotes = structured.evidence_quotes_from_job.map(normalizeGroundingText);
+  if (new Set(normalizedQuotes).size !== normalizedQuotes.length) addReason("DUPLICATE_JOB_QUOTE");
+  if (normalizedQuotes.some((quote) => !isGroundedJobQuote(quote, normalizedJobDescription))) {
+    addReason("UNGROUNDED_JOB_QUOTE");
+  }
+  if (structuredJobEvidenceItems(structured).some((item) => !isGroundedJobEvidence(item, normalizedJobDescription))) {
+    addReason("UNGROUNDED_JOB_EVIDENCE");
+  }
+  if (structuredJobClaimEvidenceItems(structured).some((item) => !isGroundedJobClaimEvidence(item, normalizedJobDescription))) {
+    addReason("UNGROUNDED_JOB_EVIDENCE");
+  }
+
+  const scoring = scoreStructuredScanEvidence(structured);
+  const highHardBlocker = structured.hard_blockers.some((item) => item.severity === "high");
+  const positiveAction = ["strong_apply", "apply_after_tailoring"].includes(structured.recommended_action);
+  if (highHardBlocker && positiveAction) addReason("ACTION_BLOCKER_CONTRADICTION");
+  if (
+    structured.recommended_action === "strong_apply" &&
+    (scoring.overall_score < 65 || structured.application_roi.level === "low" || structured.seniority_risk.level === "high")
+  ) {
+    addReason("ACTION_SCORE_CONTRADICTION");
+  }
+  if (structured.recommended_action === "apply_after_tailoring" && scoring.overall_score <= 45) {
+    addReason("ACTION_SCORE_CONTRADICTION");
+  }
+  if (structured.recommended_action === "skip" && structured.application_roi.level === "high") {
+    addReason("ACTION_SCORE_CONTRADICTION");
+  }
+
+  if (reasons.length) throw structuredSemanticError(reasons, density);
+  return structured;
+}
+
+function structuredEvidenceDensity(structured) {
+  const matches = [
+    structured.education_match_evidence,
+    structured.experience_match_evidence,
+    structured.skills_match_evidence
+  ];
+  return {
+    jobEvidence: matches.reduce((total, match) => total + match.job_evidence.length, 0),
+    profileEvidence: matches.reduce((total, match) => total + match.profile_evidence.length, 0),
+    skillSignals: structured.matched_skills.length + structured.missing_skills.length + structured.transferable_skills.length,
+    quotes: structured.evidence_quotes_from_job.length
+  };
+}
+
+function structuredEvidenceMinimums(scanType, profilePresent) {
+  const byTier = {
+    quick: { jobEvidence: 2, profileEvidence: 0, skillSignals: 2, quotes: 1 },
+    full: { jobEvidence: 3, profileEvidence: profilePresent ? 2 : 0, skillSignals: 3, quotes: 2 },
+    deep: { jobEvidence: 4, profileEvidence: profilePresent ? 3 : 0, skillSignals: 4, quotes: 3 }
+  };
+  return byTier[normalizeScanType(scanType)] || byTier.full;
+}
+
+function structuredJobEvidenceItems(structured = {}) {
+  return [
+    ...(structured.education_match_evidence?.job_evidence || []),
+    ...(structured.experience_match_evidence?.job_evidence || []),
+    ...(structured.skills_match_evidence?.job_evidence || [])
+  ].map(cleanText).filter(Boolean);
+}
+
+function structuredJobClaimEvidenceItems(structured = {}) {
+  return [
+    ...(structured.hard_blockers || []).map((risk) => risk?.evidence || ""),
+    ...(structured.soft_risks || []).map((risk) => risk?.evidence || ""),
+    structured.seniority_risk?.evidence || "",
+    structured.competition_risk?.evidence || "",
+    structured.application_roi?.reasoning || ""
+  ].map(cleanText).filter(Boolean).filter(containsJobSpecificClaim);
+}
+
+function normalizeGroundingText(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[’‘`]/g, "'")
+    .replace(/[‐‑‒–—]/g, "-")
+    .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isGroundedJobQuote(normalizedQuote, normalizedJobDescription) {
+  if (!normalizedQuote || normalizedQuote.replace(/[^\p{L}\p{N}]/gu, "").length < 3) return false;
+  return normalizedJobDescription.includes(normalizedQuote);
+}
+
+function isGroundedJobEvidence(value, normalizedJobDescription) {
+  const normalized = normalizeGroundingText(value);
+  if (!normalized || normalized.replace(/[^\p{L}\p{N}]/gu, "").length < 3) return false;
+  if (normalizedJobDescription.includes(normalized)) return true;
+  return groundedPhraseMatch(normalized, normalizedJobDescription) || groundedTokenCoverage(normalized, normalizedJobDescription);
+}
+
+function isGroundedJobClaimEvidence(value, normalizedJobDescription) {
+  const normalized = normalizeGroundingText(value);
+  if (!normalized) return false;
+  if (clearlyMarkedInference(normalized)) return true;
+  if (contradictsVisibleJobConstraint(normalized, normalizedJobDescription)) return false;
+  return isGroundedJobEvidence(normalized, normalizedJobDescription);
+}
+
+function containsJobSpecificClaim(value = "") {
+  const normalized = normalizeGroundingText(value);
+  if (!normalized || clearlyMarkedInference(normalized)) return false;
+  return /\b(?:job|role|listing|advert|employer|company|asks?|requires?|mentions?|states?|includes?|offers?|provides?|expects?|must|salary|contract|start date|visa|sponsorship|remote|hybrid|onsite|degree|experience|qualification|responsibilit(?:y|ies)|python|sql|excel|kubernetes|bonus)\b/i.test(normalized);
+}
+
+function clearlyMarkedInference(normalized = "") {
+  return /^(?:inference|inferred|likely|appears|suggests|may|probably|based on visible evidence)\b[:\s-]*/i.test(normalized);
+}
+
+function contradictsVisibleJobConstraint(normalizedEvidence = "", normalizedJobDescription = "") {
+  if (
+    /\b(?:offers?|provides?|available|sponsors?|supports?)\b[\s\S]{0,80}\b(?:visa|sponsorship|sponsor)\b/i.test(normalizedEvidence) &&
+    (
+      /\b(?:cannot|can't|can not|no|not|without|unable to)\b[\s\S]{0,80}\b(?:visa|sponsorship|sponsor)\b/i.test(normalizedJobDescription) ||
+      /\b(?:visa|sponsorship|sponsor)\b[\s\S]{0,80}\b(?:cannot|can't|can not|no|not|without|unavailable|unable to)\b/i.test(normalizedJobDescription)
+    )
+  ) {
+    return true;
+  }
+  if (/\b(?:offers?|provides?|guarantees?)\b[\s\S]{0,80}\b(?:bonus|relocation package|joining bonus)\b/i.test(normalizedEvidence) &&
+      !/\b(?:bonus|relocation package|joining bonus)\b/i.test(normalizedJobDescription)) {
+    return true;
+  }
+  return false;
+}
+
+function groundedPhraseMatch(normalizedEvidence, normalizedJobDescription) {
+  const tokens = groundingTokens(normalizedEvidence);
+  for (let size = Math.min(6, tokens.length); size >= 2; size -= 1) {
+    for (let index = 0; index <= tokens.length - size; index += 1) {
+      const phrase = tokens.slice(index, index + size).join(" ");
+      if (normalizedJobDescription.includes(phrase)) return true;
+    }
+  }
+  return false;
+}
+
+function groundedTokenCoverage(normalizedEvidence, normalizedJobDescription) {
+  const tokens = Array.from(new Set(groundingTokens(normalizedEvidence)));
+  if (!tokens.length) return false;
+  const matched = tokens.filter((token) => normalizedJobDescription.includes(token));
+  const minimumMatches = tokens.length <= 3 ? 2 : 3;
+  return matched.length >= minimumMatches && matched.length / tokens.length >= 0.45;
+}
+
+function groundingTokens(value = "") {
+  const stopwords = new Set([
+    "the", "and", "for", "with", "from", "that", "this", "into", "while", "role", "job", "listing", "advert",
+    "asks", "ask", "requires", "require", "mentions", "states", "includes", "include", "visible", "evidence",
+    "profile", "candidate", "work", "team", "teams", "clear", "specific", "focused", "application", "worth"
+  ]);
+  return normalizeGroundingText(value)
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 3 && !stopwords.has(token))
+    .slice(0, 40);
+}
+
+function structuredSemanticError(reasons, density) {
+  const error = createOpenAIError(
+    "OPENAI_SEMANTIC_INVALID",
+    "OpenAI returned scan evidence that could not be safely grounded in the submitted job listing."
+  );
+  error.semanticReasons = Array.from(new Set(reasons)).slice(0, 8);
+  error.semanticDensity = {
+    jobEvidence: Number(density?.jobEvidence || 0),
+    profileEvidence: Number(density?.profileEvidence || 0),
+    skillSignals: Number(density?.skillSignals || 0),
+    quotes: Number(density?.quotes || 0)
+  };
+  return error;
+}
+
+function isRetryableStructuredOutputError(error) {
+  return ["OPENAI_EMPTY_RESPONSE", "OPENAI_INVALID_JSON", "OPENAI_SCHEMA_INVALID", "OPENAI_SEMANTIC_INVALID"]
+    .includes(String(error?.code || ""));
+}
+
+function semanticRetryReasonCodes(error) {
+  if (Array.isArray(error?.semanticReasons) && error.semanticReasons.length) {
+    return error.semanticReasons.map((reason) => cleanText(reason).replace(/[^A-Z0-9_]/g, "").slice(0, 60)).filter(Boolean).slice(0, 6);
+  }
+  return [String(error?.code || "OPENAI_SCHEMA_INVALID").replace(/[^A-Z0-9_]/g, "").slice(0, 60)];
 }
 
 function requireStructuredObject(value, path) {
@@ -5819,8 +6404,8 @@ function analysisErrorCategory(code = "", status = 500, providerErrorType = "") 
   if (cleanCode === "AI_BACKEND_NOT_CONFIGURED" || cleanCode === "OPENAI_AUTH_FAILED") return "authentication/config";
   if (cleanCode === "OPENAI_RATE_LIMITED") return "rate_limit";
   if (cleanCode === "OPENAI_MODEL_NOT_FOUND") return "model_unavailable";
-  if (cleanCode === "OPENAI_TIMEOUT") return "timeout";
-  if (cleanCode === "OPENAI_SCHEMA_INVALID" || cleanCode === "OPENAI_INVALID_JSON" || cleanCode === "OPENAI_BAD_RESPONSE") return "invalid_provider_response";
+  if (cleanCode === "OPENAI_TIMEOUT" || cleanCode === "SCAN_BACKEND_TIMEOUT" || cleanCode === "SCAN_SETTLEMENT_TIMEOUT" || cleanCode === "SCAN_REFUND_TIMEOUT") return "timeout";
+  if (["OPENAI_SCHEMA_INVALID", "OPENAI_SEMANTIC_INVALID", "OPENAI_INVALID_JSON", "OPENAI_BAD_RESPONSE"].includes(cleanCode)) return "invalid_provider_response";
   if (/content|safety|policy|moderation|blocked/.test(cleanProviderType)) return "safety_rejection";
   if (cleanCode === "OPENAI_REQUEST_REJECTED" || (status >= 400 && status < 500)) return "invalid_request";
   if (cleanCode.startsWith("OPENAI_")) return "unknown";
@@ -5839,7 +6424,9 @@ function logOpenAIAnalysisFailure(input = {}, error = {}) {
     providerErrorType: error.providerErrorType || "",
     errorCode: error.code || "",
     errorCategory: error.category || analysisErrorCategory(error.code, error.statusCode, error.providerErrorType),
-    providerRequestId: error.providerRequestId || ""
+    providerRequestId: error.providerRequestId || "",
+    semanticReasons: Array.isArray(error.semanticReasons) ? error.semanticReasons.slice(0, 8) : [],
+    semanticDensity: error.semanticDensity && typeof error.semanticDensity === "object" ? error.semanticDensity : null
   };
   console.warn("RoleSift OpenAI analysis failed", diagnostic);
 }
@@ -6081,9 +6668,18 @@ function flag(severity, category, title, detail) {
 }
 
 module.exports = {
+  SCAN_ANALYSIS_PIPELINE_VERSION,
+  MAX_PROMPT_JOB_DESCRIPTION_CHARS,
   handleAnalyzeJob,
+  buildProviderPrompt,
+  buildScanBillingFingerprint,
+  buildScanCacheKey,
+  buildScanRepairFingerprint,
+  cachedResultUsesCurrentPipeline,
+  preparePromptInput,
   validateAnalysisPayload,
   validateStructuredScanAnalysis,
+  validateStructuredScanSemantics,
   scanAnalysisResponseFormat,
   buildLegacyAnalysisFromStructuredScanAnalysis,
   buildStructuredScanPersistenceFields,
