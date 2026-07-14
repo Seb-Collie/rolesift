@@ -386,6 +386,9 @@ async function assertSecureAuthHelpers() {
       throw new Error(`Unexpected auth helper fetch: ${url}`);
     },
     console: guardedConsole,
+    setTimeout,
+    clearTimeout,
+    AbortController,
     Date,
     JSON,
     URL

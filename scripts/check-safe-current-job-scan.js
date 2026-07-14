@@ -36,8 +36,11 @@ async function main() {
   assertTargetJobsRegressionExtraction();
   assertUnknownCareersPageExtraction();
   assertLinkedInSelectedVisibleCardParser();
+  assertLinkedInSelectedCardLocationRejectsVerificationPollution();
   assertLinkedInSelectedCardCurrentJobIdMismatch();
   assertLinkedInChildFrameDescriptionCanExtractWithTopUrl();
+  assertLinkedInFrameAggregationRelaxesAboutJobChildFrame();
+  assertLinkedInFrameAggregationBlocksContaminatedAboutJobChildFrame();
   await assertLinkedInIframeEvidenceShowsFrameAccessMessage();
   await assertLinkedInReadinessWaitRetriesFooterOnlyPage();
   await assertLinkedInReadinessWaitTimesOutFooterOnlyPage();
@@ -299,6 +302,22 @@ function assertLinkedInSelectedVisibleCardParser() {
   assert.equal(card.selectedCardCurrentJobIdMismatch, false);
 }
 
+function assertLinkedInSelectedCardLocationRejectsVerificationPollution() {
+  const helper = loadHelper(makeLinkedInSelectedCardOnlyDocument({
+    jobId: "4433890135",
+    text: [
+      "Graduate Sales Development Representative - London with verification",
+      "Leyton",
+      "Viewed · Promoted · Be an early applicant"
+    ].join("\n")
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135&discover=recommended");
+  const card = helper.extractLinkedInSelectedCardIdentity();
+  assert.equal(card.selectedCardTitle, "Graduate Sales Development Representative - London");
+  assert.equal(card.selectedCardCompany, "Leyton");
+  assert.equal(card.selectedCardLocation, "");
+  assert.equal(card.selectedCardJobId, "4433890135");
+}
+
 function assertLinkedInSelectedCardCurrentJobIdMismatch() {
   const helper = loadHelper(makeLinkedInSelectedCardOnlyDocument({
     jobId: "4416085890",
@@ -331,6 +350,94 @@ function assertLinkedInChildFrameDescriptionCanExtractWithTopUrl() {
   assert.equal(extracted.job.title, "Graduate Operations Analyst");
   assert.equal(extracted.job.company, "Example Analytics");
   assert.match(extracted.job.description, /Responsibilities include dashboard maintenance/);
+}
+
+function assertLinkedInFrameAggregationRelaxesAboutJobChildFrame() {
+  const popup = loadPopupModule();
+  const targetUrl = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135&discover=recommended";
+  const aggregation = popup.aggregateLinkedInFrameExtractions([
+    linkedInFrameResult({
+      frameId: 0,
+      isTopFrame: true,
+      textContainsAboutJob: false,
+      selectedCard: linkedInSelectedCardFixture()
+    }),
+    linkedInFrameResult({
+      frameId: 21,
+      isTopFrame: false,
+      textContainsAboutJob: true,
+      aboutJobBoundedText: [
+        "About the job",
+        "This graduate sales development representative role supports customer outreach, account research, prospect qualification, demo booking, CRM updates, and handover notes for account executives.",
+        "Responsibilities include building target account lists, writing outbound emails, speaking with prospective customers, recording pipeline activity, and communicating next steps clearly.",
+        "Requirements include strong communication, resilience, organisation, attention to detail, commercial curiosity, and interest in software sales or customer-facing work.",
+        "Skills include stakeholder communication, written follow-up, CRM discipline, phone confidence, teamwork, and willingness to learn sales tools.",
+        "More jobs",
+        "Recommended jobs"
+      ].join("\n"),
+      rejectionReasons: ["about-the-job-anchor-missing", "not-active-right-column", "zero-size-candidate"]
+    }),
+    linkedInFrameResult({
+      frameId: 22,
+      isTopFrame: false,
+      textContainsAboutJob: false,
+      rejectionReasons: ["employer-overview-not-job-description"]
+    })
+  ], targetUrl);
+
+  assert.equal(Boolean(aggregation.selected), true);
+  assert.equal(aggregation.selected.ok, true);
+  assert.equal(aggregation.selected.job.title, "Graduate Sales Development Representative - London");
+  assert.equal(aggregation.selected.job.company, "Leyton");
+  assert.equal(aggregation.selected.job.location, "");
+  assert.equal(aggregation.selected.readiness.childFrameContainsAboutJob, true);
+  assert.equal(aggregation.selected.readiness.currentJobIdFromUrl, "4433890135");
+  assert.equal(aggregation.selected.readiness.selectedCardJobId, "4433890135");
+  assert.equal(aggregation.selected.readiness.frameAggregationStatus, "selected_relaxed_about_job_frame");
+  assert.equal(aggregation.selected.readiness.finalMergedDescriptionLength > 0, true);
+  assert.equal(aggregation.selected.readiness.backendScanAttempted, false);
+  assert.equal(aggregation.selected.backendCallAttempted, false);
+  assert.match(aggregation.selected.job.description, /Responsibilities include building target account lists/);
+  assert.equal(/Recommended jobs|More jobs/.test(aggregation.selected.job.description), false);
+}
+
+function assertLinkedInFrameAggregationBlocksContaminatedAboutJobChildFrame() {
+  const popup = loadPopupModule();
+  const targetUrl = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135&discover=recommended";
+  const aggregation = popup.aggregateLinkedInFrameExtractions([
+    linkedInFrameResult({
+      frameId: 0,
+      isTopFrame: true,
+      textContainsAboutJob: false,
+      selectedCard: linkedInSelectedCardFixture()
+    }),
+    linkedInFrameResult({
+      frameId: 23,
+      isTopFrame: false,
+      textContainsAboutJob: true,
+      aboutJobBoundedText: [
+        "About the job",
+        "Company overview",
+        "Leyton is a growing organisation with a collaborative culture and employer brand story.",
+        "Followers",
+        "Company alumni work here"
+      ].join("\n"),
+      rejectionReasons: ["employer-overview-not-job-description", "not-active-right-column", "zero-size-candidate"]
+    })
+  ], targetUrl);
+
+  assert.equal(Boolean(aggregation.selected), false);
+  assert.equal(aggregation.blocked.code, "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE");
+  assert.equal(aggregation.blocked.readiness.childFrameContainsAboutJob, true);
+  assert.equal(aggregation.blocked.readiness.frameAggregationStatus, "blocked_no_valid_frame");
+  assert.equal(aggregation.blocked.readiness.finalMergedDescriptionLength, 0);
+  assert.equal(aggregation.blocked.readiness.backendScanAttempted, false);
+  assert.equal(aggregation.blocked.backendCallAttempted, false);
+  assert.equal(aggregation.blocked.creditReservationReached, false);
+  assert.equal(aggregation.blocked.fallbackPrimaryAction, "open_full_job_page");
+  assert.equal(aggregation.blocked.fallbackSecondaryAction, "paste_job_description");
+  assert.equal(aggregation.blocked.directJobOpenRequired, true);
+  assert.equal(aggregation.blocked.directJobUrl, "https://www.linkedin.com/jobs/view/4433890135/");
 }
 
 async function assertLinkedInIframeEvidenceShowsFrameAccessMessage() {
@@ -2075,6 +2182,121 @@ function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
   vm.runInNewContext(source, context, { filename: sourcePath });
   assert.equal(listeners.length, 1, "safe helper should register one message listener");
   return context.window.RoleSiftCurrentJobScan;
+}
+
+function loadPopupModule() {
+  const previous = {
+    document: global.document,
+    window: global.window,
+    navigator: global.navigator,
+    chrome: global.chrome,
+    localStorage: global.localStorage,
+    RoleSiftShared: global.RoleSiftShared,
+    RoleSiftDomainPolicy: global.RoleSiftDomainPolicy,
+    RoleSiftScanContext: global.RoleSiftScanContext
+  };
+  const element = {
+    hidden: false,
+    disabled: false,
+    textContent: "",
+    value: "",
+    dataset: {},
+    classList: { add() {}, remove() {}, toggle() {} },
+    style: {},
+    addEventListener() {},
+    setAttribute() {},
+    removeAttribute() {},
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+    focus() {}
+  };
+  try {
+    global.document = {
+      getElementById() { return element; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {}
+    };
+    global.window = { addEventListener() {}, location: { href: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135" } };
+    global.navigator = {};
+    global.chrome = {
+      runtime: { getManifest: () => ({ permissions: [] }), onMessage: { addListener() {}, removeListener() {} } },
+      tabs: {},
+      scripting: {}
+    };
+    global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} };
+    global.RoleSiftShared = Shared;
+    global.RoleSiftDomainPolicy = DomainPolicy;
+    global.RoleSiftScanContext = ScanContext;
+    delete require.cache[require.resolve("../src/popup/popup")];
+    return require("../src/popup/popup");
+  } finally {
+    global.document = previous.document;
+    global.window = previous.window;
+    global.navigator = previous.navigator;
+    global.chrome = previous.chrome;
+    global.localStorage = previous.localStorage;
+    global.RoleSiftShared = previous.RoleSiftShared;
+    global.RoleSiftDomainPolicy = previous.RoleSiftDomainPolicy;
+    global.RoleSiftScanContext = previous.RoleSiftScanContext;
+  }
+}
+
+function linkedInSelectedCardFixture() {
+  return {
+    selectedCardExtractionAttempted: true,
+    selectedCardTitle: "Graduate Sales Development Representative - London",
+    selectedCardCompany: "Leyton",
+    selectedCardLocation: "",
+    selectedCardJobId: "4433890135",
+    currentJobIdFromUrl: "4433890135",
+    selectedCardCurrentJobIdMismatch: false,
+    selectedCardFound: true,
+    selectedCardScore: 100
+  };
+}
+
+function linkedInFrameResult({
+  frameId,
+  isTopFrame,
+  textContainsAboutJob,
+  aboutJobBoundedText = "",
+  selectedCard = {},
+  rejectionReasons = [],
+  contaminationReasons = []
+} = {}) {
+  return {
+    frameId,
+    result: {
+      ok: false,
+      code: "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE",
+      frameContext: {
+        isTopFrame,
+        url: isTopFrame ? "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135" : `https://www.linkedin.com/embed/jobs/frame-${frameId}`,
+        documentReadyState: "complete",
+        textContainsAboutJob,
+        aboutJobBoundedText,
+        aboutJobBoundedTextLength: aboutJobBoundedText.length,
+        rawTextLength: Math.max(aboutJobBoundedText.length, 250),
+        iframeProbeDetected: isTopFrame,
+        iframeProbeCount: isTopFrame ? 2 : 0
+      },
+      selectedCard,
+      readiness: {
+        confidenceReasons: rejectionReasons,
+        frameAggregationRejectionReasons: rejectionReasons,
+        topRejectedCandidateReasons: rejectionReasons,
+        warnings: contaminationReasons,
+        aboutTheJobFound: textContainsAboutJob,
+        backendScanAttempted: false,
+        backendCallAttempted: false,
+        creditReservationReached: false
+      },
+      backendCallAttempted: false,
+      creditReservationReached: false,
+      cost: 0
+    }
+  };
 }
 
 function makeDocument({ description, descriptionInnerText = description, title, company, documentTitle = title, expansionButton = null, jobCards = 0, descriptionSelector = "#job-details", cloneText = description, cloneInnerText = descriptionInnerText, jsonLdPostings = [], selectorMap = {}, bodyText = description }) {

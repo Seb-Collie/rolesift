@@ -55,6 +55,43 @@ function assertSemanticFixtures() {
   }));
   assertSemanticError(inventedRiskEvidence, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
 
+  const inventedInferredBlocker = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    hard_blockers: [{
+      label: "Mandatory Kubernetes certification",
+      evidence: "Likely requires Kubernetes certification and five years of production experience.",
+      severity: "high"
+    }],
+    recommended_action: "skip",
+    application_roi: {
+      level: "low",
+      reasoning: "Likely not worth applying because the invented Kubernetes requirement is unmet.",
+      recommended_time_investment: "0 minutes"
+    }
+  }));
+  assertSemanticError(inventedInferredBlocker, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+
+  const groundedInferredRisk = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    soft_risks: [{
+      label: "SQL is not yet evidenced",
+      evidence: "Likely a gap because the listing asks for willingness to learn SQL.",
+      severity: "medium"
+    }]
+  }));
+  assert.equal(validateStructuredScanSemantics(groundedInferredRisk, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }), groundedInferredRisk);
+
+  const inventedInferredRoi = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    application_roi: {
+      level: "high",
+      reasoning: "Likely high ROI because the role offers a 10000 joining bonus and relocation package.",
+      recommended_time_investment: "60 minutes"
+    }
+  }));
+  assertSemanticError(inventedInferredRoi, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+
   const inventedRoiReasoning = validateStructuredScanAnalysis(validStructuredScanAnalysis({
     application_roi: {
       ...validStructuredScanAnalysis().application_roi,
@@ -70,11 +107,11 @@ function assertSemanticFixtures() {
     competition_risk: {
       level: "medium",
       summary: "The role may be competitive.",
-      evidence: "Inference: competition may be medium because graduate programme and product analyst work are visible."
+      evidence: "Inference: graduate programme and product analyst work may attract competition."
     },
     application_roi: {
       ...validStructuredScanAnalysis().application_roi,
-      reasoning: "Inference: worth a focused application if the CV highlights analytics and communication evidence."
+      reasoning: "Inference: worth a focused application because the job asks candidates to analyse product usage and communicate insight to stakeholders."
     }
   }));
   assert.equal(validateStructuredScanSemantics(markedInference, {

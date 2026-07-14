@@ -6384,7 +6384,7 @@
   }
 
   function parseLinkedInSelectedCardText(text = "") {
-    const lines = cleanText(text)
+    const lines = String(text || "")
       .split(/\n+/)
       .map(cleanText)
       .filter(Boolean)
@@ -6392,11 +6392,25 @@
       .filter((line) => !/^(?:viewed|promoted|easy apply|actively recruiting|be an early applicant|reposted|responses managed|save|apply)\b/i.test(line))
       .slice(0, 10);
     const titleIndex = lines.findIndex((line) => looksLikeLinkedInActiveTitleLine(line));
-    const jobTitle = usefulJobTitle(titleIndex >= 0 ? lines[titleIndex] : lines[0] || "");
+    const jobTitle = cleanSelectedCardTitle(usefulJobTitle(titleIndex >= 0 ? lines[titleIndex] : lines[0] || ""));
     const afterTitle = titleIndex >= 0 ? lines.slice(titleIndex + 1) : lines.slice(1);
     const companyName = usefulCompanyName(afterTitle.find((line) => isPlausibleCompanyLine(line, jobTitle)) || "");
-    const location = cleanLocation(afterTitle.find((line) => line !== companyName && isLocationLine(line)) || "");
+    const location = cleanLocation(afterTitle.find((line) => isSelectedCardLocationLine(line, { jobTitle, companyName })) || "");
     return { title: jobTitle, company: companyName, location };
+  }
+
+  function cleanSelectedCardTitle(value = "") {
+    return cleanText(String(value || "").replace(/\s+with\s+verification\b.*$/i, ""));
+  }
+
+  function isSelectedCardLocationLine(line = "", { jobTitle = "", companyName = "" } = {}) {
+    const value = cleanText(line, 180);
+    if (!value || value === companyName || value === jobTitle) return false;
+    if (jobTitle && value.includes(jobTitle)) return false;
+    if (companyName && value.includes(companyName)) return false;
+    if (/\bwith\s+verification\b|\bverified\b/i.test(value)) return false;
+    if (value.split(/\s+/).length > 14) return false;
+    return isLocationLine(value);
   }
 
   function resolveLinkedInJobRoute(url = currentUrl()) {

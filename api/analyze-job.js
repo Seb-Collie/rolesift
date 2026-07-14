@@ -3820,13 +3820,16 @@ function structuredJobEvidenceItems(structured = {}) {
 }
 
 function structuredJobClaimEvidenceItems(structured = {}) {
-  return [
+  const riskEvidence = [
     ...(structured.hard_blockers || []).map((risk) => risk?.evidence || ""),
-    ...(structured.soft_risks || []).map((risk) => risk?.evidence || ""),
+    ...(structured.soft_risks || []).map((risk) => risk?.evidence || "")
+  ];
+  const summaryEvidence = [
     structured.seniority_risk?.evidence || "",
     structured.competition_risk?.evidence || "",
     structured.application_roi?.reasoning || ""
-  ].map(cleanText).filter(Boolean).filter(containsJobSpecificClaim);
+  ].filter((value) => clearlyMarkedInference(normalizeGroundingText(value)) || containsJobSpecificClaim(value));
+  return [...riskEvidence, ...summaryEvidence].map(cleanText).filter(Boolean);
 }
 
 function normalizeGroundingText(value) {
@@ -3855,9 +3858,20 @@ function isGroundedJobEvidence(value, normalizedJobDescription) {
 function isGroundedJobClaimEvidence(value, normalizedJobDescription) {
   const normalized = normalizeGroundingText(value);
   if (!normalized) return false;
-  if (clearlyMarkedInference(normalized)) return true;
   if (contradictsVisibleJobConstraint(normalized, normalizedJobDescription)) return false;
+  if (clearlyMarkedInference(normalized)) {
+    return isGroundedInferenceEvidence(normalized, normalizedJobDescription);
+  }
   return isGroundedJobEvidence(normalized, normalizedJobDescription);
+}
+
+function isGroundedInferenceEvidence(normalizedEvidence = "", normalizedJobDescription = "") {
+  const inferenceBody = normalizedEvidence.replace(/^(?:inference|inferred|likely|appears|suggests|may|probably|based on visible evidence)\b[:\s-]*/i, "");
+  const tokens = Array.from(new Set(groundingTokens(inferenceBody)));
+  if (!tokens.length) return false;
+  const matched = tokens.filter((token) => normalizedJobDescription.includes(token));
+  const minimumMatches = Math.min(3, tokens.length);
+  return matched.length >= minimumMatches && matched.length / tokens.length >= 0.5;
 }
 
 function containsJobSpecificClaim(value = "") {

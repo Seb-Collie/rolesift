@@ -21,6 +21,7 @@ async function main() {
   checkDeletedCacheFilter();
   checkSignupRecovery();
   checkPasteScannerContract();
+  checkMobileNavigationFocus();
   checkLocalXlsxAndCsp();
   await checkGeneratedWorkbook();
   console.log("Launch safety checks passed.");
@@ -137,6 +138,13 @@ function checkPasteScannerContract() {
   assert.match(app, /X-RoleSift-Request-Id/);
   assert.match(app, /request_id: requestId/);
   assert.match(app, /form\.dataset\.scanRequestId/);
+}
+
+function checkMobileNavigationFocus() {
+  const css = read("site/site.css");
+  const focusRule = css.match(/\.mobile-nav-panel \.nav-link:focus-visible[\s\S]*?\}/)?.[0] || "";
+  assert.match(focusRule, /outline:\s*3px solid/i);
+  assert.doesNotMatch(focusRule, /outline:\s*(?:none|0)/i);
 }
 
 function checkLocalXlsxAndCsp() {

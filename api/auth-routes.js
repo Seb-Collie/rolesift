@@ -1,5 +1,5 @@
 const crypto = require("node:crypto");
-const { getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
+const { fetchSupabaseAuth, getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
 const { normalizeInviteCode, redeemInviteCodeForUser, verifyInviteCodeAvailable } = require("./invite-codes");
@@ -114,14 +114,16 @@ async function proxyAuthRequest(req, action, body) {
 
   let response;
   try {
-    response = await fetch(`${baseUrl}${path}`, {
+    response = await fetchSupabaseAuth(`${baseUrl}${path}`, {
       method: "POST",
       headers,
       body: JSON.stringify(requestBody)
     });
-  } catch {
+  } catch (cause) {
+    if (cause?.code === "SUPABASE_AUTH_TIMEOUT") throw cause;
     const error = new Error("Could not reach Supabase Auth. Check NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and your network connection.");
     error.statusCode = 502;
+    error.code = "SUPABASE_AUTH_UNAVAILABLE";
     throw error;
   }
   const data = await response.json().catch(() => ({}));
@@ -789,4 +791,4 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleAuthRoute, createUserProfileIfMissing };
+module.exports = { handleAuthRoute, createUserProfileIfMissing, proxyAuthRequest };

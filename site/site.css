@@ -20074,12 +20074,12 @@ html, body {
   .mobile-nav-panel .nav-link.active {
     color: #3465e8 !important;
   }
-  .mobile-nav-panel .nav-link:focus,
   .mobile-nav-panel .nav-link:focus-visible,
-  .mobile-nav-panel .nav-link.active:focus,
   .mobile-nav-panel .nav-link.active:focus-visible {
-    outline: none !important;
-    box-shadow: none !important;
+    outline: 3px solid #0b1020 !important;
+    outline-offset: -3px !important;
+    box-shadow: inset 0 0 0 2px #ffffff !important;
+    background: rgba(52, 101, 232, 0.1) !important;
   }
 
   /* Bottom action buttons inside drawer */

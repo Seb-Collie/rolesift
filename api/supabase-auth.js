@@ -1,5 +1,9 @@
 const { isPublicPaidCheckoutEnabled } = require("./paid-checkout-config");
 
+const DEFAULT_SUPABASE_AUTH_TIMEOUT_MS = 8_000;
+const MIN_SUPABASE_AUTH_TIMEOUT_MS = 250;
+const MAX_SUPABASE_AUTH_TIMEOUT_MS = 20_000;
+
 function getSupabasePublicConfig() {
   const rawUrl = String(process.env.NEXT_PUBLIC_SUPABASE_URL || "").trim();
   const normalizedUrl = normalizeSupabaseUrl(rawUrl);
@@ -45,7 +49,7 @@ async function requireSupabaseUser(req) {
     throw error;
   }
 
-  const response = await fetch(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
     method: "GET",
     headers: {
       "apikey": config.anonKey,
@@ -75,11 +79,51 @@ async function requireSupabaseUser(req) {
 }
 
 module.exports = {
+  fetchSupabaseAuth,
   getSupabasePublicConfig,
   sendSupabaseConfig,
   extractBearerToken,
   requireSupabaseUser
 };
+
+async function fetchSupabaseAuth(url, options = {}) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutMs = supabaseAuthTimeoutMs();
+  let timeoutId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller?.abort();
+      reject(supabaseAuthTimeoutError());
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) }),
+      timeoutPromise
+    ]);
+  } catch (error) {
+    if (error?.code === "SUPABASE_AUTH_TIMEOUT" || error?.name === "AbortError") {
+      throw supabaseAuthTimeoutError();
+    }
+    throw error;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+function supabaseAuthTimeoutMs() {
+  const configured = Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || DEFAULT_SUPABASE_AUTH_TIMEOUT_MS);
+  if (!Number.isFinite(configured)) return DEFAULT_SUPABASE_AUTH_TIMEOUT_MS;
+  return Math.max(MIN_SUPABASE_AUTH_TIMEOUT_MS, Math.min(MAX_SUPABASE_AUTH_TIMEOUT_MS, Math.round(configured)));
+}
+
+function supabaseAuthTimeoutError() {
+  const error = new Error("Supabase authentication timed out.");
+  error.statusCode = 504;
+  error.code = "SUPABASE_AUTH_TIMEOUT";
+  return error;
+}
 
 function getPublicConfigError(rawUrl, normalizedUrl, anonKey) {
   if (!rawUrl) return "NEXT_PUBLIC_SUPABASE_URL is missing.";

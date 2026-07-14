@@ -2,6 +2,7 @@
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
   const SESSION_KEY = "rolesift_auth_session";
   const LEGACY_SESSION_KEY = "role" + "check_auth_session";
+  const AUTH_REQUEST_TIMEOUT_MS = 10_000;
 
   async function signOut(backendUrl) {
     const session = await getSession();
@@ -42,9 +43,12 @@
       await saveSession(data);
       session = await getSession();
       return session?.access_token || "";
-    } catch {
-      await clearSession();
-      return "";
+    } catch (error) {
+      if (shouldClearSessionAfterRefresh(error)) {
+        await clearSession();
+        return "";
+      }
+      return sessionAccessTokenIfUsable(session);
     }
   }
 
@@ -64,7 +68,7 @@
   async function backendAuthFetch(backendUrl, path, options = {}) {
     const baseUrl = String(backendUrl || "").replace(/\/$/, "");
     if (!baseUrl) throw new Error("Backend URL is required for extension auth.");
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await fetchWithAuthTimeout(`${baseUrl}${path}`, {
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -76,9 +80,53 @@
       if (response.status === 404 && !data.error && !data.error_description && !data.msg && !data.message) {
         throw new Error("RoleSift auth route was not found. Start the backend URL with `npm run dev` or `node server.js`; a static file server cannot handle API auth routes.");
       }
-      throw new Error(mapAuthError(data.error || data.error_description || data.msg || data.message || "Supabase auth request failed."));
+      const error = new Error(mapAuthError(data.error || data.error_description || data.msg || data.message || "Supabase auth request failed."));
+      error.statusCode = Number(response.status || 0);
+      error.code = "AUTH_REQUEST_REJECTED";
+      throw error;
     }
     return data;
+  }
+
+  async function fetchWithAuthTimeout(url, options = {}) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    let timeoutId = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => {
+        controller?.abort();
+        const error = new Error("Authentication request timed out. Please try again.");
+        error.code = "AUTH_REQUEST_TIMEOUT";
+        reject(error);
+      }, AUTH_REQUEST_TIMEOUT_MS);
+    });
+
+    try {
+      return await Promise.race([
+        fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) }),
+        timeoutPromise
+      ]);
+    } catch (error) {
+      if (error?.code === "AUTH_REQUEST_TIMEOUT") throw error;
+      if (error?.name === "AbortError") {
+        const timeoutError = new Error("Authentication request timed out. Please try again.");
+        timeoutError.code = "AUTH_REQUEST_TIMEOUT";
+        throw timeoutError;
+      }
+      throw error;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  }
+
+  function shouldClearSessionAfterRefresh(error) {
+    return [400, 401, 403].includes(Number(error?.statusCode || 0));
+  }
+
+  function sessionAccessTokenIfUsable(session) {
+    const expiresAt = Number(session?.expires_at || 0);
+    return session?.access_token && (!expiresAt || Date.now() < expiresAt * 1000)
+      ? session.access_token
+      : "";
   }
 
   async function saveSession(data, metadata = {}) {
