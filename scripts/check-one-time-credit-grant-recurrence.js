@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-// Expected-red diagnostic for one-time grants on weekly paid plans.
+// Regression diagnostic for one-time grants on weekly paid plans.
 //
-// Run directly while the accounting policy is unresolved:
+// Run directly to prove a consumed grant does not recur:
 //   node scripts/check-one-time-credit-grant-recurrence.js
 //
 // Week A spends Starter's 30-credit base plus a 30-credit one-time grant.
@@ -28,12 +28,23 @@ main().catch((error) => {
 });
 
 async function main() {
-  global.fetch = createFetchMock([{ credits_delta: -60 }]);
+  global.fetch = createFetchMock({
+    plan_credits_used: 30,
+    plan_credits_remaining: 0,
+    grant_credits_remaining: 0,
+    credits_remaining: 0
+  });
   const weekA = await scanAccess.getCreditAllowance(paidUser(), "grant-recurrence-access-token");
-  assert.equal(weekA.creditsAllowed, 60);
+  assert.equal(weekA.planCreditsUsed, 30);
+  assert.equal(weekA.oneTimeCreditsRemaining, 0);
   assert.equal(weekA.creditsRemaining, 0);
 
-  global.fetch = createFetchMock([]);
+  global.fetch = createFetchMock({
+    plan_credits_used: 0,
+    plan_credits_remaining: 30,
+    grant_credits_remaining: 0,
+    credits_remaining: 30
+  });
   const weekB = await scanAccess.getCreditAllowance(paidUser(), "grant-recurrence-access-token");
   assert.equal(weekB.currentPlan, "starter");
   assert.equal(
@@ -41,6 +52,7 @@ async function main() {
     30,
     "A one-time grant consumed in week A must not be added to the renewed paid-plan base in week B."
   );
+  console.log("One-time credit grant recurrence check passed.");
 }
 
 function paidUser() {
@@ -53,7 +65,7 @@ function paidUser() {
   };
 }
 
-function createFetchMock(currentWeekDebits) {
+function createFetchMock(balance) {
   return async (url) => {
     const requestUrl = String(url || "");
 
@@ -69,11 +81,14 @@ function createFetchMock(currentWeekDebits) {
     }
     if (requestUrl.includes("/rest/v1/beta_trials?")) return jsonResponse([]);
     if (requestUrl.includes("/rest/v1/beta_access?")) return jsonResponse([]);
-    if (requestUrl.includes("/rest/v1/scan_credit_events?") && requestUrl.includes("scan_credit_debit")) {
-      return jsonResponse(currentWeekDebits);
+    if (requestUrl.includes("/rest/v1/rpc/get_scan_credit_balance")) {
+      return jsonResponse([balance]);
     }
-    if (requestUrl.includes("/rest/v1/scan_credit_events?") && requestUrl.includes("invite_code_credit_grant")) {
-      return jsonResponse([{ event_type: "invite_code_credit_grant", credits_delta: 30 }]);
+    if (requestUrl.includes("/rest/v1/scan_credit_events?") && requestUrl.includes("admin_test_credit_grant")) {
+      return jsonResponse([]);
+    }
+    if (requestUrl.includes("/rest/v1/scan_credit_events?") && requestUrl.includes("scan_completed")) {
+      return jsonResponse([]);
     }
 
     throw new Error(`Unexpected one-time grant diagnostic request: ${requestUrl}`);

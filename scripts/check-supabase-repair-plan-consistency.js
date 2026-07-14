@@ -157,6 +157,7 @@ function assertPreapprovalBundle() {
     "verify:supabase:repair-plan",
     "verify:supabase:production-runbook",
     "verify:supabase:terminal-conflicts",
+    "verify:supabase:credit-ledger-preflight",
     "verify:supabase:local-postgres",
     "verify:supabase:expected-red",
     "verify:supabase:mapped-history",
@@ -185,6 +186,7 @@ function assertPostcheckBundle() {
   assert.deepEqual(runNpmScripts, [
     "verify:supabase:history-aligned",
     "verify:supabase",
+    "verify:supabase:credit-ledger-postcheck",
     "verify:supabase:diff",
     "verify:supabase:diff"
   ], "Post-repair verifier bundle changed.");
@@ -227,9 +229,11 @@ function assertPackageScripts(packageJson) {
     ["verify:supabase:terminal-conflicts", "node scripts/check-supabase-terminal-conflicts.js"],
     ["verify:supabase:preapproval", "node scripts/check-supabase-repair-preapproval.js"],
     ["verify:supabase:repair-preflight", "node scripts/check-supabase-repair-preflight.js"],
+    ["verify:supabase:credit-ledger-preflight", "node scripts/check-supabase-credit-ledger-state.js pre"],
     ["verify:supabase:push-ready", "node scripts/check-supabase-push-ready.js"],
     ["verify:supabase:push-dry-run", "node scripts/check-supabase-push-dry-run.js"],
     ["verify:supabase:history-aligned", "node scripts/check-supabase-history-aligned.js"],
+    ["verify:supabase:credit-ledger-postcheck", "node scripts/check-supabase-credit-ledger-state.js post"],
     ["verify:supabase:repair-postcheck", "node scripts/check-supabase-repair-postcheck.js"],
     ["verify:supabase", "node scripts/verify-supabase-production.js"],
     ["verify:supabase:diff", "node scripts/compare-supabase-catalogs.js"]
@@ -242,11 +246,16 @@ function assertPackageScripts(packageJson) {
       `package.json must expose ${scriptName} as ${command}.`
     );
 
-    const filePath = command.replace(/^node /, "");
-    assert.ok(
-      packageJson.scripts.check.includes(`node --check ${filePath}`),
-      `npm run check must syntax-check ${filePath}.`
-    );
+    const fileMatch = command.match(/^node\s+([^\s]+)/);
+    assert.ok(fileMatch, `${scriptName} must invoke a Node.js verifier file.`);
+    const filePath = fileMatch[1];
+    assert.ok(fs.existsSync(path.join(root, filePath)), `${scriptName} verifier file is missing: ${filePath}.`);
+    if (command === `node ${filePath}`) {
+      assert.ok(
+        packageJson.scripts.check.includes(`node --check ${filePath}`),
+        `npm run check must syntax-check ${filePath}.`
+      );
+    }
   }
 }
 

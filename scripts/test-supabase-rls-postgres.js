@@ -87,6 +87,12 @@ function seedRows() {
     ) values
       ('${userA}', 'application', '${applicationA}', 'understand_role'),
       ('${userB}', 'application', '${applicationB}', 'understand_role');
+
+    insert into public.scan_credit_events (
+      user_id, event_type, credits_delta, source
+    ) values
+      ('${userA}', 'invite_code_credit_grant', 7, 'rls-test'),
+      ('${userB}', 'invite_code_credit_grant', 9, 'rls-test');
   `);
 }
 
@@ -101,6 +107,14 @@ function testSelectIsolation() {
 
   assert.equal(asAuthenticatedUser(userA, `select count(*) from public.profiles where user_id = '${userA}';`), "1");
   assert.equal(asAuthenticatedUser(userA, `select count(*) from public.profiles where user_id = '${userB}';`), "0");
+  assert.equal(
+    asAuthenticatedUser(userA, `select count(*) from public.scan_credit_events where user_id = '${userA}' and grant_credits_delta = 7;`),
+    "1"
+  );
+  assert.equal(
+    asAuthenticatedUser(userA, `select count(*) from public.scan_credit_events where user_id = '${userB}';`),
+    "0"
+  );
 
   assert.equal(
     asAuthenticatedUser(userA, `select count(*) from public.application_playbook_steps where context_id = '${applicationA}';`),
@@ -198,6 +212,17 @@ function testWriteGrants() {
     ),
     /permission denied for table application_playbook_steps/i
   );
+
+  expectSqlFailure(
+    roleSql(
+      "authenticated",
+      userA,
+      `insert into public.scan_credit_events (
+        user_id, event_type, credits_delta, grant_credits_delta, source
+      ) values ('${userA}', 'invite_code_credit_grant', 100, 100, 'forged-grant');`
+    ),
+    /permission denied for table scan_credit_events/i
+  );
 }
 
 function testRpcExecutionPrivileges() {
@@ -211,6 +236,14 @@ function testRpcExecutionPrivileges() {
       );`
     ),
     /permission denied for function reserve_scan_credits/i
+  );
+  expectSqlFailure(
+    roleSql(
+      "authenticated",
+      userA,
+      `select * from public.get_scan_credit_balance('${userA}', 30, 'week');`
+    ),
+    /permission denied for function get_scan_credit_balance/i
   );
 }
 

@@ -34,9 +34,10 @@ const REQUIRED_TABLES = [
   },
   {
     name: "scan_credit_events",
-    migration: "20260503020000_create_scan_credit_events.sql, 20260509160000_bind_scan_credit_idempotency_fingerprint.sql",
+    migration: "20260503020000_create_scan_credit_events.sql, 20260509160000_bind_scan_credit_idempotency_fingerprint.sql, 20260714120000_separate_plan_and_grant_credit_buckets.sql",
     columns: [
       "id", "user_id", "event_type", "scan_type", "credits_delta",
+      "plan_credits_delta", "grant_credits_delta", "credit_window",
       "scan_result_id", "source", "related_event_id", "request_id",
       "billing_fingerprint", "created_at"
     ]
@@ -208,6 +209,16 @@ const ANON_BLOCKED_TABLES = [
 ];
 
 const RPC_CHECKS = [
+  {
+    name: "get_scan_credit_balance",
+    migration: "20260714120000_separate_plan_and_grant_credit_buckets.sql",
+    body: {
+      target_user_id: null,
+      target_plan_credits_allowed: 30,
+      target_credit_window: "week"
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
   {
     name: "reserve_scan_work",
     migration: "20260620120000_scan_result_repair_integrity.sql",
@@ -385,6 +396,7 @@ const EXPECTED_INDEXES = [
   ["scan_credit_events", "scan_credit_events_user_request_billing_idx"],
   ["scan_credit_events", "scan_credit_events_beta_user_request_uidx"],
   ["scan_credit_events", "scan_credit_events_new_terminal_reservation_uidx"],
+  ["scan_credit_events", "scan_credit_events_user_bucket_window_idx"],
   ["scan_results", "scan_results_user_lookup_idx"],
   ["scan_results", "scan_results_private_history_idx"],
   ["scan_results", "scan_results_source_policy_idx"],
@@ -408,7 +420,21 @@ const EXPECTED_INDEXES = [
   ["invite_code_redemptions", "invite_code_redemptions_code_redeemed_idx"]
 ];
 
+const EXPECTED_TRIGGERS = [
+  ["scan_credit_events", "set_scan_credit_event_allocations"]
+];
+
 const EXPECTED_CONSTRAINTS = [
+  {
+    table: "scan_credit_events",
+    name: "scan_credit_events_credit_window_chk",
+    migration: "20260714120000_separate_plan_and_grant_credit_buckets.sql",
+    snippets: [
+      "credit_window is null",
+      "week",
+      "lifetime"
+    ]
+  },
   {
     table: "cvs",
     name: "cvs_encrypted_cv_text_envelope",
@@ -1159,6 +1185,7 @@ function runCatalogChecks(catalog) {
   const columns = new Set((catalog.columns || []).map((row) => `${row.table}.${row.column}`));
   const policies = new Set((catalog.policies || []).map((row) => `${row.table}.${row.name}`));
   const indexes = new Set((catalog.indexes || []).map((row) => `${row.table}.${row.name}`));
+  const triggers = new Set((catalog.triggers || []).map((row) => `${row.table}.${row.name}`));
   const constraints = catalog.constraints || [];
   const functions = catalog.functions || [];
   const tableGrants = catalog.tableGrants || [];
@@ -1198,6 +1225,14 @@ function runCatalogChecks(catalog) {
     }
   }
 
+  for (const [table, trigger] of EXPECTED_TRIGGERS) {
+    if (triggers.has(`${table}.${trigger}`)) {
+      pass(`Trigger ${table}.${trigger}`, "Expected trigger exists.");
+    } else {
+      fail(`Trigger ${table}.${trigger}`, "Expected production trigger is missing.", "Apply/check migration: 20260714120000_separate_plan_and_grant_credit_buckets.sql.");
+    }
+  }
+
   for (const constraint of EXPECTED_CONSTRAINTS) {
     checkConstraint(constraints, constraint);
   }
@@ -1206,14 +1241,30 @@ function runCatalogChecks(catalog) {
   checkFunctionDefinitionContains(functions, "recover_stale_scan_credit_reservations", [
     "pg_advisory_xact_lock",
     "result.reservation_event_id = debit_row.id",
-    "refund:stale_reservation_recovery"
-  ], "20260615180000_atomic_scan_result_settlement.sql");
+    "refund:stale_reservation_recovery",
+    "grant_credits_delta"
+  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkFunctionSignature(functions, "get_scan_credit_balance", "target_plan_credits_allowed integer", "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkFunctionDefinitionContains(functions, "get_scan_credit_balance", [
+    "plan_credits_delta",
+    "grant_credits_delta",
+    "credit_window"
+  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkServiceRoleOnlyFunction(functions, "get_scan_credit_balance", "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkFunctionDefinitionContains(functions, "set_scan_credit_event_allocations", [
+    "new.plan_credits_delta",
+    "new.grant_credits_delta",
+    "scan_credit_allocation_mismatch"
+  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkTriggerOnlyFunction(functions, "set_scan_credit_event_allocations", "20260714120000_separate_plan_and_grant_credit_buckets.sql");
   checkFunctionSignature(functions, "reserve_scan_credits", "target_billing_fingerprint text", "20260612090000_recover_stale_scan_reservations.sql");
   checkFunctionDefinitionContains(functions, "reserve_scan_credits", [
     "recover_stale_scan_credit_reservations",
     "completed_without_cache",
-    "stale_refunded"
-  ], "20260612090000_recover_stale_scan_reservations.sql");
+    "stale_refunded",
+    "plan_charge",
+    "grant_charge"
+  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
   checkFunctionSignature(functions, "complete_scan_credit_reservation", "target_scan_result jsonb", "20260615180000_atomic_scan_result_settlement.sql");
   checkFunctionDefinitionContains(functions, "complete_scan_credit_reservation", [
     "pg_advisory_xact_lock",
@@ -1227,8 +1278,10 @@ function runCatalogChecks(catalog) {
     "pg_advisory_xact_lock",
     "event_type = 'scan_completed'",
     "already_completed",
-    "deleted_at"
-  ], "20260615180000_atomic_scan_result_settlement.sql");
+    "deleted_at",
+    "debit_row.plan_credits_delta",
+    "debit_row.grant_credits_delta"
+  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
   checkServiceRoleOnlyFunction(functions, "complete_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
   checkServiceRoleOnlyFunction(functions, "refund_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
   checkServiceRoleOnlyFunction(functions, "finalize_scan_credit_reservation", "20260615180000_atomic_scan_result_settlement.sql");
@@ -1428,6 +1481,28 @@ function checkServiceRoleOnlyFunction(functions, name, migration) {
   fail(
     `Function ${name} execute grants`,
     `${unsafe.length} overload(s) do not have service-role-only execute grants.`,
+    `Apply/check migration: ${migration}`
+  );
+}
+
+function checkTriggerOnlyFunction(functions, name, migration) {
+  const matches = functions.filter((fn) => fn.name === name);
+  if (!matches.length) {
+    fail(`Function ${name} execute grants`, "Function is missing.", `Apply/check migration: ${migration}`);
+    return;
+  }
+  const callable = matches.filter((fn) =>
+    fn.executeServiceRole !== false ||
+    fn.executeAnon !== false ||
+    fn.executeAuthenticated !== false
+  );
+  if (!callable.length) {
+    pass(`Function ${name} execute grants`, "Trigger helper is not directly executable by API roles.");
+    return;
+  }
+  fail(
+    `Function ${name} execute grants`,
+    `${callable.length} overload(s) are directly executable by an API role.`,
     `Apply/check migration: ${migration}`
   );
 }
@@ -1691,6 +1766,8 @@ function catalogQuery() {
     "complete_scan_credit_reservation",
     "finalize_scan_credit_reservation",
     "recover_stale_scan_credit_reservations",
+    "get_scan_credit_balance",
+    "set_scan_credit_event_allocations",
     "reserve_scan_credits",
     "reserve_scan_work",
     "reserve_scan_result_repair",
@@ -1771,6 +1848,15 @@ function catalogQuery() {
         from pg_indexes
         where schemaname = 'public'
           and tablename = any(${tables})
+      ), '[]'::json),
+      'triggers', coalesce((
+        select json_agg(json_build_object(
+          'table', event_object_table,
+          'name', trigger_name
+        ) order by event_object_table, trigger_name)
+        from information_schema.triggers
+        where trigger_schema = 'public'
+          and event_object_table = any(${tables})
       ), '[]'::json),
       'constraints', coalesce((
         select json_agg(json_build_object(

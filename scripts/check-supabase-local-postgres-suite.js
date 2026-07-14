@@ -40,6 +40,9 @@ function main() {
     runNpm("test:beta-credit:postgres", "beta-credit compatibility on replay", {
       SUPABASE_DB_URL: replayUrl
     });
+    runNpm("test:credit-ledger:postgres", "credit-ledger lifecycle and concurrency on replay", {
+      SUPABASE_DB_URL: replayUrl
+    });
     runNpm("test:rls:postgres", "two-user RLS negative tests on replay", {
       SUPABASE_DB_URL: replayUrl
     });

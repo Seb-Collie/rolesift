@@ -27,7 +27,8 @@ const expectedLocalOnlyVersions = [
   "20260615170000",
   "20260615171000",
   "20260615180000",
-  "20260620120000"
+  "20260620120000",
+  "20260714120000"
 ];
 
 main();
@@ -67,6 +68,11 @@ function main() {
   assert.equal(objectState.complete_scan_result_repair, false, "Production already has the scan repair completion RPC; refresh the repair plan.");
   assert.equal(objectState.reserve_scan_work, false, "Production already has the immutable scan work reservation RPC; refresh the repair plan.");
   assert.equal(objectState.reserve_beta_access_scan_5arg, false, "Production already has the five-argument beta reserve RPC; refresh the repair plan.");
+  assert.equal(objectState.scan_credit_bucket_columns, false, "Production already has the separated credit-bucket columns; refresh the repair plan.");
+  assert.equal(objectState.get_scan_credit_balance, false, "Production already has the credit-bucket balance RPC; refresh the repair plan.");
+  assert.equal(objectState.set_scan_credit_event_allocations, false, "Production already has the credit allocation trigger function; refresh the repair plan.");
+  assert.equal(objectState.scan_credit_event_allocations_trigger, false, "Production already has the credit allocation trigger; refresh the repair plan.");
+  assert.equal(objectState.scan_credit_bucket_index, false, "Production already has the credit-bucket index; refresh the repair plan.");
 
   const grants = readJson(functionGrantQuery());
   assertServiceRoleOnly(grants, "reserve_scan_credits");
@@ -175,6 +181,29 @@ function objectStateQuery() {
       ) is not null,
       'reserve_beta_access_scan_5arg', to_regprocedure(
         'public.reserve_beta_access_scan(uuid,text,text,text,text)'
+      ) is not null,
+      'scan_credit_bucket_columns', (
+        select count(*) = 3
+        from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'scan_credit_events'
+          and column_name in ('plan_credits_delta', 'grant_credits_delta', 'credit_window')
+      ),
+      'get_scan_credit_balance', to_regprocedure(
+        'public.get_scan_credit_balance(uuid,integer,text)'
+      ) is not null,
+      'set_scan_credit_event_allocations', to_regprocedure(
+        'public.set_scan_credit_event_allocations()'
+      ) is not null,
+      'scan_credit_event_allocations_trigger', exists (
+        select 1
+        from pg_trigger
+        where tgname = 'set_scan_credit_event_allocations'
+          and tgrelid = 'public.scan_credit_events'::regclass
+          and not tgisinternal
+      ),
+      'scan_credit_bucket_index', to_regclass(
+        'public.scan_credit_events_user_bucket_window_idx'
       ) is not null
     );
   `;

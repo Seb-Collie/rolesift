@@ -20,6 +20,8 @@ const repairMigrations = pendingRepairVersions.map((version) => {
   return path.join("supabase", "migrations", matches[0]);
 });
 
+const reviewedLedgerBackfillVersion = "20260714120000";
+
 const topLevelForbiddenPatterns = [
   /\bdelete\s+from\b/i,
   /\binsert\s+into\b/i,
@@ -36,6 +38,11 @@ for (const relativePath of repairMigrations) {
   const sql = fs.readFileSync(absolutePath, "utf8");
   const topLevelSql = stripDollarQuotedBodies(sql);
   const violations = [];
+  const isReviewedLedgerBackfill = path.basename(relativePath).startsWith(`${reviewedLedgerBackfillVersion}_`);
+
+  if (isReviewedLedgerBackfill) {
+    assertReviewedLedgerBackfill(sql, relativePath);
+  }
 
   topLevelSql.split(/\r?\n/).forEach((line, index) => {
     const withoutLineComment = line.replace(/--.*$/, "");
@@ -43,6 +50,13 @@ for (const relativePath of repairMigrations) {
       return;
     }
     for (const pattern of topLevelForbiddenPatterns) {
+      if (
+        isReviewedLedgerBackfill &&
+        pattern.source === /\bupdate\s+[\w".]+\s+/.source &&
+        /^\s*update\s+public\.scan_credit_events(?:\s+\w+)?\s*$/i.test(withoutLineComment)
+      ) {
+        continue;
+      }
       if (pattern.test(withoutLineComment)) {
         violations.push(`${relativePath}:${index + 1}: ${line.trim()}`);
       }
@@ -57,6 +71,34 @@ for (const relativePath of repairMigrations) {
 }
 
 console.log("Migration repair safety checks passed.");
+
+function assertReviewedLedgerBackfill(sql, relativePath) {
+  assert.match(
+    sql,
+    /^(?:\s*--[^\r\n]*(?:\r?\n|$))*\s*begin\s*;/i,
+    `${relativePath} must wrap the reviewed ledger backfill in a transaction.`
+  );
+  assert.match(sql, /commit\s*;\s*$/i, `${relativePath} must commit only after all ledger changes are defined.`);
+  assert.doesNotMatch(
+    sql,
+    /\b(delete\s+from|truncate|drop\s+(?:table|column|function))\b/i,
+    `${relativePath} must not delete/truncate rows or drop tables, columns, or functions.`
+  );
+
+  const bodyMatch = sql.match(/do\s+\$migration\$([\s\S]*?)\$migration\$\s*;/i);
+  assert.ok(bodyMatch, `${relativePath} must contain the reviewed chronological ledger backfill block.`);
+  const updateTargets = [...bodyMatch[1].matchAll(/\bupdate\s+public\.([a-z_]+)/gi)]
+    .map((match) => match[1]);
+  assert.deepEqual(
+    updateTargets,
+    ["scan_credit_events", "scan_credit_events"],
+    `${relativePath} backfill may update only scan_credit_events debit/refund allocation metadata.`
+  );
+  assert.match(bodyMatch[1], /order\s+by\s+debit\.user_id,\s*debit\.created_at,\s*debit\.id/i,
+    `${relativePath} must allocate legacy debits deterministically.`);
+  assert.match(bodyMatch[1], /event_type\s*=\s*'scan_credit_refund'/i,
+    `${relativePath} must restore the first matching refund split.`);
+}
 
 function stripDollarQuotedBodies(sql) {
   let output = "";

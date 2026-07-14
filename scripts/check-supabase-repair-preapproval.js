@@ -29,6 +29,7 @@ function main() {
     runNpm("verify:supabase:repair-plan", "repair plan and verifier consistency");
     runNpm("verify:supabase:production-runbook", "manual production runbook");
     runNpm("verify:supabase:terminal-conflicts", "bounded terminal-conflict check");
+    runNpm("verify:supabase:credit-ledger-preflight", "credit-ledger backfill source preflight");
     runNpm("verify:supabase:local-postgres", "local Postgres acceptance suite");
     runNpm("verify:supabase:expected-red", "expected pre-repair red gates");
     runNpm("verify:supabase:mapped-history", "historical migration object mapping");

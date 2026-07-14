@@ -15,6 +15,7 @@ main();
 function main() {
   runNpm("verify:supabase:history-aligned", "migration history alignment");
   runNpm("verify:supabase", "production schema, grants, RLS, and RPC verifier");
+  runNpm("verify:supabase:credit-ledger-postcheck", "production credit-ledger backfill integrity");
 
   if (process.env.ROLESIFT_REPLAY_DB_URL) {
     runNpm("verify:supabase:diff", "production-to-replay application catalog diff");

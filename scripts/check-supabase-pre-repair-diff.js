@@ -7,7 +7,7 @@ const { pendingRepairVersions } = require("./check-supabase-production-runbook.j
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env.local") });
 
 const root = path.resolve(__dirname, "..");
-const expectedDifferenceCount = 66;
+const expectedDifferenceCount = 75;
 const expectedDifferenceEvidenceByMigration = new Map([
   ["20260615160000", [
     "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
@@ -29,28 +29,41 @@ const expectedDifferenceEvidenceByMigration = new Map([
     "$.functions.reserve_scan_work(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_credits_allowed integer, target_credit_window text, target_deep_scans_allowed integer, target_source text, target_request_id text, target_work_fingerprint text): missing from production",
     "$.functions.reserve_scan_result_repair(target_user_id uuid, target_invalid_scan_result_id uuid, target_request_id text, target_repair_fingerprint text): missing from production",
     "$.functions.complete_scan_result_repair(target_user_id uuid, target_event_id uuid, target_invalid_scan_result_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_repair_fingerprint text): missing from production"
+  ]],
+  ["20260714120000", [
+    "$.columns.scan_credit_events.plan_credits_delta: missing from production",
+    "$.functions.get_scan_credit_balance(target_user_id uuid, target_plan_credits_allowed integer, target_credit_window text): missing from production",
+    "$.triggers.scan_credit_events.set_scan_credit_event_allocations: missing from production"
   ]]
 ]);
 const expectedDifferencePrefixes = [
+  "$.columns.scan_credit_events.credit_window: missing from production",
+  "$.columns.scan_credit_events.grant_credits_delta: missing from production",
+  "$.columns.scan_credit_events.plan_credits_delta: missing from production",
   "$.columns.scan_results.reservation_event_id: missing from production",
+  "$.constraints.scan_credit_events.scan_credit_events_credit_window_chk: missing from production",
   "$.constraints.scan_results.scan_results_reservation_event_id_fkey: missing from production",
   "$.functions.complete_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
   "$.functions.complete_scan_result_repair(target_user_id uuid, target_event_id uuid, target_invalid_scan_result_id uuid, target_scan_result jsonb, target_source text, target_request_id text, target_repair_fingerprint text): missing from production",
   "$.functions.consume_beta_access_scan(target_user_id uuid, target_scan_type text).definition:",
   "$.functions.finalize_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_scan_result_id uuid, target_source text, target_request_id text, target_billing_fingerprint text).definition:",
+  "$.functions.get_scan_credit_balance(target_user_id uuid, target_plan_credits_allowed integer, target_credit_window text): missing from production",
   "$.functions.recover_stale_scan_credit_reservations(target_user_id uuid, target_stale_after_seconds integer).definition:",
   "$.functions.refund_beta_access_scan_reservation(target_user_id uuid, target_event_id uuid, target_reason text).definition:",
   "$.functions.refund_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_reason text).definition:",
   "$.functions.refund_scan_credit_reservation(target_user_id uuid, target_event_id uuid, target_reason text, target_scan_result_id uuid): missing from production",
   "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_source text, target_request_id text, target_billing_fingerprint text).definition:",
   "$.functions.reserve_beta_access_scan(target_user_id uuid, target_scan_type text, target_source text, target_request_id text, target_billing_fingerprint text): missing from production",
+  "$.functions.reserve_scan_credits(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_credits_allowed integer, target_credit_window text, target_deep_scans_allowed integer, target_source text, target_request_id text, target_billing_fingerprint text).definition:",
   "$.functions.reserve_scan_result_repair(target_user_id uuid, target_invalid_scan_result_id uuid, target_request_id text, target_repair_fingerprint text): missing from production",
   "$.functions.reserve_scan_work(target_user_id uuid, target_scan_type text, target_credit_cost integer, target_credits_allowed integer, target_credit_window text, target_deep_scans_allowed integer, target_source text, target_request_id text, target_work_fingerprint text): missing from production",
   "$.functions.set_rolecheck_updated_at().executeAnon: true != false",
   "$.functions.set_rolecheck_updated_at().executeAuthenticated: true != false",
+  "$.functions.set_scan_credit_event_allocations(): missing from production",
   "$.functions.sync_beta_access_credit_mirrors().executeAnon: true != false",
   "$.functions.sync_beta_access_credit_mirrors().executeAuthenticated: true != false",
   "$.indexes.scan_credit_events.scan_credit_events_new_terminal_reservation_uidx: missing from production",
+  "$.indexes.scan_credit_events.scan_credit_events_user_bucket_window_idx: missing from production",
   "$.indexes.scan_results.scan_results_reservation_event_uidx: missing from production",
   "$.tableGrants.application_playbook_steps|authenticated|DELETE: missing from replay",
   "$.tableGrants.application_playbook_steps|authenticated|INSERT: missing from replay",
@@ -97,7 +110,8 @@ const expectedDifferencePrefixes = [
   "$.tableGrants.usage_events|authenticated|REFERENCES: missing from replay",
   "$.tableGrants.usage_events|authenticated|TRIGGER: missing from replay",
   "$.tableGrants.usage_events|authenticated|TRUNCATE: missing from replay",
-  "$.tableGrants.usage_events|authenticated|UPDATE: missing from replay"
+  "$.tableGrants.usage_events|authenticated|UPDATE: missing from replay",
+  "$.triggers.scan_credit_events.set_scan_credit_event_allocations: missing from production"
 ];
 
 main();

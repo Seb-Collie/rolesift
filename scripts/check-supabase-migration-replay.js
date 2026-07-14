@@ -38,6 +38,9 @@ function main() {
     runSql(replayUrl, bootstrapSql());
 
     migrations.forEach((migration, index) => {
+      if (migration === "20260714120000_separate_plan_and_grant_credit_buckets.sql") {
+        seedLegacyGrantFixture(replayUrl);
+      }
       run(psqlBin, [
         "-X",
         "-q",
@@ -47,6 +50,9 @@ function main() {
         "-f",
         path.join(root, "supabase", "migrations", migration)
       ], { label: `${index + 1}/${migrations.length} ${migration}` });
+      if (migration === "20260714120000_separate_plan_and_grant_credit_buckets.sql") {
+        assertLegacyGrantFixtureMigrated(replayUrl);
+      }
     });
 
     console.log(`Supabase migration replay passed (${migrations.length} migrations, database ${databaseName}).`);
@@ -57,6 +63,71 @@ function main() {
       console.log(`Kept replay database ${databaseName}.`);
     }
   }
+}
+
+function seedLegacyGrantFixture(replayUrl) {
+  runSql(replayUrl, `
+    insert into auth.users (id, email)
+    values ('00000000-0000-4000-8000-000000000077', 'legacy-grant-migration@example.test');
+    insert into public.subscriptions (user_id, status, plan, current_period_end)
+    values (
+      '00000000-0000-4000-8000-000000000077', 'active', 'starter', now() + interval '7 days'
+    );
+    insert into public.scan_credit_events (
+      user_id, event_type, credits_delta, source, created_at
+    ) values (
+      '00000000-0000-4000-8000-000000000077',
+      'invite_code_credit_grant', 30, 'legacy_migration_fixture',
+      date_trunc('week', now() at time zone 'UTC') at time zone 'UTC' - interval '6 days'
+    );
+    insert into public.scan_credit_events (
+      user_id, event_type, scan_type, credits_delta, source, created_at
+    )
+    select
+      '00000000-0000-4000-8000-000000000077',
+      'scan_credit_debit', 'full', -5, 'legacy_migration_fixture',
+      (date_trunc('week', now() at time zone 'UTC') at time zone 'UTC' - interval '5 days')
+        + make_interval(mins => sequence)
+    from generate_series(1, 12) sequence;
+  `);
+}
+
+function assertLegacyGrantFixtureMigrated(replayUrl) {
+  runSql(replayUrl, `
+    do $assert$
+    declare
+      migrated record;
+      balance record;
+    begin
+      select
+        sum(plan_credits_delta) as plan_credits_delta,
+        sum(grant_credits_delta) as grant_credits_delta,
+        bool_and(credit_window = 'week') as weekly
+      into migrated
+      from public.scan_credit_events
+      where user_id = '00000000-0000-4000-8000-000000000077'
+        and event_type = 'scan_credit_debit';
+      if migrated.plan_credits_delta <> -30
+        or migrated.grant_credits_delta <> -30
+        or migrated.weekly is not true
+      then
+        raise exception 'LEGACY_GRANT_ALLOCATION_MIGRATION_FAILED';
+      end if;
+
+      select * into balance
+      from public.get_scan_credit_balance(
+        '00000000-0000-4000-8000-000000000077', 30, 'week'
+      );
+      if balance.plan_credits_remaining <> 30
+        or balance.grant_credits_remaining <> 0
+        or balance.credits_remaining <> 30
+      then
+        raise exception 'LEGACY_GRANT_BALANCE_MIGRATION_FAILED';
+      end if;
+    end;
+    $assert$;
+    delete from auth.users where id = '00000000-0000-4000-8000-000000000077';
+  `);
 }
 
 function assertReplayMigrationSet(migrations) {

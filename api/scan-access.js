@@ -347,7 +347,13 @@ async function getCreditAllowance(userOrId, accessToken) {
   const deepScansUsed = deepUsage.deepScansUsed;
   const baseCreditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
   const creditsAllowed = baseCreditsAllowed === null ? null : baseCreditsAllowed + Math.max(0, creditsGranted);
-  const creditsRemaining = creditsAllowed === null ? null : Math.max(0, creditsAllowed - creditsUsed);
+  const creditsRemaining = creditUsage.creditsRemaining === null
+    ? null
+    : Number.isFinite(Number(creditUsage.creditsRemaining))
+      ? Math.max(0, Number(creditUsage.creditsRemaining))
+      : creditsAllowed === null
+        ? null
+        : Math.max(0, creditsAllowed - creditsUsed);
   const scanRules = PLAN_SCAN_RULES[currentPlan];
   const deepScansAllowed = scanRules.deepScansAllowed;
   const deepScansRemaining = deepScansAllowed === null ? null : Math.max(0, deepScansAllowed - deepScansUsed);
@@ -362,6 +368,9 @@ async function getCreditAllowance(userOrId, accessToken) {
     creditsGranted,
     testCreditGrant,
     creditsRemaining,
+    planCreditsUsed: Math.max(0, Number(creditUsage.planCreditsUsed ?? creditsUsed)),
+    planCreditsRemaining: creditUsage.planCreditsRemaining ?? (baseCreditsAllowed === null ? null : Math.max(0, baseCreditsAllowed - creditsUsed)),
+    oneTimeCreditsRemaining: Math.max(0, Number(creditUsage.grantCreditsRemaining ?? creditsGranted)),
     creditWindow: PLAN_LIMITS[currentPlan].window,
     creditLedgerStatus: creditUsage.source,
     planSource: planResolution.planSource,
@@ -414,6 +423,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}
   const testCreditGrant = Math.max(0, Number(creditUsage.testCreditGrant || 0));
   const inviteCreditsGranted = Math.max(0, creditsGranted - testCreditGrant);
   const baseCreditsAllowed = Math.max(betaAccess.quickScanCredits, inviteCreditsGranted) + testCreditGrant;
+  const ledgerPlanCreditsAllowed = Math.max(0, betaAccess.quickScanCredits - inviteCreditsGranted);
   const creditsRemaining = Math.max(0, baseCreditsAllowed - creditsUsed);
   const minAllowedScanCost = allowedScanTypes.reduce((minCost, scanType) => {
     const normalized = normalizeScanType(scanType);
@@ -428,6 +438,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}
     creditsUsed,
     creditsAllowed: baseCreditsAllowed,
     baseCreditsAllowed,
+    ledgerPlanCreditsAllowed,
     creditsGranted,
     testCreditGrant,
     creditsRemaining,
@@ -703,7 +714,7 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
       target_user_id: userId,
       target_scan_type: normalizedScanType,
       target_credit_cost: creditCost,
-      target_credits_allowed: allowance?.creditsAllowed,
+      target_credits_allowed: allowance?.ledgerPlanCreditsAllowed ?? allowance?.baseCreditsAllowed ?? allowance?.creditsAllowed,
       target_credit_window: creditWindow,
       target_deep_scans_allowed: allowance?.deepScansAllowed,
       target_source: source,
@@ -1078,6 +1089,48 @@ async function recordLegacySuccessfulScan(userId, accessToken, scanId, normalize
 
 async function getCreditLedgerUsage(userId, plan) {
   const normalizedPlan = normalizePlan(plan);
+  if (normalizedPlan !== PRIVATE_BETA_PLAN) {
+    const planLimit = PLAN_LIMITS[normalizedPlan];
+    const [balanceRows, testGrantRows] = await Promise.all([
+      supabaseServiceRest("rpc/get_scan_credit_balance", {
+        method: "POST",
+        prefer: "return=representation",
+        body: {
+          target_user_id: userId,
+          target_plan_credits_allowed: planLimit.creditsAllowed,
+          target_credit_window: planLimit.window
+        }
+      }),
+      supabaseServiceRest(`scan_credit_events?${new URLSearchParams({
+        user_id: `eq.${userId}`,
+        event_type: "eq.admin_test_credit_grant",
+        select: "credits_delta",
+        limit: "10000"
+      }).toString()}`)
+    ]);
+    const balance = balanceRows[0] || {};
+    const planCreditsUsed = Math.max(0, Number(balance.plan_credits_used || 0));
+    const grantCreditsRemaining = Math.max(0, Number(balance.grant_credits_remaining || 0));
+    const testCreditGrant = testGrantRows.reduce(
+      (sum, row) => sum + Math.max(0, Number(row.credits_delta || 0)),
+      0
+    );
+    return {
+      creditsUsed: planCreditsUsed,
+      creditsGranted: grantCreditsRemaining,
+      testCreditGrant,
+      planCreditsUsed,
+      planCreditsRemaining: balance.plan_credits_remaining === null
+        ? null
+        : Math.max(0, Number(balance.plan_credits_remaining || 0)),
+      grantCreditsRemaining,
+      creditsRemaining: balance.credits_remaining === null
+        ? null
+        : Math.max(0, Number(balance.credits_remaining || 0)),
+      source: "scan_credit_bucket_ledger"
+    };
+  }
+
   const debitQuery = new URLSearchParams({
     user_id: `eq.${userId}`,
     event_type: "in.(scan_credit_debit,scan_credit_refund)",
