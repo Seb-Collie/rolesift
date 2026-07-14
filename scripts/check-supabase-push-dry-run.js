@@ -36,16 +36,15 @@ function main() {
   const localVersions = readLocalMigrationVersions();
 
   for (const version of expectedPendingVersions) {
-    assert.match(
-      output,
-      new RegExp(`\\b${version}\\b`),
+    assert.ok(
+      output.includes(version),
       `Dry-run output did not include expected repair migration ${version}.`
     );
   }
 
   const unexpectedVersions = localVersions.filter((version) =>
     !expectedPendingVersions.includes(version) &&
-    new RegExp(`\\b${version}\\b`).test(output)
+    output.includes(version)
   );
   assert.deepEqual(
     unexpectedVersions,
