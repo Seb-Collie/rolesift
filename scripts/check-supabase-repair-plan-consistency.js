@@ -186,6 +186,7 @@ function assertPostcheckBundle() {
   assert.deepEqual(runNpmScripts, [
     "verify:supabase:history-aligned",
     "verify:supabase",
+    "verify:supabase:rls-live-readonly",
     "verify:supabase:credit-ledger-postcheck",
     "verify:supabase:diff",
     "verify:supabase:diff"
@@ -233,6 +234,7 @@ function assertPackageScripts(packageJson) {
     ["verify:supabase:push-ready", "node scripts/check-supabase-push-ready.js"],
     ["verify:supabase:push-dry-run", "node scripts/check-supabase-push-dry-run.js"],
     ["verify:supabase:history-aligned", "node scripts/check-supabase-history-aligned.js"],
+    ["verify:supabase:rls-live-readonly", "node scripts/check-supabase-live-rls-readonly.js"],
     ["verify:supabase:credit-ledger-postcheck", "node scripts/check-supabase-credit-ledger-state.js post"],
     ["verify:supabase:repair-postcheck", "node scripts/check-supabase-repair-postcheck.js"],
     ["verify:supabase", "node scripts/verify-supabase-production.js"],

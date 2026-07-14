@@ -1833,7 +1833,7 @@ async function run() {
             is_active: true
           }]);
         }
-        if (requestUrl.includes("/auth/v1/signup?")) {
+        if (requestUrl.includes("/auth/v1/signup")) {
           signupCalls += 1;
           return {
             ok: true,
@@ -3199,6 +3199,7 @@ function loadAuthRoutesWithMockSupabase() {
     filename: supabaseAuthPath,
     loaded: true,
     exports: {
+      fetchSupabaseAuth: (...args) => global.fetch(...args),
       getSupabasePublicConfig: () => ({
         url: "https://smoke.supabase.co",
         anonKey: "smoke-anon-key",

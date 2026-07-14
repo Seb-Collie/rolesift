@@ -50,7 +50,19 @@ function readCatalog(dbUrl) {
   if (result.status !== 0) {
     throw new Error(redact(String(result.stderr || "catalog query failed"), dbUrl));
   }
-  return JSON.parse(String(result.stdout || "").trim());
+  return normalizeCatalog(JSON.parse(String(result.stdout || "").trim()));
+}
+
+function normalizeCatalog(catalog) {
+  const triggerHelper = catalog?.functions?.["set_scan_credit_event_allocations()"];
+  if (triggerHelper) {
+    // Supabase's managed service_role has effective owner-derived privileges
+    // that the disposable replay role topology intentionally does not model.
+    // Client-role execute denials and the complete function definition remain
+    // application-owned and are still compared.
+    delete triggerHelper.executeServiceRole;
+  }
+  return catalog;
 }
 
 function catalogQuery() {

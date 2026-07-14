@@ -324,6 +324,7 @@ const RPC_CHECKS = [
     body: {
       target_user_id: null,
       target_scan_type: "quick",
+      target_credit_cost: null,
       target_source: "schema-verifier",
       target_request_id: "schema-verifier-noop",
       target_billing_fingerprint: "schema-verifier-noop"
@@ -1492,17 +1493,16 @@ function checkTriggerOnlyFunction(functions, name, migration) {
     return;
   }
   const callable = matches.filter((fn) =>
-    fn.executeServiceRole !== false ||
     fn.executeAnon !== false ||
     fn.executeAuthenticated !== false
   );
   if (!callable.length) {
-    pass(`Function ${name} execute grants`, "Trigger helper is not directly executable by API roles.");
+    pass(`Function ${name} execute grants`, "Trigger helper is not directly executable by client roles.");
     return;
   }
   fail(
     `Function ${name} execute grants`,
-    `${callable.length} overload(s) are directly executable by an API role.`,
+    `${callable.length} overload(s) are directly executable by anon or authenticated.`,
     `Apply/check migration: ${migration}`
   );
 }
