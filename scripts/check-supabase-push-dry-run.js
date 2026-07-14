@@ -41,6 +41,12 @@ function main() {
       `Dry-run output did not include expected repair migration ${version}.`
     );
   }
+  const expectedPositions = expectedPendingVersions.map((version) => output.indexOf(version));
+  assert.deepEqual(
+    expectedPositions,
+    [...expectedPositions].sort((left, right) => left - right),
+    "Dry-run output did not preserve the reviewed repair migration order."
+  );
 
   const unexpectedVersions = localVersions.filter((version) =>
     !expectedPendingVersions.includes(version) &&
