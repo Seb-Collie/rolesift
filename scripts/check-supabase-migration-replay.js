@@ -38,6 +38,9 @@ function main() {
     runSql(replayUrl, bootstrapSql());
 
     migrations.forEach((migration, index) => {
+      if (migration === "20260615160000_capture_beta_credit_compatibility.sql") {
+        seedProductionBetaDefaultFixture(replayUrl);
+      }
       if (migration === "20260714120000_separate_plan_and_grant_credit_buckets.sql") {
         seedLegacyGrantFixture(replayUrl);
       }
@@ -50,6 +53,9 @@ function main() {
         "-f",
         path.join(root, "supabase", "migrations", migration)
       ], { label: `${index + 1}/${migrations.length} ${migration}` });
+      if (migration === "20260615160000_capture_beta_credit_compatibility.sql") {
+        assertProductionBetaDefaultPreserved(replayUrl);
+      }
       if (migration === "20260714120000_separate_plan_and_grant_credit_buckets.sql") {
         assertLegacyGrantFixtureMigrated(replayUrl);
       }
@@ -63,6 +69,70 @@ function main() {
       console.log(`Kept replay database ${databaseName}.`);
     }
   }
+}
+
+function seedProductionBetaDefaultFixture(replayUrl) {
+  runSql(replayUrl, `
+    create function public.reserve_beta_access_scan(
+      target_user_id uuid,
+      target_scan_type text,
+      target_credit_cost integer default null,
+      target_source text default 'analyze-job-private-beta',
+      target_request_id text default '',
+      target_billing_fingerprint text default ''
+    )
+    returns table (
+      event_id uuid,
+      credits_delta integer,
+      credits_remaining integer,
+      quick_scan_credits integer,
+      profile_match_scans_remaining integer,
+      deep_scan_credits integer,
+      idempotency_state text,
+      reservation_request_id text,
+      reservation_billing_fingerprint text
+    )
+    language sql
+    security definer
+    set search_path = public, auth
+    as $fixture$
+      select
+        null::uuid,
+        null::integer,
+        null::integer,
+        null::integer,
+        null::integer,
+        null::integer,
+        null::text,
+        null::text,
+        null::text
+      where false
+    $fixture$;
+  `);
+}
+
+function assertProductionBetaDefaultPreserved(replayUrl) {
+  runSql(replayUrl, `
+    do $assert$
+    declare
+      default_count integer;
+      default_expression text;
+    begin
+      select p.pronargdefaults, pg_get_expr(p.proargdefaults, 0)
+      into default_count, default_expression
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+        and p.proname = 'reserve_beta_access_scan'
+        and pg_get_function_identity_arguments(p.oid) =
+          'target_user_id uuid, target_scan_type text, target_credit_cost integer, target_source text, target_request_id text, target_billing_fingerprint text';
+
+      if default_count <> 4 or lower(default_expression) not like 'null::integer,%' then
+        raise exception 'PRODUCTION_BETA_DEFAULT_COMPATIBILITY_FAILED';
+      end if;
+    end;
+    $assert$;
+  `);
 }
 
 function seedLegacyGrantFixture(replayUrl) {

@@ -1,6 +1,8 @@
 # Production Migration History Repair Plan
 
-Status: production mutation approved after all refreshed stop gates pass.
+Status: historical metadata repair applied; first schema push rolled back on a
+production-only beta RPC default mismatch; corrected push awaits refreshed
+validation and explicit re-approval.
 
 ## Guardrails
 
@@ -30,22 +32,33 @@ versions are absent from `supabase_migrations.schema_migrations`:
 | `20260514130000` | authenticated application writes are revoked; authenticated retains `SELECT` | Mark applied |
 | `20260516100000` | `scan_events`, privacy helper, constraints and indexes exist; table is service-role-only | Mark applied |
 | `20260601090000` | playbook table, columns, checks, indexes, trigger and select policy exist; authenticated write grants are broader than intended | Mark applied only as part of the sequence that immediately applies `20260615170000` |
-| `20260615160000` | production beta-credit mirror trigger and six-argument reserve RPC exist out of band, but the six-argument body has an ambiguous column reference; the five-argument compatibility overload is absent | Do not mark applied; apply the compatibility migration |
+| `20260615160000` | production beta-credit mirror trigger and six-argument reserve RPC exist out of band; the six-argument body has an ambiguous column reference, `target_credit_cost` has `DEFAULT NULL`, and the five-argument compatibility overload is absent | Preserve all four trailing defaults, do not mark applied, and apply the compatibility migration |
 | `20260615170000` | authenticated playbook writes remain broadly granted | Do not mark applied; apply the grant repair |
 | `20260615171000` | multiple user tables retain `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN`, or broader DML grants from out-of-band `GRANT ALL` statements | Do not mark applied; apply the exact-grant repair |
 | `20260615180000` | settlement column, indexes, functions and signatures are absent | Do not mark applied; apply the migration |
 | `20260620120000` | zero-charge invalid-result repair reservation/completion RPCs are absent | Do not mark applied; apply after atomic settlement |
 | `20260714120000` | plan/grant allocation columns, balance RPC, allocation trigger and bucket index are absent; existing ledger rows need a bounded chronological allocation backfill | Do not mark applied; apply after settlement/cache repair and verify the backfill |
 
-The linked read-only migration list was refreshed successfully. It shows the
-same fourteen local-only versions: the eight mapped historical migrations above,
-followed by the six pending repair migrations.
+The eight mapped historical versions have now been marked applied in the linked
+migration history. The refreshed linked list shows no remote-only versions and
+exactly the six pending repair migrations.
+
+The first approved linked database-push attempt stopped in `20260615160000`
+before any later migration ran. PostgreSQL rejected the
+six-argument `reserve_beta_access_scan` replacement because it attempted to
+remove production's `target_credit_cost DEFAULT NULL`. The remote migration
+history remained pending at `20260615160000`, and a fresh application-owned
+catalog diff still matched all 75 reviewed pre-repair differences, proving the
+failed migration transaction left no partial DDL. The migration now preserves
+that default, and disposable replay seeds the exact production-shaped overload
+before applying the compatibility migration.
 
 The three reproducibility repairs before settlement, the cache-repair extension,
 and the separated credit-bucket ledger after it:
 
 - codify the production beta-credit behavior without removing either reserve
-  overload and fix the ambiguous `quick_scan_credits` update,
+  overload, preserve the six-argument overload's four trailing defaults, and
+  fix the ambiguous `quick_scan_credits` update,
 - revoke unintended authenticated writes on `application_playbook_steps`,
 - make authenticated table grants match the committed least-privilege schema.
 - reserve one zero-credit invalid-cache replacement and retire the invalid row
@@ -314,23 +327,24 @@ Therefore:
 
 ## Completion Audit
 
-Current evidence before production mutation:
+Current evidence after historical metadata repair and the rolled-back first
+schema-push attempt:
 
 | Requirement | Current evidence | Status |
 | --- | --- | --- |
-| Inspect `supabase/migrations` | 48 local migrations are present; the full replay and legacy allocation fixture pass | Proven pre-approval |
+| Inspect `supabase/migrations` | 48 local migrations are present; full replay, the production-shaped beta-default fixture, and the legacy allocation fixture pass | Proven after compatibility correction |
 | Inspect linked migration list | `supabase migration list --linked` passed from the authenticated shell and shows the reviewed local-only versions | Proven pre-approval |
 | Inspect production catalog before repair | `verify:supabase:mapped-history`, `verify:supabase:pre-repair-diff`, and `verify:supabase:repair-preflight` pass | Proven pre-approval |
 | Map every missing historical migration to existing objects | Mapping table above plus `verify:supabase:mapped-history` | Proven pre-approval |
-| Produce minimal repair sequence | Ten-step sequence above plus `verify:supabase:repair-plan` consistency checks | Proven pre-approval |
-| Do not apply destructive schema changes or delete user rows | `verify:migration-repair-safety` passes for six pending migrations and constrains `20260714120000` to the reviewed allocation-column backfill; no production mutation has been run from this plan | Proven pre-approval |
+| Produce minimal repair sequence | Ten-step sequence above plus `verify:supabase:repair-plan` consistency checks | Proven; retry requires refreshed gates and approval |
+| Do not apply destructive schema changes or delete user rows | `verify:migration-repair-safety` passes for six pending migrations, preserves the production beta default, and constrains `20260714120000` to the reviewed allocation-column backfill; the failed schema attempt rolled back with all 75 planned differences intact | Proven through failed-attempt rollback boundary |
 | Reconfirm grants, RLS, and function privileges | Production preflight, mapped-history, pre-repair diff, and production verifier evidence cover current grants/RLS/function state | Proven pre-approval |
 | Remove obsolete RPC overloads only after caller verification | Plan explicitly keeps compatibility overloads and defers removal to a later migration after deployed caller observation | Proven pre-approval |
-| Clean replay on disposable DB | `verify:supabase:preapproval` creates a fresh replay and passes | Proven pre-approval |
-| Local/remote history aligned | `verify:supabase:expected-red` confirms `verify:supabase:history-aligned` is expected-red until approved metadata repair and migration push complete | Pending production action |
+| Clean replay on disposable DB | `verify:supabase:migration-replay` passes with the production-shaped beta-default fixture and all 48 migrations | Proven after compatibility correction |
+| Local/remote history aligned | Historical metadata is aligned; the six approved schema migrations remain pending after the rolled-back first attempt | Pending corrected production push |
 | Production schema matches replay | `verify:supabase:diff` is expected-red before repair with the reviewed 75 differences | Pending production action |
 | Post-repair verifiers pass | `verify:supabase:expected-red` confirms `verify:supabase:repair-postcheck` is expected-red before repair; postcheck creates its own disposable replay after history/prod checks pass | Pending production action |
-| Linked dry-run only includes reviewed repairs | `verify:supabase:expected-red` confirms `verify:supabase:push-ready` is expected-red until metadata repair; `verify:supabase:push-dry-run` remains expected-red until metadata repair and linked push credentials are available | Pending production action |
+| Linked dry-run only includes reviewed repairs | `verify:supabase:push-ready` and the authenticated ordered dry run passed for exactly six migrations before the first attempt; both must pass again after the compatibility correction | Pending refreshed retry gates |
 | RLS negative tests | Disposable Postgres RLS test passes; live API two-user harness remains a post-deploy check requiring disposable tokens | Partially proven; live check pending |
 
 The goal is not complete until the pending production-action rows above are
@@ -345,3 +359,10 @@ destructive schema rollback or delete user rows. If the credit-ledger backfill
 postcheck fails, stop application deployment and correct forward with a new
 committed migration; do not reverse the allocation columns or rewrite the
 original `credits_delta` audit trail.
+
+Actual first-push rollback point: `20260615160000` failed while replacing the
+six-argument beta reservation RPC. No migration version was recorded, no later
+migration ran, and the post-failure production-to-replay diff remained exactly
+the reviewed 75 differences. The corrected retry must be committed and must
+repeat replay, push-readiness, ordered dry-run, conflict, and ledger preflight
+checks before a new explicit production approval.

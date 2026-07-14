@@ -21,6 +21,7 @@ const repairMigrations = pendingRepairVersions.map((version) => {
 });
 
 const reviewedLedgerBackfillVersion = "20260714120000";
+const betaCompatibilityVersion = "20260615160000";
 
 const topLevelForbiddenPatterns = [
   /\bdelete\s+from\b/i,
@@ -39,6 +40,14 @@ for (const relativePath of repairMigrations) {
   const topLevelSql = stripDollarQuotedBodies(sql);
   const violations = [];
   const isReviewedLedgerBackfill = path.basename(relativePath).startsWith(`${reviewedLedgerBackfillVersion}_`);
+
+  if (path.basename(relativePath).startsWith(`${betaCompatibilityVersion}_`)) {
+    assert.match(
+      sql,
+      /target_credit_cost\s+integer\s+default\s+null/i,
+      `${relativePath} must preserve production's target_credit_cost DEFAULT NULL compatibility.`
+    );
+  }
 
   if (isReviewedLedgerBackfill) {
     assertReviewedLedgerBackfill(sql, relativePath);

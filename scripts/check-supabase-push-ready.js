@@ -43,6 +43,18 @@ function main() {
     `Database is not ready for the reviewed pending-migration push.\nExpected pending versions: ${expectedPendingRepairVersions.join(", ")}\nActual pending versions:   ${localOnly.join(", ")}`
   );
 
+  const betaDefaultState = readProductionBetaDefaultState();
+  assert.equal(
+    betaDefaultState.count,
+    4,
+    "Production beta reserve RPC default count differs from the reviewed compatibility state."
+  );
+  assert.match(
+    String(betaDefaultState.expression || "").toLowerCase(),
+    /^null::integer,\s*'analyze-job-private-beta'::text,\s*''::text,\s*''::text$/,
+    "Production beta reserve RPC defaults differ from the reviewed compatibility state."
+  );
+
   console.log(`Supabase push-ready check passed (${expectedPendingRepairVersions.length} pending repair migrations).`);
 }
 
@@ -76,6 +88,45 @@ function readRemoteMigrationVersions() {
   }
 
   return JSON.parse(String(result.stdout || "").trim());
+}
+
+function readProductionBetaDefaultState() {
+  const query = `
+    select jsonb_build_object(
+      'count', p.pronargdefaults,
+      'expression', pg_get_expr(p.proargdefaults, 0)
+    )
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'reserve_beta_access_scan'
+      and pg_get_function_identity_arguments(p.oid) =
+        'target_user_id uuid, target_scan_type text, target_credit_cost integer, target_source text, target_request_id text, target_billing_fingerprint text';
+  `;
+  const result = spawnSync(psqlBin, [
+    "-X",
+    "-A",
+    "-t",
+    "-q",
+    "-v",
+    "ON_ERROR_STOP=1",
+    `--dbname=${dbUrl}`,
+    "-c",
+    query
+  ], {
+    encoding: "utf8",
+    env: process.env,
+    maxBuffer: 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+
+  if (result.status !== 0) {
+    throw new Error(redact(String(result.stderr || "beta default query failed")));
+  }
+
+  const output = String(result.stdout || "").trim();
+  assert.ok(output, "Production six-argument beta reserve RPC is missing.");
+  return JSON.parse(output);
 }
 
 function isPostgresUrl(value) {

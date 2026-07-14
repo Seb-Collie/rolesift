@@ -124,7 +124,7 @@ $function$;
 create or replace function public.reserve_beta_access_scan(
   target_user_id uuid,
   target_scan_type text,
-  target_credit_cost integer,
+  target_credit_cost integer default null,
   target_source text default 'analyze-job-private-beta',
   target_request_id text default '',
   target_billing_fingerprint text default ''
