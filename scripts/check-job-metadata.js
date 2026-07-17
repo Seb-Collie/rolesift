@@ -17,8 +17,18 @@ function testSanitizerRejectsPageChrome() {
   assert.equal(Metadata.sanitizeJobTitle("0 notifications"), "");
   assert.equal(Metadata.sanitizeJobTitle("Jobs & opportunities"), "");
   assert.equal(Metadata.sanitizeJobTitle("Recommended jobs"), "");
+  assert.equal(Metadata.sanitizeJobTitle("In-office expectations"), "");
+  assert.equal(Metadata.sanitizeJobTitle("Pay and benefits"), "");
+  assert.equal(Metadata.sanitizeJobTitle("Minimum requirements"), "");
   assert.equal(Metadata.firstUsefulJobTitle(["0 notifications", "Jobs & opportunities", "Graduate Product Analyst"]), "Graduate Product Analyst");
   assert.equal(Metadata.sanitizeCompanyName("Notifications"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Pay and benefits"), "");
+  assert.equal(Metadata.sanitizeCompanyName("I'm interested"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Refer a friend"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Apply for this job"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Who we are"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Qualifications"), "");
+  assert.equal(Metadata.sanitizeCompanyName("Requirements"), "");
 }
 
 function testSanitizerKeepsRealMetadata() {

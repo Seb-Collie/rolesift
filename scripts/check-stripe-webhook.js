@@ -48,6 +48,43 @@ async function main() {
     }
   });
 
+  await test("unresolved subscription retrieval is retryable and succeeds on redelivery", async () => {
+    const harness = createHarness({
+      subscriptionRetrieveFailures: [{ statusCode: 404, message: "No such subscription yet." }],
+      subscriptions: [
+        subscription("sub_retry", { customer: "cus_retry", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const stripeEvent = event("evt_retry", "customer.subscription.updated", {
+        id: "sub_retry",
+        customer: "cus_retry",
+        metadata: { supabase_user_id: USER_ID }
+      });
+
+      const first = await harness.post(stripeEvent);
+      const failedRecord = harness.db.webhookEvents.get("evt_retry");
+      assert.equal(first.statusCode, 503);
+      assert.equal(first.body.error, "STRIPE_SUBSCRIPTION_RESOLUTION_RETRYABLE");
+      assert.equal(failedRecord.status, "failed");
+      assert.equal(failedRecord.attempts, 1);
+      assert.equal(failedRecord.metadata.retryable, true);
+      assert.equal(harness.db.subscriptionWrites, 0);
+
+      const second = await harness.post(stripeEvent);
+      const succeededRecord = harness.db.webhookEvents.get("evt_retry");
+      assert.equal(second.statusCode, 200);
+      assert.equal(second.body.status, "succeeded");
+      assert.equal(succeededRecord.status, "succeeded");
+      assert.equal(succeededRecord.attempts, 2);
+      assert.equal(harness.db.subscriptionRetrieves, 2);
+      assert.equal(harness.db.subscriptionWrites, 1);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+    } finally {
+      harness.restore();
+    }
+  });
+
   await test("active subscription with unmapped Stripe price does not grant paid access", async () => {
     const harness = createHarness({
       subscriptions: [
@@ -88,16 +125,23 @@ async function main() {
   await test("non-completed checkout events are skipped without granting access", async () => {
     const harness = createHarness();
     try {
-      const response = await harness.post(event("evt_checkout_expired", "checkout.session.expired", {
+      const stripeEvent = event("evt_checkout_expired", "checkout.session.expired", {
         id: "cs_expired",
         object: "checkout.session",
         customer: "cus_expired",
         subscription: "sub_expired",
         metadata: { supabase_user_id: USER_ID }
-      }));
+      });
+      const response = await harness.post(stripeEvent);
+      const replay = await harness.post(stripeEvent);
 
       assert.equal(response.statusCode, 200);
       assert.equal(response.body.status, "skipped");
+      assert.equal(replay.statusCode, 200);
+      assert.equal(replay.body.duplicate, true);
+      assert.equal(replay.body.status, "skipped");
+      assert.equal(harness.db.webhookEvents.get("evt_checkout_expired").status, "skipped");
+      assert.equal(harness.db.subscriptionRetrieves, 0);
       assert.equal(harness.db.profiles.size, 0);
       assert.equal(harness.db.subscriptions.size, 0);
     } finally {
@@ -213,7 +257,33 @@ async function main() {
     }
   });
 
-  await test("duplicate replay is claimed and skipped", async () => {
+  await test("repeated logical deliveries with distinct event IDs remain safe", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_repeat", { customer: "cus_repeat", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const object = {
+        id: "sub_repeat",
+        customer: "cus_repeat",
+        metadata: { supabase_user_id: USER_ID }
+      };
+      const first = await harness.post(event("evt_repeat_1", "customer.subscription.updated", object));
+      const second = await harness.post(event("evt_repeat_2", "customer.subscription.updated", object));
+
+      assert.equal(first.statusCode, 200);
+      assert.equal(second.statusCode, 200);
+      assert.equal(harness.db.webhookEvents.get("evt_repeat_1").status, "succeeded");
+      assert.equal(harness.db.webhookEvents.get("evt_repeat_2").status, "succeeded");
+      assert.equal(harness.db.subscriptions.size, 1);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("duplicate event IDs are terminal after successful processing", async () => {
     const harness = createHarness({
       subscriptions: [
         subscription("sub_replay", { customer: "cus_replay", status: "active", plan: "plus", userId: USER_ID })
@@ -226,7 +296,12 @@ async function main() {
         metadata: { supabase_user_id: USER_ID }
       });
       const first = await harness.post(stripeEvent);
-      const second = await harness.post(stripeEvent);
+      const second = await harness.post(event("evt_replay", "customer.subscription.deleted", {
+        id: "sub_replay",
+        customer: "cus_replay",
+        status: "canceled",
+        metadata: { supabase_user_id: USER_ID }
+      }));
 
       assert.equal(first.statusCode, 200);
       assert.equal(second.statusCode, 200);
@@ -238,12 +313,12 @@ async function main() {
     }
   });
 
-  await test("older event snapshots cannot overwrite newer Stripe state", async () => {
+  await test("out-of-order events cannot overwrite newer authoritative Stripe state", async () => {
     const harness = createHarness({
       subscriptions: [
         subscription("sub_current", {
           customer: "cus_order",
-          status: "active",
+          status: "canceled",
           plan: "plus",
           userId: USER_ID,
           currentPeriodEnd: 5000,
@@ -252,18 +327,26 @@ async function main() {
       ]
     });
     try {
-      const response = await harness.post(event("evt_old_snapshot", "customer.subscription.updated", {
+      const newer = await harness.post(event("evt_newer_deleted", "customer.subscription.deleted", {
         id: "sub_current",
         customer: "cus_order",
         status: "canceled",
+        current_period_end: 5000,
+        metadata: { supabase_user_id: USER_ID }
+      }));
+      const older = await harness.post(event("evt_older_updated", "customer.subscription.updated", {
+        id: "sub_current",
+        customer: "cus_order",
+        status: "active",
         current_period_end: 1000,
         metadata: { supabase_user_id: USER_ID },
         items: { data: [{ price: { id: "price_starter" } }] }
       }));
 
-      assert.equal(response.statusCode, 200);
-      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
-      assert.equal(harness.db.subscriptions.get(USER_ID).status, "active");
+      assert.equal(newer.statusCode, 200);
+      assert.equal(older.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
+      assert.equal(harness.db.subscriptions.get(USER_ID).status, "canceled");
       assert.equal(harness.db.subscriptions.get(USER_ID).plan, "plus");
     } finally {
       harness.restore();
@@ -420,9 +503,11 @@ function createHarness(options = {}) {
     subscriptions: new Map(),
     profileWrites: 0,
     subscriptionWrites: 0,
+    subscriptionRetrieves: 0,
     priceRetrieves: 0
   };
   const subscriptions = new Map((options.subscriptions || []).map((item) => [item.id, item]));
+  const subscriptionRetrieveFailures = [...(options.subscriptionRetrieveFailures || [])];
   const priceLivemodeById = options.priceLivemodeById || {};
 
   const stripeClient = {
@@ -438,6 +523,14 @@ function createHarness(options = {}) {
     subscriptions: {
       async retrieve(id) {
         const cleanId = String(id || "");
+        db.subscriptionRetrieves += 1;
+        const plannedFailure = subscriptionRetrieveFailures.shift();
+        if (plannedFailure) {
+          const error = new Error(plannedFailure.message || "Stripe subscription retrieval failed.");
+          error.statusCode = plannedFailure.statusCode || 503;
+          error.code = plannedFailure.code;
+          throw error;
+        }
         if (!subscriptions.has(cleanId)) {
           const error = new Error("No such subscription.");
           error.statusCode = 404;

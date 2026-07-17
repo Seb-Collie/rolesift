@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { isDeepStrictEqual } = require("node:util");
 const DomainPolicy = require("../src/lib/domainPolicy");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { profileSummaryForPrompt, sanitizeJobFitProfile } = require("./job-fit-profile-utils");
@@ -17,7 +18,7 @@ const {
 } = require("./scan-events");
 const { enforceRateLimit, hasBearerToken } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
-const { scoreStructuredScanEvidence } = require("./scan-scoring");
+const { SCORING_RULESET_VERSION, scoreStructuredScanEvidence } = require("./scan-scoring");
 const { sanitizeJobMetadata } = require("../src/lib/jobMetadata");
 const {
   MAX_PROMPT_JOB_DESCRIPTION_CHARS,
@@ -29,6 +30,7 @@ const MAX_BODY_BYTES = 160_000;
 const MAX_JOB_DESCRIPTION_CHARS = 30_000;
 const MIN_JOB_DESCRIPTION_CHARS = 120;
 const MIN_AUTO_JOB_DESCRIPTION_CHARS = 500;
+const LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS = 400;
 const MAX_CV_TEXT_CHARS = 45_000;
 const MAX_CACHE_TEXT_CHARS = 500;
 const MAX_RECORD_KEYS = 40;
@@ -134,6 +136,13 @@ const ALLOWED_DESCRIPTION_STATES = new Set(["collapsed_detected", "expanded_like
 const ALLOWED_SCAN_QUALITIES = new Set(["expanded_current_job", "partial_or_uncertain", "manual_paste"]);
 const ALLOWED_EXTRACTION_METHODS = new Set(["user_initiated_expanded_dom", "manual_paste", "approved_direct_source"]);
 const ALLOWED_SCAN_INPUT_MODES = new Set(["auto_current_job", "manual_paste", "user_selected_section", "structured_job_data", "unknown"]);
+const ANALYZE_JOB_ALLOWED_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "X-RoleSift-Debug-Token",
+  "X-RoleSift-Debug-Scanner",
+  "X-RoleSift-Request-Id"
+];
 const {
   canAccessCachedScan,
   canRunScan,
@@ -159,7 +168,7 @@ function setCorsHeaders(req, res) {
     res.setHeader("Vary", "Origin");
   }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-RoleSift-Debug-Token, X-RoleSift-Request-Id");
+  res.setHeader("Access-Control-Allow-Headers", ANALYZE_JOB_ALLOWED_HEADERS.join(", "));
   res.setHeader("Access-Control-Expose-Headers", "X-RoleSift-Request-Id, X-Correlation-Id");
   res.setHeader("Access-Control-Max-Age", "86400");
 }
@@ -325,7 +334,10 @@ async function handleAnalyzeJob(req, res) {
     const preparedPromptInput = timedSyncStage(timing, "promptPreflightMs", () => preparePromptInput(input));
     const cacheKey = buildScanCacheKey(user.id, input);
     const cachedCandidate = await boundedTimedStage(timing, "cacheLookupMs", () => findCachedScanCandidate(user.accessToken, user.id, cacheKey));
-    const cachedCandidateNeedsRepair = Boolean(cachedCandidate && cachedScanLooksLikeMissingJobDetails(cachedCandidate.result_json));
+    const cachedIntegrity = cachedCandidate
+      ? timedSyncStage(timing, "cacheIntegrityMs", () => inspectCachedScanResult(cachedCandidate.result_json, input))
+      : null;
+    const cachedCandidateNeedsRepair = Boolean(cachedCandidate && !cachedIntegrity?.valid);
     if (cachedCandidateNeedsRepair) {
       repairContext = {
         invalidScanResultId: cachedCandidate.id,
@@ -334,6 +346,7 @@ async function handleAnalyzeJob(req, res) {
       recordScannerDebugStage(req, timing, "backend", {
         cacheBypass: true,
         cacheBypassReason: "server_detected_invalid_cache",
+        cacheIntegrityReason: cachedIntegrity?.reason || "CACHE_INTEGRITY_INVALID",
         cacheHit: false,
         modelCallAttempted: false
       });
@@ -459,6 +472,7 @@ async function handleAnalyzeJob(req, res) {
         source: creditReservation?.reserved ? `${ledgerSource}-reserved-credit` : ledgerSource,
         requestId: reservationRequestId,
         billingFingerprint,
+        input,
         repairInvalidScanResultId: repairContext?.invalidScanResultId || ""
       })
     , { timeoutMs: SETTLEMENT_STAGE_TIMEOUT_MS, code: "SCAN_SETTLEMENT_TIMEOUT" });
@@ -643,9 +657,11 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
     }));
     return;
   }
-  const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () =>
-    normalizeAnalysisResult(cachedScan.result_json, cachedScan.result_json?.analysisSource || "cache", input)
-  );
+  const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () => {
+    const integrity = inspectCachedScanResult(cachedScan?.result_json, input);
+    if (!integrity.valid) throw createCachedScanIntegrityError(integrity);
+    return integrity.result;
+  });
   recordScannerDebugStage(req, timing, "backend", {
     cacheHit: true,
     cacheBypass: false,
@@ -668,8 +684,8 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
 async function sendDuplicateScanWorkResponse(req, res, timing, user, input, cacheKey, reservation, repairContext = null) {
   const replayScanResultId = cleanCacheText(reservation?.replayScanResultId || reservation?.scanResultId || "");
   const cachedScan = await boundedTimedStage(timing, "duplicateCacheLookupMs", async () =>
-    (replayScanResultId ? await findCachedScanResultById(user.accessToken, user.id, replayScanResultId) : null) ||
-    await findCachedScanResult(user.accessToken, user.id, cacheKey)
+    (replayScanResultId ? await findCachedScanResultById(user.accessToken, user.id, replayScanResultId, input) : null) ||
+    await findCachedScanResult(user.accessToken, user.id, cacheKey, input)
   );
   if (cachedScan) {
     await sendCachedScanResult(req, res, timing, user, input, cachedScan, reservation);
@@ -1385,9 +1401,15 @@ async function callOpenAIForAnalysis(input, timing, preparedPromptInput = null) 
         const text = timedSyncStage(timing, "responseExtractMs", () => extractResponseText(data));
         setTimingMeta(timing, "responseTextApproxChars", text.length);
         const parsed = timedSyncStage(timing, "parseMs", () => parseModelJson(text));
-        const structured = timedSyncStage(timing, "schemaValidateMs", () => validateStructuredScanAnalysis(parsed));
+        const structured = timedSyncStage(timing, "schemaValidateMs", () => (
+          canonicalizeStructuredJobQuotes(
+            canonicalizeStructuredRecommendedAction(validateStructuredScanAnalysis(parsed)),
+            input.jobDescription
+          )
+        ));
         timedSyncStage(timing, "semanticValidateMs", () => validateStructuredScanSemantics(structured, {
           jobDescription: input.jobDescription,
+          jobMetadata: input.jobMetadata,
           profilePresent: Boolean(input.jobFitProfile || input.cvText),
           scanType: input.scanType
         }));
@@ -1531,9 +1553,11 @@ function buildProviderPrompt(input, preparedPromptInput = null, retryContext = {
     graduateFitBreakdownRules: promptInput.scanType === "quick" ? [] : graduateFitBreakdownRules(),
     evidenceClassificationInstructions: evidenceClassificationInstructions(promptInput.scanType),
     validationRetryInstructions: Array.isArray(retryContext.retryReasonCodes) && retryContext.retryReasonCodes.length
-      ? [
+        ? [
           "The previous response failed server-side evidence validation. Produce a fresh result from the supplied evidence only.",
-          "Populate tier-appropriate evidence, copy every job quote exactly from jobDescription, and keep recommended_action consistent with blockers, risks, ROI, and the evidence.",
+          "Populate tier-appropriate evidence and keep recommended_action consistent with blockers, risks, ROI, and the evidence. Use only_apply_if_time as the conservative fallback when a positive or skip recommendation could contradict those fields.",
+          "Copy every evidence_quotes_from_job item exactly from jobDescription. Never put jobMetadata, profile, or CV text in evidence_quotes_from_job.",
+          "For every job_evidence item, hard_blockers or soft_risks evidence value, seniority_risk.evidence, competition_risk.evidence, and application_roi.reasoning that makes a job claim, use only a short exact substring from jobDescription or an exact title, company, or location value from jobMetadata. Put interpretation in labels or summaries. If application_roi.reasoning needs interpretation, start it with 'Inference:' and ground at least half of its meaningful words in visible jobDescription terms. Never append paraphrase to an exact evidence excerpt.",
           `Validation reason codes: ${retryContext.retryReasonCodes.slice(0, 6).join(", ")}`
         ]
       : [],
@@ -1707,7 +1731,9 @@ function structuredOutputRulesForScan(scanType = "full") {
     strict: "Return exactly one JSON object matching the provided schema. No markdown, no extra keys, no scores, no fitBand, and no final free-text report.",
     evidenceOnly: "Extract evidence and recommended_action only. Do not invent final scores or ranking percentages.",
     style: "Use short student-friendly phrases. Prefer empty arrays over filler when evidence is not visible.",
-    quoteLimit: "evidence_quotes_from_job must contain only short phrases copied from the job listing, never profile/CV text.",
+    quoteLimit: "evidence_quotes_from_job must contain only short exact substrings copied from jobDescription. Never put jobMetadata, profile, or CV text in evidence_quotes_from_job.",
+    groundedEvidence: "Every job_evidence item, hard_blockers or soft_risks evidence value, seniority_risk.evidence, competition_risk.evidence, and application_roi.reasoning that makes a job claim must be only a short exact substring from jobDescription or an exact title, company, or location value from jobMetadata. Put interpretation in labels or summaries. If application_roi.reasoning needs interpretation, start it with 'Inference:' and ground at least half of its meaningful words in visible jobDescription terms. Never append paraphrase to an exact evidence excerpt.",
+    profilePresence: "When jobFitProfile or cvText is supplied, never claim that no profile or CV evidence was provided. Put genuinely missing requirement evidence in missing_skills or uncertainty_flags.",
     listLimits: normalizedScanType === "quick"
       ? "matched_skills max 5; missing_skills max 5; transferable_skills max 4; hard_blockers max 3; soft_risks max 4; cv_improvement_suggestions max 4; evidence_quotes_from_job max 5; uncertainty_flags max 4."
       : normalizedScanType === "deep"
@@ -1736,7 +1762,7 @@ function evidenceClassificationInstructions(scanType = "full") {
     "Transferable skills should come from profile evidence such as coursework, projects, part-time work, volunteering, societies, sport/teamwork, leadership, communication, commercial awareness, or learning potential.",
     "Do not treat every job description bullet as equally important. Separate mandatory requirements from preferred/wishlist requirements.",
     "If evidence is missing, mark it in uncertainty_flags instead of guessing.",
-    "recommended_action should be based on the evidence, not on a numeric score.",
+    "recommended_action should be based on the evidence, not on an invented numeric score. Never use strong_apply or apply_after_tailoring with a high-severity hard blocker. Never use skip when application_roi.level is high. Use only_apply_if_time as the conservative fallback when the evidence fields point in different directions.",
     tierNote
   ];
 }
@@ -2104,6 +2130,7 @@ function validateAnalysisPayload(payload) {
     isCollectionOrSearchRoute: body.is_collection_or_search_route === true || body.isCollectionOrSearchRoute === true || rawJobMetadata.isCollectionOrSearchRoute === true,
     directJobLayoutMode: cleanCacheText(body.direct_job_layout_mode || body.directJobLayoutMode || rawJobMetadata.directJobLayoutMode || ""),
     activeContainerType: cleanCacheText(body.active_container_type || body.activeContainerType || rawJobMetadata.activeContainerType || ""),
+    publicGuestDirectJobEvidence: body.public_guest_direct_job_evidence === true || body.publicGuestDirectJobEvidence === true || rawJobMetadata.publicGuestDirectJobEvidence === true,
     rightColumnRequired: body.right_column_required === true || body.rightColumnRequired === true || rawJobMetadata.rightColumnRequired === true,
     rightColumnSkippedReason: cleanCacheText(body.right_column_skipped_reason || body.rightColumnSkippedReason || rawJobMetadata.rightColumnSkippedReason || ""),
     aboutTheJobSearchScope: cleanCacheText(body.about_the_job_search_scope || body.aboutTheJobSearchScope || rawJobMetadata.aboutTheJobSearchScope || ""),
@@ -2163,7 +2190,8 @@ function validateAnalysisPayload(payload) {
     throw createLinkedInCurrentJobPayloadError(jobDescription, sourceMetadata, linkedInJobMetadata, invalidLinkedInReason);
   }
 
-  const invalidJobReason = invalidJobDescriptionReason(jobDescription, sourceMetadata);
+  const combinedJobSourceMetadata = { ...sourceMetadata, ...linkedInJobMetadata };
+  const invalidJobReason = invalidJobDescriptionReason(jobDescription, combinedJobSourceMetadata);
   if (invalidJobReason) {
     debugScanPayloadStage("backend-received-payload", {
       receivedKeys: Object.keys(body || {}).sort(),
@@ -2186,7 +2214,7 @@ function validateAnalysisPayload(payload) {
     throw error;
   }
 
-  validateJobDescriptionContent(jobDescription, sourceMetadata);
+  validateJobDescriptionContent(jobDescription, combinedJobSourceMetadata);
 
   if (cvText && cvText.length > MAX_CV_TEXT_CHARS) {
     const error = new Error(`cv_text must be ${MAX_CV_TEXT_CHARS} characters or fewer.`);
@@ -2265,7 +2293,8 @@ function validateAnalysisPayload(payload) {
 	      isDirectJobView: linkedInJobMetadata.isDirectJobView,
 	      isCollectionOrSearchRoute: linkedInJobMetadata.isCollectionOrSearchRoute,
 	      directJobLayoutMode: linkedInJobMetadata.directJobLayoutMode,
-	      activeContainerType: linkedInJobMetadata.activeContainerType,
+      activeContainerType: linkedInJobMetadata.activeContainerType,
+      publicGuestDirectJobEvidence: linkedInJobMetadata.publicGuestDirectJobEvidence,
 	      rightColumnRequired: linkedInJobMetadata.rightColumnRequired,
 	      rightColumnSkippedReason: linkedInJobMetadata.rightColumnSkippedReason,
 	      aboutTheJobSearchScope: linkedInJobMetadata.aboutTheJobSearchScope,
@@ -2509,7 +2538,12 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
   const scanInputMode = normalizeScanInputMode(sourceMetadata.scanInputMode || "");
   const isManual = scanInputMode === "manual_paste";
   const isSelectedSection = scanInputMode === "user_selected_section";
-  const minimumLength = (isManual || isSelectedSection) ? MIN_JOB_DESCRIPTION_CHARS : MIN_AUTO_JOB_DESCRIPTION_CHARS;
+  const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody(sourceMetadata, clean);
+  const minimumLength = (isManual || isSelectedSection)
+    ? MIN_JOB_DESCRIPTION_CHARS
+    : strongPublicGuestDirectBody
+      ? LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS
+      : MIN_AUTO_JOB_DESCRIPTION_CHARS;
   const readableCurrentJobText = looksLikeReadableCurrentJobScanText(clean, sourceMetadata);
   if (placeholderJobTextPattern().test(clean)) return "placeholder_text";
   if (isManual || isSelectedSection) {
@@ -2527,7 +2561,7 @@ function invalidJobDescriptionReason(jobDescription, sourceMetadata = {}) {
     /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
     /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
   ].filter((pattern) => pattern.test(clean)).length;
-  if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
+  if (!isManual && sectionSignals < 2 && !readableCurrentJobText && !strongPublicGuestDirectBody) return "weak_job_signals";
   if ((isManual || isSelectedSection) && sectionSignals < 1) return "weak_job_signals";
   return "";
 }
@@ -2552,7 +2586,13 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
     scanQuality: sourceMetadata.scanQuality,
     sourceUrl: sourceMetadata.sourceUrl
   }, jobDescription);
-  if (jobMetadata.aboutTheJobFound !== true && !strongActiveDetailBody) return "linkedin_about_job_anchor_missing";
+  const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody({
+    ...jobMetadata,
+    text: jobDescription,
+    selectedExtractionPath,
+    sourceUrl: sourceMetadata.sourceUrl
+  }, jobDescription);
+  if (jobMetadata.aboutTheJobFound !== true && !strongActiveDetailBody && !strongPublicGuestDirectBody) return "linkedin_about_job_anchor_missing";
   if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(jobMetadata.activeContainerType || "")) return "linkedin_unbounded_anchor_extraction";
   const clean = cleanText(jobDescription);
   const genericValidationShouldClassify =
@@ -2579,7 +2619,7 @@ function invalidLinkedInCurrentJobPayloadReason(jobDescription, sourceMetadata =
     aboutTheJobFound: jobMetadata.aboutTheJobFound,
     roleSpecSignalScore
   });
-  if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody) return "missing_active_job_identity";
+  if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody && !strongPublicGuestDirectBody) return "missing_active_job_identity";
   if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) return "company_promo_or_recommended_content";
   if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) return "weak_job_signals";
   if (!genericValidationShouldClassify && !readableSingleJobText && titleMissing && companyMissing) return "missing_active_job_identity";
@@ -2609,6 +2649,33 @@ function isStrongLinkedInActiveDetailBody(input = {}, textValue = "") {
     input.activeColumnFound !== false &&
     text.length >= MIN_AUTO_JOB_DESCRIPTION_CHARS &&
     roleSpecSignalScore >= 5 &&
+    looksLikeReadableCurrentJobScanText(text, input);
+}
+
+function isStrongLinkedInPublicGuestDirectBody(input = {}, textValue = "") {
+  const text = cleanText(textValue || input.text || "");
+  const selectedPath = cleanText(input.selectedExtractionPath || "").toLowerCase();
+  const activeContainerType = cleanText(input.activeContainerType || "").toLowerCase();
+  const routeType = cleanText(input.routeType || "").toLowerCase();
+  const title = cleanText(input.title || "");
+  const company = cleanText(input.company || "");
+  const jobId = cleanText(input.currentJobIdFromUrl || "");
+  const sourceUrl = cleanText(`${input.sourceUrl || ""} ${input.directJobUrl || ""}`);
+  const urlJobId = sourceUrl.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+  const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
+  return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
+    input.publicGuestDirectJobEvidence === true &&
+    routeType === "jobs-view" &&
+    input.isDirectJobView === true &&
+    input.isCollectionOrSearchRoute !== true &&
+    activeContainerType === "direct_job_main_container" &&
+    input.activePanelFound !== false &&
+    input.activeColumnFound !== false &&
+    Boolean(jobId || urlJobId) &&
+    (!jobId || !urlJobId || jobId === urlJobId) &&
+    Boolean(title && !/^unknown role$/i.test(title)) &&
+    Boolean(company && !/^unknown company$/i.test(company)) &&
+    text.length >= LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS &&
     looksLikeReadableCurrentJobScanText(text, input);
 }
 
@@ -3208,7 +3275,7 @@ async function findCachedScanCandidate(accessToken, userId, cacheKey) {
 
   try {
     const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`);
-    return rows.find((row) => cachedResultUsesCurrentPipeline(row?.result_json)) || null;
+    return rows[0] || null;
   } catch (error) {
     if (isCacheUnavailableError(error)) return null;
     throw error;
@@ -3219,13 +3286,12 @@ function cachedResultUsesCurrentPipeline(result = {}) {
   return cleanText(result?.roleSiftMeta?.pipelineVersion || "") === SCAN_ANALYSIS_PIPELINE_VERSION;
 }
 
-async function findCachedScanResult(accessToken, userId, cacheKey) {
+async function findCachedScanResult(accessToken, userId, cacheKey, input) {
   const row = await findCachedScanCandidate(accessToken, userId, cacheKey);
-  if (row && cachedScanLooksLikeMissingJobDetails(row.result_json)) return null;
-  return row;
+  return validatedCachedScanRow(row, input);
 }
 
-async function findCachedScanResultById(accessToken, userId, scanResultId) {
+async function findCachedScanResultById(accessToken, userId, scanResultId, input) {
   const safeScanResultId = cleanCacheText(scanResultId);
   if (!safeScanResultId || !userId) return null;
   const query = new URLSearchParams({
@@ -3239,13 +3305,111 @@ async function findCachedScanResultById(accessToken, userId, scanResultId) {
 
   try {
     const rows = await supabaseCacheRest(accessToken, `scan_results?${query.toString()}`, { serviceRole: true });
-    const row = rows.find((candidate) => cachedResultUsesCurrentPipeline(candidate?.result_json)) || null;
-    if (row && cachedScanLooksLikeMissingJobDetails(row.result_json)) return null;
-    return row;
+    return validatedCachedScanRow(rows[0] || null, input);
   } catch (error) {
     if (isCacheUnavailableError(error)) return null;
     throw error;
   }
+}
+
+function validatedCachedScanRow(row, input) {
+  if (!row) return null;
+  const integrity = inspectCachedScanResult(row.result_json, input);
+  if (!integrity.valid) return null;
+  return row;
+}
+
+function inspectCachedScanResult(result, input = {}) {
+  if (cachedScanLooksLikeMissingJobDetails(result)) {
+    return { valid: false, reason: "CACHE_RESULT_INCOMPLETE", result: null };
+  }
+  try {
+    const structuredSource = result.structuredScanAnalysis || result.structured_scan_analysis;
+    const structured = canonicalizeStructuredJobQuotes(
+      canonicalizeStructuredRecommendedAction(validateStructuredScanAnalysis(structuredSource)),
+      input.jobDescription
+    );
+    validateStructuredScanSemantics(structured, {
+      jobDescription: input.jobDescription,
+      scanType: input.scanType,
+      profilePresent: Boolean(input.jobFitProfile || input.cvText)
+    });
+    validateCachedStructuredScoring(result, structured);
+    const canonical = buildLegacyAnalysisFromStructuredScanAnalysis(structured, input);
+    return {
+      valid: true,
+      reason: "",
+      result: normalizeAnalysisResult(canonical, "cache", input)
+    };
+  } catch (error) {
+    return {
+      valid: false,
+      reason: cachedIntegrityReason(error),
+      result: null
+    };
+  }
+}
+
+function validateCachedStructuredScoring(result, structured) {
+  const expectedScoring = scoreStructuredScanEvidence(structured);
+  const scoring = result.roleSiftScoring || result.role_sift_scoring;
+  if (!scoring || typeof scoring !== "object" || Array.isArray(scoring)) {
+    const error = new Error("The cached scan does not contain a complete scoring result.");
+    error.code = "CACHE_SCORING_INVALID";
+    throw error;
+  }
+  const scoreKeys = [
+    "overall_score",
+    "education_score",
+    "skills_score",
+    "experience_score",
+    "seniority_score",
+    "risk_score",
+    "application_roi_score"
+  ];
+  for (const key of scoreKeys) {
+    if (
+      !Number.isInteger(scoring[key]) ||
+      scoring[key] < 0 ||
+      scoring[key] > 100 ||
+      scoring[key] !== expectedScoring[key]
+    ) {
+      const error = new Error("The cached scan could not be scored with the current RoleSift rules.");
+      error.code = "CACHE_SCORING_INVALID";
+      throw error;
+    }
+  }
+  const explanation = scoring.score_explanation_inputs;
+  if (
+    !explanation ||
+    typeof explanation !== "object" ||
+    Array.isArray(explanation) ||
+    explanation.ruleset_version !== SCORING_RULESET_VERSION ||
+    !explanation.weights ||
+    !explanation.component_scores ||
+    !isDeepStrictEqual(explanation, expectedScoring.score_explanation_inputs)
+  ) {
+    const error = new Error("The cached scan scoring explanation is incomplete or outdated.");
+    error.code = "CACHE_SCORING_INVALID";
+    throw error;
+  }
+  return expectedScoring;
+}
+
+function cachedIntegrityReason(error) {
+  if (error?.code === "OPENAI_SCHEMA_INVALID") return "CACHE_SCHEMA_INVALID";
+  if (error?.code === "OPENAI_SEMANTIC_INVALID") return "CACHE_SEMANTIC_INVALID";
+  if (error?.code === "CACHE_SCORING_INVALID") return "CACHE_SCORING_INVALID";
+  return "CACHE_INTEGRITY_INVALID";
+}
+
+function createCachedScanIntegrityError(integrity = {}) {
+  const error = new Error("The saved scan result did not pass current integrity validation.");
+  error.statusCode = 409;
+  error.code = "SCAN_REPAIR_PENDING";
+  error.category = "cache_integrity";
+  error.cacheIntegrityReason = integrity.reason || "CACHE_INTEGRITY_INVALID";
+  return error;
 }
 
 function cachedScanLooksLikeMissingJobDetails(result = {}) {
@@ -3457,7 +3621,7 @@ async function storeScanResult(accessToken, userId, result, cacheKey, creditsCha
     return storedScan;
   } catch (error) {
     if (error.statusCode === 409) {
-      const existingScan = await findCachedScanResult(accessToken, userId, cacheKey);
+      const existingScan = await findCachedScanResult(accessToken, userId, cacheKey, settlementContext?.input);
       if (existingScan?.id) return existingScan;
     }
     throw createScanResultStorageError(error);
@@ -3716,8 +3880,13 @@ function validateStructuredScanAnalysis(value) {
 function validateStructuredScanSemantics(structured, context = {}) {
   const scanType = normalizeScanType(context.scanType);
   const reasons = [];
+  const semanticPaths = [];
   const addReason = (code) => {
     if (code && !reasons.includes(code)) reasons.push(code);
+  };
+  const addSemanticPath = (path) => {
+    const safePath = cleanText(path).replace(/[^a-zA-Z0-9_.[\]-]/g, "").slice(0, 120);
+    if (safePath && !semanticPaths.includes(safePath)) semanticPaths.push(safePath);
   };
   const density = structuredEvidenceDensity(structured);
   const minimums = structuredEvidenceMinimums(scanType, Boolean(context.profilePresent));
@@ -3755,18 +3924,71 @@ function validateStructuredScanSemantics(structured, context = {}) {
   }
 
   const normalizedJobDescription = normalizeGroundingText(context.jobDescription);
+  const normalizedJobGroundingText = normalizeGroundingText([
+    context.jobDescription,
+    context.jobMetadata?.title,
+    context.jobMetadata?.company,
+    context.jobMetadata?.location
+  ].map(cleanText).filter(Boolean).join("\n"));
   const normalizedQuotes = structured.evidence_quotes_from_job.map(normalizeGroundingText);
   if (new Set(normalizedQuotes).size !== normalizedQuotes.length) addReason("DUPLICATE_JOB_QUOTE");
-  if (normalizedQuotes.some((quote) => !isGroundedJobQuote(quote, normalizedJobDescription))) {
+  const ungroundedQuotes = normalizedQuotes
+    .map((quote, index) => ({ quote, index }))
+    .filter((entry) => !isGroundedJobQuote(entry.quote, normalizedJobDescription));
+  if (ungroundedQuotes.length) {
     addReason("UNGROUNDED_JOB_QUOTE");
+    ungroundedQuotes.forEach((entry) => addSemanticPath(`evidence_quotes_from_job[${entry.index}]`));
   }
-  if (structuredJobEvidenceItems(structured).some((item) => !isGroundedJobEvidence(item, normalizedJobDescription))) {
+  const ungroundedJobEvidence = structuredJobEvidenceEntries(structured)
+    .filter((entry) => !isGroundedJobEvidence(entry.value, normalizedJobGroundingText));
+  if (ungroundedJobEvidence.length) {
     addReason("UNGROUNDED_JOB_EVIDENCE");
+    ungroundedJobEvidence.forEach((entry) => addSemanticPath(entry.path));
   }
-  if (structuredJobClaimEvidenceItems(structured).some((item) => !isGroundedJobClaimEvidence(item, normalizedJobDescription))) {
+  const ungroundedJobClaims = structuredJobClaimEvidenceEntries(structured)
+    .filter((entry) => !isGroundedJobClaimEvidence(entry.value, normalizedJobGroundingText));
+  if (ungroundedJobClaims.length) {
     addReason("UNGROUNDED_JOB_EVIDENCE");
+    ungroundedJobClaims.forEach((entry) => addSemanticPath(entry.path));
   }
 
+  structuredActionContradictionReasons(structured).forEach(addReason);
+
+  if (reasons.length) throw structuredSemanticError(reasons, density, semanticPaths);
+  return structured;
+}
+
+function canonicalizeStructuredRecommendedAction(structured) {
+  if (!structured || !structuredActionContradictionReasons(structured).length) return structured;
+  return {
+    ...structured,
+    recommended_action: "only_apply_if_time"
+  };
+}
+
+function canonicalizeStructuredJobQuotes(structured, jobDescription = "") {
+  if (!structured || !Array.isArray(structured.evidence_quotes_from_job)) return structured;
+  const normalizedJobDescription = normalizeGroundingText(jobDescription);
+  const seen = new Set();
+  const groundedQuotes = structured.evidence_quotes_from_job.filter((quote) => {
+    const normalizedQuote = normalizeGroundingText(quote);
+    if (!isGroundedJobQuote(normalizedQuote, normalizedJobDescription) || seen.has(normalizedQuote)) return false;
+    seen.add(normalizedQuote);
+    return true;
+  });
+  if (groundedQuotes.length === structured.evidence_quotes_from_job.length) return structured;
+  return {
+    ...structured,
+    evidence_quotes_from_job: groundedQuotes
+  };
+}
+
+function structuredActionContradictionReasons(structured) {
+  if (!structured || typeof structured !== "object") return [];
+  const reasons = [];
+  const addReason = (code) => {
+    if (code && !reasons.includes(code)) reasons.push(code);
+  };
   const scoring = scoreStructuredScanEvidence(structured);
   const highHardBlocker = structured.hard_blockers.some((item) => item.severity === "high");
   const positiveAction = ["strong_apply", "apply_after_tailoring"].includes(structured.recommended_action);
@@ -3783,9 +4005,7 @@ function validateStructuredScanSemantics(structured, context = {}) {
   if (structured.recommended_action === "skip" && structured.application_roi.level === "high") {
     addReason("ACTION_SCORE_CONTRADICTION");
   }
-
-  if (reasons.length) throw structuredSemanticError(reasons, density);
-  return structured;
+  return reasons;
 }
 
 function structuredEvidenceDensity(structured) {
@@ -3812,24 +4032,41 @@ function structuredEvidenceMinimums(scanType, profilePresent) {
 }
 
 function structuredJobEvidenceItems(structured = {}) {
+  return structuredJobEvidenceEntries(structured).map((entry) => entry.value);
+}
+
+function structuredJobEvidenceEntries(structured = {}) {
   return [
-    ...(structured.education_match_evidence?.job_evidence || []),
-    ...(structured.experience_match_evidence?.job_evidence || []),
-    ...(structured.skills_match_evidence?.job_evidence || [])
-  ].map(cleanText).filter(Boolean);
+    ["education_match_evidence", structured.education_match_evidence?.job_evidence || []],
+    ["experience_match_evidence", structured.experience_match_evidence?.job_evidence || []],
+    ["skills_match_evidence", structured.skills_match_evidence?.job_evidence || []]
+  ].flatMap(([field, values]) => values.map((value, index) => ({
+    path: `${field}.job_evidence[${index}]`,
+    value: cleanText(value)
+  }))).filter((entry) => entry.value);
 }
 
 function structuredJobClaimEvidenceItems(structured = {}) {
+  return structuredJobClaimEvidenceEntries(structured).map((entry) => entry.value);
+}
+
+function structuredJobClaimEvidenceEntries(structured = {}) {
   const riskEvidence = [
-    ...(structured.hard_blockers || []).map((risk) => risk?.evidence || ""),
-    ...(structured.soft_risks || []).map((risk) => risk?.evidence || "")
+    ...(structured.hard_blockers || []).map((risk, index) => ({
+      path: `hard_blockers[${index}].evidence`,
+      value: cleanText(risk?.evidence || "")
+    })),
+    ...(structured.soft_risks || []).map((risk, index) => ({
+      path: `soft_risks[${index}].evidence`,
+      value: cleanText(risk?.evidence || "")
+    }))
   ];
   const summaryEvidence = [
-    structured.seniority_risk?.evidence || "",
-    structured.competition_risk?.evidence || "",
-    structured.application_roi?.reasoning || ""
-  ].filter((value) => clearlyMarkedInference(normalizeGroundingText(value)) || containsJobSpecificClaim(value));
-  return [...riskEvidence, ...summaryEvidence].map(cleanText).filter(Boolean);
+    { path: "seniority_risk.evidence", value: cleanText(structured.seniority_risk?.evidence || "") },
+    { path: "competition_risk.evidence", value: cleanText(structured.competition_risk?.evidence || "") },
+    { path: "application_roi.reasoning", value: cleanText(structured.application_roi?.reasoning || "") }
+  ].filter((entry) => clearlyMarkedInference(normalizeGroundingText(entry.value)) || containsJobSpecificClaim(entry.value));
+  return [...riskEvidence, ...summaryEvidence].filter((entry) => entry.value);
 }
 
 function normalizeGroundingText(value) {
@@ -3933,7 +4170,7 @@ function groundingTokens(value = "") {
     .slice(0, 40);
 }
 
-function structuredSemanticError(reasons, density) {
+function structuredSemanticError(reasons, density, semanticPaths = []) {
   const error = createOpenAIError(
     "OPENAI_SEMANTIC_INVALID",
     "OpenAI returned scan evidence that could not be safely grounded in the submitted job listing."
@@ -3945,6 +4182,10 @@ function structuredSemanticError(reasons, density) {
     skillSignals: Number(density?.skillSignals || 0),
     quotes: Number(density?.quotes || 0)
   };
+  error.semanticPaths = Array.from(new Set(semanticPaths))
+    .map((path) => cleanText(path).replace(/[^a-zA-Z0-9_.[\]-]/g, "").slice(0, 120))
+    .filter(Boolean)
+    .slice(0, 12);
   return error;
 }
 
@@ -3954,10 +4195,16 @@ function isRetryableStructuredOutputError(error) {
 }
 
 function semanticRetryReasonCodes(error) {
-  if (Array.isArray(error?.semanticReasons) && error.semanticReasons.length) {
-    return error.semanticReasons.map((reason) => cleanText(reason).replace(/[^A-Z0-9_]/g, "").slice(0, 60)).filter(Boolean).slice(0, 6);
-  }
-  return [String(error?.code || "OPENAI_SCHEMA_INVALID").replace(/[^A-Z0-9_]/g, "").slice(0, 60)];
+  const reasons = Array.isArray(error?.semanticReasons) && error.semanticReasons.length
+    ? error.semanticReasons
+    : [String(error?.code || "OPENAI_SCHEMA_INVALID")];
+  const fields = Array.isArray(error?.semanticPaths)
+    ? error.semanticPaths.map((path) => `FIELD_${String(path || "").replace(/[^a-zA-Z0-9]+/g, "_").toUpperCase()}`)
+    : [];
+  return [...reasons, ...fields]
+    .map((reason) => cleanText(reason).replace(/[^A-Z0-9_]/g, "").slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 8);
 }
 
 function requireStructuredObject(value, path) {
@@ -6440,7 +6687,8 @@ function logOpenAIAnalysisFailure(input = {}, error = {}) {
     errorCategory: error.category || analysisErrorCategory(error.code, error.statusCode, error.providerErrorType),
     providerRequestId: error.providerRequestId || "",
     semanticReasons: Array.isArray(error.semanticReasons) ? error.semanticReasons.slice(0, 8) : [],
-    semanticDensity: error.semanticDensity && typeof error.semanticDensity === "object" ? error.semanticDensity : null
+    semanticDensity: error.semanticDensity && typeof error.semanticDensity === "object" ? error.semanticDensity : null,
+    semanticPaths: Array.isArray(error.semanticPaths) ? error.semanticPaths.slice(0, 12) : []
   };
   console.warn("RoleSift OpenAI analysis failed", diagnostic);
 }
@@ -6690,10 +6938,13 @@ module.exports = {
   buildScanCacheKey,
   buildScanRepairFingerprint,
   cachedResultUsesCurrentPipeline,
+  inspectCachedScanResult,
   preparePromptInput,
   validateAnalysisPayload,
   validateStructuredScanAnalysis,
   validateStructuredScanSemantics,
+  canonicalizeStructuredRecommendedAction,
+  canonicalizeStructuredJobQuotes,
   scanAnalysisResponseFormat,
   buildLegacyAnalysisFromStructuredScanAnalysis,
   buildStructuredScanPersistenceFields,

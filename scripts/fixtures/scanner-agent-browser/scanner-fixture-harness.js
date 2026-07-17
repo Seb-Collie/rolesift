@@ -16,6 +16,7 @@
     const expected = config.expected || {};
     const title = clean(job.title || job.jobTitle || readiness.title || "");
     const company = clean(job.company || job.companyName || readiness.company || "");
+    const location = clean(job.location || readiness.location || "");
     const ok = Boolean(result?.ok);
     const containsExpectedRoleText = expected.mustContain ? includes(description, expected.mustContain) : null;
     const containsForbiddenListText = expected.mustNotContain ? includes(description, expected.mustNotContain) : null;
@@ -24,6 +25,7 @@
       typeof expected.ok === "boolean" ? ok === expected.ok : true,
       expected.title ? title === clean(expected.title) : true,
       expected.company ? company === clean(expected.company) : true,
+      expected.location ? location === clean(expected.location) : true,
       expected.mustContain ? containsExpectedRoleText === true : true,
       expected.mustNotContain ? containsForbiddenListText === false : true,
       expected.promoText ? containsPromoText === false : true,
@@ -37,6 +39,7 @@
       error: clean(result?.error || ""),
       title,
       company,
+      location,
       provider: clean(job.provider || readiness.provider || ""),
       confidence: clean(job.confidence || readiness.confidence || ""),
       selectedExtractionPath: clean(job.selectedExtractionPath || readiness.selectedExtractionPath || ""),

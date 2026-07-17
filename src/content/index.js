@@ -829,10 +829,21 @@
     state.overlayState = state.currentJob ? "job_detected" : "idle";
   }
 
-  function discardStaleScanResponse(requestId) {
+  function discardStaleScanResponse(requestId, savedResultHandoff = null) {
     if (state.activeScanRequestId && state.activeScanRequestId !== requestId) return;
     clearActiveScanRequest(requestId);
     resetResult();
+    if (savedResultHandoff?.scanResultId) {
+      state.overlayState = "error";
+      state.errorCode = "SAVED_RESULT_HANDOFF";
+      state.error = "This scan finished and was saved.";
+      state.errorDetails = {
+        scanResultId: savedResultHandoff.scanResultId,
+        helpText: "The job page changed, so RoleSift did not show the saved result as the current job."
+      };
+      render({ reason: "saved_result_handoff", preserveScroll: false });
+      return;
+    }
     state.overlayState = state.currentJob ? "job_detected" : "idle";
     state.scanStatusMessage = "The active job changed. Start a new scan for this job.";
     render({ reason: "stale_scan_context_discarded", preserveScroll: false });
@@ -1184,7 +1195,7 @@
     });
     if (!window.RoleSiftScanContext.matches(scanContext, liveRenderContext) ||
         !window.RoleSiftScanContext.matches(scanContext, response?.scanContext || {})) {
-      discardStaleScanResponse(requestId);
+      discardStaleScanResponse(requestId, response?.savedResultHandoff || null);
       return;
     }
 
@@ -1292,6 +1303,10 @@
     });
     if (state.result?.roleSiftMeta && typeof state.result.roleSiftMeta === "object") {
       state.result.roleSiftMeta.debugTiming = state.lastTiming;
+    }
+    const savedScanResultId = responseMeta.scanResultId || responseMeta.scan_result_id || "";
+    if (savedScanResultId) {
+      sendMessage({ type: "ACK_SAVED_SCAN_HANDOFF", scanResultId: savedScanResultId }).catch(() => {});
     }
     debugScanTiming(state.lastTiming);
     clearActiveScanRequest(requestId);
@@ -1941,6 +1956,9 @@
   }
 
   function renderErrorAction() {
+    if (state.errorCode === "SAVED_RESULT_HANDOFF" && state.errorDetails?.scanResultId) {
+      return `<button class="rc-secondary-action" data-action="open-saved-result" data-scan-result-id="${escapeHtml(state.errorDetails.scanResultId)}">View saved result</button>`;
+    }
     if (state.errorCode === "PROFILE_SETUP_REQUIRED") {
       const setupUrl = state.errorDetails?.setupUrl || "/site/setup.html";
       return `<button class="rc-secondary-action" data-action="open-profile-setup" data-setup-url="${escapeHtml(setupUrl)}">Finish setup</button>`;
@@ -3123,6 +3141,9 @@
     if (action === "open-profile-setup") {
       openSetupPage(target.dataset.setupUrl || "/site/setup.html");
     }
+    if (action === "open-saved-result") {
+      openSavedResultPage(target.dataset.scanResultId || "");
+    }
     if (scanType) {
       state.scanType = scanType;
       renderKeepingPanelPosition("scan_type_selected");
@@ -3306,6 +3327,15 @@
     const safePath = String(path || "/site/setup.html").startsWith("/") ? String(path || "/site/setup.html") : "/site/setup.html";
     const targetUrl = backendUrl ? `${backendUrl}${safePath}` : safePath;
     window.open(targetUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function openSavedResultPage(scanResultId = "") {
+    const cleanScanResultId = String(scanResultId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
+    if (!cleanScanResultId) return;
+    const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
+    const path = `/site/scan-history.html#scan=${encodeURIComponent(cleanScanResultId)}`;
+    window.open(backendUrl ? `${backendUrl}${path}` : path, "_blank", "noopener,noreferrer");
+    sendMessage({ type: "ACK_SAVED_SCAN_HANDOFF", scanResultId: cleanScanResultId }).catch(() => {});
   }
 
   function panelPositionStyle() {

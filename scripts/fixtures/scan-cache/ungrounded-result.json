@@ -1,0 +1,27 @@
+{
+  "id": "ungrounded-cache-result",
+  "structured_fixture": "valid",
+  "structured_overrides": {
+    "evidence_quotes_from_job": [
+      "requires Kubernetes certification",
+      "five years of production experience"
+    ],
+    "skills_match_evidence": {
+      "status": "partial",
+      "summary": "The cached row claims an unsupported Kubernetes requirement.",
+      "profile_evidence": ["Excel reporting"],
+      "job_evidence": ["Kubernetes certification required"]
+    }
+  },
+  "result_json": {
+    "summary": "This superficially complete payload contains invented job evidence.",
+    "overallScore": 88,
+    "roleSiftMeta": {
+      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "scanType": "quick"
+    }
+  },
+  "credits_charged": 2,
+  "created_at": "2026-06-19T12:05:00.000Z",
+  "expires_at": "2099-01-01T00:00:00.000Z"
+}

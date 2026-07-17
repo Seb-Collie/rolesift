@@ -2,6 +2,7 @@
   const root = typeof window !== "undefined" ? window : self;
   const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
   const LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH = "linkedin_active_detail_panel";
+  const LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS = 400;
   const ANALYSIS_CLIENT_TIMEOUT_MS = 55_000;
   const ANALYSIS_RECONCILIATION_TIMEOUT_MS = 5_000;
   async function analyzeJob(job, profile, scanType, accessToken = "", requestId = "") {
@@ -28,7 +29,21 @@
     try {
       response = await analysisFetch(url, requestOptions, ANALYSIS_CLIENT_TIMEOUT_MS);
     } catch (error) {
-      if (!isAmbiguousAnalysisTransportError(error)) throw error;
+      if (!isAmbiguousAnalysisTransportError(error)) {
+        throw apiClientError(
+          "RoleSift could not start the scan because the analysis service did not respond. Check your connection and try again.",
+          0,
+          "SCAN_TRANSPORT_FAILED",
+          {
+            request_id: safeRequestId,
+            correlation_id: safeRequestId,
+            settlement_state: "not_started",
+            reconciliation_required: false,
+            initial_transport_error: error?.code || "",
+            cause: error?.details?.cause || error?.message || ""
+          }
+        );
+      }
       try {
         response = await analysisFetch(url, requestOptions, ANALYSIS_RECONCILIATION_TIMEOUT_MS);
       } catch (reconcileError) {
@@ -93,7 +108,10 @@
   }
 
   function isAmbiguousAnalysisTransportError(error) {
-    return error?.code === "ANALYSIS_REQUEST_TIMEOUT" || error?.code === "BACKEND_UNAVAILABLE";
+    // A response timeout is ambiguous because the POST may already have reached
+    // the backend. A fetch/CORS/DNS failure with no response is not evidence of
+    // server-side work and must not be presented as a pending scan.
+    return error?.code === "ANALYSIS_REQUEST_TIMEOUT";
   }
 
   async function analysisFetch(url, options, timeoutMs) {
@@ -353,8 +371,13 @@
       directJobOpenIsOptional: job.directJobOpenIsOptional,
       actionRequiredCode: job.actionRequiredCode,
       routeType: job.routeType,
+      currentJobIdFromUrl: job.currentJobIdFromUrl,
+      directJobUrl: job.directJobUrl,
+      isDirectJobView: job.isDirectJobView,
+      isCollectionOrSearchRoute: job.isCollectionOrSearchRoute,
       directJobLayoutMode: job.directJobLayoutMode,
       activeContainerType: job.activeContainerType,
+      publicGuestDirectJobEvidence: job.publicGuestDirectJobEvidence === true,
       rightColumnRequired: job.rightColumnRequired,
       rightColumnSkippedReason: job.rightColumnSkippedReason,
       aboutTheJobSearchScope: job.aboutTheJobSearchScope,
@@ -403,6 +426,7 @@
       is_collection_or_search_route: Boolean(job.isCollectionOrSearchRoute),
       direct_job_layout_mode: root.RoleSiftShared.cleanText(job.directJobLayoutMode || ""),
       active_container_type: root.RoleSiftShared.cleanText(job.activeContainerType || ""),
+      public_guest_direct_job_evidence: job.publicGuestDirectJobEvidence === true,
       right_column_required: Boolean(job.rightColumnRequired),
       right_column_skipped_reason: root.RoleSiftShared.cleanText(job.rightColumnSkippedReason || ""),
       about_the_job_search_scope: root.RoleSiftShared.cleanText(job.aboutTheJobSearchScope || ""),
@@ -481,6 +505,7 @@
         isCollectionOrSearchRoute: Boolean(job.isCollectionOrSearchRoute),
         directJobLayoutMode: root.RoleSiftShared.cleanText(job.directJobLayoutMode || ""),
         activeContainerType: root.RoleSiftShared.cleanText(job.activeContainerType || ""),
+        publicGuestDirectJobEvidence: job.publicGuestDirectJobEvidence === true,
         rightColumnRequired: Boolean(job.rightColumnRequired),
         rightColumnSkippedReason: root.RoleSiftShared.cleanText(job.rightColumnSkippedReason || ""),
         aboutTheJobSearchScope: root.RoleSiftShared.cleanText(job.aboutTheJobSearchScope || ""),
@@ -644,8 +669,13 @@
     });
     const isManual = scanInputMode === "manual_paste";
     const isSelectedSection = scanInputMode === "user_selected_section";
-    const minChars = (isManual || isSelectedSection) ? 120 : 500;
     const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, metadata);
+    const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody(metadata, text);
+    const minChars = (isManual || isSelectedSection)
+      ? 120
+      : strongPublicGuestDirectBody
+        ? LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS
+        : 500;
     const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, metadata);
     if (linkedInReason) return linkedInReason;
     if (placeholderJobTextPattern().test(text)) return "placeholder_text";
@@ -664,7 +694,7 @@
       /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
       /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
     ].filter((pattern) => pattern.test(text)).length;
-    if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
+    if (!isManual && sectionSignals < 2 && !readableCurrentJobText && !strongPublicGuestDirectBody) return "weak_job_signals";
     if ((isManual || isSelectedSection) && sectionSignals < 1) return "weak_job_signals";
     return "";
   }
@@ -688,7 +718,8 @@
     if (selectedExtractionPath === "safe_legacy_fallback" || metadata.fallbackExtractorUsed === true || metadata.broadDomFallbackUsed === true) return "legacy_fallback_disabled";
     if (!isAcceptedLinkedInAboutJobPath(selectedExtractionPath)) return "linkedin_about_job_anchor_missing";
     const strongActiveDetailBody = isStrongLinkedInActiveDetailBody({ ...metadata, text, selectedExtractionPath, sourceUrl }, text);
-    if (metadata.aboutTheJobFound !== true && !strongActiveDetailBody) return "linkedin_about_job_anchor_missing";
+    const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody({ ...metadata, text, selectedExtractionPath, sourceUrl }, text);
+    if (metadata.aboutTheJobFound !== true && !strongActiveDetailBody && !strongPublicGuestDirectBody) return "linkedin_about_job_anchor_missing";
     if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(metadata.activeContainerType || "")) return "linkedin_unbounded_anchor_extraction";
     const genericValidationShouldClassify =
       placeholderJobTextPattern().test(text) ||
@@ -714,7 +745,7 @@
       aboutTheJobFound: metadata.aboutTheJobFound,
       roleSpecSignalScore
     });
-    if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody) return "missing_active_job_identity";
+    if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody && !strongPublicGuestDirectBody) return "missing_active_job_identity";
     if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) return "company_promo_or_recommended_content";
     if (!genericValidationShouldClassify && titleMissing && companyMissing && roleSpecSignalScore < 4) {
       return "weak_job_signals";
@@ -748,6 +779,33 @@
       input.activeColumnFound !== false &&
       text.length >= 500 &&
       roleSpecSignalScore >= 5 &&
+      looksLikeReadableCurrentJobScanText(text, input);
+  }
+
+  function isStrongLinkedInPublicGuestDirectBody(input = {}, textValue = "") {
+    const text = root.RoleSiftShared.cleanText(textValue || input.text || "");
+    const selectedPath = root.RoleSiftShared.cleanText(input.selectedExtractionPath || "").toLowerCase();
+    const activeContainerType = root.RoleSiftShared.cleanText(input.activeContainerType || "").toLowerCase();
+    const routeType = root.RoleSiftShared.cleanText(input.routeType || "").toLowerCase();
+    const title = root.RoleSiftShared.cleanText(input.title || "");
+    const company = root.RoleSiftShared.cleanText(input.company || "");
+    const jobId = root.RoleSiftShared.cleanText(input.currentJobIdFromUrl || "");
+    const sourceUrl = root.RoleSiftShared.cleanText(`${input.sourceUrl || ""} ${input.directJobUrl || ""}`);
+    const urlJobId = sourceUrl.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+    const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
+    return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
+      input.publicGuestDirectJobEvidence === true &&
+      routeType === "jobs-view" &&
+      input.isDirectJobView === true &&
+      input.isCollectionOrSearchRoute !== true &&
+      activeContainerType === "direct_job_main_container" &&
+      input.activePanelFound !== false &&
+      input.activeColumnFound !== false &&
+      Boolean(jobId || urlJobId) &&
+      (!jobId || !urlJobId || jobId === urlJobId) &&
+      Boolean(title && !/^unknown role$/i.test(title)) &&
+      Boolean(company && !/^unknown company$/i.test(company)) &&
+      text.length >= LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS &&
       looksLikeReadableCurrentJobScanText(text, input);
   }
 

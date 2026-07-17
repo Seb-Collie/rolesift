@@ -1,4 +1,4 @@
-importScripts("../lib/buildInfo.js", "../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/scanContext.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
+importScripts("../lib/buildInfo.js", "../lib/domainPolicy.js", "../lib/jobMetadata.js", "./messageSecurity.js", "../lib/shared.js", "../lib/scanContext.js", "../lib/scanLifecycle.js", "../lib/supabaseAuth.js", "../lib/apiClient.js");
 
 const DomainPolicy = self.RoleSiftDomainPolicy;
 const Shared = self.RoleSiftShared;
@@ -7,8 +7,10 @@ const Auth = self.RoleSiftSupabaseAuth;
 const MessageSecurity = self.RoleSiftMessageSecurity;
 const BuildInfo = self.RoleSiftBuildInfo || {};
 const ScanContext = self.RoleSiftScanContext;
+const ScanLifecycle = self.RoleSiftScanLifecycle;
 
 const MIN_SCAN_JOB_TEXT_CHARS = 120;
+const LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS = 400;
 const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
@@ -49,7 +51,8 @@ const STORAGE_KEYS = {
   permissions: "rolesift_permissions",
   cache: "rolesift_scan_cache",
   scanGeneration: "rolesift_scan_identity_generation",
-  accountStatus: "rolesift_account_status"
+  accountStatus: "rolesift_account_status",
+  savedScanHandoffs: "rolesift_saved_scan_handoffs"
 };
 STORAGE_KEYS.scannerEvents = "rolesift_scanner_failure_events";
 const MAX_SCANNER_FAILURE_EVENTS = 50;
@@ -295,6 +298,9 @@ async function handleMessage(message, sender = {}) {
     const backendState = await loadBackendAccountStateForBootstrap(profile, auth);
     if (backendState.backendError === "AUTHENTICATION_REQUIRED") auth = await Auth.getAuthState();
     if (backendState.accountStatus?.ok && !auth?.authenticated) auth = await Auth.getAuthState();
+    const savedScanHandoffs = auth?.authenticated
+      ? await getSavedScanHandoffs(auth.userId || "")
+      : [];
     return bootstrapResponseForContext({
       ok: true,
       profile,
@@ -310,7 +316,8 @@ async function handleMessage(message, sender = {}) {
       backendUrl: profile.backendUrl || "",
       backendRefreshing: Boolean(backendState.backendRefreshing),
       accountStatusCached: Boolean(backendState.accountStatusCached),
-      accountStatusFetchedAt: backendState.accountStatusFetchedAt || 0
+      accountStatusFetchedAt: backendState.accountStatusFetchedAt || 0,
+      savedScanHandoffs
     }, authorization.context);
   }
 
@@ -397,6 +404,15 @@ async function handleMessage(message, sender = {}) {
 
   if (message.type === "GET_PENDING_MANUAL_SELECTION") {
     return consumePendingManualSelection();
+  }
+
+  if (message.type === "ACK_SAVED_SCAN_HANDOFF") {
+    const auth = await Auth.getAuthState();
+    if (!auth?.authenticated || !auth.userId) {
+      return { ok: false, code: "AUTHENTICATION_REQUIRED", error: "Log in to manage saved scan results." };
+    }
+    const savedScanHandoffs = await acknowledgeSavedScanHandoff(auth.userId, message.scanResultId || "");
+    return { ok: true, savedScanHandoffs };
   }
 
   if (message.type === "RECORD_SCANNER_FAILURE") {
@@ -953,6 +969,7 @@ async function clearExtensionSessionState(options = {}) {
     clearAccountStatusCache(),
     clearExtensionAuthFlow(),
     clearScannerLocalResultCache(),
+    clearSavedScanHandoffs(),
     clearPendingManualSelection()
   ]);
   await bumpScanIdentityGeneration();
@@ -964,6 +981,39 @@ async function clearScannerLocalResultCache() {
     STORAGE_KEYS.cache,
     LEGACY_STORAGE_KEYS[STORAGE_KEYS.cache]
   ].filter(Boolean));
+}
+
+async function clearSavedScanHandoffs() {
+  await chrome.storage.local.remove(STORAGE_KEYS.savedScanHandoffs);
+}
+
+async function getSavedScanHandoffs(userId = "") {
+  const cleanUserId = Shared.cleanText(userId || "");
+  if (!cleanUserId) return [];
+  const stored = await chrome.storage.local.get(STORAGE_KEYS.savedScanHandoffs);
+  const handoffs = ScanLifecycle.mergeSavedResultHandoffs(stored?.[STORAGE_KEYS.savedScanHandoffs] || []);
+  const owned = handoffs.filter((handoff) => handoff.userId === cleanUserId);
+  if (owned.length !== handoffs.length) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.savedScanHandoffs]: owned });
+  }
+  return owned;
+}
+
+async function rememberSavedScanHandoff(input = {}) {
+  const candidate = ScanLifecycle.createSavedResultHandoff(input);
+  if (!candidate.scanResultId || !candidate.userId) return null;
+  const existing = await getSavedScanHandoffs(candidate.userId);
+  const next = ScanLifecycle.mergeSavedResultHandoffs(existing, candidate);
+  await chrome.storage.local.set({ [STORAGE_KEYS.savedScanHandoffs]: next });
+  return next.find((handoff) => handoff.scanResultId === candidate.scanResultId) || candidate;
+}
+
+async function acknowledgeSavedScanHandoff(userId = "", scanResultId = "") {
+  const cleanScanResultId = String(scanResultId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
+  const existing = await getSavedScanHandoffs(userId);
+  const next = existing.filter((handoff) => handoff.scanResultId !== cleanScanResultId);
+  await chrome.storage.local.set({ [STORAGE_KEYS.savedScanHandoffs]: next });
+  return next;
 }
 
 async function getScanIdentityGeneration() {
@@ -979,9 +1029,11 @@ async function bumpScanIdentityGeneration() {
 
 async function validateLiveScanContext(scanContext = {}, options = {}) {
   const expected = ScanContext.create(scanContext);
-  if (!expected.requestId || !expected.tabId || !expected.canonicalUrl || /_0$/.test(expected.contentHash || "")) {
+  const manualSubmission = ScanLifecycle.isManualSubmission(expected);
+  if (!expected.requestId || (!manualSubmission && (!expected.tabId || !expected.canonicalUrl)) || /_0$/.test(expected.contentHash || "")) {
     return { ok: false, code: "SCAN_CONTEXT_INVALID", error: "The scan could not be bound to the active job page." };
   }
+  if (manualSubmission) return { ok: true, context: expected, identityScope: "submitted_payload" };
   try {
     const tab = await chrome.tabs.get(expected.tabId);
     const current = ScanContext.create({
@@ -1712,9 +1764,6 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     }
   }
 
-  const completedContext = await validateLiveScanContext(scanContext, { requireVisibleContent: true, job });
-  if (!completedContext.ok) return staleScanContextResponse(completedContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
-
   const serverMeta = result?.roleSiftMeta || result?.["role" + "CheckMeta"] || {};
   const backendCached = Boolean(serverMeta.cached);
   const backendCreditsCharged = backendCached ? 0 : Number(serverMeta.creditsCharged ?? 0);
@@ -1751,6 +1800,22 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     }
     return response;
   }
+  const completedContext = await validateLiveScanContext(scanContext, { requireVisibleContent: true, job });
+  const deliveryState = ScanLifecycle.resultDeliveryState(completedContext.ok, result);
+  if (deliveryState === ScanLifecycle.STALE_RESULT_STATE) {
+    return staleScanContextResponse(completedContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+  }
+  const settlement = ScanLifecycle.settledResult(result);
+  const savedResultHandoff = usesBackend && settlement
+    ? await rememberSavedScanHandoff({
+        ...settlement,
+        userId: authenticatedScanUserId,
+        requestId: settlement.requestId || scanRequestId,
+        scanType: normalizedScanType,
+        creditsCharged: backendCreditsCharged,
+        completedAt: Date.now()
+      })
+    : null;
   let refreshedAccountState = null;
   if (usesBackend) {
     refreshedAccountState = await timedBackgroundStage(timing, "accountRefreshMs", () =>
@@ -1798,8 +1863,10 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
 
   const response = {
     ok: true,
-    result,
+    result: deliveryState === ScanLifecycle.CURRENT_RESULT_STATE ? result : undefined,
     scanContext,
+    deliveryState,
+    savedResultHandoff,
     credits: nextCredits,
     cost: usesBackend ? backendCreditsCharged : cost,
     cached: usesBackend ? backendCached : false,
@@ -2010,6 +2077,7 @@ function buildScannerDebugPayload(job = {}, scanType = "full", validationResult 
     isCollectionOrSearchRoute: Boolean(job.isCollectionOrSearchRoute),
     directJobLayoutMode: Shared.cleanText(job.directJobLayoutMode || ""),
     activeContainerType: Shared.cleanText(job.activeContainerType || ""),
+    publicGuestDirectJobEvidence: job.publicGuestDirectJobEvidence === true || job.public_guest_direct_job_evidence === true,
     rightColumnRequired: Boolean(job.rightColumnRequired),
     rightColumnSkippedReason: Shared.cleanText(job.rightColumnSkippedReason || ""),
     aboutTheJobSearchScope: Shared.cleanText(job.aboutTheJobSearchScope || ""),
@@ -2153,8 +2221,13 @@ function invalidScanJobDescriptionReason(description = "", job = {}) {
   const scanInputMode = scanInputModeDetails.mode;
   const isManual = scanInputMode === "manual_paste";
   const isSelectedSection = scanInputMode === "user_selected_section";
-  const minChars = (isManual || isSelectedSection) ? MIN_SCAN_JOB_TEXT_CHARS : 500;
   const linkedInReason = invalidLinkedInCurrentJobPayloadReason(text, job);
+  const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody(job, text);
+  const minChars = (isManual || isSelectedSection)
+    ? MIN_SCAN_JOB_TEXT_CHARS
+    : strongPublicGuestDirectBody
+      ? LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS
+      : 500;
   const readableCurrentJobText = looksLikeReadableCurrentJobScanText(text, job);
   if (linkedInReason) return linkedInReason;
   if (placeholderJobTextPattern().test(text)) return "placeholder_text";
@@ -2173,7 +2246,7 @@ function invalidScanJobDescriptionReason(description = "", job = {}) {
     /about (?:the )?(?:role|job|company)|role overview|job description|overview/i,
     /clients?|customers?|stakeholders?|team|service|associate|representative|position|role/i
   ].filter((pattern) => pattern.test(text)).length;
-  if (!isManual && sectionSignals < 2 && !readableCurrentJobText) return "weak_job_signals";
+  if (!isManual && sectionSignals < 2 && !readableCurrentJobText && !strongPublicGuestDirectBody) return "weak_job_signals";
   if ((isManual || isSelectedSection) && sectionSignals < 1) return "weak_job_signals";
   return "";
 }
@@ -2202,7 +2275,23 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
     activeColumnFound: job.activeColumnFound ?? job.active_column_found,
     roleSpecSignalScore: job.roleSpecSignalScore || job.role_spec_signal_score
   }, text);
-  if (job.aboutTheJobFound !== true && job.about_the_job_found !== true && !strongActiveDetailBody) return "linkedin_about_job_anchor_missing";
+  const strongPublicGuestDirectBody = isStrongLinkedInPublicGuestDirectBody({
+    ...job,
+    text,
+    selectedExtractionPath,
+    sourceUrl: job.sourceUrl || job.source_url,
+    directJobUrl: job.directJobUrl || job.direct_job_url,
+    routeType: job.routeType || job.route_type,
+    currentJobIdFromUrl: job.currentJobIdFromUrl || job.current_job_id_from_url,
+    isDirectJobView: job.isDirectJobView ?? job.is_direct_job_view,
+    isCollectionOrSearchRoute: job.isCollectionOrSearchRoute ?? job.is_collection_or_search_route,
+    activeContainerType: job.activeContainerType || job.active_container_type,
+    activePanelFound: job.activePanelFound ?? job.active_panel_found,
+    activeColumnFound: job.activeColumnFound ?? job.active_column_found,
+    publicGuestDirectJobEvidence: job.publicGuestDirectJobEvidence === true || job.public_guest_direct_job_evidence === true,
+    roleSpecSignalScore: job.roleSpecSignalScore || job.role_spec_signal_score
+  }, text);
+  if (job.aboutTheJobFound !== true && job.about_the_job_found !== true && !strongActiveDetailBody && !strongPublicGuestDirectBody) return "linkedin_about_job_anchor_missing";
   if (selectedExtractionPath === "linkedin_about_anchor_bounded" && !/bounded_from_anchor/i.test(job.activeContainerType || job.active_container_type || "")) return "linkedin_unbounded_anchor_extraction";
   const genericValidationShouldClassify =
     placeholderJobTextPattern().test(text) ||
@@ -2228,7 +2317,7 @@ function invalidLinkedInCurrentJobPayloadReason(text = "", job = {}) {
     aboutTheJobFound: job.aboutTheJobFound === true || job.about_the_job_found === true,
     roleSpecSignalScore
   });
-  if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody) {
+  if ((titleMissing || companyMissing) && !strongDirectAnchorBody && !strongActiveDetailBody && !strongPublicGuestDirectBody) {
     return "missing_active_job_identity";
   }
   if (employerOverviewScore >= 4 && roleSpecSignalScore < 4) {
@@ -2270,6 +2359,36 @@ function isStrongLinkedInActiveDetailBody(input = {}, textValue = "") {
     input.active_column_found !== false &&
     text.length >= 500 &&
     roleSpecSignalScore >= 5 &&
+    looksLikeReadableCurrentJobScanText(text, input);
+}
+
+function isStrongLinkedInPublicGuestDirectBody(input = {}, textValue = "") {
+  const text = Shared.cleanText(textValue || input.text || "");
+  const selectedPath = Shared.cleanText(input.selectedExtractionPath || input.selected_extraction_path || "").toLowerCase();
+  const activeContainerType = Shared.cleanText(input.activeContainerType || input.active_container_type || "").toLowerCase();
+  const routeType = Shared.cleanText(input.routeType || input.route_type || "").toLowerCase();
+  const title = Shared.cleanText(input.title || input.jobTitle || input.job_title || "");
+  const company = Shared.cleanText(input.company || input.companyName || input.company_name || "");
+  const jobId = Shared.cleanText(input.currentJobIdFromUrl || input.current_job_id_from_url || "");
+  const sourceUrl = Shared.cleanText(`${input.sourceUrl || input.source_url || ""} ${input.directJobUrl || input.direct_job_url || ""}`);
+  const urlJobId = sourceUrl.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+  const roleSpecSignalScore = Number(input.roleSpecSignalScore || input.role_spec_signal_score || linkedInRoleSpecSignalScore(text));
+  return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
+    input.publicGuestDirectJobEvidence === true &&
+    routeType === "jobs-view" &&
+    (input.isDirectJobView === true || input.is_direct_job_view === true) &&
+    input.isCollectionOrSearchRoute !== true &&
+    input.is_collection_or_search_route !== true &&
+    activeContainerType === "direct_job_main_container" &&
+    input.activePanelFound !== false &&
+    input.active_panel_found !== false &&
+    input.activeColumnFound !== false &&
+    input.active_column_found !== false &&
+    Boolean(jobId || urlJobId) &&
+    (!jobId || !urlJobId || jobId === urlJobId) &&
+    Boolean(title && !/^unknown role$/i.test(title)) &&
+    Boolean(company && !/^unknown company$/i.test(company)) &&
+    text.length >= LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS &&
     looksLikeReadableCurrentJobScanText(text, input);
 }
 
@@ -2718,6 +2837,7 @@ function analysisFailureResponse(error, credits, cost) {
 function analysisHelpText(code = "", category = "") {
   const cleanCode = String(code || "");
   const cleanCategory = String(category || "");
+  if (cleanCode === "SCAN_TRANSPORT_FAILED" || cleanCode === "BACKEND_UNAVAILABLE") return "No scan was started. Check your connection or Extension Settings, then try again.";
   if (cleanCode === "PROFILE_SETUP_REQUIRED") return "Open RoleSift setup, save your structured job-fit profile, then refresh the extension.";
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
   if (cleanCode === "SCAN_STATUS_PENDING" || cleanCode === "SCAN_REPAIR_PENDING" || cleanCode === "SCAN_ALREADY_IN_PROGRESS") return "Retry this scan shortly. RoleSift will use the same request identity to retrieve the saved result without another charge.";

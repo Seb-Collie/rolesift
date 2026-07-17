@@ -61,6 +61,7 @@
 
     const locationText =
       readFirstText([
+        ".topcard__flavor-row .topcard__flavor--bullet",
         ".job-details-jobs-unified-top-card__primary-description-container",
         ".jobs-unified-top-card__bullet",
         ".jobs-unified-top-card__workplace-type"

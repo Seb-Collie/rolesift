@@ -47,7 +47,22 @@
     "role overview",
     "overview",
     "job description",
-    "job details"
+    "job details",
+    "who we are",
+    "who you are",
+    "what you'll do",
+    "what you’ll do",
+    "what you will do",
+    "responsibilities",
+    "requirements",
+    "qualifications",
+    "minimum requirements",
+    "preferred requirements",
+    "minimum qualifications",
+    "preferred qualifications",
+    "in-office expectations",
+    "in office expectations",
+    "pay and benefits"
   ]);
 
   const BAD_COMPANY_EXACT = new Set([
@@ -63,7 +78,25 @@
     "home",
     "feed",
     "manual paste",
-    "open original"
+    "open original",
+    "who we are",
+    "who you are",
+    "what you'll do",
+    "what you’ll do",
+    "what you will do",
+    "responsibilities",
+    "requirements",
+    "qualifications",
+    "minimum requirements",
+    "preferred requirements",
+    "minimum qualifications",
+    "preferred qualifications",
+    "in-office expectations",
+    "in office expectations",
+    "pay and benefits",
+    "im interested",
+    "refer a friend",
+    "apply for this job"
   ]);
 
   const TITLE_NOISE_PATTERNS = [
@@ -74,13 +107,15 @@
     /^(?:sort by|filter by|save|saved|share|apply|apply now|easy apply)$/i,
     /^(?:sign in|join now|try premium|premium|promoted|advertisement)$/i,
     /^(?:about the role|about the job|role overview|overview|job description|job details)$/i,
+    /^(?:who we are|who you are|what you(?:'|’)?ll do|what you will do|responsibilities|minimum requirements|preferred requirements|minimum qualifications|preferred qualifications|in-?office expectations|pay and benefits)$/i,
     /\b(?:responsibilities|requirements|qualifications|benefits|salary|about the role|about the job|job description)\b/i
   ];
 
   const COMPANY_NOISE_PATTERNS = [
     /^\d+\s+notifications?$/i,
     /^(?:sort by|filter by|save|saved|share|apply|apply now|easy apply)$/i,
-    /^(?:recommended jobs|similar jobs|people also viewed|job alerts?)$/i
+    /^(?:recommended jobs|similar jobs|similar searches|people also viewed|job alerts?)$/i,
+    /^(?:who we are|who you are|what you(?:'|’)?ll do|what you will do|responsibilities|requirements|qualifications|minimum requirements|preferred requirements|minimum qualifications|preferred qualifications|in-?office expectations|pay and benefits)$/i
   ];
 
   function cleanText(value, maxLength = 500) {

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Software Developer | LinkedIn</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "linkedin-public-guest-direct",
+        sourceUrl: "https://www.linkedin.com/jobs/view/4398370231/",
+        expected: {
+          ok: true,
+          title: "Software Developer",
+          company: "Example Consulting Inc.",
+          location: "Albany, NY",
+          mustContain: "multi-tiered transactional systems",
+          mustNotContain: "J2EE Developer jobs"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <div class="fixture-controls">
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <section class="top-card-layout top-card-layout__card">
+      <h1 class="top-card-layout__title topcard__title">Software Developer</h1>
+      <div class="topcard__flavor-row">
+        <a class="topcard__org-name-link" href="https://www.linkedin.com/company/example-consulting/">Example Consulting Inc.</a>
+        <span class="topcard__flavor topcard__flavor--bullet">Albany, NY</span>
+      </div>
+    </section>
+    <main class="single-column">
+      <section class="description">
+        <div class="description__text description__text--rich">
+          <div class="show-more-less-html__markup">
+            <p>Five years of experience developing, building, and testing Java applications using modern development environments and source control.</p>
+            <p>Five years of experience working with enterprise Java frameworks, relational databases, messaging services, and application servers.</p>
+            <p>The engineer will support analysis and design of multi-tiered transactional systems used by operational teams across the organisation.</p>
+            <p>Experience includes diagnosing production issues, maintaining existing services, documenting technical decisions, and coordinating releases.</p>
+            <p>The successful candidate will support end users, review system behaviour, write maintainable software, and communicate risks to delivery stakeholders.</p>
+            <p>This is a full-time software position requiring careful testing, reliable change management, and collaboration with technical support colleagues.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <aside class="aside-section-container similar-searches">
+      <h2>Similar Searches</h2>
+      <p>J2EE Developer jobs</p>
+      <p>13,921 open jobs</p>
+      <p>Java Developer jobs</p>
+    </aside>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

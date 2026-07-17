@@ -40,18 +40,26 @@ async function main() {
   assertLinkedInSelectedCardCurrentJobIdMismatch();
   assertLinkedInChildFrameDescriptionCanExtractWithTopUrl();
   assertLinkedInFrameAggregationRelaxesAboutJobChildFrame();
+  assertLinkedInFrameAggregationAcceptsIdentityBoundDirectChildFrame();
   assertLinkedInFrameAggregationBlocksContaminatedAboutJobChildFrame();
+  assertLinkedInFrameAggregationDoesNotBlameUnrelatedIframe();
   await assertLinkedInIframeEvidenceShowsFrameAccessMessage();
   await assertLinkedInReadinessWaitRetriesFooterOnlyPage();
   await assertLinkedInReadinessWaitTimesOutFooterOnlyPage();
   await assertLinkedInReadinessWaitCompanyPromoOnlyUnavailable();
   assertLinkedInAnchorOnlyNodeWalksToBoundedParent();
   assertLinkedInDirectSingleColumnMainWorkspaceScans();
+  assertLinkedInAuthenticatedDirectDescriptionWithoutAboutHeadingScans();
+  assertLinkedInPublicGuestDirectPageBeatsSimilarSearches();
+  assertLinkedInPublicGuestShortIdentityBoundDescriptionScans();
+  assertLinkedInPublicGuestSparseIdentityBoundDescriptionScans();
+  assertLinkedInPublicGuestSluggedDirectPageScans();
   assertLinkedInDirectMissingAboutFailsWithoutOpenLoop();
   assertLinkedInDirectHiddenAboutAnchorIgnored();
   assertLinkedInDirectHandoffBackToListUxState();
   assertLinkedInTwoPaneRightPanelOnly();
   assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules();
+  assertLinkedInBenefitsSentenceBeginningEmployeesIsPreserved();
   assertLinkedInBroadParentNarrowsToRightPanel();
   assertLinkedInSeparateHeaderAndDescriptionContainers();
   assertLinkedInUnfamiliarAboutAnchorExtraction();
@@ -90,6 +98,8 @@ async function main() {
   assertLinkedInCollapsedAndContaminatedFixtures();
   assertLinkedInLongRightPanelBelowViewport();
   assertGenericMetadataUsesSelectedJobContext();
+  assertGenericSectionHeadingsDoNotBecomeMetadata();
+  assertGreenhouseDocumentTitleCompanyWinsOverSectionHeading();
   assertMissingGenericMetadataDoesNotUseDescriptionSentence();
   assertStructuredDataActiveJobScans();
   assertMultipleStructuredJobsSelectActiveIdentity();
@@ -394,11 +404,53 @@ function assertLinkedInFrameAggregationRelaxesAboutJobChildFrame() {
   assert.equal(aggregation.selected.readiness.currentJobIdFromUrl, "4433890135");
   assert.equal(aggregation.selected.readiness.selectedCardJobId, "4433890135");
   assert.equal(aggregation.selected.readiness.frameAggregationStatus, "selected_relaxed_about_job_frame");
+  assert.equal(aggregation.selected.job.selectedExtractionPath, "linkedin_about_anchor_first");
+  assert.equal(aggregation.selected.job.aboutTheJobFound, true);
+  assert.equal(aggregation.selected.job.activeContainerType, "collection_right_detail_column");
+  assert.equal(aggregation.selected.job.activePanelFound, true);
   assert.equal(aggregation.selected.readiness.finalMergedDescriptionLength > 0, true);
   assert.equal(aggregation.selected.readiness.backendScanAttempted, false);
   assert.equal(aggregation.selected.backendCallAttempted, false);
   assert.match(aggregation.selected.job.description, /Responsibilities include building target account lists/);
   assert.equal(/Recommended jobs|More jobs/.test(aggregation.selected.job.description), false);
+}
+
+function assertLinkedInFrameAggregationAcceptsIdentityBoundDirectChildFrame() {
+  const popup = loadPopupModule();
+  const targetUrl = "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4433890135&discover=recommended";
+  const description = [
+    "Responsibilities include researching accounts, preparing outreach, qualifying customer needs, booking meetings, and keeping CRM records accurate for the sales team.",
+    "Requirements include strong written communication, resilience, organisation, attention to detail, and an interest in software sales and customer-facing work.",
+    "The successful candidate will work with account executives, marketing colleagues, and product specialists to improve prospect handovers and weekly pipeline reporting.",
+    "Experience in a university society, part-time role, internship, volunteering project, or other target-driven environment is welcome but not essential.",
+    "This full-time position includes structured training, coaching, salary, commission, hybrid working, benefits, and a clear development route for an early-career applicant."
+  ].join("\n\n");
+  const aggregation = popup.aggregateLinkedInFrameExtractions([
+    linkedInFrameResult({
+      frameId: 0,
+      isTopFrame: true,
+      textContainsAboutJob: false,
+      selectedCard: linkedInSelectedCardFixture()
+    }),
+    linkedInFrameResult({
+      frameId: 31,
+      isTopFrame: false,
+      textContainsAboutJob: false,
+      directDescriptionText: description,
+      directDescriptionSelector: ".jobs-description-content__text",
+      rejectionReasons: ["about-the-job-anchor-missing", "not-active-right-column"]
+    })
+  ], targetUrl);
+
+  assert.equal(Boolean(aggregation.selected), true);
+  assert.equal(aggregation.selected.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.equal(aggregation.selected.job.aboutTheJobFound, false);
+  assert.equal(aggregation.selected.job.activeContainerType, "collection_right_detail_column");
+  assert.equal(aggregation.selected.job.currentJobIdFromUrl, "4433890135");
+  assert.equal(aggregation.selected.job.roleSpecSignalScore >= 5, true);
+  assert.equal(aggregation.selected.selectedFrameReason, "identity-bound-direct-description-child-frame");
+  assert.match(aggregation.selected.job.description, /qualifying customer needs/);
+  assert.equal(aggregation.selected.backendCallAttempted, false);
 }
 
 function assertLinkedInFrameAggregationBlocksContaminatedAboutJobChildFrame() {
@@ -438,6 +490,24 @@ function assertLinkedInFrameAggregationBlocksContaminatedAboutJobChildFrame() {
   assert.equal(aggregation.blocked.fallbackSecondaryAction, "paste_job_description");
   assert.equal(aggregation.blocked.directJobOpenRequired, true);
   assert.equal(aggregation.blocked.directJobUrl, "https://www.linkedin.com/jobs/view/4433890135/");
+}
+
+function assertLinkedInFrameAggregationDoesNotBlameUnrelatedIframe() {
+  const popup = loadPopupModule();
+  const targetUrl = "https://www.linkedin.com/jobs/view/4433890135/";
+  const aggregation = popup.aggregateLinkedInFrameExtractions([
+    linkedInFrameResult({
+      frameId: 0,
+      isTopFrame: true,
+      textContainsAboutJob: false,
+      selectedCard: linkedInSelectedCardFixture(),
+      iframeProbeDetected: true,
+      iframeProbeCount: 3
+    })
+  ], targetUrl);
+  assert.equal(Boolean(aggregation.selected), false);
+  assert.equal(aggregation.blocked.jobDescriptionUnavailableReason, "direct-description-container-unavailable");
+  assert.notEqual(aggregation.blocked.error, "RoleSift found the job description in a frame Chrome could not read.");
 }
 
 async function assertLinkedInIframeEvidenceShowsFrameAccessMessage() {
@@ -895,6 +965,118 @@ function assertLinkedInDirectSingleColumnMainWorkspaceScans() {
   assert.equal(/More jobs|Similar jobs|Graduate Account Executive/.test(extracted.job.description), false);
 }
 
+function assertLinkedInAuthenticatedDirectDescriptionWithoutAboutHeadingScans() {
+  const helper = loadHelper(makeLinkedInDirectSingleColumnDocument({
+    title: "Programme Support Specialist",
+    company: "MJKDA Consulting",
+    location: "New York, United States",
+    description: [
+      "Responsibilities include coordinating programme schedules, maintaining project records, preparing stakeholder updates, and following up on actions with delivery teams.",
+      "Requirements include clear written communication, strong organisation, careful attention to detail, and confidence working with spreadsheets and shared reporting tools.",
+      "The successful candidate will support client meetings, document decisions, identify missing inputs, and help managers keep several workstreams moving against agreed deadlines.",
+      "Experience from an internship, university project, volunteering role, operations team, or customer-facing position is welcome, and structured onboarding will be provided.",
+      "This full-time position offers salary, benefits, hybrid working, coaching, and a clear progression path for an early-career programme professional."
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4438360217/");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "direct identity-bound description should scan without an About heading");
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, false);
+  assert.equal(extracted.job.activeContainerType, "direct_job_main_container");
+  assert.equal(extracted.job.aboutTheJobFound, false);
+  assert.match(extracted.job.description, /coordinating programme schedules/);
+}
+
+function assertLinkedInPublicGuestDirectPageBeatsSimilarSearches() {
+  const helper = loadHelper(
+    makeLinkedInPublicGuestDirectDocument(),
+    "https://www.linkedin.com/jobs/view/4398370231/"
+  );
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "public LinkedIn guest job should scan");
+  assert.equal(extracted.job.title, "Software Developer");
+  assert.equal(extracted.job.company, "Example Consulting Inc.");
+  assert.equal(extracted.job.location, "Albany, NY");
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
+  assert.match(extracted.readiness.containerSelector, /show-more-less-html__markup/);
+  assert.match(extracted.job.description, /transactional systems/);
+  assert.equal(/Similar Searches|open jobs|J2EE Developer jobs/.test(extracted.job.description), false);
+  assert.equal(extracted.job.backendCallAttempted, false);
+  assert.equal(extracted.readiness.creditReservationReached, false);
+}
+
+function assertLinkedInPublicGuestShortIdentityBoundDescriptionScans() {
+  const description = [
+    "The position joins a small delivery team that helps partner organisations keep important work moving and communicates clearly when priorities change.",
+    "Each week the person coordinates requests, prepares concise updates, checks information carefully, and supports colleagues as work moves from an initial question to a useful outcome.",
+    "The work suits someone curious, organised, calm under pressure, and comfortable asking sensible questions when a brief is incomplete or a deadline changes.",
+    "New joiners receive close guidance from senior colleagues and gradually take ownership of research notes, follow-up actions, meeting preparation, and clear handovers.",
+    "Applicants should enjoy collaborative work, careful writing, practical problem solving, and learning how a professional services team delivers reliable work for its partners."
+  ].join("\n\n");
+  const helper = loadHelper(
+    makeLinkedInPublicGuestDirectDocument({
+      title: "Graduate Delivery Associate",
+      company: "JSM Advisory",
+      location: "London, United Kingdom",
+      description
+    }),
+    "https://www.linkedin.com/jobs/view/4437729796/"
+  );
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "identity-bound short direct description should scan");
+  assert.equal(extracted.job.title, "Graduate Delivery Associate");
+  assert.equal(extracted.job.company, "JSM Advisory");
+  assert.equal(extracted.job.description.length >= 500, true);
+  assert.equal(extracted.job.roleSpecSignalScore, 2);
+  assert.equal(extracted.job.roleSpecSignalScore < 2.5, true);
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
+}
+
+function assertLinkedInPublicGuestSparseIdentityBoundDescriptionScans() {
+  const description = [
+    "Aliquam tempus arcu dictum, pulvinar elit eu, auctor erat. In eget velit enim. Nunc auctor tortor quis urna dictum, a elementum mi congue.",
+    "Etiam id auctor nunc. Integer ut erat blandit, vestibulum lectus ut, vehicula lectus. Morbi tincidunt sollicitudin erat sed adipiscing.",
+    "Pellentesque et sapien interdum, fringilla nunc congue, facilisis nisl. Etiam id auctor nunc. Morbi tincidunt sollicitudin.",
+    "Pellentesque et sapien interdum. Apply now!"
+  ].join("\n\n");
+  assert.equal(description.length >= 400 && description.length < 500, true);
+  const helper = loadHelper(makeLinkedInPublicGuestDirectDocument({
+    title: "Junior Backend Developer",
+    company: "MJKD and Associates (MJKDA)",
+    location: "Albany, New York Metropolitan Area",
+    description
+  }), "https://www.linkedin.com/jobs/view/4438360217/");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "exact identity-bound public description should scan even when the advert itself has sparse role vocabulary");
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.equal(extracted.job.description.length >= 400 && extracted.job.description.length < 500, true);
+  assert.equal(extracted.job.title, "Junior Backend Developer");
+  assert.equal(extracted.job.company, "MJKD and Associates (MJKDA)");
+}
+
+function assertLinkedInPublicGuestSluggedDirectPageScans() {
+  const sourceUrl = "https://www.linkedin.com/jobs/view/graduate-software-engineer-open-source-and-linux-at-example-4421815086";
+  const helper = loadHelper(makeLinkedInPublicGuestDirectDocument({ location: "APJ" }), sourceUrl);
+  const route = helper.resolveLinkedInJobRoute(sourceUrl);
+  assert.equal(route.routeType, "jobs-view");
+  assert.equal(route.currentJobId, "4421815086");
+  assert.equal(route.isDirectJobView, true);
+  assert.equal(route.directJobUrl, "https://www.linkedin.com/jobs/view/4421815086/");
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "slugged public LinkedIn guest job should scan");
+  assert.equal(extracted.job.title, "Software Developer");
+  assert.equal(extracted.job.company, "Example Consulting Inc.");
+  assert.equal(extracted.job.location, "APJ");
+  assert.equal(extracted.job.sourceUrl, sourceUrl);
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
+  assert.equal(extracted.job.backendCallAttempted, false);
+  assert.equal(extracted.readiness.creditReservationReached, false);
+}
+
 function assertLinkedInAnchorOnlyNodeWalksToBoundedParent() {
   const body = [
     "About the job",
@@ -1029,6 +1211,31 @@ function assertLinkedInAboutJobStopsBeforeCompanyAndRecommendedModules() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.description.includes("Example Analytics is a global organisation"), false);
   assert.equal(extracted.job.description.includes("Recommended jobs"), false);
+}
+
+function assertLinkedInBenefitsSentenceBeginningEmployeesIsPreserved() {
+  const helper = loadHelper(makeLinkedInTwoPaneDocument({
+    leftText: linkedInLeftListText(),
+    title: "Health Services Coordinator",
+    company: "Broadview Health",
+    location: "Albany, New York",
+    description: [
+      "About the job",
+      "Responsibilities include coordinating patient service requests, maintaining accurate records, preparing weekly updates, and communicating follow-up actions to clinical and operational stakeholders.",
+      "Requirements include clear written communication, attention to detail, confidence using spreadsheets, and experience supporting customers, colleagues, or community programmes.",
+      "The successful candidate will manage recurring work, identify missing information, document decisions, and help the team deliver a reliable service across several active priorities.",
+      "employees, including: Health, dental, and vision coverage; paid time off; retirement support; wellbeing resources; and structured professional development.",
+      "This full-time role includes hybrid working, coaching, a competitive salary, and a clear progression path for someone beginning a career in health operations.",
+      "Recommended jobs",
+      "People also viewed"
+    ].join("\n\n")
+  }), "https://www.linkedin.com/jobs/view/4428180361/");
+  const report = helper.debugLinkedInExtraction();
+  assert.equal(report.extraction.aboutJobStopBoundary, "Recommended jobs");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "benefits prose must not be mistaken for a module boundary");
+  assert.match(extracted.job.description, /employees, including: Health, dental, and vision coverage/i);
+  assert.match(extracted.job.description, /This full-time role includes hybrid working/);
 }
 
 function assertLinkedInBroadParentNarrowsToRightPanel() {
@@ -1875,6 +2082,47 @@ function assertGenericMetadataUsesSelectedJobContext() {
   assert.equal(extracted.job.description.includes("triage support tickets"), true);
 }
 
+function assertGenericSectionHeadingsDoNotBecomeMetadata() {
+  const helper = loadHelper(
+    makeGenericSectionHeadingDocument(),
+    "https://payments.example/jobs/listing/backend-api-engineer-payouts/7369543"
+  );
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "generic direct job should scan");
+  assert.equal(extracted.job.title, "Backend / API Engineer, Payouts");
+  assert.equal(extracted.job.company, "Example Payments");
+  assert.notEqual(extracted.job.title, "In-office expectations");
+  assert.notEqual(extracted.job.company, "Pay and benefits");
+  assert.notEqual(extracted.job.company, "Global businesses");
+  assert.match(extracted.job.description, /ergonomic APIs/);
+  assert.equal(extracted.job.backendCallAttempted, false);
+  assert.equal(extracted.readiness.creditReservationReached, false);
+}
+
+function assertGreenhouseDocumentTitleCompanyWinsOverSectionHeading() {
+  const description = [
+    "Software Engineer",
+    "New York City",
+    "The mission of a Software Engineer is to design and build capabilities that let users interact with their data.",
+    "Qualifications",
+    "Strong background in Computer Science and Mathematics.",
+    "Familiarity with data structures, storage systems, cloud infrastructure",
+    "Proficiency with Java, C++, Python, JavaScript, or similar languages is required.",
+    "The role includes planning, prototyping, execution, shipping, and iteration with a collaborative product team."
+  ].join("\n");
+  const helper = loadHelper(makeDocument({
+    description,
+    title: "Software Engineer",
+    company: "",
+    documentTitle: "Job Application for Software Engineer at Job Corp"
+  }), "https://job-boards.greenhouse.io/jobcorpsandbox/jobs/5829867002");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Greenhouse job should scan");
+  assert.equal(extracted.job.title, "Software Engineer");
+  assert.equal(extracted.job.company, "Job Corp");
+  assert.notEqual(extracted.job.company, "Qualifications");
+}
+
 function assertMissingGenericMetadataDoesNotUseDescriptionSentence() {
   const description = [
     "Job description",
@@ -2261,9 +2509,13 @@ function linkedInFrameResult({
   isTopFrame,
   textContainsAboutJob,
   aboutJobBoundedText = "",
+  directDescriptionText = "",
+  directDescriptionSelector = "",
   selectedCard = {},
   rejectionReasons = [],
-  contaminationReasons = []
+  contaminationReasons = [],
+  iframeProbeDetected = isTopFrame,
+  iframeProbeCount = isTopFrame ? 2 : 0
 } = {}) {
   return {
     frameId,
@@ -2277,9 +2529,12 @@ function linkedInFrameResult({
         textContainsAboutJob,
         aboutJobBoundedText,
         aboutJobBoundedTextLength: aboutJobBoundedText.length,
-        rawTextLength: Math.max(aboutJobBoundedText.length, 250),
-        iframeProbeDetected: isTopFrame,
-        iframeProbeCount: isTopFrame ? 2 : 0
+        directDescriptionText,
+        directDescriptionTextLength: directDescriptionText.length,
+        directDescriptionSelector,
+        rawTextLength: Math.max(aboutJobBoundedText.length, directDescriptionText.length, 250),
+        iframeProbeDetected,
+        iframeProbeCount
       },
       selectedCard,
       readiness: {
@@ -2756,6 +3011,164 @@ function makeLinkedInDirectSingleColumnDocument({
           return nodes[index] || null;
         }
       };
+    }
+  };
+}
+
+function makeLinkedInPublicGuestDirectDocument({
+  location = "Albany, NY",
+  title = "Software Developer",
+  company = "Example Consulting Inc.",
+  description = ""
+} = {}) {
+  const resolvedDescription = description || [
+    "Five years of experience developing, building, and testing Java applications using modern development environments and source control.",
+    "Five years of experience working with enterprise Java frameworks, relational databases, messaging services, and application servers.",
+    "The engineer will support analysis and design of multi-tiered transactional systems used by operational teams across the organisation.",
+    "Experience includes diagnosing production issues, maintaining existing services, documenting technical decisions, and coordinating releases.",
+    "The successful candidate will support end users, review system behaviour, write maintainable software, and communicate risks to delivery stakeholders.",
+    "This is a full-time software position requiring careful testing, reliable change management, and collaboration with technical support colleagues."
+  ].join("\n\n");
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h1", class: "top-card-layout__title topcard__title" } });
+  const companyNode = fakeElement({
+    text: company,
+    attrs: { tag: "a", class: "topcard__org-name-link", href: "https://www.linkedin.com/company/example-consulting/" }
+  });
+  const locationNode = fakeElement({
+    text: location,
+    attrs: { tag: "span", class: "topcard__flavor topcard__flavor--bullet" }
+  });
+  const headerNode = fakeElement({
+    text: `${title}\n${company}\n${location}`,
+    attrs: { tag: "section", class: "top-card-layout__card" },
+    children: [titleNode, companyNode, locationNode],
+    selectorMap: {
+      ".top-card-layout__title": [titleNode],
+      ".topcard__title": [titleNode],
+      ".topcard__org-name-link": [companyNode],
+      ".topcard__flavor-row .topcard__flavor--bullet": [locationNode],
+      "a[href*='/company/']": [companyNode],
+      "h1": [titleNode],
+      "[role='heading']": [titleNode]
+    },
+    rect: { left: 60, top: 100, width: 735, height: 320 }
+  });
+  const descriptionNode = fakeElement({
+    text: resolvedDescription,
+    innerText: resolvedDescription,
+    cloneText: resolvedDescription,
+    cloneInnerText: resolvedDescription,
+    attrs: { tag: "div", class: "show-more-less-html__markup show-more-less-html__markup--clamp-after-5" },
+    rect: { left: 84, top: 440, width: 576, height: 420 }
+  });
+  const similarSearches = fakeElement({
+    text: "Similar Searches\nJ2EE Developer jobs\n13,921 open jobs\nJava Developer jobs\n42,100 open jobs",
+    attrs: { tag: "section", class: "aside-section-container similar-searches" },
+    rect: { left: 850, top: 200, width: 380, height: 500 }
+  });
+  const body = fakeElement({
+    text: `${title}\n${company}\n${resolvedDescription}\n${similarSearches.textContent}`,
+    attrs: { "aria-hidden": "true" },
+    children: [headerNode, descriptionNode, similarSearches],
+    rect: { left: 0, top: 0, width: 1280, height: 1400 }
+  });
+  const selectorMap = {
+    ".top-card-layout__card": [headerNode],
+    ".top-card-layout": [headerNode],
+    ".top-card-layout__title": [titleNode],
+    ".topcard__title": [titleNode],
+    ".topcard__org-name-link": [companyNode],
+    ".topcard__flavor-row .topcard__flavor--bullet": [locationNode],
+    "a[href*='/company/']": [companyNode],
+    ".show-more-less-html__markup": [descriptionNode],
+    ".description__text.description__text--rich": [],
+    "section.description .description__text": [],
+    "main": [],
+    "[role='main']": [],
+    "section": [headerNode, similarSearches],
+    "h1": [titleNode],
+    "[role='heading']": [titleNode]
+  };
+  return {
+    title: `${title} | LinkedIn`,
+    readyState: "complete",
+    body,
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
+    },
+    createTreeWalker() {
+      return makeTextWalker([]);
+    }
+  };
+}
+
+function makeGenericSectionHeadingDocument() {
+  const titleNode = fakeElement({ text: "Backend / API Engineer, Payouts", attrs: { tag: "h1" } });
+  const inOfficeHeading = fakeElement({ text: "In-office expectations", attrs: { tag: "h1" } });
+  const payHeading = fakeElement({ text: "Pay and benefits", attrs: { tag: "h1" } });
+  const description = [
+    "Who we are",
+    "Example Payments builds financial infrastructure used by businesses to accept payments and manage money across markets.",
+    "What you'll do",
+    "You will build ergonomic APIs and reliable services that process money movement requests while collaborating with product and infrastructure teams.",
+    "Responsibilities include designing backend systems, debugging production issues, reviewing code, documenting decisions, and mentoring engineers.",
+    "Who you are",
+    "Minimum requirements include software engineering experience, strong coding skills, clear communication, and comfort owning distributed systems.",
+    "Preferred qualifications include experience with cloud services, containers, relational databases, GraphQL, and large-scale financial tracking.",
+    "In-office expectations",
+    "The team balances in-person collaboration with flexible working where the role and location allow it.",
+    "Pay and benefits",
+    "Benefits may include equity, retirement plans, health support, and wellness allowances."
+  ].join("\n");
+  const descriptionNode = fakeElement({
+    text: description,
+    innerText: description,
+    attrs: { tag: "section", class: "job-description" },
+    children: [inOfficeHeading, payHeading],
+    selectorMap: { "h1": [inOfficeHeading, payHeading] }
+  });
+  const mainNode = fakeElement({
+    text: description,
+    innerText: description,
+    attrs: { tag: "main", class: "job-detail" },
+    children: [descriptionNode],
+    selectorMap: {
+      "h1": [inOfficeHeading, payHeading],
+      ".job-description": [descriptionNode],
+      "[class*='job-description' i]": [descriptionNode],
+      "section": [descriptionNode]
+    }
+  });
+  const brandMeta = fakeElement({ text: "", attrs: { tag: "meta", name: "twitter:site", content: "@example_payments" } });
+  const noisyCompanyLink = fakeElement({ text: "Global businesses", attrs: { tag: "a", "data-testid": "company-nav-link" } });
+  const selectorMap = {
+    "h1": [titleNode, inOfficeHeading, payHeading],
+    ".job-description": [descriptionNode],
+    "[class*='job-description' i]": [descriptionNode],
+    "main": [mainNode],
+    "section": [descriptionNode],
+    "meta[name='twitter:site']": [brandMeta],
+    "[data-testid*='company' i]": [noisyCompanyLink]
+  };
+  return {
+    title: "Backend / API Engineer, Payouts",
+    body: fakeElement({ text: `Backend / API Engineer, Payouts\n${description}`, children: [titleNode, mainNode] }),
+    createElement() {
+      return {
+        innerHTML: "",
+        get textContent() {
+          return this.innerHTML.replace(/<[^>]+>/g, " ");
+        }
+      };
+    },
+    querySelector(selector) {
+      return firstSelected(selector, selectorMap) || null;
+    },
+    querySelectorAll(selector) {
+      return selectedNodes(selector, selectorMap);
     }
   };
 }

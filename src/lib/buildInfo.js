@@ -1,7 +1,7 @@
 (function (root) {
   root.RoleSiftBuildInfo = {
     packageName: "rolesift-extension",
-    packageVersion: "0.1.15",
+    packageVersion: "0.1.31",
     buildName: "source-dev",
     buildId: "source-dev",
     buildTimestamp: "",

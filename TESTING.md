@@ -2,6 +2,8 @@
 
 This checklist is for small university/course-based private MVP tests. The goal is to learn whether students change their application decision after one scan.
 
+For a release candidate, complete the canonical `docs/pre-launch-manual-qa-plan.md` before launch. The shorter checklists in this file are not a substitute for the full launch run, evidence record, and go/no-go sign-off.
+
 ## Local Production Smoke Tests
 
 Use the Node API server for API testing. Static file servers can render the website, but they cannot handle `/api/*` and will often return HTML fallback pages.

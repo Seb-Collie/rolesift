@@ -12,6 +12,7 @@ Use this as the go/no-go checklist before inviting student beta users.
 
 ## Pre-Launch Technical Checks
 
+- [ ] Complete `docs/pre-launch-manual-qa-plan.md`, attach the test run record/evidence, and obtain final go/no-go sign-off.
 - [ ] `npm run check` passes.
 - [ ] `npm test` passes.
 - [ ] `npm run smoke` passes.

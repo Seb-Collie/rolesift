@@ -4,6 +4,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
+  buildProviderPrompt,
+  canonicalizeStructuredJobQuotes,
+  canonicalizeStructuredRecommendedAction,
   validateStructuredScanAnalysis,
   validateStructuredScanSemantics
 } = require("../api/analyze-job");
@@ -24,6 +27,8 @@ main().catch((error) => {
 
 async function main() {
   assertSemanticFixtures();
+  assertGroundingPromptContract();
+  await assertRepairableQuoteDoesNotRetry();
   await assertOldPipelineCacheCannotBypassValidation();
   await assertInvalidThenValidRetriesOnce();
   await assertPersistentInvalidRefundsWithoutSave();
@@ -36,7 +41,28 @@ function assertSemanticFixtures() {
   assertSemanticError(empty, { jobDescription, scanType: "full", profilePresent: true }, "EMPTY_EVIDENCE");
 
   const invented = validateStructuredScanAnalysis(readFixture("invented-job-quotes.json"));
-  assertSemanticError(invented, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_QUOTE");
+  const inventedQuoteError = assertSemanticError(invented, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_QUOTE");
+  assert.ok(inventedQuoteError.semanticPaths.some((path) => /^evidence_quotes_from_job\[\d+\]$/.test(path)));
+
+  const repairableQuotes = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    evidence_quotes_from_job: [
+      "analyse product usage",
+      "invented Kubernetes certification requirement",
+      "communicate insight to stakeholders",
+      "ANALYSE PRODUCT USAGE"
+    ]
+  }));
+  assertSemanticError(repairableQuotes, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_QUOTE");
+  const canonicalQuotes = canonicalizeStructuredJobQuotes(repairableQuotes, jobDescription);
+  assert.deepEqual(canonicalQuotes.evidence_quotes_from_job, [
+    "analyse product usage",
+    "communicate insight to stakeholders"
+  ]);
+  assert.equal(validateStructuredScanSemantics(canonicalQuotes, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }), canonicalQuotes);
 
   const inventedJobEvidence = validateStructuredScanAnalysis(validStructuredScanAnalysis({
     skills_match_evidence: {
@@ -53,7 +79,27 @@ function assertSemanticFixtures() {
       severity: "medium"
     }]
   }));
-  assertSemanticError(inventedRiskEvidence, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+  const inventedRiskError = assertSemanticError(inventedRiskEvidence, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+  assert.deepEqual(inventedRiskError.semanticPaths, ["soft_risks[0].evidence"]);
+
+  const metadataGroundedLocation = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    soft_risks: [{
+      label: "Location may not match the saved preference",
+      evidence: "Albany, NY",
+      severity: "medium"
+    }]
+  }));
+  assertSemanticError(metadataGroundedLocation, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }, "UNGROUNDED_JOB_EVIDENCE");
+  assert.equal(validateStructuredScanSemantics(metadataGroundedLocation, {
+    jobDescription,
+    jobMetadata: { title: "Software Developer", company: "JSM Consulting Inc.", location: "Albany, NY" },
+    scanType: "full",
+    profilePresent: true
+  }), metadataGroundedLocation);
 
   const inventedInferredBlocker = validateStructuredScanAnalysis(validStructuredScanAnalysis({
     hard_blockers: [{
@@ -98,10 +144,33 @@ function assertSemanticFixtures() {
       reasoning: "The role offers visa sponsorship and a 10000 joining bonus, so it is a high ROI application."
     }
   }));
-  assertSemanticError(inventedRoiReasoning, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+  const inventedRoiError = assertSemanticError(inventedRoiReasoning, { jobDescription, scanType: "full", profilePresent: true }, "UNGROUNDED_JOB_EVIDENCE");
+  assert.deepEqual(inventedRoiError.semanticPaths, ["application_roi.reasoning"]);
 
   const contradictory = validateStructuredScanAnalysis(readFixture("contradictory-recommendation.json"));
   assertSemanticError(contradictory, { jobDescription, scanType: "full", profilePresent: true }, "ACTION_BLOCKER_CONTRADICTION");
+
+  const repairableActionContradiction = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    hard_blockers: [{
+      label: "Existing UK work authorisation is mandatory",
+      evidence: "Applicants must already have unrestricted right to work in the United Kingdom.",
+      severity: "high"
+    }],
+    recommended_action: "strong_apply"
+  }));
+  assertSemanticError(repairableActionContradiction, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }, "ACTION_BLOCKER_CONTRADICTION");
+  const canonicalAction = canonicalizeStructuredRecommendedAction(repairableActionContradiction);
+  assert.equal(canonicalAction.recommended_action, "only_apply_if_time");
+  assert.equal(validateStructuredScanSemantics(canonicalAction, {
+    jobDescription,
+    scanType: "full",
+    profilePresent: true
+  }), canonicalAction);
+  assert.equal(canonicalizeStructuredRecommendedAction(validStructuredScanAnalysis()).recommended_action, "apply_after_tailoring");
 
   const markedInference = validateStructuredScanAnalysis(validStructuredScanAnalysis({
     competition_risk: {
@@ -143,12 +212,57 @@ function assertSemanticFixtures() {
   }), normalizedQuote);
 }
 
+function assertGroundingPromptContract() {
+  const input = {
+    scanType: "quick",
+    jobDescription: groundedJobText(),
+    jobFitProfile: { profileStatus: "complete" },
+    cvText: "",
+    jobMetadata: { title: "Product Analyst", company: "Example Company", location: "London" },
+    preferences: {}
+  };
+  const prompt = JSON.parse(buildProviderPrompt(input, input, {
+    retryReasonCodes: ["UNGROUNDED_JOB_EVIDENCE", "ACTION_SCORE_CONTRADICTION"]
+  }));
+  assert.match(prompt.outputRules.groundedEvidence, /every job_evidence item/i);
+  assert.match(prompt.outputRules.groundedEvidence, /seniority_risk\.evidence/i);
+  assert.match(prompt.outputRules.groundedEvidence, /competition_risk\.evidence/i);
+  assert.match(prompt.outputRules.groundedEvidence, /application_roi\.reasoning/i);
+  assert.match(prompt.outputRules.groundedEvidence, /exact title, company, or location/i);
+  assert.match(prompt.outputRules.groundedEvidence, /never append paraphrase/i);
+  assert.match(prompt.outputRules.quoteLimit, /exact substrings copied from jobDescription/i);
+  assert.match(prompt.outputRules.quoteLimit, /never put jobMetadata/i);
+  assert.match(prompt.outputRules.profilePresence, /never claim that no profile or CV evidence was provided/i);
+  assert.ok(prompt.evidenceClassificationInstructions.some((line) => /only_apply_if_time as the conservative fallback/i.test(line)));
+  assert.ok(prompt.validationRetryInstructions.some((line) => /every job_evidence item/i.test(line)));
+  assert.ok(prompt.validationRetryInstructions.some((line) => /application_roi\.reasoning/i.test(line)));
+  assert.ok(prompt.validationRetryInstructions.some((line) => /never append paraphrase/i.test(line)));
+  assert.ok(prompt.validationRetryInstructions.some((line) => /only_apply_if_time as the conservative fallback/i.test(line)));
+}
+
 async function assertInvalidThenValidRetriesOnce() {
   const invalid = readFixture("empty-structured-evidence.json");
   const valid = validStructuredScanAnalysis();
   const outcome = await runHandlerSequence([invalid, valid], "grounding-retry-success");
   assert.equal(outcome.response.status, 200);
   assert.equal(outcome.modelCalls, 2);
+  assert.equal(outcome.harness.reserveCalls.length, 1);
+  assert.equal(outcome.harness.settlementCalls.length, 1);
+  assert.equal(outcome.harness.refundCalls.length, 0);
+  assert.equal(outcome.harness.recordCalls.length, 1);
+}
+
+async function assertRepairableQuoteDoesNotRetry() {
+  const base = validStructuredScanAnalysis();
+  const repairable = validStructuredScanAnalysis({
+    evidence_quotes_from_job: [
+      ...base.evidence_quotes_from_job,
+      "invented Kubernetes certification requirement"
+    ]
+  });
+  const outcome = await runHandlerSequence([repairable], "grounding-quote-repair-success");
+  assert.equal(outcome.response.status, 200);
+  assert.equal(outcome.modelCalls, 1);
   assert.equal(outcome.harness.reserveCalls.length, 1);
   assert.equal(outcome.harness.settlementCalls.length, 1);
   assert.equal(outcome.harness.refundCalls.length, 0);
@@ -171,9 +285,14 @@ async function assertOldPipelineCacheCannotBypassValidation() {
   });
   assert.equal(outcome.response.status, 200);
   assert.equal(outcome.response.json.cached, false);
+  assert.equal(outcome.response.json.credits_charged, 0);
+  assert.equal(outcome.response.json.repair?.applied, true);
+  assert.equal(outcome.response.json.repair?.invalid_scan_result_id, "old-pipeline-result");
   assert.equal(outcome.modelCalls, 1);
-  assert.equal(outcome.harness.reserveCalls.length, 1);
-  assert.equal(outcome.harness.settlementCalls.length, 1);
+  assert.equal(outcome.harness.reserveCalls.length, 0);
+  assert.equal(outcome.harness.settlementCalls.length, 0);
+  assert.equal(outcome.harness.repairReserveCalls.length, 1);
+  assert.equal(outcome.harness.repairSettlementCalls.length, 1);
 }
 
 async function assertPersistentInvalidRefundsWithoutSave() {
@@ -237,10 +356,15 @@ async function runHandlerSequence(modelResults, requestId, persistenceConfig = {
 }
 
 function assertSemanticError(structured, context, reason) {
+  let captured = null;
   assert.throws(
     () => validateStructuredScanSemantics(structured, context),
-    (error) => error?.code === "OPENAI_SEMANTIC_INVALID" && error?.semanticReasons?.includes(reason)
+    (error) => {
+      captured = error;
+      return error?.code === "OPENAI_SEMANTIC_INVALID" && error?.semanticReasons?.includes(reason);
+    }
   );
+  return captured;
 }
 
 function groundedJobText() {

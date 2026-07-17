@@ -122,7 +122,7 @@ async function handleCheckoutSessionCompleted(session) {
     subscriptionId: cleanStripeId(session.subscription),
     customerId: cleanStripeId(session.customer),
     objectId: cleanStripeId(session.id),
-    skipReason: "checkout_session_subscription_unresolved"
+    unresolvedReason: "checkout_session_subscription_unresolved"
   });
 }
 
@@ -133,7 +133,7 @@ async function handleSubscriptionEvent(subscription) {
     subscriptionId: cleanStripeId(subscription.id),
     customerId: cleanStripeId(subscription.customer),
     objectId: cleanStripeId(subscription.id),
-    skipReason: "subscription_unresolved"
+    unresolvedReason: "subscription_unresolved"
   });
 }
 
@@ -150,16 +150,26 @@ async function handleInvoicePaymentEvent(invoice) {
     subscriptionId,
     customerId: cleanStripeId(invoice.customer),
     objectId: cleanStripeId(invoice.id),
-    skipReason: "invoice_subscription_unresolved"
+    unresolvedReason: "invoice_subscription_unresolved"
   });
 }
 
-async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, customerId, objectId, skipReason }) {
+async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, customerId, objectId, unresolvedReason }) {
   // Treat webhook events as signed triggers, not mutable subscription snapshots.
   // Fetching current Stripe state keeps out-of-order deliveries from moving app access backwards.
-  const seedSubscription = await retrieveStripeSubscription(subscriptionId);
+  let seedSubscription;
+  try {
+    seedSubscription = await retrieveStripeSubscription(subscriptionId);
+  } catch (error) {
+    throw retryableSubscriptionResolutionError("subscription_retrieval_failed", {
+      userId,
+      objectId,
+      subscriptionId,
+      customerId
+    }, error);
+  }
   if (!seedSubscription) {
-    return skippedWebhookResult(skipReason || "subscription_unresolved", {
+    throw retryableSubscriptionResolutionError(unresolvedReason || "subscription_unresolved", {
       userId,
       objectId,
       subscriptionId,
@@ -168,10 +178,20 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
   }
 
   const resolvedCustomerId = cleanStripeId(customerId || seedSubscription.customer);
-  const subscriptions = await listStripeSubscriptionsForCustomer(resolvedCustomerId, seedSubscription);
+  let subscriptions;
+  try {
+    subscriptions = await listStripeSubscriptionsForCustomer(resolvedCustomerId, seedSubscription);
+  } catch (error) {
+    throw retryableSubscriptionResolutionError("customer_subscription_list_failed", {
+      userId,
+      objectId,
+      subscriptionId,
+      customerId: resolvedCustomerId
+    }, error);
+  }
   const selectedSubscription = selectAuthoritativeSubscription(subscriptions);
   if (!selectedSubscription) {
-    return skippedWebhookResult("customer_subscription_state_empty", {
+    throw retryableSubscriptionResolutionError("customer_subscription_state_empty", {
       userId,
       objectId,
       subscriptionId,
@@ -340,12 +360,23 @@ async function markStripeWebhookEventComplete(event, result = {}) {
 
 async function markStripeWebhookEventFailed(event, error) {
   if (!event?.id) return;
+  const context = error?.stripeContext || {};
   await updateStripeWebhookEvent(event.id, {
     status: "failed",
     last_error_at: new Date().toISOString(),
     last_error_code: safeStripeText(error?.code || "STRIPE_WEBHOOK_FAILED"),
     last_error_message: safeStripeText(error?.message || "Webhook handling failed."),
-    last_error_status_code: Number.isInteger(error?.statusCode) ? error.statusCode : null
+    last_error_status_code: Number.isInteger(error?.statusCode) ? error.statusCode : null,
+    ...(error?.retryable ? {
+      user_id: nullableUserId(context.userId),
+      stripe_object_id: cleanStripeId(context.objectId),
+      stripe_subscription_id: cleanStripeId(context.subscriptionId),
+      stripe_customer_id: cleanStripeId(context.customerId),
+      metadata: sanitizeMetadata({
+        retryable: true,
+        retryReason: error.retryReason
+      })
+    } : {})
   });
 }
 
@@ -389,7 +420,7 @@ function stripeObjectContext(object = {}, fallback = {}) {
   return {
     userId: cleanUserId(fallback.userId || object.metadata?.supabase_user_id),
     objectId: cleanStripeId(fallback.objectId || object.id),
-    subscriptionId: cleanStripeId(object.subscription || object.id),
+    subscriptionId: cleanStripeId(fallback.subscriptionId || object.subscription || object.id),
     customerId: cleanStripeId(fallback.customerId || object.customer)
   };
 }
@@ -494,6 +525,17 @@ function idempotencyUnavailableError(message) {
   const error = new Error(message);
   error.statusCode = 503;
   error.code = "STRIPE_WEBHOOK_IDEMPOTENCY_UNAVAILABLE";
+  return error;
+}
+
+function retryableSubscriptionResolutionError(reason, context = {}, cause) {
+  const error = new Error("Stripe subscription state could not be resolved yet.");
+  error.statusCode = 503;
+  error.code = "STRIPE_SUBSCRIPTION_RESOLUTION_RETRYABLE";
+  error.retryable = true;
+  error.retryReason = safeStripeText(reason || "subscription_unresolved");
+  error.stripeContext = stripeObjectContext({}, context);
+  if (cause) error.cause = cause;
   return error;
 }
 

@@ -10,9 +10,12 @@ const DomainPolicy = require("../src/lib/domainPolicy");
 const Metadata = require("../src/lib/jobMetadata");
 const Shared = require("../src/lib/shared");
 
-main();
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-function main() {
+async function main() {
   assertFrontendLinkedInPayloadPreservesDescription();
   assertFrontendDebugPayloadUsesCanonicalDescription();
   assertFrontendPlaceholderPayloadRejected();
@@ -56,6 +59,8 @@ function main() {
   assertValidLinkedInOpportunitySentenceAccepted();
   assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
   assertLinkedInActiveDetailPanelPayloadAccepted();
+  assertLinkedInPublicGuestDirectJobPayloadAccepted();
+  assertLinkedInSparsePublicGuestDirectJobPayloadAccepted();
   assertLinkedInWeakActiveDetailPanelPayloadRejected();
   assertValidLinkedInDirectJobViewPayloadAccepted();
   assertLinkedInDirectJobViewListSpoofRejected();
@@ -64,6 +69,8 @@ function main() {
   assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
   assertBackendDebugRoundTripIsGated();
+  assertScannerDebugCorsPreflightAllowsHeader();
+  await assertImmediateTransportFailureIsNotPending();
   assertExtensionUsesBackendOnlyPersonalizedResultCache();
   assertBadBackendCachedScanCanBeBypassed();
   assertRawJobTextIsNotPersisted();
@@ -914,6 +921,144 @@ function assertLinkedInActiveDetailPanelPayloadAccepted() {
   assert.equal(input.jobMetadata.title, "Customer Success Associate");
 }
 
+function assertLinkedInPublicGuestDirectJobPayloadAccepted() {
+  const description = linkedInPublicGuestDirectText();
+  const sourceUrl = "https://www.linkedin.com/jobs/view/4398370231/";
+  const evidence = {
+    selectedExtractionPath: "linkedin_active_detail_panel",
+    aboutTheJobFound: false,
+    aboutAnchorSearchAttempted: false,
+    routeType: "jobs-view",
+    currentJobIdFromUrl: "4398370231",
+    directJobUrl: sourceUrl,
+    isDirectJobView: true,
+    isCollectionOrSearchRoute: false,
+    activeContainerType: "direct_job_main_container",
+    publicGuestDirectJobEvidence: true,
+    activePanelFound: true,
+    activeColumnFound: true,
+    roleSpecSignalScore: 1,
+    roleSpecSignals: ["job-function"],
+    employerOverviewScore: 0
+  };
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Software Developer",
+    company: "Example Consulting Inc.",
+    location: "Albany, NY",
+    description,
+    rawText: description,
+    sourceUrl,
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    scanInputMode: "auto_current_job",
+    fallbackExtractorUsed: false,
+    broadDomFallbackUsed: false,
+    ...evidence
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.public_guest_direct_job_evidence, true);
+  assert.equal(payload.jobMetadata.publicGuestDirectJobEvidence, true);
+
+  const input = validateAnalysisPayload(payload);
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.title, "Software Developer");
+  assert.equal(input.jobMetadata.company, "Example Consulting Inc.");
+  assert.equal(input.jobMetadata.publicGuestDirectJobEvidence, true);
+
+  const spoofedSearchEvidence = {
+    ...evidence,
+    routeType: "jobs-search",
+    currentJobIdFromUrl: "",
+    directJobUrl: "",
+    isDirectJobView: false,
+    isCollectionOrSearchRoute: true
+  };
+  assert.throws(() => client.buildAnalysisPayload({
+    title: "Software Developer",
+    company: "Example Consulting Inc.",
+    description,
+    rawText: description,
+    sourceUrl: "https://www.linkedin.com/jobs/search/?currentJobId=4398370231",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    scanInputMode: "auto_current_job",
+    ...spoofedSearchEvidence
+  }, { backendUrl: "https://rolesift.com" }, "quick"), /Could not confidently detect|capture enough/);
+
+  assertRejectsPayloadWithReason({
+    ...payload,
+    source_url: "https://www.linkedin.com/jobs/search/?currentJobId=4398370231",
+    route_type: "jobs-search",
+    current_job_id_from_url: "",
+    direct_job_url: "",
+    is_direct_job_view: false,
+    is_collection_or_search_route: true,
+    jobMetadata: {
+      ...payload.jobMetadata,
+      sourceUrl: "https://www.linkedin.com/jobs/search/?currentJobId=4398370231",
+      routeType: "jobs-search",
+      currentJobIdFromUrl: "",
+      directJobUrl: "",
+      isDirectJobView: false,
+      isCollectionOrSearchRoute: true
+    }
+  }, "NO_JOB_TEXT", 400, "linkedin_about_job_anchor_missing");
+}
+
+function assertLinkedInSparsePublicGuestDirectJobPayloadAccepted() {
+  const description = [
+    "Aliquam tempus arcu dictum, pulvinar elit eu, auctor erat. In eget velit enim. Nunc auctor tortor quis urna dictum, a elementum mi congue.",
+    "Etiam id auctor nunc. Integer ut erat blandit, vestibulum lectus ut, vehicula lectus. Morbi tincidunt sollicitudin erat sed adipiscing.",
+    "Pellentesque et sapien interdum, fringilla nunc congue, facilisis nisl. Etiam id auctor nunc. Morbi tincidunt sollicitudin.",
+    "Pellentesque et sapien interdum. Apply now!"
+  ].join("\n\n");
+  const sourceUrl = "https://www.linkedin.com/jobs/view/4438360217/";
+  const evidence = {
+    selectedExtractionPath: "linkedin_active_detail_panel",
+    aboutTheJobFound: false,
+    routeType: "jobs-view",
+    currentJobIdFromUrl: "4438360217",
+    directJobUrl: sourceUrl,
+    isDirectJobView: true,
+    isCollectionOrSearchRoute: false,
+    activeContainerType: "direct_job_main_container",
+    publicGuestDirectJobEvidence: true,
+    activePanelFound: true,
+    activeColumnFound: true,
+    roleSpecSignalScore: 0
+  };
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    title: "Junior Backend Developer",
+    company: "MJKD and Associates (MJKDA)",
+    description,
+    rawText: description,
+    sourceUrl,
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    restrictedSource: true,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    provider: "linkedin",
+    ...evidence
+  }, { backendUrl: "https://rolesift.com" }, "quick");
+  assert.equal(payload.job_text.length >= 400 && payload.job_text.length < 500, true);
+  const input = validateAnalysisPayload({
+    ...payload,
+    scan_type: "quick"
+  });
+  assert.equal(input.jobDescription, description);
+  assert.equal(input.jobMetadata.publicGuestDirectJobEvidence, true);
+}
+
 function assertLinkedInWeakActiveDetailPanelPayloadRejected() {
   const weakText = repeated("Company overview. We value teamwork and innovation.", 20);
   const client = loadApiClient();
@@ -1165,6 +1310,50 @@ function assertBackendDebugRoundTripIsGated() {
   assert.match(source, /rawJobDescriptionPersisted:\s*false/, "persistence diagnostics should state raw job text is not stored");
 }
 
+function assertScannerDebugCorsPreflightAllowsHeader() {
+  const { setCorsHeaders } = require("../api/analyze-job");
+  const headers = new Map();
+  setCorsHeaders({ headers: { origin: "" } }, {
+    setHeader(name, value) {
+      headers.set(String(name).toLowerCase(), String(value));
+    }
+  });
+  assert.match(headers.get("access-control-allow-headers") || "", /(?:^|,\s*)X-RoleSift-Debug-Scanner(?:,|$)/i, "scanner-debug requests must pass CORS preflight");
+}
+
+async function assertImmediateTransportFailureIsNotPending() {
+  let fetchCalls = 0;
+  const client = loadApiClient({
+    fetch: async () => {
+      fetchCalls += 1;
+      throw new TypeError("Failed to fetch");
+    }
+  });
+  const description = validJobText();
+  await assert.rejects(
+    () => client.analyzeJob({
+      title: "Graduate Product Analyst",
+      company: "Example Analytics",
+      description,
+      rawText: description,
+      sourceUrl: "https://example.com/jobs/graduate-product-analyst",
+      sourceMode: "manual_paste",
+      scanInputMode: "manual_paste",
+      descriptionState: "manual_paste",
+      scanQuality: "manual_paste",
+      extractionMethod: "manual_paste",
+      provider: "manual_paste"
+    }, { backendUrl: "https://rolesift.example" }, "quick", "test-token", "transport-failure"),
+    (error) => {
+      assert.equal(error.code, "SCAN_TRANSPORT_FAILED");
+      assert.equal(error.details?.settlement_state, "not_started");
+      assert.equal(error.details?.reconciliation_required, false);
+      return true;
+    }
+  );
+  assert.equal(fetchCalls, 1, "a response-less fetch/CORS failure must not retry the POST or claim pending work");
+}
+
 function assertLinkedInValidationRunsBeforeCreditReservation() {
   const source = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
   const validationIndex = source.indexOf("validateAnalysisPayload(payload)");
@@ -1344,7 +1533,7 @@ function assertRejectsPayloadWithReason(payload, code, statusCode, validationRea
     assert.equal(error.validationReason, validationReason);
     assert.equal(error.linkedInExtractionRejectedReason, validationReason);
     assert.equal(Array.isArray(error.linkedInContaminationReasons), true);
-    if (!/^linkedin_(?:active_panel_missing|open_direct_job_required)$/i.test(validationReason)) {
+    if (!/^linkedin_(?:about_job_anchor_missing|active_panel_missing|open_direct_job_required)$/i.test(validationReason)) {
       assert.equal(error.linkedInContaminationReasons.length > 0, true);
     }
     return;
@@ -1392,6 +1581,10 @@ function loadApiClient(options = {}) {
   const source = fs.readFileSync(path.join(__dirname, "..", "src", "lib", "apiClient.js"), "utf8");
   const context = {
     console,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+    AbortController,
+    setTimeout,
+    clearTimeout,
     window: {
       RoleSiftShared: Shared,
       RoleSiftDomainPolicy: DomainPolicy,
@@ -1501,6 +1694,17 @@ function linkedInActiveDetailPanelText() {
     "Graduate candidates with internship, support, operations, or sales experience are welcome. Benefits include coaching, hybrid working, and progression.",
     "You will manage customer notes, prepare internal updates, identify blockers early, and help the team deliver a consistent onboarding experience across several active accounts.",
     "The hiring manager is looking for someone who can prioritise tasks, ask clear questions, document decisions, and stay calm when implementation timelines change."
+  ].join("\n\n");
+}
+
+function linkedInPublicGuestDirectText() {
+  return [
+    "Five years of experience developing, building, and testing Java applications using modern development environments and source control.",
+    "Five years of experience working with enterprise Java frameworks, relational databases, messaging services, and application servers.",
+    "The engineer will support analysis and design of multi-tiered transactional systems used by operational teams across the organisation.",
+    "Experience includes diagnosing production issues, maintaining existing services, documenting technical decisions, and coordinating releases.",
+    "The successful candidate will support end users, review system behaviour, write maintainable software, and communicate risks to delivery stakeholders.",
+    "This is a full-time software position requiring careful testing, reliable change management, and collaboration with technical support colleagues."
   ].join("\n\n");
 }
 

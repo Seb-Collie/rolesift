@@ -31,6 +31,10 @@ const scanContextSource = fs.readFileSync(
   path.join(__dirname, "..", "src", "lib", "scanContext.js"),
   "utf8"
 );
+const scanLifecycleSource = fs.readFileSync(
+  path.join(__dirname, "..", "src", "lib", "scanLifecycle.js"),
+  "utf8"
+);
 const popupSource = fs.readFileSync(
   path.join(__dirname, "..", "src", "popup", "popup.js"),
   "utf8"
@@ -140,10 +144,14 @@ function assertMessageBoundaries() {
   assertAllowed("job content can scan", "SCAN_JOB", jobSender);
   assertAllowed("job content can submit feedback", "SUBMIT_SCAN_FEEDBACK", jobSender);
   assertAllowed("job content can report context", "ROLESIFT_JOB_CONTEXT_CHANGED", jobSender);
+  assertAllowed("popup can acknowledge a displayed saved result", "ACK_SAVED_SCAN_HANDOFF", popupSender);
+  assertAllowed("approved job content can acknowledge a displayed saved result", "ACK_SAVED_SCAN_HANDOFF", jobSender);
   assertAllowed("popup can report a pre-backend scanner failure", "RECORD_SCANNER_FAILURE", popupSender);
   assertAllowed("approved job content can report a pre-backend scanner failure", "RECORD_SCANNER_FAILURE", jobSender);
   assertDenied("restricted content cannot bootstrap overlay state", "GET_BOOTSTRAP", restrictedJobSender);
   assertDenied("restricted content cannot scan", "SCAN_JOB", restrictedJobSender);
+  assertDenied("restricted content cannot dismiss saved-result handoffs", "ACK_SAVED_SCAN_HANDOFF", restrictedJobSender);
+  assertDenied("options cannot dismiss saved-result handoffs", "ACK_SAVED_SCAN_HANDOFF", optionsSender);
   assertDenied("unknown universal content cannot bootstrap overlay state", "GET_BOOTSTRAP", universalJobSender);
   assertDenied("unknown universal content cannot scan", "SCAN_JOB", universalJobSender);
   assertAllowed("site bridge can sync profile context", "SYNC_SITE_PROFILE_CONTEXT", siteBridgeSender);
@@ -877,6 +885,8 @@ function createBackgroundSandbox(options = {}) {
         sandbox.self.RoleSiftShared = createSharedStub();
       } else if (scriptPath.endsWith("scanContext.js")) {
         vm.runInContext(scanContextSource, context, { filename: scriptPath });
+      } else if (scriptPath.endsWith("scanLifecycle.js")) {
+        vm.runInContext(scanLifecycleSource, context, { filename: scriptPath });
       } else if (scriptPath.endsWith("apiClient.js")) {
         sandbox.self.RoleSiftApiClient = createApiClientStub(options);
       } else if (scriptPath.endsWith("jobAnalysisPrompt.js")) {

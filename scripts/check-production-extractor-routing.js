@@ -33,6 +33,7 @@ const requiredFixtures = [
   "multi-jsonld-current-plus-recommended.html",
   "generic-multi-frame-active-vs-recommendation.html",
   "generic-job-advert-class.html",
+  "smartrecruiters-microdata-location.html",
   "mixed-listing-with-detail-pane.html"
 ];
 
@@ -195,6 +196,7 @@ async function runFixture(popup, fixture, filename) {
   assert.ok(response?.ok, `${filename} should produce a selected production-route result: ${JSON.stringify(response)}`);
   assert.equal(response.job.title, model.title, `${filename} title`);
   if (model.company) assert.equal(response.job.company, model.company, `${filename} company`);
+  if (model.location) assert.equal(response.job.location, model.location, `${filename} location`);
   assert.doesNotMatch(response.job.description || response.job.rawText || "", /Recommended Senior Director|Recommended role content|Sales Manager — OtherCo|Stale Sales Manager/);
 }
 
@@ -291,7 +293,30 @@ function buildLinkedInDocument(model, description, collapsed = false, html = "")
 function buildGenericDocument(model, description, jsonLdPostings = [], html = "") {
   const companyNode = fakeElement({ text: model.company });
   const locationNode = fakeElement({ text: model.location });
+  const organizationNameNode = fakeElement({ attrs: { tag: "meta", content: model.company } });
+  const hiringOrganizationNode = fakeElement({
+    attrs: { tag: "div", itemprop: "hiringOrganization" },
+    children: [organizationNameNode],
+    selectorMap: { "[itemprop='name']": [organizationNameNode] }
+  });
+  const formattedLocationNode = fakeElement({
+    attrs: { tag: "spl-job-location", formattedaddress: model.location }
+  });
+  const addressLocalityNode = fakeElement({ attrs: { tag: "meta", content: model.addressLocality || "London" } });
+  const addressRegionNode = fakeElement({ attrs: { tag: "meta", content: model.addressRegion || "" } });
+  const addressCountryNode = fakeElement({ attrs: { tag: "meta", content: model.addressCountry || "United Kingdom" } });
+  const microdataLocationNode = fakeElement({
+    attrs: { tag: "li", itemprop: "jobLocation" },
+    children: [formattedLocationNode, addressLocalityNode, addressRegionNode, addressCountryNode],
+    selectorMap: {
+      "[formattedaddress]": [formattedLocationNode],
+      "[itemprop='addressLocality']": [addressLocalityNode],
+      "[itemprop='addressRegion']": [addressRegionNode],
+      "[itemprop='addressCountry']": [addressCountryNode]
+    }
+  });
   const advertOnly = model.kind === "job-advert";
+  const microdataOnly = model.kind === "smartrecruiters-microdata";
   const descriptionNode = fakeElement({ text: description, innerText: description, attrs: { class: advertOnly ? "job-advert" : "job-description" } });
   const detailSelectorMap = advertOnly ? { ".job-advert": [descriptionNode] } : { ".job-description": [descriptionNode] };
   const listingCards = model.kind === "mixed" ? Math.max(2, (tagText(html, "aside").match(/Apply/gi) || []).length) : 0;
@@ -303,9 +328,11 @@ function buildGenericDocument(model, description, jsonLdPostings = [], html = ""
     documentTitle: model.title,
     jsonLdPostings,
     selectorMap: {
-      ".company-name": [companyNode],
-      ".job-location": [locationNode],
-      "[class*='location' i]": [locationNode],
+      ".company-name": microdataOnly ? [] : [companyNode],
+      "[itemprop='hiringOrganization']": microdataOnly ? [hiringOrganizationNode] : [],
+      ".job-location": microdataOnly ? [] : [locationNode],
+      "[class*='location' i]": microdataOnly ? [] : [locationNode],
+      "[itemprop='jobLocation']": microdataOnly ? [microdataLocationNode] : [],
       ...detailSelectorMap,
       "article": [descriptionNode],
       "main": [descriptionNode]

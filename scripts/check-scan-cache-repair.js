@@ -12,6 +12,7 @@ const {
   setSmokeSupabasePersistenceEnv,
   validJobText
 } = require("./smoke-api");
+const { scoreStructuredScanEvidence } = require("../api/scan-scoring");
 const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 main().catch((error) => {
@@ -22,9 +23,48 @@ main().catch((error) => {
 async function main() {
   assertRepairAccountingAndWorkIdentity();
   await assertValidUncertainCacheResultDoesNotRepair();
-  await assertBrokenCachedResultStillRepairs();
+  await assertValidHistoricalResultIsCanonicalized();
+  await assertInvalidIntegrityFixturesRepair();
+  await assertConcurrentRepairFixtureConverges();
   await assertCompletedReplayUsesAuthoritativeResultId();
   console.log("Scan cache repair checks passed.");
+}
+
+async function assertValidHistoricalResultIsCanonicalized() {
+  const fixture = readCacheFixture("valid-historical-result.json");
+  const expectedScoring = scoreStructuredScanEvidence(fixture.result_json.structuredScanAnalysis);
+  const outcome = await runCacheFixture(fixture, "valid-historical", {
+    modelResponse: null,
+    forbidModelCall: true
+  });
+
+  assert.equal(outcome.response.status, 200);
+  assert.equal(outcome.response.json.cached, true);
+  assert.equal(outcome.response.json.scan_result_id, fixture.id);
+  assert.equal(outcome.response.json.credits_charged, 0);
+  assert.equal(outcome.response.json.result.overallScore, expectedScoring.overall_score);
+  assert.deepEqual(outcome.response.json.result.roleSiftScoring, expectedScoring);
+  assert.equal(outcome.modelCalls, 0);
+  assert.equal(outcome.harness.repairReserveCalls.length, 0);
+  assert.equal(outcome.harness.reserveCalls.length, 0);
+}
+
+async function assertInvalidIntegrityFixturesRepair() {
+  for (const fixtureName of ["malformed-result.json", "partial-result.json", "outdated-result.json", "ungrounded-result.json", "malformed-scoring-result.json"]) {
+    const fixture = readCacheFixture(fixtureName);
+    const outcome = await runCacheFixture(fixture, path.basename(fixtureName, ".json"));
+    assert.equal(outcome.response.status, 200, `${fixtureName} should be repaired`);
+    assert.equal(outcome.response.json.cached, false, `${fixtureName} must never be returned as a cache hit`);
+    assert.equal(outcome.response.json.credits_charged, 0, `${fixtureName} repair must be free`);
+    assert.equal(outcome.response.json.repair?.applied, true);
+    assert.equal(outcome.response.json.repair?.invalid_scan_result_id, fixture.id);
+    assert.notEqual(outcome.response.json.result.summary, fixture.result_json?.summary);
+    assert.equal(outcome.modelCalls, 1);
+    assert.equal(outcome.harness.repairReserveCalls.length, 1);
+    assert.equal(outcome.harness.repairSettlementCalls.length, 1);
+    assert.equal(outcome.harness.reserveCalls.length, 0, `${fixtureName} must not enter fresh paid reservation flow`);
+    assert.equal(outcome.harness.creditDebits[0]?.creditCost, 0);
+  }
 }
 
 async function assertValidUncertainCacheResultDoesNotRepair() {
@@ -108,7 +148,7 @@ async function assertValidUncertainCacheResultDoesNotRepair() {
   }
 }
 
-async function assertBrokenCachedResultStillRepairs() {
+async function assertConcurrentRepairFixtureConverges() {
   const harness = loadAnalyzeJobWithMockAuth({
     enforceCreditIdempotency: true,
     creditsAllowed: 30,
@@ -136,27 +176,11 @@ async function assertBrokenCachedResultStillRepairs() {
     process.env.OPENAI_MODEL_QUICK = "gpt-test";
     setSmokeSupabasePersistenceEnv();
 
+    const fixture = readCacheFixture("concurrent-repair-result.json");
     const persistenceFetch = createScanPersistenceFetchMock({
       idPrefix: "repair-result",
       ignoreQueryFilters: true,
-      cachedRows: [{
-        id: "invalid-scan-result",
-        user_id: "cache-repair-user",
-        scan_type: "quick",
-        job_fingerprint: "server-computed-in-test",
-        cv_fingerprint: "server-computed-in-test",
-        result_json: {
-          summary: "The saved scan result is missing its job analysis payload.",
-          roleSiftMeta: {
-            pipelineVersion: "rolesift_scan_pipeline_v2",
-            cacheRepairRequired: true,
-            invalidCacheReason: "missing_job_payload"
-          }
-        },
-        credits_charged: 2,
-        created_at: "2026-06-19T12:00:00.000Z",
-        expires_at: "2099-01-01T00:00:00.000Z"
-      }]
+      cachedRows: [fixture]
     });
 
     global.fetch = async (url, options = {}) => {
@@ -181,15 +205,16 @@ async function assertBrokenCachedResultStillRepairs() {
 
     const body = scanBody("https://example.com/jobs/cache-repair");
 
-    const firstPromise = harness.postAnalyze({ ...body, request_id: "repair-a" });
+    const [firstRequestId, concurrentRequestId] = fixture.requests;
+    const firstPromise = harness.postAnalyze({ ...body, request_id: firstRequestId });
     await waitFor(() => modelCalls === 1);
-    const concurrent = await harness.postAnalyze({ ...body, request_id: "repair-b" });
+    const concurrent = await harness.postAnalyze({ ...body, request_id: concurrentRequestId });
 
     assert.equal(concurrent.status, 409);
     assert.equal(concurrent.json.error, "SCAN_REPAIR_PENDING");
     assert.equal(concurrent.json.settlement_state, "pending");
     assert.equal(concurrent.json.credits_charged, 0);
-    assert.equal(concurrent.json.request_id, "repair-b");
+    assert.equal(concurrent.json.request_id, concurrentRequestId);
 
     releaseModel();
     const first = await firstPromise;
@@ -199,9 +224,9 @@ async function assertBrokenCachedResultStillRepairs() {
     assert.equal(first.json.credits_charged, 0);
     assert.equal(first.json.settlement_state, "saved");
     assert.equal(first.json.repair?.applied, true);
-    assert.equal(first.json.repair?.invalid_scan_result_id, "invalid-scan-result");
+    assert.equal(first.json.repair?.invalid_scan_result_id, fixture.id);
 
-    const replay = await harness.postAnalyze({ ...body, request_id: "repair-b" });
+    const replay = await harness.postAnalyze({ ...body, request_id: concurrentRequestId });
     assert.equal(replay.status, 200);
     assert.equal(replay.json.cached, true);
     assert.equal(replay.json.credits_charged, 0);
@@ -230,6 +255,80 @@ async function assertBrokenCachedResultStillRepairs() {
     restoreEnv(env);
     harness.restore();
   }
+}
+
+async function runCacheFixture(fixture, requestId, options = {}) {
+  const harness = loadAnalyzeJobWithMockAuth({
+    enforceCreditIdempotency: true,
+    creditsAllowed: 30,
+    creditsRemaining: 0,
+    cachedScanEntitlement: { allowed: true, scanCreditCost: 0 }
+  });
+  const env = preserveEnv([
+    "ROLESIFT_USE_OPENAI",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_QUICK",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY"
+  ]);
+  const originalFetch = global.fetch;
+  let modelCalls = 0;
+
+  try {
+    process.env.ROLESIFT_USE_OPENAI = "true";
+    process.env.OPENAI_API_KEY = "cache-integrity-test-key";
+    process.env.OPENAI_MODEL = "gpt-test";
+    process.env.OPENAI_MODEL_QUICK = "gpt-test";
+    setSmokeSupabasePersistenceEnv();
+    const persistenceFetch = createScanPersistenceFetchMock({
+      idPrefix: `${requestId}-replacement`,
+      ignoreQueryFilters: true,
+      cachedRows: [fixture]
+    });
+    global.fetch = async (url, fetchOptions = {}) => {
+      if (String(url).includes("api.openai.com")) {
+        modelCalls += 1;
+        if (options.forbidModelCall) throw new Error("Valid historical cache rows must not call OpenAI.");
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({
+            output_text: JSON.stringify(options.modelResponse || validStructuredScanAnalysis())
+          })
+        };
+      }
+      const persistenceResponse = persistenceFetch(url, fetchOptions);
+      if (persistenceResponse) return persistenceResponse;
+      throw new Error(`Unexpected cache fixture fetch: ${String(url)}`);
+    };
+
+    const response = await harness.postAnalyze({
+      ...scanBody(`https://example.com/jobs/${requestId}`),
+      request_id: requestId
+    });
+    return { harness, modelCalls, response };
+  } finally {
+    global.fetch = originalFetch;
+    restoreEnv(env);
+    harness.restore();
+  }
+}
+
+function readCacheFixture(name) {
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "scan-cache", name), "utf8"));
+  if (fixture.structured_fixture === "valid") {
+    fixture.result_json.structuredScanAnalysis = validStructuredScanAnalysis(fixture.structured_overrides || {});
+  }
+  if (fixture.scoring_fixture === "current") {
+    fixture.result_json.roleSiftScoring = scoreStructuredScanEvidence(fixture.result_json.structuredScanAnalysis);
+  }
+  delete fixture.structured_fixture;
+  delete fixture.structured_overrides;
+  delete fixture.scoring_fixture;
+  return fixture;
 }
 
 async function assertCompletedReplayUsesAuthoritativeResultId() {
@@ -353,7 +452,7 @@ function scanBody(sourceUrl) {
 }
 
 function cachedResultJson(overrides = {}) {
-  return {
+  const result = {
     scanType: "quick",
     fitScore: 62,
     overallScore: 62,
@@ -371,6 +470,8 @@ function cachedResultJson(overrides = {}) {
     },
     ...overrides
   };
+  result.roleSiftScoring = scoreStructuredScanEvidence(result.structuredScanAnalysis);
+  return result;
 }
 
 async function waitFor(predicate) {

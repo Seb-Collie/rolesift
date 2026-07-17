@@ -4,6 +4,7 @@ const net = require("node:net");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const { buildLegacyAnalysisFromStructuredScanAnalysis } = require("../api/analyze-job");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_HOST = "127.0.0.1";
@@ -437,6 +438,13 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+      const cachedStructured = validStructuredScanAnalysis();
+      const cachedAnalysis = buildLegacyAnalysisFromStructuredScanAnalysis(cachedStructured, {
+        scanType: "quick",
+        jobDescription: validJobText()
+      });
+      cachedAnalysis.roleSiftMeta = { pipelineVersion: "rolesift_scan_pipeline_v2" };
+
       global.fetch = async (url, options = {}) => {
         const requestUrl = String(url || "");
         if (requestUrl.includes("api.openai.com")) {
@@ -450,13 +458,7 @@ async function run() {
           }
           return fetchResponse(200, [{
             id: "smoke-cached-scan",
-            result_json: {
-              overallScore: 81,
-              overallVerdict: "apply",
-              confidence: "high",
-              summary: "Cached fit result from a previous successful scan.",
-              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v2" }
-            },
+            result_json: cachedAnalysis,
             credits_charged: 2,
             created_at: new Date().toISOString(),
             expires_at: new Date(Date.now() + 60_000).toISOString()

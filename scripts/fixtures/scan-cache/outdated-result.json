@@ -1,0 +1,18 @@
+{
+  "id": "outdated-cache-result",
+  "structured_fixture": "valid",
+  "structured_overrides": {
+    "schema_version": "rolesift_scan_analysis_evidence_v0"
+  },
+  "result_json": {
+    "summary": "This payload used an obsolete evidence schema.",
+    "overallScore": 91,
+    "roleSiftMeta": {
+      "pipelineVersion": "rolesift_scan_pipeline_v1",
+      "scanType": "quick"
+    }
+  },
+  "credits_charged": 2,
+  "created_at": "2026-06-19T12:02:00.000Z",
+  "expires_at": "2099-01-01T00:00:00.000Z"
+}

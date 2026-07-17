@@ -1,0 +1,19 @@
+{
+  "id": "partial-cache-result",
+  "result_json": {
+    "summary": "A partial write left a plausible summary but no complete evidence payload.",
+    "overallScore": 82,
+    "structuredScanAnalysis": {
+      "schema_version": "rolesift_scan_analysis_evidence_v1",
+      "role_category": "product analyst",
+      "sector": "technology"
+    },
+    "roleSiftMeta": {
+      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "scanType": "quick"
+    }
+  },
+  "credits_charged": 2,
+  "created_at": "2026-06-19T12:01:00.000Z",
+  "expires_at": "2099-01-01T00:00:00.000Z"
+}

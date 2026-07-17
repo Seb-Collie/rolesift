@@ -30,10 +30,10 @@ async function main() {
   await assertAmbiguousReservationIsPending();
   await assertAmbiguousRefundIsPending();
   await assertClientTimeoutReconcilesWithSameRequest();
-  await assertClientNetworkFailureReconcilesWithSameRequest();
+  await assertClientNetworkFailureDoesNotRetryOrPend();
   await assertClientGeneratedRequestIdIsStableAcrossReconciliation();
   await assertClientAmbiguousTimeoutDoesNotPromiseNoCharge();
-  await assertClientRepeatedNetworkFailureIsPending();
+  await assertClientResponseLessFailureIsNotPending();
   console.log("Scan timeout boundary checks passed.");
 }
 
@@ -265,43 +265,40 @@ async function assertClientGeneratedRequestIdIsStableAcrossReconciliation() {
   assert.equal(calls[0].headers["X-RoleSift-Request-Id"], calls[1].headers["X-RoleSift-Request-Id"]);
 }
 
-async function assertClientNetworkFailureReconcilesWithSameRequest() {
+async function assertClientNetworkFailureDoesNotRetryOrPend() {
   const calls = [];
   const api = loadApiClient(async (_url, options = {}) => {
     calls.push(JSON.parse(options.body));
-    if (calls.length === 1) throw new TypeError("connection reset after dispatch");
-    return analysisResponse(200, {
-      ok: true,
-      cached: true,
-      credits_charged: 0,
-      settlement_state: "saved",
-      request_id: "client-network-reconcile",
-      correlation_id: "client-network-reconcile",
-      scan_result_id: "network-reconciled-result",
-      result: { summary: "Network failure reconciled" }
-    });
-  });
-  const result = await api.analyzeJob(clientJob(), { backendUrl: "https://rolesift.test" }, "quick", "token", "client-network-reconcile");
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].request_id, calls[1].request_id);
-  assert.equal(result.roleSiftMeta.settlementState, "saved");
-}
-
-async function assertClientRepeatedNetworkFailureIsPending() {
-  const calls = [];
-  const api = loadApiClient(async (_url, options = {}) => {
-    calls.push(JSON.parse(options.body));
-    throw new TypeError("ambiguous network failure");
+    throw new TypeError("connection failed before a response");
   });
   await assert.rejects(
-    () => api.analyzeJob(clientJob(), { backendUrl: "https://rolesift.test" }, "quick", "token", "client-network-pending"),
+    () => api.analyzeJob(clientJob(), { backendUrl: "https://rolesift.test" }, "quick", "token", "client-network-not-started"),
     (error) => {
-      assert.equal(calls.length, 2);
-      assert.equal(calls[0].request_id, calls[1].request_id);
-      assert.equal(error.code, "SCAN_STATUS_PENDING");
-      assert.equal(error.details.settlement_state, "pending");
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].request_id, "client-network-not-started");
+      assert.equal(error.code, "SCAN_TRANSPORT_FAILED");
+      assert.equal(error.details.settlement_state, "not_started");
+      assert.equal(error.details.reconciliation_required, false);
+      assert.doesNotMatch(error.message, /still processing|may still complete/i);
+      return true;
+    }
+  );
+}
+
+async function assertClientResponseLessFailureIsNotPending() {
+  const calls = [];
+  const api = loadApiClient(async (_url, options = {}) => {
+    calls.push(options);
+    throw new TypeError("CORS preflight or DNS failure");
+  });
+  await assert.rejects(
+    () => api.analyzeJob(clientJob(), { backendUrl: "https://rolesift.test" }, "quick", "token", "client-response-less"),
+    (error) => {
+      assert.equal(calls.length, 1);
+      assert.equal(error.code, "SCAN_TRANSPORT_FAILED");
+      assert.equal(error.details.settlement_state, "not_started");
       assert.equal(error.details.initial_transport_error, "BACKEND_UNAVAILABLE");
-      assert.doesNotMatch(error.message, /not charged|no charge/i);
+      assert.equal(error.details.reconciliation_required, false);
       return true;
     }
   );

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Health Services Coordinator | LinkedIn</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "linkedin-broadview-employees-benefits",
+        sourceUrl: "https://www.linkedin.com/jobs/view/4428180361/",
+        expected: {
+          ok: true,
+          title: "Health Services Coordinator",
+          company: "Broadview Health",
+          location: "Albany, New York",
+          mustContain: "employees, including: Health, dental, and vision coverage",
+          mustNotContain: "People also viewed"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <div class="fixture-controls"><button type="button" data-run-scanner-fixture>Run scanner extraction</button></div>
+    <main class="jobs-details__main-content job-view-layout">
+      <section class="job-details-jobs-unified-top-card jobs-unified-top-card">
+        <h1>Health Services Coordinator</h1>
+        <a class="jobs-unified-top-card__company-name" href="https://www.linkedin.com/company/broadview-health/">Broadview Health</a>
+        <span class="jobs-unified-top-card__bullet">Albany, New York</span>
+      </section>
+      <section id="job-details" class="jobs-description-content__text jobs-description">
+        <h2>About the job</h2>
+        <p>Responsibilities include coordinating patient service requests, maintaining accurate records, preparing weekly updates, and communicating follow-up actions to clinical and operational stakeholders.</p>
+        <p>Requirements include clear written communication, attention to detail, confidence using spreadsheets, and experience supporting customers, colleagues, or community programmes.</p>
+        <p>The successful candidate will manage recurring work, identify missing information, document decisions, and help the team deliver a reliable service across several active priorities.</p>
+        <p>employees, including: Health, dental, and vision coverage; paid time off; retirement support; wellbeing resources; and structured professional development.</p>
+        <p>This full-time role includes hybrid working, coaching, a competitive salary, and a clear progression path for someone beginning a career in health operations.</p>
+        <h2>Recommended jobs</h2>
+        <p>People also viewed</p>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Click the fixture button to run extraction.</pre>
+  </body>
+</html>

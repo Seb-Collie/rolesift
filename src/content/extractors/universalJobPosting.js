@@ -552,6 +552,8 @@
   }
 
   function readJobCompany(root, text, title) {
+    const microdata = readJobMicrodataCompany(root) || readJobMicrodataCompany(document);
+    if (microdata) return microdata;
     const selectors = [
       "[data-testid*='company' i]",
       "[class*='company' i]",
@@ -578,7 +580,22 @@
     ) || "");
   }
 
+  function readJobMicrodataCompany(scope) {
+    const organizationNode = scope?.querySelector?.("[itemprop='hiringOrganization']");
+    if (!organizationNode) return "";
+    const nameNode = organizationNode.querySelector?.("[itemprop='name']");
+    return cleanCompany(
+      nameNode?.getAttribute?.("content") ||
+      nameNode?.innerText ||
+      nameNode?.textContent ||
+      organizationNode.getAttribute?.("content") ||
+      ""
+    );
+  }
+
   function readJobLocation(root, text) {
+    const microdata = readJobMicrodataLocation(root) || readJobMicrodataLocation(document);
+    if (microdata) return microdata;
     const selectors = [
       "[data-testid*='location' i]",
       "[class*='location' i]",
@@ -590,6 +607,22 @@
       if (isLocationLine(value)) return value.slice(0, 180);
     }
     return (linesFromText(text).find(isLocationLine) || "").slice(0, 180);
+  }
+
+  function readJobMicrodataLocation(scope) {
+    const locationNode = scope?.querySelector?.("[itemprop='jobLocation']");
+    if (!locationNode) return "";
+    const formattedNode = locationNode.querySelector?.("[formattedaddress]");
+    const formatted = cleanText(formattedNode?.getAttribute?.("formattedaddress") || "");
+    const addressPart = (itemprop) => {
+      const node = locationNode.querySelector?.(`[itemprop='${itemprop}']`);
+      return cleanText(node?.getAttribute?.("content") || node?.innerText || node?.textContent || "");
+    };
+    const locality = addressPart("addressLocality");
+    const region = addressPart("addressRegion");
+    const country = addressPart("addressCountry");
+    const value = cleanText(formatted || [locality, region, country].filter(Boolean).join(", ") || locality).slice(0, 180);
+    return value && !/\b(?:apply|refer a friend|share this job|job location)\b/i.test(value) ? value : "";
   }
 
   function isLocationLine(value) {
