@@ -20,6 +20,7 @@ const PENDING_MANUAL_SELECTION_KEY = "rolesift_pending_manual_selection";
 const PENDING_MANUAL_SELECTION_TTL_MS = 2 * 60 * 1000;
 const MAX_PENDING_MANUAL_SELECTION_CHARS = 30000;
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
+const SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS = 3000;
 const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 6500;
 const contentScriptTabIds = new Set();
 let lastActiveWebTab = { tabId: 0, windowId: 0, url: "", updatedAt: 0 };
@@ -1077,16 +1078,34 @@ async function validateLiveVisibleJobContext(expected = {}, tab = {}) {
 async function extractLiveVisibleJobScanContexts(expected = {}, tab = {}) {
   if (!chrome.scripting?.executeScript || !tab?.id) return [];
   const targetUrl = expected.canonicalUrl || tab.url || tab.pendingUrl || "";
+  const topFrameContexts = await extractLiveVisibleJobScanContextsForTarget(expected, tab, targetUrl, {
+    allFrames: false,
+    extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS
+  });
+  if (topFrameContexts.some((current) => ScanContext.matches(expected, current))) {
+    return topFrameContexts;
+  }
+  const fallbackContexts = await extractLiveVisibleJobScanContextsForTarget(expected, tab, targetUrl, {
+    allFrames: true,
+    extractTimeoutMs: SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS
+  });
+  return [...topFrameContexts, ...fallbackContexts];
+}
+
+async function extractLiveVisibleJobScanContextsForTarget(expected = {}, tab = {}, targetUrl = "", options = {}) {
+  const target = options.allFrames
+    ? { tabId: Number(tab.id), allFrames: true }
+    : { tabId: Number(tab.id), frameIds: [0] };
   try {
     await promiseWithTimeout(chrome.scripting.executeScript({
-      target: { tabId: Number(tab.id), allFrames: true },
+      target,
       files: SAFE_CURRENT_JOB_SCRIPT_FILES
     }), 3000, null);
     const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
-      target: { tabId: Number(tab.id), allFrames: true },
+      target,
       func: rolesiftReadLiveVisibleJobFrame,
       args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
-    }), SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS, null);
+    }), Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS), null);
     return (Array.isArray(frameResults) ? frameResults : [])
       .map((frame) => liveVisibleFrameScanContext(frame, expected, tab))
       .filter(Boolean);

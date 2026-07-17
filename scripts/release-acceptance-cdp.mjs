@@ -151,6 +151,12 @@ function sanitizeExtraction(result, expectedUrl) {
     selectedJobId: job.selectedJobId || job.currentJobIdFromUrl || result?.selectedJobId || result?.currentJobIdFromUrl || readiness.selectedJobId || readiness.currentJobIdFromUrl || debug.selectedJobId || debug.currentJobIdFromUrl || "",
     backendCallAttempted: Boolean(result?.backendCallAttempted),
     creditReservationReached: Boolean(result?.creditReservationReached),
+    topFrameFastPathAttempted: Boolean(result?.topFrameFastPathAttempted || readiness.topFrameFastPathAttempted),
+    topFrameFastPathSelected: Boolean(result?.topFrameFastPathSelected || readiness.topFrameFastPathSelected),
+    topFrameResponseCount: Number(result?.topFrameResponseCount || readiness.topFrameResponseCount || 0),
+    topFrameExtractionTimedOut: Boolean(result?.topFrameExtractionTimedOut || readiness.topFrameExtractionTimedOut),
+    allFramesFallbackAttempted: Boolean(result?.allFramesFallbackAttempted || readiness.allFramesFallbackAttempted),
+    allFramesFallbackTimedOut: Boolean(result?.allFramesFallbackTimedOut || readiness.allFramesFallbackTimedOut),
     frameAggregationStatus: result?.frameAggregationStatus || job.frameAggregationStatus || readiness.frameAggregationStatus || debug.frameAggregationStatus || "",
     rejectionReasons: result?.frameAggregationRejectionReasons || job.frameAggregationRejectionReasons || readiness.frameAggregationRejectionReasons || debug.frameAggregationRejectionReasons || []
   };

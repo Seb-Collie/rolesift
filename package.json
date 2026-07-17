@@ -1,6 +1,6 @@
 {
   "name": "rolesift-extension",
-  "version": "0.1.31",
+  "version": "0.1.32",
   "private": true,
   "main": "server.js",
   "description": "RoleSift Chrome extension and web app for graduate job-fit scanning and application effort decisions.",

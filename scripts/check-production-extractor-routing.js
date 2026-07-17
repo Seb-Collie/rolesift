@@ -55,6 +55,7 @@ async function main() {
   assertLegacyLinkedInFence();
   assertUxWiring(popup);
   await assertSafeProductionInjection(popup);
+  await assertTopFrameFastPathSurvivesHungChildFrame(popup);
 
   for (const filename of requiredFixtures) {
     const fixture = readFixture(filename);
@@ -83,6 +84,53 @@ async function assertSafeProductionInjection(popup) {
     assert.deepEqual(calls[0].files, popup.SAFE_CURRENT_JOB_SCRIPT_FILES, `${url} must inject the safe current-job stack`);
     assert.equal(calls[0].files.some((file) => /content\/extractors\//.test(file) || file.endsWith("src/content/index.js")), false, "third-party route must not inject the legacy overlay stack");
   }
+}
+
+async function assertTopFrameFastPathSurvivesHungChildFrame(popup) {
+  const url = "https://www.linkedin.com/jobs/view/4435659890/";
+  const description = [
+    "About the job",
+    "Overall Purpose",
+    "Support Global Markets Sales and Structuring activities through control reporting, stakeholder coordination, and financial monitoring.",
+    "Main Responsibilities include risk assessments, management information, operational incident follow-up, and business continuity planning.",
+    "Required Skills include analytical ability, attention to detail, confidentiality, organisation, and Microsoft Office experience.",
+    validDescription()
+  ].join("\n");
+  const doc = buildLinkedInDocument({
+    kind: "linkedin-detail",
+    url,
+    title: "Intern – UK Business Management Sales & Structuring",
+    company: "Natixis Corporate & Investment Banking",
+    location: "London Area, United Kingdom",
+    activeJobId: "4435659890"
+  }, description);
+  const topFrameResult = await executeProductionFrame(popup, doc, url, 0, true, url);
+  const calls = [];
+  global.chrome = {
+    scripting: {
+      async executeScript(spec) {
+        calls.push(spec);
+        if (spec.target?.allFrames) return new Promise(() => {});
+        assert.deepEqual(spec.target?.frameIds, [0], "the first production extraction pass must target only the top frame");
+        if (spec.files) return [{ frameId: 0, result: null }];
+        return [topFrameResult];
+      }
+    }
+  };
+  let timeoutId;
+  const response = await Promise.race([
+    popup.tryExtractActiveJobAcrossFrames(7, url),
+    new Promise((resolve) => {
+      timeoutId = setTimeout(() => resolve({ timedOut: true }), 1200);
+    })
+  ]).finally(() => clearTimeout(timeoutId));
+  assert.equal(response?.timedOut, undefined, "a hung child frame must not delay a valid visible top-frame job");
+  assert.equal(response?.ok, true);
+  assert.equal(response.job.title, "Intern – UK Business Management Sales & Structuring");
+  assert.equal(response.job.currentJobIdFromUrl, "4435659890");
+  assert.equal(response.topFrameFastPathSelected, true);
+  assert.equal(response.allFramesFallbackAttempted, false);
+  assert.equal(calls.some((spec) => spec.target?.allFrames), false, "valid top-frame extraction must not start the hung all-frame pass");
 }
 
 function installPopupGlobals() {
@@ -230,13 +278,16 @@ async function executeIntegratedProductionRoute(popup, frames, targetUrl) {
   global.chrome = {
     scripting: {
       async executeScript(spec) {
+        const targetedFrames = spec.target?.allFrames
+          ? frames
+          : frames.filter((frame) => Number(frame.frameId) === 0);
         if (spec.files) {
           assert.deepEqual(spec.files, popup.SAFE_CURRENT_JOB_SCRIPT_FILES);
-          return frames.map((frame) => ({ frameId: frame.frameId, result: null }));
+          return targetedFrames.map((frame) => ({ frameId: frame.frameId, result: null }));
         }
         assert.equal(spec.func, popup.rolesiftExtractCurrentJobFrame, "production route must execute the exported popup frame wrapper");
         const results = [];
-        for (const frame of frames) {
+        for (const frame of targetedFrames) {
           results.push(await executeProductionFrame(popup, frame.doc, targetUrl, frame.frameId, frame.isTopFrame, frame.url));
         }
         return results;

@@ -175,7 +175,9 @@ function assertPopupCopyMatchesSafeScanMode() {
 }
 
 function assertPopupFrameAwareExtractionWiring() {
-  assert.match(popupJs, /target:\s*\{\s*tabId,\s*allFrames:\s*true\s*\}/, "popup should inject safe helper into accessible frames for current-job extraction");
+  assert.match(popupJs, /allFrames\s*\?\s*\{\s*tabId,\s*allFrames:\s*true\s*\}\s*:\s*\{\s*tabId,\s*frameIds:\s*\[0\]\s*\}/, "popup should use a top-frame fast path before its accessible-frame fallback");
+  assert.match(popupJs, /topFrameFastPathSelected/, "popup debug should prove whether the top-frame fast path resolved extraction");
+  assert.match(popupJs, /allFramesFallbackAttempted/, "popup should retain an explicit all-frame fallback for iframe-hosted descriptions");
   assert.match(popupJs, /rolesiftExtractCurrentJobFrame/, "popup should execute a frame-local extraction function");
   assert.match(popupJs, /aggregateLinkedInFrameExtractions/, "popup should aggregate frame extraction responses before scanning");
   assert.match(popupJs, /aggregateGenericFrameExtractions/, "popup should aggregate non-LinkedIn frame responses before scanning");
@@ -211,7 +213,8 @@ function assertLeastPrivilegeManifestPermissions() {
 function assertRuntimeInjectionPermissionWiring() {
   assert.match(popupJs, /tryExtractActiveJobWithTemporaryAccess\(tab\.id,\s*targetUrl\)/, "scan click should trigger active-tab extraction");
   assert.match(popupJs, /function tryExtractActiveJobAcrossFrames/, "scan click should use runtime frame-aware injection");
-  assert.match(popupJs, /chrome\.scripting\.executeScript\(\{\s*target:\s*\{\s*tabId,\s*allFrames:\s*true\s*\}/, "runtime injection should target all accessible frames");
+  assert.match(popupJs, /runSafeCurrentJobExtractionPass\(tabId,\s*targetUrl,\s*\{\s*allFrames:\s*false/, "runtime injection should read the visible top frame without waiting for unrelated child frames");
+  assert.match(popupJs, /runSafeCurrentJobExtractionPass\(tabId,\s*targetUrl,\s*\{\s*allFrames:\s*true/, "runtime injection should fall back to accessible child frames when the top frame has no valid job");
   assert.match(popupJs, /code:\s*"ACTIVE_TAB_ACCESS_FAILED"/, "host injection failure should return a controlled active-tab access error");
   assert.match(popupJs, /optionalHostPermissionRequired:\s*hostPermissionError[\s\S]*manualPasteFallbackShown:\s*true/, "host injection failure should show permission recovery and manual paste fallback instead of scanning");
   assert.match(popupJs, /job\.backendScanAttempted = true;[\s\S]*type:\s*"SCAN_JOB"/, "backend scan should be attempted only after a single validated popup payload is built");

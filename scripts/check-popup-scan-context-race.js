@@ -75,7 +75,9 @@ function assertSameUrlVisibleJobReplacementRejectedByBackgroundLiveContext() {
   assert.equal(ScanContext.pageMatches(started, liveReplacement), true, "same canonical page can still pass URL-level checks");
   assert.equal(ScanContext.matches(started, liveReplacement), false, "background live content validation must reject changed title/content on the same canonical URL");
   assert.match(background, /const completedContext = await validateLiveScanContext\(scanContext,\s*\{\s*requireVisibleContent:\s*true,\s*job\s*\}\)/, "completed backend responses must require live visible-content validation");
-  assert.match(background, /target:\s*\{\s*tabId:\s*Number\(tab\.id\),\s*allFrames:\s*true\s*\},\s*files:\s*SAFE_CURRENT_JOB_SCRIPT_FILES/s, "background live validation must use the safe current-job helper bundle");
+  assert.match(background, /allFrames\s*\?\s*\{\s*tabId:\s*Number\(tab\.id\),\s*allFrames:\s*true\s*\}\s*:\s*\{\s*tabId:\s*Number\(tab\.id\),\s*frameIds:\s*\[0\]\s*\}/s, "background live validation must re-read the top frame before its all-frame fallback");
+  assert.match(background, /allFrames:\s*false,[\s\S]*SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS[\s\S]*topFrameContexts\.some\(\(current\) => ScanContext\.matches\(expected, current\)\)/, "background live validation must accept a matching top-frame context without waiting for child frames");
+  assert.match(background, /files:\s*SAFE_CURRENT_JOB_SCRIPT_FILES/, "background live validation must use the safe current-job helper bundle");
   assert.match(background, /func:\s*rolesiftReadLiveVisibleJobFrame/, "background live validation must re-read the visible job from the tab");
   assert.match(background, /liveContexts\.find\(\(current\) => ScanContext\.matches\(expected,\s*current\)\)/, "background live validation must compare full scan identity, not just page URL");
 }

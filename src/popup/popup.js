@@ -60,7 +60,7 @@ const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v20";
+const POPUP_BUNDLE_VERSION = "popup-debug-v21";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
@@ -70,6 +70,7 @@ const LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE = "RoleSift found employer/
 const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
+const SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS = 4500;
 const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 9500;
 const SCAN_LONG_RUNNING_NOTICE_MS = 12000;
 const SCAN_LOADING_TITLE = "Building Your Fit Report…";
@@ -2916,42 +2917,72 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
     activeTabAvailable: Boolean(tabId),
     activeTabInjectionAttempted: true,
     runtimeInjectionAttempted: true,
-    allFramesInjectionAttempted: true
+    allFramesInjectionAttempted: false
   });
   try {
-    const injected = await promiseWithTimeout(chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      files: SAFE_CURRENT_JOB_SCRIPT_FILES
-    }), 6000, null);
+    const topFramePass = await runSafeCurrentJobExtractionPass(tabId, targetUrl, {
+      allFrames: false,
+      extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS
+    });
+    const topFrameAggregation = provider === "linkedin"
+      ? aggregateLinkedInFrameExtractions(topFramePass.frameResults, targetUrl)
+      : aggregateGenericFrameExtractions(topFramePass.frameResults, targetUrl);
+    const topFrameDebug = {
+      topFrameFastPathAttempted: true,
+      topFrameFastPathSelected: Boolean(topFrameAggregation.selected),
+      topFrameInjectionFrameCount: topFramePass.injectionFrameCount,
+      topFrameInjectionTimedOut: topFramePass.injectionTimedOut,
+      topFrameResponseCount: topFramePass.frameResults.length,
+      topFrameExtractionTimedOut: topFramePass.extractionTimedOut,
+      allFramesInjectionAttempted: false,
+      allFramesInjectionEnabled: false,
+      allFramesFallbackAttempted: false,
+      allFramesFallbackTimedOut: false
+    };
     recordScannerDebugStage("frontend", {
       ...baseDebug,
       activeTabInjectionSucceeded: true,
       runtimeInjectionSucceeded: true,
       pageAccessGranted: true,
       frameAwareExtractionAttempted: true,
-      allFramesInjectionEnabled: true,
+      allFramesInjectionEnabled: false,
       extractionMessageSent: true,
-      allFramesInjectionFrameCount: Array.isArray(injected) ? injected.length : 0,
-      frameResultCount: Array.isArray(injected) ? injected.length : 0
+      frameResultCount: topFramePass.frameResults.length,
+      ...(topFrameAggregation.debug || {}),
+      ...topFrameDebug
     });
-    const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      func: rolesiftExtractCurrentJobFrame,
-      args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
-    }), SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS, null);
+    if (topFrameAggregation.selected) {
+      return attachFramePassDebug(topFrameAggregation.selected, topFrameDebug);
+    }
+
+    const allFramesPass = await runSafeCurrentJobExtractionPass(tabId, targetUrl, {
+      allFrames: true,
+      extractTimeoutMs: SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS
+    });
     const aggregation = provider === "linkedin"
-      ? aggregateLinkedInFrameExtractions(frameResults || [], targetUrl)
-      : aggregateGenericFrameExtractions(frameResults || [], targetUrl);
+      ? aggregateLinkedInFrameExtractions(allFramesPass.frameResults, targetUrl)
+      : aggregateGenericFrameExtractions(allFramesPass.frameResults, targetUrl);
+    const fallbackDebug = {
+      ...topFrameDebug,
+      topFrameFastPathSelected: false,
+      allFramesInjectionAttempted: true,
+      allFramesInjectionEnabled: true,
+      allFramesFallbackAttempted: true,
+      allFramesFallbackInjectionTimedOut: allFramesPass.injectionTimedOut,
+      allFramesFallbackTimedOut: allFramesPass.injectionTimedOut || allFramesPass.extractionTimedOut,
+      allFramesInjectionFrameCount: allFramesPass.injectionFrameCount
+    };
     recordScannerDebugStage("frontend", {
       ...baseDebug,
       activeTabInjectionSucceeded: true,
       runtimeInjectionSucceeded: true,
       pageAccessGranted: true,
-      frameResultCount: Array.isArray(frameResults) ? frameResults.length : 0,
-      ...(aggregation.debug || {})
+      frameResultCount: allFramesPass.frameResults.length,
+      ...(aggregation.debug || {}),
+      ...fallbackDebug
     });
-    if (aggregation.selected) return aggregation.selected;
-    if (aggregation.blocked) return aggregation.blocked;
+    if (aggregation.selected) return attachFramePassDebug(aggregation.selected, fallbackDebug);
+    if (aggregation.blocked) return attachFramePassDebug(aggregation.blocked, fallbackDebug);
   } catch (error) {
     const injectionErrorMessage = error?.message || "frame-aware extraction failed";
     const hostPermissionError = isHostPermissionInjectionError(error);
@@ -3029,6 +3060,38 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
       scanCurrentJobAvailable: false,
       canScanCurrentJob: false
     }
+  };
+}
+
+async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = {}) {
+  const allFrames = Boolean(options.allFrames);
+  const target = allFrames ? { tabId, allFrames: true } : { tabId, frameIds: [0] };
+  const injected = await promiseWithTimeout(chrome.scripting.executeScript({
+    target,
+    files: SAFE_CURRENT_JOB_SCRIPT_FILES
+  }), 6000, null);
+  if (!Array.isArray(injected)) {
+    return { frameResults: [], injectionFrameCount: 0, injectionTimedOut: true, extractionTimedOut: false };
+  }
+  const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
+    target,
+    func: rolesiftExtractCurrentJobFrame,
+    args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
+  }), Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS), null);
+  return {
+    frameResults: Array.isArray(frameResults) ? frameResults : [],
+    injectionFrameCount: injected.length,
+    injectionTimedOut: false,
+    extractionTimedOut: !Array.isArray(frameResults)
+  };
+}
+
+function attachFramePassDebug(extracted = {}, fields = {}) {
+  return {
+    ...extracted,
+    ...fields,
+    readiness: { ...(extracted.readiness || {}), ...fields },
+    job: extracted.job ? { ...extracted.job, ...fields } : extracted.job
   };
 }
 
