@@ -59,7 +59,7 @@ function stripReleaseDiagnostics() {
 
   const popupPath = path.join(outputDir, "src", "popup", "popup.js");
   let popup = fs.readFileSync(popupPath, "utf8");
-  popup = replaceRequiredText(popup, 'const POPUP_BUNDLE_VERSION = "popup-debug-v26";', 'const POPUP_BUNDLE_VERSION = "popup-v26";');
+  popup = replaceRequiredText(popup, 'const POPUP_BUNDLE_VERSION = "popup-debug-v27";', 'const POPUP_BUNDLE_VERSION = "popup-v27";');
   popup = replaceRequiredText(
     popup,
     `function isPopupScannerDebugEnabled() {
@@ -113,7 +113,7 @@ function writePackagedBuildInfo() {
     buildName: "release",
     buildId,
     buildTimestamp,
-    popupBundleVersion: "popup-v26",
+    popupBundleVersion: "popup-v27",
     debugDiagnosticsEnabled: false
   }, null, 2)};
 

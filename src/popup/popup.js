@@ -61,7 +61,7 @@ const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v26";
+const POPUP_BUNDLE_VERSION = "popup-debug-v27";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
@@ -2894,7 +2894,7 @@ async function startCurrentJobScan(scanType, options = {}) {
     renderPopupState();
     return;
   }
-  const currentJobContextValid = await revalidateCurrentJobScanContext(scanContext);
+  const currentJobContextValid = await revalidateCurrentJobScanContext(scanContext, { allowSameVisibleJob: true });
   if (activeManualScanRequestId !== requestId) return;
   if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) || !currentJobContextValid) {
     if (response?.savedResultHandoff) {
@@ -4848,7 +4848,7 @@ async function backToLinkedInJobList(url = "") {
   renderPopupState();
 }
 
-async function revalidateCurrentJobScanContext(expected = {}) {
+async function revalidateCurrentJobScanContext(expected = {}, options = {}) {
   const tab = await getActiveWebTab();
   if (!tab?.id || !RoleSiftScanContext.pageMatches(expected, { tabId: tab.id, url: tab.url || "" })) return false;
   const extracted = await tryExtractActiveJobWithTemporaryAccess(tab.id, tab.url || "");
@@ -4861,7 +4861,9 @@ async function revalidateCurrentJobScanContext(expected = {}) {
     requestId: expected.requestId,
     job: extracted.job
   });
-  return RoleSiftScanContext.matches(expected, current);
+  return options.allowSameVisibleJob
+    ? RoleSiftScanContext.resultPageMatches(expected, current)
+    : RoleSiftScanContext.matches(expected, current);
 }
 
 function discardPopupStaleScan(requestId, scanType, manual, message = "The active job changed. Start a new scan for this job.") {
@@ -4887,8 +4889,7 @@ function manualScanContextKey(context = {}) {
     context.domain || "",
     context.scanMode || "",
     context.title || "",
-    context.company || "",
-    context.location || ""
+    context.company || ""
   ].filter(Boolean);
   return parts.length ? parts.join("|") : "";
 }

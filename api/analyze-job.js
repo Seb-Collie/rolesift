@@ -1437,10 +1437,14 @@ async function callOpenAIForAnalysis(input, timing, preparedPromptInput = null) 
         try {
           timedSyncStage(timing, "semanticValidateMs", () => validateStructuredScanSemantics(structured, semanticContext));
         } catch (error) {
-          if (attempt !== 2 || error?.code !== "OPENAI_SEMANTIC_INVALID") throw error;
-          structured = timedSyncStage(timing, "semanticRepairMs", () => repairStructuredScanSemantics(structured, semanticContext));
-          timedSyncStage(timing, "semanticValidateMs", () => validateStructuredScanSemantics(structured, semanticContext));
-          setTimingMeta(timing, "modelSemanticRepairApplied", true);
+          if (error?.code !== "OPENAI_SEMANTIC_INVALID") throw error;
+          try {
+            structured = timedSyncStage(timing, "semanticRepairMs", () => repairStructuredScanSemantics(structured, semanticContext));
+            timedSyncStage(timing, "semanticValidateMs", () => validateStructuredScanSemantics(structured, semanticContext));
+            setTimingMeta(timing, "modelSemanticRepairApplied", true);
+          } catch {
+            throw error;
+          }
         }
         return timedSyncStage(timing, "resultNormalizeMs", () => (
           normalizeAnalysisResult(buildLegacyAnalysisFromStructuredScanAnalysis(structured, input), "openai", input)
@@ -1491,7 +1495,7 @@ async function sendOpenAIRequest(input, signal, timing, prompt, attempt = 1) {
     const textConfig = {
       format: scanAnalysisResponseFormat()
     };
-    const verbosity = verbosityForScan(input.scanType);
+    const verbosity = verbosityForScan(input.scanType, model);
     if (verbosity) textConfig.verbosity = verbosity;
     const requestBody = {
       model,
@@ -2066,7 +2070,7 @@ function ensureOpenAIResponseComplete(data) {
   }
 }
 
-function verbosityForScan(scanType = "full") {
+function verbosityForScan(scanType = "full", model = "") {
   const scanEnvKey = {
     quick: "OPENAI_VERBOSITY_QUICK",
     full: "OPENAI_VERBOSITY_FULL",
@@ -2074,7 +2078,8 @@ function verbosityForScan(scanType = "full") {
   }[normalizeScanType(scanType)];
   const configured = String(process.env[scanEnvKey] || process.env.OPENAI_VERBOSITY || "").trim().toLowerCase();
   if (["low", "medium", "high"].includes(configured)) return configured;
-  return "";
+  if (!supportsLowLatencyModelControls(model)) return "";
+  return normalizeScanType(scanType) === "deep" ? "medium" : "low";
 }
 
 function explicitReasoningConfigForModel(model, scanType = "full") {
@@ -2094,13 +2099,27 @@ function reasoningEffortForModel(model, scanType = "full") {
   const configured = normalizeReasoningEffort(
     process.env[scanEnvKey] || process.env.OPENAI_REASONING_EFFORT || ""
   );
-  return configured || "";
+  if (configured) {
+    if (configured === "minimal" && supportsLowLatencyModelControls(model)) return "none";
+    if (configured === "none" && !supportsNoneReasoning(model)) return "minimal";
+    return configured;
+  }
+  if (!supportsLowLatencyModelControls(model)) return "";
+  return normalizeScanType(scanType) === "quick" ? "none" : "low";
 }
 
 function normalizeReasoningEffort(value) {
   const cleanValue = String(value || "").trim().toLowerCase();
-  if (["minimal", "low", "medium", "high"].includes(cleanValue)) return cleanValue;
+  if (["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(cleanValue)) return cleanValue;
   return "";
+}
+
+function supportsLowLatencyModelControls(model = "") {
+  return /^gpt-5\.(?:[4-9]|\d{2,})(?:-|$)/i.test(String(model || "").trim());
+}
+
+function supportsNoneReasoning(model = "") {
+  return supportsLowLatencyModelControls(model);
 }
 
 function readRequestBody(req) {

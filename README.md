@@ -557,6 +557,10 @@ OPENAI_MAX_OUTPUT_FULL_TOKENS=1000
 OPENAI_MAX_OUTPUT_DEEP_TOKENS=1600
 ```
 
+For GPT-5.4 and newer models, RoleSift requests low-latency defaults when no explicit tuning variables are set: Quick uses `reasoning.effort=none` with low verbosity, Full uses low reasoning and low verbosity, and Deep uses low reasoning with medium verbosity. A practical model router to evaluate is GPT-5.6 Luna for Quick and GPT-5.6 Terra for Full/Deep. Keep the existing model available as a rollback and compare latency, grounding pass rate, recommendation stability, and tier differentiation before changing production model variables.
+
+Repairable evidence-grounding drift is now corrected and revalidated locally after the first model response. A second provider request is reserved for output that cannot be repaired safely, which avoids doubling latency for harmless quote/evidence deviations without weakening fail-closed validation.
+
 `OPENAI_TIMEOUT_MS` is the fallback request timeout. The scan-specific timeout variables override it by tier. Keep Vercel Hobby function duration at or below 60 seconds; the default Deep timeout is 50 seconds to leave time for response handling.
 
 OpenAI profile extraction uses the Responses API with structured `json_schema` output by default. It intentionally does not send optional reasoning or verbosity tuning fields; keep profile extraction tuning env vars unset in Vercel.

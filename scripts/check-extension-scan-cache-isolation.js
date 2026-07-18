@@ -32,8 +32,8 @@ function assertAuthenticationAndContextValidationPrecedeSubmission() {
   const contextIndex = background.indexOf("validateLiveScanContext(scanContext)");
   const apiIndex = background.indexOf("ApiClient.analyzeJob(job");
   assert.ok(authIndex >= 0 && contextIndex > authIndex && apiIndex > contextIndex, "authentication and live context validation must happen before API submission");
-  assert.match(background, /const completedContext = await validateLiveScanContext\(scanContext,\s*\{\s*requireVisibleContent:\s*true,\s*job\s*\}\)/, "live visible job context must be checked again after the response");
-  assert.match(background, /liveContexts\.find\(\(current\) => ScanContext\.matches\(expected,\s*current\)\)/, "post-response validation must compare full visible job identity");
+  assert.match(background, /const completedContext = await validateLiveScanContext\(scanContext,\s*\{\s*requireVisibleContent:\s*true,\s*allowSameVisibleJob:\s*true,\s*job\s*\}\)/, "live visible job context must be checked again after the response");
+  assert.match(background, /allowSameVisibleJob[\s\S]*ScanContext\.resultPageMatches[\s\S]*liveContexts\.find\(\(current\) => matchesVisibleContext\(expected, current\)\)/, "post-response validation must preserve strong job identity while tolerating harmless DOM drift");
   assert.match(background, /authenticatedScanUserId[\s\S]*completedAuthIdentity[\s\S]*SCAN_IDENTITY_CHANGED/, "an in-flight response must be rejected after logout, user change, or profile-generation change");
 }
 

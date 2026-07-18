@@ -32,6 +32,7 @@ async function main() {
   assertProfileEligibilityReconciliation();
   assertDeterministicSemanticRepair();
   assertGroundingPromptContract();
+  await assertLowLatencyModelControls();
   await assertUnsupportedQuoteRetries();
   await assertOldPipelineCacheCannotBypassValidation();
   await assertInvalidThenValidRetriesOnce();
@@ -418,6 +419,20 @@ async function assertInvalidThenValidRetriesOnce() {
   assert.equal(outcome.harness.recordCalls.length, 1);
 }
 
+async function assertLowLatencyModelControls() {
+  const valid = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
+  const outcome = await runHandlerSequence([valid], "grounding-low-latency-controls", {
+    model: "gpt-5.4-mini"
+  });
+  assert.equal(outcome.response.status, 200);
+  assert.equal(outcome.modelCalls, 1);
+  assert.equal(outcome.modelRequests[0]?.reasoning?.effort, "none", "Quick should request no reasoning by default on models with current low-latency controls");
+  assert.equal(outcome.modelRequests[0]?.text?.verbosity, "low", "Quick should request low verbosity by default");
+  const analyzeSource = fs.readFileSync(path.join(__dirname, "..", "api", "analyze-job.js"), "utf8");
+  assert.match(analyzeSource, /normalizeScanType\(scanType\) === "quick" \? "none" : "low"/, "Full and Deep should default to low reasoning while Quick uses none");
+  assert.match(analyzeSource, /normalizeScanType\(scanType\) === "deep" \? "medium" : "low"/, "Deep may retain medium verbosity while Quick and Full stay concise");
+}
+
 async function assertUnsupportedQuoteRetries() {
   const base = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
   const repairable = validStructuredScanAnalysis({
@@ -428,9 +443,9 @@ async function assertUnsupportedQuoteRetries() {
     ]
   });
   const valid = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
-  const outcome = await runHandlerSequence([repairable, valid], "grounding-quote-retry-success");
+  const outcome = await runHandlerSequence([repairable, valid], "grounding-quote-repair-success");
   assert.equal(outcome.response.status, 200);
-  assert.equal(outcome.modelCalls, 2);
+  assert.equal(outcome.modelCalls, 1, "repairable grounding drift should not require a second provider round trip");
   assert.equal(outcome.harness.reserveCalls.length, 1);
   assert.equal(outcome.harness.settlementCalls.length, 1);
   assert.equal(outcome.harness.refundCalls.length, 0);
@@ -448,7 +463,7 @@ async function assertPersistentRepairableCompletes() {
   });
   const outcome = await runHandlerSequence([repairable, repairable], "grounding-deterministic-repair-success");
   assert.equal(outcome.response.status, 200);
-  assert.equal(outcome.modelCalls, 2);
+  assert.equal(outcome.modelCalls, 1, "deterministic semantic repair should complete on the first model response");
   assert.equal(outcome.harness.reserveCalls.length, 1);
   assert.equal(outcome.harness.settlementCalls.length, 1);
   assert.equal(outcome.harness.refundCalls.length, 0);
@@ -502,22 +517,34 @@ async function runHandlerSequence(modelResults, requestId, persistenceConfig = {
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
     "OPENAI_MODEL_QUICK",
+    "OPENAI_REASONING_EFFORT",
+    "OPENAI_REASONING_EFFORT_QUICK",
+    "OPENAI_VERBOSITY",
+    "OPENAI_VERBOSITY_QUICK",
     "NEXT_PUBLIC_SUPABASE_URL",
     "NEXT_PUBLIC_SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY"
   ]);
   const originalFetch = global.fetch;
   let modelCalls = 0;
+  const modelRequests = [];
   try {
     process.env.ROLESIFT_USE_OPENAI = "true";
     delete process.env["ROLE" + "CHECK_USE_OPENAI"];
     process.env.OPENAI_API_KEY = "local-grounding-test-key";
-    process.env.OPENAI_MODEL = "gpt-local-grounding-test";
-    process.env.OPENAI_MODEL_QUICK = "gpt-local-grounding-test";
+    const model = persistenceConfig.model || "gpt-local-grounding-test";
+    process.env.OPENAI_MODEL = model;
+    process.env.OPENAI_MODEL_QUICK = model;
+    delete process.env.OPENAI_REASONING_EFFORT;
+    delete process.env.OPENAI_REASONING_EFFORT_QUICK;
+    delete process.env.OPENAI_VERBOSITY;
+    delete process.env.OPENAI_VERBOSITY_QUICK;
     setSmokeSupabasePersistenceEnv();
-    const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: requestId, ...persistenceConfig });
+    const { model: _model, ...persistenceOptions } = persistenceConfig;
+    const persistenceFetch = createScanPersistenceFetchMock({ idPrefix: requestId, ...persistenceOptions });
     global.fetch = async (url, options = {}) => {
       if (String(url || "").includes("api.openai.com")) {
+        modelRequests.push(JSON.parse(options.body || "{}"));
         const result = modelResults[Math.min(modelCalls, modelResults.length - 1)];
         modelCalls += 1;
         return {
@@ -533,7 +560,7 @@ async function runHandlerSequence(modelResults, requestId, persistenceConfig = {
       scan_type: "quick",
       job_text: validJobText()
     });
-    return { harness, modelCalls, response };
+    return { harness, modelCalls, modelRequests, response };
   } finally {
     global.fetch = originalFetch;
     restoreEnv(env);

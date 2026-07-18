@@ -16,6 +16,7 @@ const universal = fs.readFileSync(path.join(root, "src/content/extractors/univer
 assertDelayedResponseRejectedAfterNavigation();
 assertSameUrlJobReplacementRejected();
 assertSameUrlVisibleJobReplacementRejectedByBackgroundLiveContext();
+assertHarmlessDynamicContentDriftKeepsInlineResult();
 assertHarmlessCanonicalUrlNormalizationPasses();
 assertRequestIdentityCannotCrossResponses();
 assertSidePanelSenderTabCannotReplaceActiveJobTab();
@@ -139,12 +140,55 @@ function assertSameUrlVisibleJobReplacementRejectedByBackgroundLiveContext() {
   });
   assert.equal(ScanContext.pageMatches(started, liveReplacement), true, "same canonical page can still pass URL-level checks");
   assert.equal(ScanContext.matches(started, liveReplacement), false, "background live content validation must reject changed title/content on the same canonical URL");
-  assert.match(background, /const completedContext = await validateLiveScanContext\(scanContext,\s*\{\s*requireVisibleContent:\s*true,\s*job\s*\}\)/, "completed backend responses must require live visible-content validation");
+  assert.match(background, /const completedContext = await validateLiveScanContext\(scanContext,\s*\{\s*requireVisibleContent:\s*true,\s*allowSameVisibleJob:\s*true,\s*job\s*\}\)/, "completed backend responses must require live visible-content validation with same-job DOM tolerance");
   assert.match(background, /allFrames\s*\?\s*\{\s*tabId:\s*Number\(tab\.id\),\s*allFrames:\s*true\s*\}\s*:\s*\{\s*tabId:\s*Number\(tab\.id\),\s*frameIds:\s*\[0\]\s*\}/s, "background live validation must re-read the top frame before its all-frame fallback");
-  assert.match(background, /allFrames:\s*false,[\s\S]*SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS[\s\S]*topFrameContexts\.some\(\(current\) => ScanContext\.matches\(expected, current\)\)/, "background live validation must accept a matching top-frame context without waiting for child frames");
+  assert.match(background, /const matchesVisibleContext = options\.matchesVisibleContext \|\| ScanContext\.matches[\s\S]*allFrames:\s*false,[\s\S]*SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS[\s\S]*topFrameContexts\.some\(\(current\) => matchesVisibleContext\(expected, current\)\)/, "background live validation must accept a matching top-frame context without waiting for child frames");
   assert.match(background, /files:\s*SAFE_CURRENT_JOB_SCRIPT_FILES/, "background live validation must use the safe current-job helper bundle");
   assert.match(background, /func:\s*rolesiftReadLiveVisibleJobFrame/, "background live validation must re-read the visible job from the tab");
-  assert.match(background, /liveContexts\.find\(\(current\) => ScanContext\.matches\(expected,\s*current\)\)/, "background live validation must compare full scan identity, not just page URL");
+  assert.match(background, /allowSameVisibleJob[\s\S]*ScanContext\.resultPageMatches[\s\S]*liveContexts\.find\(\(current\) => matchesVisibleContext\(expected, current\)\)/, "post-response validation must tolerate only a strongly identified same visible job");
+}
+
+function assertHarmlessDynamicContentDriftKeepsInlineResult() {
+  const url = "https://jobs.example/role/123";
+  const started = context(url, {
+    providerJobId: "123",
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    location: "London",
+    description: "Analyse customer usage and communicate insight. ".repeat(15)
+  }, "dynamic-job");
+  const rerendered = context(url, {
+    providerJobId: "123",
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    location: "London, UK",
+    description: `${"Analyse customer usage and communicate insight. ".repeat(15)} Updated application controls.`
+  }, "dynamic-job");
+  assert.equal(ScanContext.matches(started, rerendered), false, "strict submission/cache identity must detect content drift");
+  assert.equal(ScanContext.resultPageMatches(started, rerendered), true, "same provider job must keep its completed result inline across harmless DOM drift");
+
+  const genericStarted = context("https://careers.example/current", {
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    description: "Analyse customer usage and communicate insight. ".repeat(15)
+  }, "dynamic-generic");
+  const genericRerendered = context("https://careers.example/current", {
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    description: `${"Analyse customer usage and communicate insight. ".repeat(15)} Dynamic footer copy.`
+  }, "dynamic-generic");
+  assert.equal(ScanContext.resultPageMatches(genericStarted, genericRerendered), true, "same URL/title/company generic job must keep the result inline when only extracted text drifts");
+
+  const replaced = context(url, {
+    providerJobId: "124",
+    title: "Graduate Marketing Associate",
+    company: "Example Analytics",
+    description: "Plan campaigns and report channel performance. ".repeat(15)
+  }, "dynamic-job");
+  assert.equal(ScanContext.resultPageMatches(started, replaced), false, "a genuinely different job must still withhold the previous result");
+  assert.match(popup, /revalidateCurrentJobScanContext\(scanContext, \{ allowSameVisibleJob: true \}\)/, "the sidebar must use same-visible-job matching after completion");
+  assert.match(content, /RoleSiftScanContext\.resultPageMatches\(scanContext, liveRenderContext\)/, "the expanded overlay must use same-visible-job matching after completion");
+  assert.match(content, /state\.activeScanContext \|\| state\.resultScanContext[\s\S]*RoleSiftScanContext\.resultPageMatches\(pinnedContext, visibleContext\)/, "harmless DOM mutations must not clear an in-flight or displayed result");
 }
 
 function assertHarmlessCanonicalUrlNormalizationPasses() {
@@ -170,10 +214,10 @@ function assertRequestIdentityCannotCrossResponses() {
 
 function assertPopupAndContentValidateBeforeRender() {
   assert.match(content, /invalidateActiveScanForContextChange\(\)[\s\S]*lastKnownPageUrl = window\.location\.href/, "SPA URL changes should invalidate the active request immediately");
-  assert.match(content, /scanContext,[\s\S]*job:\s*scanJob[\s\S]*RoleSiftScanContext\.matches\(scanContext, liveRenderContext\)/, "content scans should submit and revalidate the immutable context");
+  assert.match(content, /scanContext,[\s\S]*job:\s*scanJob[\s\S]*RoleSiftScanContext\.resultPageMatches\(scanContext, liveRenderContext\)/, "content scans should submit strict identity and render only into the same visible job");
   assert.match(content, /RoleSiftScanContext\.matches\(scanContext, response\?\.scanContext/, "content rendering should require the echoed response context");
   assert.match(popup, /revalidateCurrentJobScanContext\(scanContext\)[\s\S]*type:\s*"SCAN_JOB",[\s\S]*scanContext/, "popup should re-extract and validate context before submission");
-  assert.match(popup, /revalidateCurrentJobScanContext\(scanContext\)[\s\S]*RoleSiftScanContext\.matches\(scanContext, response\?\.scanContext/, "popup should re-extract and validate context before rendering");
+  assert.match(popup, /revalidateCurrentJobScanContext\(scanContext, \{ allowSameVisibleJob: true \}\)[\s\S]*RoleSiftScanContext\.matches\(scanContext, response\?\.scanContext/, "popup should re-extract the same visible job while still requiring an exact echoed response context");
 }
 
 function assertFrameAndJsonLdSelectionUseActiveIdentity() {

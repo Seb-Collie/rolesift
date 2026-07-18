@@ -1048,7 +1048,7 @@ async function validateLiveScanContext(scanContext = {}, options = {}) {
       return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job changed before the scan could finish." };
     }
     if (options?.requireVisibleContent && shouldValidateLiveVisibleJobContext(expected, options.job || {})) {
-      const liveValidation = await validateLiveVisibleJobContext(expected, tab);
+      const liveValidation = await validateLiveVisibleJobContext(expected, tab, options);
       if (!liveValidation.ok) return liveValidation;
       return { ok: true, context: liveValidation.context || expected };
     }
@@ -1064,26 +1064,30 @@ function shouldValidateLiveVisibleJobContext(expected = {}, job = {}) {
   return /popup_current_job|current_job|expanded_current_job|user_initiated_expanded_current_job_scan/i.test(sourceRoute);
 }
 
-async function validateLiveVisibleJobContext(expected = {}, tab = {}) {
-  const liveContexts = await extractLiveVisibleJobScanContexts(expected, tab);
+async function validateLiveVisibleJobContext(expected = {}, tab = {}, options = {}) {
+  const matchesVisibleContext = options?.allowSameVisibleJob
+    ? ScanContext.resultPageMatches
+    : ScanContext.matches;
+  const liveContexts = await extractLiveVisibleJobScanContexts(expected, tab, { matchesVisibleContext });
   if (!liveContexts.length) {
     return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job could not be re-read before the scan result rendered." };
   }
-  const match = liveContexts.find((current) => ScanContext.matches(expected, current));
+  const match = liveContexts.find((current) => matchesVisibleContext(expected, current));
   if (!match) {
     return { ok: false, code: "STALE_SCAN_CONTEXT", error: "The active job changed before the scan could finish." };
   }
   return { ok: true, context: expected };
 }
 
-async function extractLiveVisibleJobScanContexts(expected = {}, tab = {}) {
+async function extractLiveVisibleJobScanContexts(expected = {}, tab = {}, options = {}) {
+  const matchesVisibleContext = options.matchesVisibleContext || ScanContext.matches;
   if (!chrome.scripting?.executeScript || !tab?.id) return [];
   const targetUrl = expected.canonicalUrl || tab.url || tab.pendingUrl || "";
   const topFrameContexts = await extractLiveVisibleJobScanContextsForTarget(expected, tab, targetUrl, {
     allFrames: false,
     extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS
   });
-  if (topFrameContexts.some((current) => ScanContext.matches(expected, current))) {
+  if (topFrameContexts.some((current) => matchesVisibleContext(expected, current))) {
     return topFrameContexts;
   }
   const fallbackContexts = await extractLiveVisibleJobScanContextsForTarget(expected, tab, targetUrl, {
@@ -1820,7 +1824,11 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     }
     return response;
   }
-  const completedContext = await validateLiveScanContext(scanContext, { requireVisibleContent: true, job });
+  const completedContext = await validateLiveScanContext(scanContext, {
+    requireVisibleContent: true,
+    allowSameVisibleJob: true,
+    job
+  });
   const deliveryState = ScanLifecycle.resultDeliveryState(completedContext.ok, result);
   if (deliveryState === ScanLifecycle.STALE_RESULT_STATE) {
     return staleScanContextResponse(completedContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);

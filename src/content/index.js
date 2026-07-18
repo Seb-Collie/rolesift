@@ -1,5 +1,5 @@
 (function () {
-  const CONTENT_SCRIPT_VERSION = "0.1.13";
+  const CONTENT_SCRIPT_VERSION = "0.1.14";
   const HOST_ID = "rolesift-extension-root";
   const LEGACY_HOST_ID = "rolesift-host";
   const EXTENSION_SCAN_TIMEOUT_MS = 75_000;
@@ -87,6 +87,8 @@
     isRescan: false,
     scanInFlight: false,
     activeScanRequestId: "",
+    activeScanContext: null,
+    resultScanContext: null,
     scanStatusMessage: "",
     validation: createValidationState()
   };
@@ -297,6 +299,7 @@
   }
 
   function bindRuntimeMessages() {
+    if (state.previewMode || window.RoleSiftPreview) return;
     if (!isExtensionContextValid()) return;
     rolesiftRuntimeMessageListener = (message, sender, sendResponse) => {
       handleRuntimeMessage(message)
@@ -404,6 +407,9 @@
     if (isContentScriptInactive()) return null;
     let job = null;
     state.extractionRejection = null;
+    if (state.previewMode && window.RoleSiftPreview?.getCurrentJob) {
+      job = window.RoleSiftPreview.getCurrentJob();
+    }
     const provider = window.RoleSiftDomainPolicy?.scannerProviderForUrl?.(window.location.href) || "generic";
     if (provider === "linkedin" && window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
@@ -819,12 +825,14 @@
   function clearActiveScanRequest(requestId) {
     if (state.activeScanRequestId !== requestId) return;
     state.activeScanRequestId = "";
+    state.activeScanContext = null;
     state.scanStatusMessage = "";
   }
 
   function invalidateActiveScanForContextChange() {
     if (!state.activeScanRequestId) return;
     state.activeScanRequestId = "";
+    state.activeScanContext = null;
     state.scanStatusMessage = "";
     state.overlayState = state.currentJob ? "job_detected" : "idle";
   }
@@ -864,20 +872,29 @@
     if (!nextHash) return false;
     const anchorHash = state.resultJobHash || previousHash || "";
     if (!anchorHash) return false;
-    return anchorHash !== nextHash;
+    if (anchorHash === nextHash) return false;
+    const pinnedContext = state.activeScanContext || state.resultScanContext;
+    if (!pinnedContext || !state.currentJob) return true;
+    const visibleContext = window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: pinnedContext.sourceRoute || "content_overlay",
+      requestId: pinnedContext.requestId || "",
+      job: state.currentJob
+    });
+    return !window.RoleSiftScanContext.resultPageMatches(pinnedContext, visibleContext);
   }
 
   function bindLocationChangeListeners() {
     const checkUrlChange = debounce((reason) => {
       if (isContentScriptInactive()) return;
       if (window.location.href === lastKnownPageUrl) return;
-      invalidateActiveScanForContextChange();
       const beforeHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
       lastKnownPageUrl = window.location.href;
       detectJob({ preserveResultJob: true });
       const afterHash = state.currentJob ? Shared.computeJobHash(state.currentJob) : "";
       const jobChanged = shouldResetForJobChange(beforeHash, afterHash);
       if (jobChanged) {
+        invalidateActiveScanForContextChange();
         resetResult();
         resetValidation();
         render({ reason: "url_job_changed", preserveScroll: false });
@@ -909,7 +926,7 @@
     const signature = jobContextSignature();
     if (signature === lastBroadcastJobSignature) return;
     lastBroadcastJobSignature = signature;
-    void safeRuntimeMessage({
+    void sendMessage({
       type: "ROLESIFT_JOB_CONTEXT_CHANGED",
       reason,
       url: window.location.href,
@@ -1038,6 +1055,12 @@
     state.errorCode = "";
     state.errorDetails = null;
     state.activeScanRequestId = requestId;
+    state.activeScanContext = window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: "content_overlay",
+      requestId,
+      job: state.currentJob || {}
+    });
     state.scanStatusMessage = "";
     state.panelOpen = true;
     render({ reason: "scan_start_requested", preserveScroll: false });
@@ -1114,6 +1137,7 @@
       requestId,
       job: scanJob
     });
+    state.activeScanContext = scanContext;
     const livePreSubmitContext = window.RoleSiftScanContext.create({
       url: window.location.href,
       sourceRoute: "content_overlay",
@@ -1193,7 +1217,7 @@
       requestId,
       job: liveRenderJob
     });
-    if (!window.RoleSiftScanContext.matches(scanContext, liveRenderContext) ||
+    if (!window.RoleSiftScanContext.resultPageMatches(scanContext, liveRenderContext) ||
         !window.RoleSiftScanContext.matches(scanContext, response?.scanContext || {})) {
       discardStaleScanResponse(requestId, response?.savedResultHandoff || null);
       return;
@@ -1237,6 +1261,7 @@
 
     state.result = Shared.enrichDecisionAnalysis({ ...(response.result || {}), scanType: normalizedScanType }, scanJob, state.profile);
     state.resultJobHash = Shared.computeJobHash(scanJob);
+    state.resultScanContext = scanContext;
     state.resultScanType = normalizedScanType;
     state.credits = response.credits || state.credits;
     state.lastCost = response.cost;
@@ -1349,6 +1374,7 @@
   function resetResult() {
     state.result = null;
     state.resultJobHash = "";
+    state.resultScanContext = null;
     state.resultScanType = "";
     state.lastCost = null;
     state.lastElapsedMs = null;
@@ -2978,7 +3004,7 @@
       ["full", "Plus", "Fit + Risk Analysis", "Red flags, ROI, emphasis"],
       ["deep", "Pro", "Full Application Strategy", "Strategy, heatmap, final decision"]
     ];
-    const usesBackend = Boolean(state.profile.backendUrl);
+    const usesBackend = Boolean(!state.previewMode && state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
     const selectedCost = scanCostForType(state.scanType);
     const quickScanCost = scanCreditCost("quick", state.serverUsage);
@@ -3169,7 +3195,9 @@
       renderKeepingPanelPosition("before_decision_missing");
       return;
     }
-    const selectedBlock = state.profile.backendUrl ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost.cost) : null;
+    const selectedBlock = !state.previewMode && state.profile.backendUrl
+      ? scanAccessBlock(normalizedScanType, state.serverUsage, selectedCost.cost)
+      : null;
     if (selectedBlock) {
       state.overlayState = "error";
       state.errorCode = selectedBlock.code;
@@ -3613,10 +3641,12 @@
   }
 
   function hasChromeRuntime() {
+    if (state.previewMode || window.RoleSiftPreview) return false;
     return isExtensionContextValid() && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
   }
 
   function extensionAssetUrl(path) {
+    if (state.previewMode || window.RoleSiftPreview) return path;
     if (!isExtensionContextValid()) return path;
     try {
       return chrome.runtime.getURL(path);

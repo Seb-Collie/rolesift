@@ -244,7 +244,7 @@ function validateSafeScanPackageGuards() {
 
   const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
   const buildInfoSource = readTextIfExists(buildInfoPath);
-  const requiredPopupMarker = releaseMode ? "popup-v26" : "popup-debug-v26";
+  const requiredPopupMarker = releaseMode ? "popup-v27" : "popup-debug-v27";
   if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes(requiredPopupMarker)) {
     fail("src/lib/buildInfo.js", "Packaged extension is missing the scanner build marker");
   }

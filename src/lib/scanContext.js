@@ -121,6 +121,46 @@
     return true;
   }
 
+  function resultPageMatches(expected = {}, current = {}) {
+    const left = create(expected);
+    const right = create(current);
+    if (!pageMatches(left, right)) return false;
+    if (left.requestId && right.requestId && left.requestId !== right.requestId) return false;
+    if (left.sourceRoute && right.sourceRoute && left.sourceRoute !== right.sourceRoute) return false;
+
+    const leftTitle = normalizeIdentityText(left.title);
+    const rightTitle = normalizeIdentityText(right.title);
+    if (leftTitle && rightTitle && leftTitle !== rightTitle) return false;
+    const leftCompany = normalizeIdentityText(left.company);
+    const rightCompany = normalizeIdentityText(right.company);
+    if (leftCompany && rightCompany && leftCompany !== rightCompany) return false;
+
+    const stableProviderIdentity = Boolean(
+      left.providerJobId &&
+      right.providerJobId &&
+      left.providerJobId === right.providerJobId
+    );
+    const stableGenericIdentity = Boolean(
+      left.canonicalUrl &&
+      right.canonicalUrl &&
+      left.canonicalUrl === right.canonicalUrl &&
+      leftTitle &&
+      rightTitle &&
+      leftTitle === rightTitle &&
+      leftCompany &&
+      rightCompany &&
+      leftCompany === rightCompany &&
+      left.frameId === right.frameId
+    );
+
+    // Dynamic job boards can re-render the same posting while a model call is
+    // running. Result delivery may tolerate description or display-metadata
+    // drift only when the visible job identity remains strong and unchanged.
+    // Submission/cache validation continues to use the stricter matches().
+    if (stableProviderIdentity || stableGenericIdentity) return true;
+    return matches(left, right);
+  }
+
   function candidateAffinity(candidate = {}, active = {}) {
     const candidateContext = create({ url: candidate.url || candidate.sourceUrl || candidate.applicationUrl || "", providerJobId: candidate.providerJobId || candidate.jobId || "", title: candidate.title || candidate.jobTitle || "", company: candidate.company || candidate.companyName || "", contentHash: "" });
     const activeContext = create({ ...active, contentHash: "" });
@@ -146,7 +186,7 @@
     return { score, conflict, context: candidateContext };
   }
 
-  const api = { canonicalizeUrl, providerJobId, contentHash, create, pageMatches, matches, candidateAffinity, normalizeIdentityText };
+  const api = { canonicalizeUrl, providerJobId, contentHash, create, pageMatches, matches, resultPageMatches, candidateAffinity, normalizeIdentityText };
   root.RoleSiftScanContext = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : globalThis);
