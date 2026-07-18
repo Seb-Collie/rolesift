@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { normalizeAnalysisResult } = require("../api/analyze-job");
+const { buildLegacyAnalysisFromStructuredScanAnalysis, buildProviderPrompt, normalizeAnalysisResult } = require("../api/analyze-job");
+const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 const repoRoot = path.resolve(__dirname, "..");
 const promptPath = path.join(repoRoot, "src", "prompts", "jobAnalysisPrompt.js");
@@ -39,6 +40,21 @@ const requiredCalibrationConcepts = [
 assert(/server-side only/i.test(promptText), "Client prompt module should not expose raw scan prompt text.");
 assert(!/Return this exact JSON structure|Applicant profile:|Job posting:/i.test(promptText), "Client prompt module must not expose the raw scan prompt.");
 includesAll(apiText, requiredCalibrationConcepts, "API prompt");
+
+const runtimePromptInput = {
+  scanType: "full",
+  jobDescription: "Graduate analyst role. Responsibilities include Excel reporting, stakeholder communication, and customer research. Requirements include a degree or equivalent experience and willingness to learn SQL. This is a permanent role based in London with structured training and mentoring for recent graduates.",
+  jobFitProfile: {
+    education_level: "Undergraduate degree",
+    skills: ["Excel", "stakeholder communication"],
+    experience_summary: ["University analytics project"]
+  },
+  jobMetadata: { title: "Graduate Analyst", company: "Example Co", location: "London" },
+  preferences: {}
+};
+const runtimePrompt = JSON.parse(buildProviderPrompt(runtimePromptInput, runtimePromptInput));
+assert(Array.isArray(runtimePrompt.calibrationInstructions), "Runtime prompt must include calibration instructions.");
+includesAll(runtimePrompt.calibrationInstructions.join("\n"), requiredCalibrationConcepts, "runtime API prompt");
 
 const fixtures = [
   {
@@ -219,4 +235,47 @@ assert(!fullTierResult.applicationStrategy.length, "Full result must not expose 
 assert(!fullTierResult.interviewPrep.length, "Full result must not expose interview prep.");
 assert(!fullTierResult.finalRecommendation, "Full result must not expose final recommendation.");
 
-console.log(`PASS scan calibration prompt/schema fixtures (${fixtures.length} cases + tier gating).`);
+const conservativeActionFixture = validStructuredScanAnalysis({
+  matched_skills: ["SQL", "Excel", "Python", "dashboards", "stakeholder communication", "product analytics"],
+  missing_skills: [],
+  transferable_skills: ["Analytics internship"],
+  hard_blockers: [],
+  soft_risks: [],
+  education_match_evidence: strongMatchEvidence("Relevant degree"),
+  experience_match_evidence: strongMatchEvidence("Relevant internship"),
+  skills_match_evidence: strongMatchEvidence("SQL and analytics evidence"),
+  seniority_risk: { level: "low", summary: "The role is graduate-level.", evidence: "Graduate programme" },
+  competition_risk: { level: "low", summary: "The evidence is competitive.", evidence: "Entry-level programme" },
+  application_roi: { level: "high", reasoning: "The evidence is strong.", recommended_time_investment: "45 minutes" },
+  recommended_action: "save_for_later",
+  uncertainty_flags: []
+});
+const conservativeActionResult = buildLegacyAnalysisFromStructuredScanAnalysis(conservativeActionFixture, { scanType: "full" });
+assert(conservativeActionResult.overallScore >= 80, "Strong grounded evidence must not be capped by the model action.");
+assert(conservativeActionResult.overallVerdict === "apply", "Strong grounded evidence should produce the canonical Apply verdict.");
+assert(conservativeActionResult.structuredScanAnalysis.recommended_action === "strong_apply", "The backend must replace a contradictory conservative model action.");
+assert(/^Prioritise this/i.test(conservativeActionResult.recommendedNextStep), "Canonical verdict and next action must remain consistent.");
+
+const completeExtractionResult = buildLegacyAnalysisFromStructuredScanAnalysis(conservativeActionFixture, {
+  scanType: "full",
+  scanQuality: "expanded_current_job",
+  descriptionState: "expanded_current_job"
+});
+const partialExtractionResult = buildLegacyAnalysisFromStructuredScanAnalysis(conservativeActionFixture, {
+  scanType: "full",
+  scanQuality: "partial_or_uncertain",
+  descriptionState: "partial_visible_fragment"
+});
+assert(completeExtractionResult.confidence === "high", "Complete grounded extraction should retain high confidence.");
+assert(partialExtractionResult.confidence === "low", "Partial or uncertain extraction must cap confidence at low.");
+
+console.log(`PASS scan calibration prompt/schema fixtures (${fixtures.length} cases + tier gating + conservative action consistency).`);
+
+function strongMatchEvidence(signal) {
+  return {
+    status: "strong",
+    summary: `${signal} is a strong match.`,
+    profile_evidence: [signal],
+    job_evidence: [signal]
+  };
+}

@@ -231,8 +231,6 @@ function scoreApplicationRoi(structured) {
   const competitionRisk = normalizeRiskLevel(structured.competition_risk.level);
   if (competitionRisk === "high") score -= 12;
   if (competitionRisk === "medium") score -= 5;
-  if (structured.recommended_action === "skip") score -= 8;
-  if (structured.recommended_action === "strong_apply") score += 4;
   return clampScore(score);
 }
 
@@ -244,17 +242,23 @@ function scoreCapForEvidence(structured) {
     const nextCap = hardBlockerCap(severity, uncertain);
     if (nextCap.value < cap.value) cap = nextCap;
   }
-  const actionCap = {
-    skip: { value: 45, reason: "recommended_action_skip" },
-    only_apply_if_time: { value: 62, reason: "recommended_action_only_apply_if_time" },
-    save_for_later: { value: 74, reason: "recommended_action_save_for_later" }
-  }[structured.recommended_action];
-  if (actionCap && actionCap.value < cap.value) cap = actionCap;
   const seniorityLevel = normalizeRiskLevel(structured.seniority_risk.level);
   const roleSeniority = String(structured.seniority_level || "").toLowerCase();
   if (seniorityLevel === "high" && /\b(senior|manager|lead|principal|director)\b/.test(roleSeniority)) {
     const seniorityCap = { value: 62, reason: "seniority_mismatch_high" };
     if (seniorityCap.value < cap.value) cap = seniorityCap;
+  }
+  const unknownCoreEvidence = [
+    structured.education_match_evidence.status,
+    structured.experience_match_evidence.status,
+    structured.skills_match_evidence.status
+  ].filter((status) => status === "unknown" || status === "not_visible").length;
+  if (unknownCoreEvidence >= 2) {
+    const unknownCap = {
+      value: unknownCoreEvidence === 3 ? 55 : 64,
+      reason: `core_evidence_unknown_${unknownCoreEvidence}`
+    };
+    if (unknownCap.value < cap.value) cap = unknownCap;
   }
   return cap;
 }
@@ -295,7 +299,7 @@ function riskPenalty(level, options = {}) {
 
 function isUncertainRisk(item) {
   const text = `${item?.label || ""} ${item?.evidence || ""}`.toLowerCase();
-  return /\b(uncertain|unclear|unknown|not visible|not evidenced|not specified|may|might|appears)\b/.test(text);
+  return /\b(uncertain|unclear|unknown|not visible|not evidenced|not specified|appears)\b/.test(text);
 }
 
 function weightedAverage(scores, weights) {

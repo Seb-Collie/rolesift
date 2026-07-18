@@ -16,7 +16,7 @@
       }
     },
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "pipelineVersion": "rolesift_scan_pipeline_v3",
       "scanType": "quick"
     }
   },

@@ -157,7 +157,7 @@ test("access-code migration defaults max uses to 20", () => {
 test("signup route requires access code before account creation", () => {
   const source = fs.readFileSync(path.join(process.cwd(), "api", "auth-routes.js"), "utf8");
   const signupGateIndex = source.indexOf("const codeAvailability = await verifyInviteCodeAvailable(inviteCode);");
-  const authSignupIndex = source.indexOf("fetch(`${baseUrl}${path}`");
+  const authSignupIndex = source.indexOf("fetchSupabaseAuth(`${baseUrl}${path}`");
   const redemptionIndex = source.indexOf("data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);");
 
   assert.ok(signupGateIndex > -1, "Expected signup to verify access code availability.");

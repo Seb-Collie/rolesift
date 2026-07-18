@@ -17,7 +17,7 @@
     "summary": "This superficially complete payload contains invented job evidence.",
     "overallScore": 88,
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "pipelineVersion": "rolesift_scan_pipeline_v3",
       "scanType": "quick"
     }
   },

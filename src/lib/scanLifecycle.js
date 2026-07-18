@@ -4,6 +4,36 @@
   const STALE_RESULT_STATE = "stale_result";
   const DEFAULT_HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
   const DEFAULT_HANDOFF_LIMIT = 5;
+  const POPUP_DEBUG_BOOLEAN_FIELDS = new Set([
+    "contentScriptLoaded", "scanButtonClicked", "extractorFunctionCalled", "titleFound", "companyFound",
+    "locationFound", "directJobOpenRequired", "directJobOpenIsOptional", "scanUserInitiated",
+    "activeTabAvailable", "activeTabInjectionAttempted", "activeTabInjectionSucceeded",
+    "runtimeInjectionAttempted", "runtimeInjectionSucceeded", "allFramesInjectionAttempted",
+    "pageAccessGranted", "optionalHostPermissionRequired", "optionalHostPermissionRequested",
+    "optionalHostPermissionGranted", "injectionRetriedAfterPermission", "manualPasteFallbackShown",
+    "scanHistorySaveAttempted", "scanHistorySaveSucceeded", "clipboardPasteAvailable",
+    "manualPasteCtaShown", "apiCallAttempted"
+  ]);
+  const POPUP_DEBUG_NUMBER_FIELDS = new Set(["descriptionLength", "frameResultCount"]);
+  const POPUP_DEBUG_ARRAY_FIELDS = new Set([
+    "postWaitCandidateClassifications", "rejectionReasons", "contaminationReasons", "finalPayloadKeys"
+  ]);
+  const POPUP_DEBUG_STRING_FIELDS = new Set([
+    "currentUrl", "providerDetected", "directJobUrl", "permissionModel", "injectionErrorCode",
+    "injectionErrorMessage", "permissionOrInjectionError", "optionalHostPermissionPattern",
+    "finalAutoScanState", "fallbackPrimaryAction", "fallbackSecondaryAction",
+    "jobDescriptionUnavailableReason", "confidence", "error"
+  ]);
+  const POPUP_DEBUG_TRUE_LATCH_FIELDS = new Set([
+    "scanButtonClicked", "scanUserInitiated", "activeTabAvailable", "activeTabInjectionAttempted",
+    "activeTabInjectionSucceeded", "runtimeInjectionAttempted", "runtimeInjectionSucceeded",
+    "allFramesInjectionAttempted", "pageAccessGranted", "optionalHostPermissionRequested",
+    "optionalHostPermissionGranted", "injectionRetriedAfterPermission", "manualPasteFallbackShown",
+    "backendScanAttempted", "scanHistorySaveAttempted", "scanHistorySaveSucceeded",
+    "extractionMessageSent", "extractionResponseReceived", "contentScriptLoaded", "extractorFunctionCalled",
+    "apiCallAttempted", "frameResponsesReceived", "topFrameFastPathAttempted", "topFrameFastPathSelected",
+    "allFramesFallbackAttempted"
+  ]);
 
   function cleanId(value = "") {
     return String(value || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
@@ -72,6 +102,34 @@
     return [...byScanResultId.values()].slice(0, limit);
   }
 
+  function popupDebugEventPayload(event, details = {}) {
+    const source = details && typeof details === "object" && !Array.isArray(details) ? details : {};
+    const payload = { event: String(event || "").slice(0, 120) };
+    for (const [key, value] of Object.entries(source)) {
+      if (POPUP_DEBUG_BOOLEAN_FIELDS.has(key)) {
+        payload[key] = Boolean(value);
+      } else if (POPUP_DEBUG_NUMBER_FIELDS.has(key)) {
+        const numeric = Number(value);
+        payload[key] = Number.isFinite(numeric) ? numeric : 0;
+      } else if (POPUP_DEBUG_ARRAY_FIELDS.has(key)) {
+        payload[key] = Array.isArray(value) ? value.slice(0, key === "finalPayloadKeys" ? 200 : 12) : [];
+      } else if (POPUP_DEBUG_STRING_FIELDS.has(key)) {
+        payload[key] = String(value || "").slice(0, 500);
+      }
+    }
+    return payload;
+  }
+
+  function mergePopupDebugStage(previous = {}, next = {}) {
+    const prior = previous && typeof previous === "object" && !Array.isArray(previous) ? previous : {};
+    const update = next && typeof next === "object" && !Array.isArray(next) ? next : {};
+    const merged = { ...prior, ...update };
+    for (const key of POPUP_DEBUG_TRUE_LATCH_FIELDS) {
+      if (prior[key] === true && update[key] === false) merged[key] = true;
+    }
+    return merged;
+  }
+
   const api = {
     CURRENT_RESULT_STATE,
     SAVED_RESULT_HANDOFF_STATE,
@@ -80,7 +138,9 @@
     settledResult,
     resultDeliveryState,
     createSavedResultHandoff,
-    mergeSavedResultHandoffs
+    mergeSavedResultHandoffs,
+    popupDebugEventPayload,
+    mergePopupDebugStage
   };
   root.RoleSiftScanLifecycle = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -247,7 +247,7 @@
 
   function jobFromJsonLd(posting) {
     const title = cleanTitle(readSchemaText(posting.title || posting.name));
-    const company = cleanCompany(readSchemaText(posting.hiringOrganization?.name || posting.organization?.name || posting.employerOverview?.name));
+    let company = cleanCompany(readSchemaText(posting.hiringOrganization?.name || posting.organization?.name || posting.employerOverview?.name));
     const locationText = cleanText(locationFromSchema(posting.jobLocation || posting.applicantLocationRequirements));
     const salary = cleanText(salaryFromSchema(posting.baseSalary || posting.estimatedSalary));
     const descriptionParts = [
@@ -262,6 +262,7 @@
       schemaFieldText(posting.jobBenefits)
     ].filter(Boolean);
     const descriptionText = limitText(prepareBody(descriptionParts.join("\n\n")), MAX_UNIVERSAL_RAW_TEXT_CHARS);
+    company = cleanCompany(workdayBrandCompany(document, descriptionText) || company);
     const deadline = cleanText(posting.validThrough || posting.applicationDeadline || "");
     const employmentType = schemaFieldText(posting.employmentType);
     const confidence = confidenceForStructuredJob({
@@ -310,6 +311,15 @@
       identityScore: identity.score,
       identityConflict: identity.conflict
     };
+  }
+
+  function workdayBrandCompany(doc, descriptionText = "") {
+    if (!/(?:^|\.)myworkdayjobs\.com$/i.test(String(window.location?.hostname || ""))) return "";
+    const description = cleanText(descriptionText).toLowerCase();
+    return safeQueryAll("img[alt]")
+      .map((node) => cleanText(node.getAttribute?.("alt") || node.alt || ""))
+      .filter((value) => value && value.length <= 80 && !/^(?:careers?\s*home|home|logo|company logo|image)$/i.test(value))
+      .find((value) => description.includes(value.toLowerCase())) || "";
   }
 
   function jsonLdIdentityAffinity(job = {}) {
@@ -606,7 +616,31 @@
       const value = cleanText(root?.querySelector?.(selector)?.innerText || root?.querySelector?.(selector)?.textContent || document.querySelector(selector)?.innerText || document.querySelector(selector)?.textContent || "");
       if (isLocationLine(value)) return value.slice(0, 180);
     }
+    const providerHeader = greenhouseHeaderLocation();
+    if (providerHeader) return providerHeader;
     return (linesFromText(text).find(isLocationLine) || "").slice(0, 180);
+  }
+
+  function greenhouseHeaderLocation() {
+    if (!/(?:^|\.)greenhouse\.(?:io|com)$/i.test(String(window.location?.hostname || ""))) return "";
+    const title = cleanTitle(readJobTitle(document));
+    if (!title) return "";
+    const lines = linesFromText(document.body?.innerText || document.body?.textContent || "");
+    const titleIndex = lines.findIndex((line) => line.toLowerCase() === title.toLowerCase());
+    if (titleIndex < 0) return "";
+    return (lines.slice(titleIndex + 1, titleIndex + 6).find((line) => {
+      if (/^(?:new|apply|apply now|back to jobs|share)$/i.test(line)) return false;
+      return isLocationLine(line) || isPlausibleCommaSeparatedHeaderLocation(line);
+    }) || "").slice(0, 180);
+  }
+
+  function isPlausibleCommaSeparatedHeaderLocation(value = "") {
+    const text = cleanText(value);
+    if (!text || text.length > 140 || /\d|https?:|@|[;:]/i.test(text)) return false;
+    if (JOB_KEYWORD_PATTERN.test(text) || /\b(?:apply|responsibilit|requirement|qualification|experience|salary|benefit|working hours)\b/i.test(text)) return false;
+    const parts = text.split(",").map((part) => part.trim()).filter(Boolean);
+    if (parts.length < 2 || parts.length > 4) return false;
+    return parts.every((part) => part.length >= 2 && part.length <= 60 && /^[A-Za-zÀ-ÖØ-öø-ÿ .'-]+$/.test(part));
   }
 
   function readJobMicrodataLocation(scope) {

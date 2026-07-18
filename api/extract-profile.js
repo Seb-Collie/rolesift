@@ -1,4 +1,4 @@
-const { requireSupabaseUser } = require("./supabase-auth");
+const { getAuthenticatedUser, requireAccountEntitlement } = require("./scan-access");
 const { recordConsent } = require("./supabase-db");
 const {
   MAX_CV_UPLOAD_BYTES,
@@ -51,13 +51,14 @@ async function handleExtractProfile(req, res) {
       windowMs: 10 * 60_000,
       max: 30
     }))) return;
-    const user = await requireSupabaseUser(req);
+    const user = await getAuthenticatedUser(req);
     if (!(await enforceRateLimit(req, res, {
       namespace: "extract-profile:user",
       key: user.id,
       windowMs: 10 * 60_000,
       max: 10
     }))) return;
+    await requireAccountEntitlement(user, user.accessToken);
 
     const body = parseExtractionBody(req, await readRequestBody(req));
     parsedBody = body;
@@ -297,7 +298,7 @@ async function extractProfileForRequest(cvText, diagnostics = {}) {
 }
 
 function allowedErrorStatus(statusCode) {
-  if ([400, 401, 413, 415, 502, 503].includes(Number(statusCode))) return Number(statusCode);
+  if ([400, 401, 403, 413, 415, 502, 503].includes(Number(statusCode))) return Number(statusCode);
   return 500;
 }
 

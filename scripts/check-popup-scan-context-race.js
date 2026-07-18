@@ -18,17 +18,82 @@ assertSameUrlJobReplacementRejected();
 assertSameUrlVisibleJobReplacementRejectedByBackgroundLiveContext();
 assertHarmlessCanonicalUrlNormalizationPasses();
 assertRequestIdentityCannotCrossResponses();
+assertSidePanelSenderTabCannotReplaceActiveJobTab();
+assertEmbeddedFrameReloadRetainsStrongJobIdentity();
 assertPopupAndContentValidateBeforeRender();
 assertFrameAndJsonLdSelectionUseActiveIdentity();
+assertGreenhouseEmbedIdentityIsNarrowlyNormalized();
 assertNavigationBeforeSubmissionStopsCurrentJobRequest();
 assertSettledNavigationAndClosedTabUseSavedResultHandoff();
 assertManualPasteSubmissionIsTabIndependent();
 assertDuplicateRetriesAndOverlapsRemainIsolated();
+assertScannerDebugLifecycleFieldsRemainAccurate();
+assertHiddenPopupPaintWaitIsBounded();
 
 console.log("PASS popup scan context race checks");
 
 function context(url, job, requestId = "scan-1") {
   return ScanContext.create({ tabId: 7, url, sourceRoute: "popup_current_job", requestId, job });
+}
+
+function assertSidePanelSenderTabCannotReplaceActiveJobTab() {
+  assert.match(background, /const scanTarget = MessageSecurity\.scanContextTarget\(message, sender, authorization\.context\)/, "background scans must preserve the trusted popup's active-job tab instead of the side panel's launch tab");
+  assert.match(background, /tabId:\s*scanTarget\.tabId,[\s\S]*frameId:\s*scanTarget\.frameId/, "scan identity must use the context-aware tab and frame binding");
+  assert.doesNotMatch(background, /tabId:\s*Number\(sender\?\.tab\?\.id \|\| message\.scanContext\?\.tabId/, "a stale side-panel sender tab must not overwrite the active job tab");
+}
+
+function assertEmbeddedFrameReloadRetainsStrongJobIdentity() {
+  const employerUrl = "https://www.ccof.org/about/careers/?gh_jid=5317103008";
+  const job = {
+    title: "Bilingual Certification Operations Assistant (Spanish)",
+    company: "CCOF",
+    description: "Certification responsibilities, Spanish language support, and organic program requirements. ".repeat(20)
+  };
+  const beforePermissionReload = ScanContext.create({
+    tabId: 7,
+    frameId: 38,
+    url: employerUrl,
+    sourceRoute: "popup_current_job",
+    requestId: "embedded-reload",
+    job
+  });
+  const afterPermissionReload = ScanContext.create({
+    tabId: 7,
+    frameId: 46,
+    url: employerUrl,
+    sourceRoute: "popup_current_job",
+    requestId: "embedded-reload",
+    job
+  });
+  assert.equal(ScanContext.matches(beforePermissionReload, afterPermissionReload), true, "an iframe's ephemeral Chrome frame ID may change when permission reloads the same exact embedded job");
+
+  const changedContent = ScanContext.create({
+    tabId: 7,
+    frameId: 46,
+    url: employerUrl,
+    sourceRoute: "popup_current_job",
+    requestId: "embedded-reload",
+    job: { ...job, description: "A different job replaced the embedded posting. ".repeat(20) }
+  });
+  assert.equal(ScanContext.matches(beforePermissionReload, changedContent), false, "a frame ID change must remain stale when the visible job content hash changes");
+
+  const weakGenericFrameChange = ScanContext.create({
+    tabId: 7,
+    frameId: 46,
+    url: "https://jobs.example/careers",
+    sourceRoute: "popup_current_job",
+    requestId: "embedded-reload",
+    job: { ...job, providerJobId: "" }
+  });
+  const weakGenericOriginal = ScanContext.create({
+    tabId: 7,
+    frameId: 38,
+    url: "https://jobs.example/careers",
+    sourceRoute: "popup_current_job",
+    requestId: "embedded-reload",
+    job: { ...job, providerJobId: "" }
+  });
+  assert.equal(ScanContext.matches(weakGenericOriginal, weakGenericFrameChange), false, "a generic frame change without a strong provider job ID must still fail closed");
 }
 
 function assertDelayedResponseRejectedAfterNavigation() {
@@ -124,6 +189,21 @@ function assertFrameAndJsonLdSelectionUseActiveIdentity() {
   assert.match(universal, /ambiguous-jobposting-identity/, "universal multi-JSON-LD extraction should reject identity ambiguity");
 }
 
+function assertGreenhouseEmbedIdentityIsNarrowlyNormalized() {
+  const employerPage = "https://www.ccof.org/about/careers/?gh_jid=5317103008";
+  const embeddedFrame = "https://job-boards.greenhouse.io/embed/job_app?for=ccof&token=5317103008";
+  assert.equal(ScanContext.providerJobId({}, employerPage), "5317103008");
+  assert.equal(ScanContext.providerJobId({}, embeddedFrame), "5317103008");
+  const affinity = ScanContext.candidateAffinity({ url: embeddedFrame, title: "Bilingual Certification Operations Assistant (Spanish)" }, {
+    url: employerPage,
+    contentHash: ""
+  });
+  assert.equal(affinity.conflict, false, "the real Greenhouse iframe token must match the employer page gh_jid");
+  assert.ok(affinity.score >= 100, "a matching Greenhouse provider job ID must satisfy cross-origin frame identity");
+  assert.equal(ScanContext.providerJobId({}, "https://jobs.example/embed/job_app?token=secret-value"), "", "unrelated token parameters must never become job identity");
+  assert.equal(ScanContext.providerJobId({}, "https://job-boards.greenhouse.io/jobs?token=5317103008"), "", "Greenhouse token identity must be restricted to the embed endpoint");
+}
+
 function settledResult(scanResultId, requestId, creditsCharged = 5) {
   return {
     roleSiftMeta: {
@@ -194,4 +274,54 @@ function assertDuplicateRetriesAndOverlapsRemainIsolated() {
   const overlappingQueue = ScanLifecycle.mergeSavedResultHandoffs(queue, overlap, { now: now + 2 });
   assert.deepEqual(overlappingQueue.map((item) => item.scanResultId), ["scan-b", "scan-a"], "overlapping jobs must retain separate saved-result identities");
   assert.equal(ScanContext.matches(context("https://jobs.example/a", { title: "A", description: "A".repeat(200) }, "request-a"), context("https://jobs.example/b", { title: "B", description: "B".repeat(200) }, "request-b")), false, "Job A can never validate as overlapping Job B");
+}
+
+function assertScannerDebugLifecycleFieldsRemainAccurate() {
+  const initial = ScanLifecycle.popupDebugEventPayload("scan-button-clicked", {
+    scanButtonClicked: true,
+    scanUserInitiated: true,
+    activeTabAvailable: true,
+    apiCallAttempted: false
+  });
+  const extracted = ScanLifecycle.popupDebugEventPayload("scan-payload-built", {
+    contentScriptLoaded: true,
+    extractorFunctionCalled: true,
+    descriptionLength: 2010,
+    apiCallAttempted: false
+  });
+  const submitted = ScanLifecycle.popupDebugEventPayload("scan-api-call-attempted", {
+    apiCallAttempted: true
+  });
+  const postResponseRevalidation = {
+    backendScanAttempted: false,
+    activeTabAvailable: true,
+    activeTabInjectionAttempted: true
+  };
+  let merged = ScanLifecycle.mergePopupDebugStage({}, initial);
+  merged = ScanLifecycle.mergePopupDebugStage(merged, extracted);
+  merged = ScanLifecycle.mergePopupDebugStage(merged, { ...submitted, backendScanAttempted: true });
+  merged = ScanLifecycle.mergePopupDebugStage(merged, postResponseRevalidation);
+  assert.equal(merged.scanButtonClicked, true, "later debug events must not erase the trusted scan click");
+  assert.equal(merged.scanUserInitiated, true, "later debug events must not erase user initiation");
+  assert.equal(merged.activeTabAvailable, true, "later debug events must not erase the active tab state");
+  assert.equal(merged.contentScriptLoaded, true, "API diagnostics must preserve successful content-script loading");
+  assert.equal(merged.extractorFunctionCalled, true, "API diagnostics must preserve successful extractor execution");
+  assert.equal(merged.descriptionLength, 2010, "API diagnostics must preserve the extracted description length");
+  assert.equal(merged.apiCallAttempted, true, "the terminal frontend diagnostic must show the backend call");
+  assert.equal(merged.backendScanAttempted, true, "post-response context revalidation must not erase the completed backend attempt");
+  assert.equal(Object.hasOwn(submitted, "scanButtonClicked"), false, "omitted lifecycle fields must remain sparse instead of becoming false");
+  const explicitFailure = ScanLifecycle.popupDebugEventPayload("retry-failed", { contentScriptLoaded: false });
+  assert.equal(explicitFailure.contentScriptLoaded, false, "an explicitly supplied false value must remain authoritative");
+  assert.equal(ScanLifecycle.mergePopupDebugStage({}, explicitFailure).contentScriptLoaded, false, "an initial explicit failure must remain false");
+  assert.match(popup, /RoleSiftScanLifecycle\.popupDebugEventPayload\(event, details\)/, "popup debug logging must use sparse lifecycle events");
+}
+
+function assertHiddenPopupPaintWaitIsBounded() {
+  const waitForPaintSource = popup.slice(
+    popup.indexOf("function waitForPaint"),
+    popup.indexOf("function startScanLongRunningNotice")
+  );
+  assert.match(waitForPaintSource, /document\.visibilityState === "hidden"/, "a hidden popup or side panel must not wait for a suspended animation frame");
+  assert.match(waitForPaintSource, /fallbackTimer = setTimeout\(finish/, "paint yielding must have a bounded timeout fallback");
+  assert.match(waitForPaintSource, /requestAnimationFrame\(\(\) => setTimeout\(finish, 0\)\)/, "visible surfaces should still yield through the next animation frame");
 }

@@ -4,12 +4,12 @@
     "summary": "A partial write left a plausible summary but no complete evidence payload.",
     "overallScore": 82,
     "structuredScanAnalysis": {
-      "schema_version": "rolesift_scan_analysis_evidence_v1",
+      "schema_version": "rolesift_scan_analysis_evidence_v2",
       "role_category": "product analyst",
       "sector": "technology"
     },
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "pipelineVersion": "rolesift_scan_pipeline_v3",
       "scanType": "quick"
     }
   },

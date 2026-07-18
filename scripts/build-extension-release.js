@@ -1,0 +1,159 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { generateExtensionIcons } = require("./generate-extension-icons");
+
+const rootDir = path.resolve(__dirname, "..");
+const outputDir = path.join(rootDir, "dist", "rolesift-release");
+const productionAppUrl = "https://rolesift.com";
+const packageJson = require(path.join(rootDir, "package.json"));
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+
+async function main() {
+  await generateExtensionIcons();
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  copyFile(path.join(rootDir, "manifest.release.json"), path.join(outputDir, "manifest.json"));
+  copyRecursive(path.join(rootDir, "src"), path.join(outputDir, "src"));
+  copySiteAssets();
+  rewritePackagedOptionsLinks();
+  stripReleaseDiagnostics();
+  writePackagedBuildInfo();
+
+  console.log(`RoleSift release extension copied to ${path.relative(rootDir, outputDir)}`);
+  console.log("This folder is the public-channel packaging candidate; exact-package browser acceptance is still required.");
+}
+
+function copySiteAssets() {
+  const siteOutputDir = path.join(outputDir, "site");
+  fs.mkdirSync(siteOutputDir, { recursive: true });
+  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-logo-wordmark.png", "favicon.ico", "favicon-16x16.png", "favicon-32x32.png", "favicon-48x48.png", "favicon-96x96.png", "favicon-192x192.png", "apple-touch-icon.png", "android-chrome-192x192.png", "android-chrome-512x512.png", "site.webmanifest"]) {
+    copyFile(path.join(rootDir, "site", file), path.join(siteOutputDir, file));
+  }
+  copyRecursive(path.join(rootDir, "site", "assets"), path.join(siteOutputDir, "assets"));
+}
+
+function rewritePackagedOptionsLinks() {
+  const optionsPath = path.join(outputDir, "src", "options", "options.html");
+  replaceRequired(optionsPath, 'href="../../site/index.html"', `href="${productionAppUrl}/site/index.html"`);
+}
+
+function stripReleaseDiagnostics() {
+  const popupHtmlPath = path.join(outputDir, "src", "popup", "popup.html");
+  let popupHtml = fs.readFileSync(popupHtmlPath, "utf8");
+  popupHtml = replaceRequiredText(
+    popupHtml,
+    '        <section id="scannerDebugPanel" class="scanner-debug-panel" aria-live="polite" hidden></section>\n',
+    ""
+  );
+  popupHtml = replaceRequiredText(
+    popupHtml,
+    '      <button id="scannerDebugToggle" class="scanner-debug-toggle" type="button" aria-pressed="false">Scanner debug: off</button>\n',
+    ""
+  );
+  fs.writeFileSync(popupHtmlPath, popupHtml);
+
+  const popupPath = path.join(outputDir, "src", "popup", "popup.js");
+  let popup = fs.readFileSync(popupPath, "utf8");
+  popup = replaceRequiredText(popup, 'const POPUP_BUNDLE_VERSION = "popup-debug-v26";', 'const POPUP_BUNDLE_VERSION = "popup-v26";');
+  popup = replaceRequiredText(
+    popup,
+    `function isPopupScannerDebugEnabled() {
+  try {
+    return localStorage.getItem("rolesift_debug_scanner") === "1";
+  } catch {
+    return false;
+  }
+}`,
+    `function isPopupScannerDebugEnabled() {
+  return false;
+}`
+  );
+  fs.writeFileSync(popupPath, popup);
+
+  const apiClientPath = path.join(outputDir, "src", "lib", "apiClient.js");
+  let apiClient = fs.readFileSync(apiClientPath, "utf8");
+  apiClient = replaceRequiredText(
+    apiClient,
+    `  function isScannerDebugRequest(job = {}) {
+    try {
+      if (job?.debugScanner === true || job?.debugScanner?.enabled === true) return true;
+      return root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";
+    } catch {
+      return false;
+    }
+  }`,
+    `  function isScannerDebugRequest() {
+    return false;
+  }`
+  );
+  apiClient = replaceRequiredText(
+    apiClient,
+    '      const enabled = root.localStorage?.getItem?.("rolesift_debug_scanner") === "1";',
+    "      const enabled = false;"
+  );
+  fs.writeFileSync(apiClientPath, apiClient);
+
+  const overlayPath = path.join(outputDir, "src", "content", "index.js");
+  replaceRequired(overlayPath, "  const DEBUG_OVERLAY = overlayDebugEnabled();", "  const DEBUG_OVERLAY = false;");
+}
+
+function writePackagedBuildInfo() {
+  const buildTimestamp = new Date().toISOString();
+  const buildId = `release-${buildTimestamp.replace(/[^0-9TZ]/g, "").slice(0, 15)}`;
+  const buildInfoPath = path.join(outputDir, "src", "lib", "buildInfo.js");
+  const source = `(function (root) {
+  root.RoleSiftBuildInfo = ${JSON.stringify({
+    packageName: packageJson.name || "rolesift-extension",
+    packageVersion: packageJson.version || "",
+    buildName: "release",
+    buildId,
+    buildTimestamp,
+    popupBundleVersion: "popup-v26",
+    debugDiagnosticsEnabled: false
+  }, null, 2)};
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = root.RoleSiftBuildInfo;
+  }
+})(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : globalThis);
+`;
+  fs.writeFileSync(buildInfoPath, source);
+}
+
+function replaceRequired(filePath, expected, replacement) {
+  const source = fs.readFileSync(filePath, "utf8");
+  fs.writeFileSync(filePath, replaceRequiredText(source, expected, replacement));
+}
+
+function replaceRequiredText(source, expected, replacement) {
+  if (!source.includes(expected)) {
+    throw new Error(`Release packaging guard did not find required source fragment: ${expected.slice(0, 100)}`);
+  }
+  return source.replace(expected, replacement);
+}
+
+function copyRecursive(source, destination) {
+  if (path.basename(source) === ".DS_Store") return;
+  const stats = fs.statSync(source);
+  if (stats.isDirectory()) {
+    fs.mkdirSync(destination, { recursive: true });
+    for (const child of fs.readdirSync(source)) {
+      copyRecursive(path.join(source, child), path.join(destination, child));
+    }
+    return;
+  }
+  copyFile(source, destination);
+}
+
+function copyFile(source, destination) {
+  if (!fs.existsSync(source)) {
+    throw new Error(`Missing extension packaging source: ${path.relative(rootDir, source)}`);
+  }
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.copyFileSync(source, destination);
+}

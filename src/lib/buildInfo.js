@@ -1,11 +1,11 @@
 (function (root) {
   root.RoleSiftBuildInfo = {
     packageName: "rolesift-extension",
-    packageVersion: "0.1.32",
+    packageVersion: "0.1.36",
     buildName: "source-dev",
     buildId: "source-dev",
     buildTimestamp: "",
-    popupBundleVersion: "popup-debug-v21"
+    popupBundleVersion: "popup-debug-v26"
   };
 
   if (typeof module !== "undefined" && module.exports) {

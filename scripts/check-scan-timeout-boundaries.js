@@ -12,7 +12,7 @@ const {
   setSmokeSupabasePersistenceEnv,
   validJobText
 } = require("./smoke-api");
-const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 const root = path.resolve(__dirname, "..");
 
@@ -353,7 +353,7 @@ function createSuccessfulScanFetch(persistenceFetch) {
         ok: true,
         status: 200,
         headers: { get: () => null },
-        json: async () => ({ output_text: JSON.stringify(validStructuredScanAnalysis()) })
+        json: async () => ({ output_text: JSON.stringify(validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") })) })
       };
     }
     const response = persistenceFetch(url, options);

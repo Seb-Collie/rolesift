@@ -53,14 +53,15 @@ const WEAK_EXTRACTION_MESSAGE = "We could not extract enough job details from th
 const OPEN_ACTIVE_JOB_MESSAGE = "Open the active job posting text, then scan again.";
 const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
 const SAFE_SCAN_PERMISSION_RATIONALE = "RoleSift reads the visible job description only after you click Scan. Chrome may grant temporary active-tab access or ask for site permission, which you can revoke in extension settings.";
-const SAFE_SCAN_HOST_PERMISSION_MESSAGE = "RoleSift needs Chrome site permission to read the visible job description on this page. It only scans after you click Scan, and you can revoke site access in Chrome extension settings.";
-const SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE = "RoleSift needs your permission to scan this site. Allow site access for this scan, or paste the description manually.";
+const SAFE_SCAN_HOST_PERMISSION_MESSAGE = "RoleSift needs Chrome site permission to read the visible job description on this page. Access stays enabled for this site until you revoke it, but RoleSift only reads the page after you click Scan.";
+const SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE = "RoleSift needs your permission to scan this site. Allow persistent site access, or paste the description manually.";
+const SAFE_SCAN_GRANTED_HOST_STILL_BLOCKED_MESSAGE = "Chrome still blocked part of this page even though site access is enabled. Open the full job page or paste the description manually.";
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
 const SAFE_CURRENT_JOB_READINESS_MESSAGE = "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8";
 const SAFE_CURRENT_JOB_EXTRACT_MESSAGE = "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8";
 const SAFE_CURRENT_JOB_DEBUG_MESSAGE = "ROLESIFT_DEBUG_LINKEDIN_EXTRACTION_V4";
 const SAFE_CURRENT_JOB_SNAPSHOT_MESSAGE = "ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1";
-const POPUP_BUNDLE_VERSION = "popup-debug-v21";
+const POPUP_BUNDLE_VERSION = "popup-debug-v26";
 const LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE = "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED";
 const LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE = "LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL";
 const LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE = "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE";
@@ -115,6 +116,7 @@ let accountStatusCached = false;
 let requiresLogin = false;
 let requiresBackend = false;
 let selectedScanType = "full";
+let scanSelectionBlockStatusActive = false;
 let currentTabContext = { detected: false };
 let activeTabId = 0;
 let activeTabUrl = "";
@@ -126,6 +128,8 @@ let pendingManualSelectionActive = false;
 let pendingDirectJobUrl = "";
 let pendingBackToLinkedInListUrl = "";
 let pendingOptionalHostPermissionPattern = "";
+let pendingOptionalHostPermissionDescriptor = null;
+let pendingOptionalHostAccessPrechecked = false;
 let manualResultState = null;
 let manualResultActiveTab = "decision";
 let activeManualScanRequestId = "";
@@ -221,11 +225,14 @@ function recordScannerDebugStage(stage, details = {}) {
   }
   const safeStage = cleanDebugValue(stage, 40) || "unknown";
   const safeDetails = sanitizeScannerDebugDetails(details);
+  const previousStage = scannerDebugState.stages?.[safeStage] || {};
+  const mergedStage = safeStage === "frontend"
+    ? RoleSiftScanLifecycle.mergePopupDebugStage(previousStage, safeDetails)
+    : { ...previousStage, ...safeDetails };
   scannerDebugState.stages = {
     ...(scannerDebugState.stages || {}),
     [safeStage]: {
-      ...(scannerDebugState.stages?.[safeStage] || {}),
-      ...safeDetails,
+      ...mergedStage,
       updatedAt: new Date().toISOString()
     }
   };
@@ -1905,7 +1912,22 @@ function manualModeLabel(context = {}) {
 
 function selectScanType(scanType) {
   selectedScanType = normalizeScanType(scanType);
+  const block = scanBlockInfo(selectedScanType, currentAccountStatus);
+  if (block) {
+    statusEl.textContent = scanSelectionBlockStatusText(block);
+    scanSelectionBlockStatusActive = true;
+  } else if (scanSelectionBlockStatusActive) {
+    statusEl.textContent = "";
+    scanSelectionBlockStatusActive = false;
+  }
   renderScanSelection();
+}
+
+function scanSelectionBlockStatusText(block = {}) {
+  return [block.message, block.helpText]
+    .map((value) => RoleSiftShared.cleanText(value || ""))
+    .filter(Boolean)
+    .join(" ");
 }
 
 function renderScanSelection() {
@@ -2196,7 +2218,9 @@ function handleScanClick(scanType) {
 async function startCurrentJobScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
-  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus);
+  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus, {
+    allowCachedReplay: Boolean(options.allowCachedReplay)
+  });
   if (accessBlock) {
     statusEl.textContent = accessBlock.message;
     pricingButton.hidden = !accessBlock.showPricing;
@@ -2280,14 +2304,41 @@ async function startCurrentJobScan(scanType, options = {}) {
   if (!extracted?.ok || !extracted.job) {
     const rawMessage = extracted?.error || "RoleSift could not reach the active job text reader on this page.";
     const responseCode = String(extracted?.code || extracted?.actionRequiredCode || "").toUpperCase();
-    const hostPermissionRequired = Boolean(extracted?.optionalHostPermissionRequired || extracted?.readiness?.optionalHostPermissionRequired);
+    const embeddedFrameOrigins = [
+      ...(Array.isArray(extracted?.embeddedFrameOrigins) ? extracted.embeddedFrameOrigins : []),
+      ...(Array.isArray(extracted?.readiness?.embeddedFrameOrigins) ? extracted.readiness.embeddedFrameOrigins : [])
+    ];
+    const permissionDescriptor = RoleSiftHostPermissions.permissionDescriptorForUrl(targetUrl, RoleSiftDomainPolicy, {
+      additionalOrigins: embeddedFrameOrigins
+    });
+    const embeddedHostAccessRequired = permissionDescriptor.embeddedOriginPatterns.length > 0;
+    const reportedHostPermissionRequired = Boolean(
+      extracted?.optionalHostPermissionRequired ||
+      extracted?.readiness?.optionalHostPermissionRequired ||
+      embeddedHostAccessRequired
+    );
+    let currentHostAccessGranted = false;
+    let requestedHostAccessGranted = false;
+    if (reportedHostPermissionRequired && permissionDescriptor.originPattern) {
+      try {
+        currentHostAccessGranted = await RoleSiftHostPermissions.containsCurrentOrigin(chrome.permissions, permissionDescriptor);
+        requestedHostAccessGranted = await RoleSiftHostPermissions.containsRequestedAccess(chrome.permissions, permissionDescriptor);
+      } catch {
+        currentHostAccessGranted = false;
+        requestedHostAccessGranted = false;
+      }
+    }
+    const hostPermissionRequired = reportedHostPermissionRequired && !requestedHostAccessGranted;
+    const hostAccessStillBlocked = reportedHostPermissionRequired && requestedHostAccessGranted;
     const hostPermissionCanPrompt = hostPermissionRequired && !options.retriedAfterPermission;
-    const optionalHostPermissionPattern = extracted?.optionalHostPermissionPattern || extracted?.readiness?.optionalHostPermissionPattern || optionalHostPermissionPatternForUrl(targetUrl);
+    const optionalHostPermissionPattern = permissionDescriptor.requestPattern || extracted?.optionalHostPermissionPattern || extracted?.readiness?.optionalHostPermissionPattern || optionalHostPermissionPatternForUrl(targetUrl);
     const jobDescriptionUnavailable = responseCode === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE ||
       String(extracted?.readiness?.actionRequiredCode || "").toUpperCase() === LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE_CODE;
     const message = hostPermissionRequired
       ? SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE
-      : jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
+      : hostAccessStillBlocked
+        ? SAFE_SCAN_GRANTED_HOST_STILL_BLOCKED_MESSAGE
+        : jobDescriptionUnavailable ? linkedInUnavailableMessageForExtraction(extracted, rawMessage) : rawMessage;
     recordPreBackendScannerFailure({
       stage: hostPermissionRequired ? "permission" : "extraction",
       errorCode: responseCode || (hostPermissionRequired ? "HOST_PERMISSION_REQUIRED" : "NO_JOB_TEXT"),
@@ -2356,6 +2407,13 @@ async function startCurrentJobScan(scanType, options = {}) {
       permissionOrInjectionError: extracted?.readiness?.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
       optionalHostPermissionRequired: hostPermissionRequired,
       optionalHostPermissionPattern,
+      currentHostPermissionAlreadyGranted: currentHostAccessGranted,
+      requestedHostPermissionsAlreadyGranted: requestedHostAccessGranted,
+      embeddedHostAccessRequired,
+      embeddedFrameOrigins: permissionDescriptor.embeddedOriginPatterns,
+      hostAccessStillBlocked,
+      optionalHostPermissionScope: permissionDescriptor.scope,
+      optionalHostPermissionProvider: permissionDescriptor.provider,
       optionalHostPermissionRequested: Boolean(extracted?.readiness?.optionalHostPermissionRequested || extracted?.optionalHostPermissionRequested || options.retriedAfterPermission),
       optionalHostPermissionGranted: Boolean(extracted?.readiness?.optionalHostPermissionGranted || extracted?.optionalHostPermissionGranted || options.retriedAfterPermission),
       injectionRetriedAfterPermission: Boolean(extracted?.readiness?.injectionRetriedAfterPermission || extracted?.injectionRetriedAfterPermission || options.retriedAfterPermission),
@@ -2433,6 +2491,13 @@ async function startCurrentJobScan(scanType, options = {}) {
       permissionOrInjectionError: extracted?.readiness?.permissionOrInjectionError || extracted?.permissionOrInjectionError || "",
       optionalHostPermissionRequired: hostPermissionRequired,
       optionalHostPermissionPattern,
+      currentHostPermissionAlreadyGranted: currentHostAccessGranted,
+      requestedHostPermissionsAlreadyGranted: requestedHostAccessGranted,
+      embeddedHostAccessRequired,
+      embeddedFrameOrigins: permissionDescriptor.embeddedOriginPatterns,
+      hostAccessStillBlocked,
+      optionalHostPermissionScope: permissionDescriptor.scope,
+      optionalHostPermissionProvider: permissionDescriptor.provider,
       optionalHostPermissionRequested: Boolean(extracted?.readiness?.optionalHostPermissionRequested || extracted?.optionalHostPermissionRequested),
       optionalHostPermissionGranted: Boolean(extracted?.readiness?.optionalHostPermissionGranted || extracted?.optionalHostPermissionGranted),
       injectionRetriedAfterPermission: Boolean(extracted?.readiness?.injectionRetriedAfterPermission || extracted?.injectionRetriedAfterPermission),
@@ -2469,7 +2534,7 @@ async function startCurrentJobScan(scanType, options = {}) {
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: hostPermissionRequired ? "Permission needed to scan this site" : jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
+      title: hostPermissionRequired ? "Permission needed to scan this site" : hostAccessStillBlocked ? "Chrome blocked part of this page" : jobDescriptionUnavailable ? "LinkedIn job description unavailable" : directJobOpenRequired ? "Open full LinkedIn job page" : linkedInActiveJobMessage || directJobOpenIsOptional ? "LinkedIn job description not found" : "Couldn\u2019t detect the job description",
       message: message || "Open the full job description, then try again.",
       helpText: hostPermissionRequired ? SAFE_SCAN_HOST_PERMISSION_MESSAGE : linkedInRecoveryIdentityText(extracted) || (directJobOpenRequired ? "Open the full LinkedIn job page to scan the selected role. Manual paste is still available." : directJobOpenIsOptional || jobDescriptionUnavailable ? "Paste the job description to scan it. Opening the full LinkedIn job page is optional." : "If this site blocks detection, paste the job description manually."),
       fallbackActions: !directJobOpenRequired,
@@ -2481,6 +2546,8 @@ async function startCurrentJobScan(scanType, options = {}) {
       fallbackSecondaryAction,
       allowSitePermission: hostPermissionCanPrompt,
       optionalHostPermissionPattern,
+      optionalHostPermissionDescriptor: permissionDescriptor,
+      optionalHostAccessPrechecked: reportedHostPermissionRequired,
       showFindOriginalListing: jobDescriptionUnavailable,
       manualPasteCtaShown: true
     });
@@ -2913,6 +2980,7 @@ async function tryExtractActiveJobWithTemporaryAccess(tabId, targetUrl = "") {
 async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
   const routedProvider = RoleSiftDomainPolicy.scannerProviderForUrl(targetUrl || activeTabUrl || "");
   const provider = routedProvider === "linkedin" ? "linkedin" : "generic";
+  const extractionRequestId = `extract_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
   const baseDebug = activeTabPermissionDebugFields({
     activeTabAvailable: Boolean(tabId),
     activeTabInjectionAttempted: true,
@@ -2922,18 +2990,37 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
   try {
     const topFramePass = await runSafeCurrentJobExtractionPass(tabId, targetUrl, {
       allFrames: false,
-      extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS
+      extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS,
+      requestId: extractionRequestId
     });
     const topFrameAggregation = provider === "linkedin"
       ? aggregateLinkedInFrameExtractions(topFramePass.frameResults, targetUrl)
       : aggregateGenericFrameExtractions(topFramePass.frameResults, targetUrl);
+    const topFrameEmbeddedOrigins = Array.isArray(topFrameAggregation?.debug?.embeddedFrameOrigins)
+      ? topFrameAggregation.debug.embeddedFrameOrigins
+      : [];
+    const embeddedPermissionDescriptor = RoleSiftHostPermissions.permissionDescriptorForUrl(
+      targetUrl,
+      RoleSiftDomainPolicy,
+      { additionalOrigins: topFrameEmbeddedOrigins }
+    );
+    const supportedEmbeddedAtsDetected = embeddedPermissionDescriptor.embeddedOriginPatterns.length > 0;
+    const supportedEmbeddedAtsAccessGranted = supportedEmbeddedAtsDetected
+      ? await RoleSiftHostPermissions.containsRequestedAccess(chrome.permissions, embeddedPermissionDescriptor)
+      : true;
+    const topFrameFastPathEligible = Boolean(topFrameAggregation.selected && !supportedEmbeddedAtsDetected);
     const topFrameDebug = {
       topFrameFastPathAttempted: true,
-      topFrameFastPathSelected: Boolean(topFrameAggregation.selected),
+      topFrameFastPathSelected: topFrameFastPathEligible,
+      topFrameFastPathSuppressedForEmbeddedAts: supportedEmbeddedAtsDetected,
+      supportedEmbeddedAtsAccessGranted,
       topFrameInjectionFrameCount: topFramePass.injectionFrameCount,
       topFrameInjectionTimedOut: topFramePass.injectionTimedOut,
       topFrameResponseCount: topFramePass.frameResults.length,
       topFrameExtractionTimedOut: topFramePass.extractionTimedOut,
+      extractionRequestId,
+      topFrameTerminalStatus: topFramePass.frameExecutions[0]?.terminalStatus || "missing",
+      topFrameExecutionDurationMs: Number(topFramePass.frameExecutions[0]?.durationMs || 0),
       allFramesInjectionAttempted: false,
       allFramesInjectionEnabled: false,
       allFramesFallbackAttempted: false,
@@ -2951,13 +3038,49 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
       ...(topFrameAggregation.debug || {}),
       ...topFrameDebug
     });
-    if (topFrameAggregation.selected) {
+    if (supportedEmbeddedAtsDetected && !supportedEmbeddedAtsAccessGranted) {
+      const debug = activeTabPermissionDebugFields({
+        ...baseDebug,
+        ...(topFrameAggregation.debug || {}),
+        ...topFrameDebug,
+        activeTabInjectionSucceeded: true,
+        runtimeInjectionSucceeded: true,
+        pageAccessGranted: true,
+        frameAwareExtractionAttempted: true,
+        optionalHostPermissionRequired: true,
+        optionalHostPermissionPattern: embeddedPermissionDescriptor.outerOriginPattern,
+        embeddedHostAccessRequired: true,
+        embeddedFrameOrigins: topFrameEmbeddedOrigins,
+        manualPasteFallbackShown: true,
+        frameAggregationStatus: "blocked_embedded_ats_permission",
+        frameAggregationRejectionReasons: ["supported-embedded-ats-permission-required"]
+      });
+      recordScannerDebugStage("frontend", debug);
+      return {
+        ok: false,
+        code: "ACTIVE_TAB_ACCESS_FAILED",
+        error: SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE,
+        backendCallAttempted: false,
+        creditReservationReached: false,
+        cost: 0,
+        embeddedFrameOrigins: topFrameEmbeddedOrigins,
+        ...debug,
+        readiness: {
+          ...debug,
+          warning: SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE,
+          scanCurrentJobAvailable: false,
+          canScanCurrentJob: false
+        }
+      };
+    }
+    if (topFrameFastPathEligible) {
       return attachFramePassDebug(topFrameAggregation.selected, topFrameDebug);
     }
 
     const allFramesPass = await runSafeCurrentJobExtractionPass(tabId, targetUrl, {
       allFrames: true,
-      extractTimeoutMs: SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS
+      extractTimeoutMs: SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS,
+      requestId: extractionRequestId
     });
     const aggregation = provider === "linkedin"
       ? aggregateLinkedInFrameExtractions(allFramesPass.frameResults, targetUrl)
@@ -2970,7 +3093,10 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
       allFramesFallbackAttempted: true,
       allFramesFallbackInjectionTimedOut: allFramesPass.injectionTimedOut,
       allFramesFallbackTimedOut: allFramesPass.injectionTimedOut || allFramesPass.extractionTimedOut,
-      allFramesInjectionFrameCount: allFramesPass.injectionFrameCount
+      allFramesInjectionFrameCount: allFramesPass.injectionFrameCount,
+      allFramesTerminalResponseCount: allFramesPass.frameExecutions.filter((item) => item.terminalStatus === "response").length,
+      allFramesTimeoutCount: allFramesPass.frameExecutions.filter((item) => item.terminalStatus === "timeout").length,
+      allFramesErrorCount: allFramesPass.frameExecutions.filter((item) => item.terminalStatus === "error").length
     };
     recordScannerDebugStage("frontend", {
       ...baseDebug,
@@ -3065,24 +3191,65 @@ async function tryExtractActiveJobAcrossFrames(tabId, targetUrl = "") {
 
 async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = {}) {
   const allFrames = Boolean(options.allFrames);
+  const requestId = RoleSiftShared.cleanText(options.requestId || "");
   const target = allFrames ? { tabId, allFrames: true } : { tabId, frameIds: [0] };
   const injected = await promiseWithTimeout(chrome.scripting.executeScript({
     target,
     files: SAFE_CURRENT_JOB_SCRIPT_FILES
   }), 6000, null);
   if (!Array.isArray(injected)) {
-    return { frameResults: [], injectionFrameCount: 0, injectionTimedOut: true, extractionTimedOut: false };
+    return { frameResults: [], frameExecutions: [], injectionFrameCount: 0, injectionTimedOut: true, extractionTimedOut: false };
   }
-  const frameResults = await promiseWithTimeout(chrome.scripting.executeScript({
-    target,
-    func: rolesiftExtractCurrentJobFrame,
-    args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION]
-  }), Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS), null);
+  const frameIds = [...new Set(injected.map((entry) => Number(entry?.frameId)).filter(Number.isFinite))];
+  if (!frameIds.length && !allFrames) frameIds.push(0);
+  const timeoutMs = Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS);
+  const attempts = await Promise.all(frameIds.map(async (frameId) => {
+    const startedAt = Date.now();
+    try {
+      const response = await promiseWithTimeout(chrome.scripting.executeScript({
+        target: { tabId, frameIds: [frameId] },
+        func: rolesiftExtractCurrentJobFrame,
+        args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION, requestId]
+      }), timeoutMs, null);
+      const result = Array.isArray(response) ? response[0] || null : null;
+      return {
+        frameId,
+        result,
+        terminalStatus: result ? "response" : "timeout",
+        responseReceived: Boolean(result),
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorCode: result ? "" : "FRAME_EXTRACTION_TIMEOUT"
+      };
+    } catch (error) {
+      return {
+        frameId,
+        result: null,
+        terminalStatus: "error",
+        responseReceived: false,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorCode: RoleSiftShared.cleanText(error?.code || "FRAME_EXTRACTION_ERROR"),
+        errorMessage: RoleSiftShared.cleanText(error?.message || "Frame extraction failed.").slice(0, 240)
+      };
+    }
+  }));
+  const frameResults = attempts
+    .filter((attempt) => attempt.result)
+    .map((attempt) => ({
+      ...attempt.result,
+      frameId: attempt.frameId,
+      result: {
+        ...(attempt.result?.result || {}),
+        frameId: attempt.frameId,
+        responseReceivedByPopup: true,
+        popupResponseReceivedAt: new Date().toISOString()
+      }
+    }));
   return {
-    frameResults: Array.isArray(frameResults) ? frameResults : [],
+    frameResults,
+    frameExecutions: attempts.map(({ result, ...attempt }) => attempt),
     injectionFrameCount: injected.length,
     injectionTimedOut: false,
-    extractionTimedOut: !Array.isArray(frameResults)
+    extractionTimedOut: attempts.some((attempt) => attempt.terminalStatus === "timeout")
   };
 }
 
@@ -3095,7 +3262,7 @@ function attachFramePassDebug(extracted = {}, fields = {}) {
   };
 }
 
-async function rolesiftExtractCurrentJobFrame(targetUrl, requiredHelperVersion) {
+async function rolesiftExtractCurrentJobFrame(targetUrl, requiredHelperVersion, requestId) {
   const clean = (value) => String(value || "").replace(/\u00a0/g, " ").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   const boundedAboutJobText = (value) => {
     const lines = String(value || "")
@@ -3118,8 +3285,8 @@ async function rolesiftExtractCurrentJobFrame(targetUrl, requiredHelperVersion) 
     }
     return clean(selected.join("\n"));
   };
-  const bodyText = clean(document?.body?.innerText || document?.body?.textContent || "");
-  const frameAboutJobText = boundedAboutJobText(bodyText);
+  const receivedAt = new Date().toISOString();
+  const startedAt = Date.now();
   const directDescriptionSelectors = [
     ".show-more-less-html__markup",
     ".description__text.description__text--rich",
@@ -3131,46 +3298,104 @@ async function rolesiftExtractCurrentJobFrame(targetUrl, requiredHelperVersion) 
   ];
   const directDescriptionMatch = directDescriptionSelectors
     .map((selector) => ({ selector, node: document?.querySelector?.(selector) || null }))
-    .find(({ node }) => clean(node?.innerText || node?.textContent || "").length >= 500) || null;
+    .find(({ node }) => clean(node?.textContent || node?.innerText || "").length >= 400) || null;
   const frameDirectDescriptionText = directDescriptionMatch
-    ? clean(directDescriptionMatch.node?.innerText || directDescriptionMatch.node?.textContent || "")
+    ? clean(directDescriptionMatch.node?.textContent || directDescriptionMatch.node?.innerText || "")
     : "";
   const api = window.RoleSiftCurrentJobScan || null;
-  const frameContext = {
-    isTopFrame: window.top === window,
-    url: String(window.location?.href || ""),
-    documentReadyState: String(document?.readyState || ""),
-    textContainsAboutJob: /\babout\s+the\s+job\b/i.test(bodyText),
-    aboutJobBoundedText: frameAboutJobText,
-    aboutJobBoundedTextLength: frameAboutJobText.length,
-    directDescriptionText: frameDirectDescriptionText,
-    directDescriptionTextLength: frameDirectDescriptionText.length,
-    directDescriptionSelector: directDescriptionMatch?.selector || "",
-    rawTextLength: bodyText.length,
-    iframeProbeDetected: Boolean(document?.querySelector?.("iframe")),
-    iframeProbeCount: Number(document?.querySelectorAll?.("iframe")?.length || 0)
-  };
+  const isTopFrame = window.top === window;
+  const embeddedFrameOrigins = isTopFrame
+    ? [...new Set([...document.querySelectorAll("iframe[src]")]
+        .slice(0, 20)
+        .map((frame) => {
+          try {
+            const parsed = new URL(String(frame.src || frame.getAttribute("src") || ""), window.location.href);
+            return parsed.protocol === "https:" ? parsed.origin : "";
+          } catch {
+            return "";
+          }
+        })
+        .filter(Boolean))]
+    : [];
   if (!api?.extractCurrentJobForScanWithReadinessWait) {
     return {
       ok: false,
       helperVersion: "",
       code: "FRAME_HELPER_UNAVAILABLE",
       error: "RoleSift frame helper was not available.",
-      frameContext,
+      requestId,
+      executionLifecycle: {
+        listenerInitialized: false,
+        requestReceived: true,
+        requestReceivedAt: receivedAt,
+        extractorStarted: false,
+        terminalStatus: "helper_unavailable",
+        durationMs: Math.max(0, Date.now() - startedAt)
+      },
+      frameContext: {
+        isTopFrame,
+        url: String(window.location?.href || ""),
+        documentReadyState: String(document?.readyState || ""),
+        textContainsAboutJob: /\babout\s+the\s+job\b/i.test(frameDirectDescriptionText),
+        aboutJobBoundedText: boundedAboutJobText(frameDirectDescriptionText),
+        aboutJobBoundedTextLength: boundedAboutJobText(frameDirectDescriptionText).length,
+        directDescriptionText: frameDirectDescriptionText,
+        directDescriptionTextLength: frameDirectDescriptionText.length,
+        directDescriptionSelector: directDescriptionMatch?.selector || "",
+        rawTextLength: frameDirectDescriptionText.length,
+        iframeProbeDetected: Boolean(document?.querySelector?.("iframe")),
+        iframeProbeCount: Number(document?.querySelectorAll?.("iframe")?.length || 0),
+        embeddedFrameOrigins
+      },
       backendCallAttempted: false,
       creditReservationReached: false,
       cost: 0
     };
   }
   const selectedCard = api.extractLinkedInSelectedCardIdentity?.(document, targetUrl) || {};
+  const frameUrl = String(window.location?.href || "");
   const result = await api.extractCurrentJobForScanWithReadinessWait({
-    url: targetUrl || String(window.location?.href || ""),
-    readinessWaitMaxMs: frameContext.isTopFrame ? 1200 : 2200,
+    // Provider-specific extraction must follow the document being inspected.
+    // `targetUrl` is the outer active-tab identity and can differ for an
+    // embedded Greenhouse, Lever, or Workday job frame.
+    url: frameUrl || targetUrl,
+    readinessWaitMaxMs: isTopFrame ? 1800 : 2200,
     readinessWaitPollMs: 120
   });
+  const resultDescription = clean(result?.job?.description || result?.job?.rawText || "");
+  const frameAboutJobText = boundedAboutJobText(resultDescription || frameDirectDescriptionText);
+  const frameContext = {
+    isTopFrame,
+    url: String(window.location?.href || ""),
+    documentReadyState: String(document?.readyState || ""),
+    textContainsAboutJob: Boolean(result?.readiness?.aboutTheJobFound || result?.job?.aboutTheJobFound || /\babout\s+the\s+job\b/i.test(frameDirectDescriptionText)),
+    aboutJobBoundedText: frameAboutJobText,
+    aboutJobBoundedTextLength: frameAboutJobText.length,
+    directDescriptionText: frameDirectDescriptionText,
+    directDescriptionTextLength: frameDirectDescriptionText.length,
+    directDescriptionSelector: directDescriptionMatch?.selector || "",
+    rawTextLength: Math.max(resultDescription.length, frameDirectDescriptionText.length),
+    iframeProbeDetected: Boolean(document?.querySelector?.("iframe")),
+    iframeProbeCount: Number(document?.querySelectorAll?.("iframe")?.length || 0),
+    embeddedFrameOrigins
+  };
   return {
     ...result,
     helperVersion: result?.helperVersion || result?.readiness?.helperVersion || requiredHelperVersion,
+    requestId,
+    executionLifecycle: {
+      listenerInitialized: true,
+      requestReceived: true,
+      requestReceivedAt: receivedAt,
+      extractorStarted: true,
+      extractorStartedAt: receivedAt,
+      extractorFinished: true,
+      extractorFinishedAt: new Date().toISOString(),
+      responseSerialized: true,
+      terminalStatus: result?.ok === true ? "success" : "failure",
+      durationMs: Math.max(0, Date.now() - startedAt),
+      errorCode: result?.ok === true ? "" : clean(result?.code || result?.actionRequiredCode || "EXTRACTION_FAILED")
+    },
     frameContext,
     selectedCard,
     backendCallAttempted: false,
@@ -3223,6 +3448,7 @@ function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
   const selectedFrame = validFrames[0] || null;
   const iframeDetected = frames.some((frame) => frame.iframeProbeDetected) ||
     frames.some((frame) => frame.isTopFrame && Number(frame.iframeProbeCount || 0) > 0);
+  const embeddedFrameOrigins = [...new Set(frames.flatMap((frame) => frame.embeddedFrameOrigins || []))].slice(0, 20);
   const debugBase = activeTabPermissionDebugFields({
     activeTabAvailable: true,
     activeTabInjectionAttempted: true,
@@ -3240,6 +3466,7 @@ function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
     childFrameContainsAboutJob: frames.some((frame) => !frame.isTopFrame && frame.textContainsAboutJob),
     iframeProbeDetected: iframeDetected,
     iframeProbeCount: Math.max(0, ...frames.map((frame) => Number(frame.iframeProbeCount || 0))),
+    embeddedFrameOrigins,
     backendScanAttempted: false,
     backendResolveAttempted: false,
     recoveryUiShown: false
@@ -3249,7 +3476,7 @@ function aggregateGenericFrameExtractions(frameResults = [], targetUrl = "") {
     const fields = {
       ...debugBase,
       selectedFrameId: String(selectedFrame.frameId),
-      selectedFrameUrl: selectedFrame.url,
+      selectedFrameUrl: safeFrameDebugUrl(selectedFrame.url),
       selectedFrameReason: selectedFrame.selectedExtractionPath || "valid-frame-description",
       frameAggregationStatus: "selected_valid_frame",
       frameAggregationRejectionReasons: [],
@@ -3334,7 +3561,11 @@ function normalizeSafeCurrentJobFrameExtraction(entry = {}) {
     ],
     contaminationReasons: [...(job.warnings || []), ...(readiness.warnings || [])],
     iframeProbeDetected: Boolean(frameContext.iframeProbeDetected || readiness.iframeProbeDetected),
-    iframeProbeCount: Number(frameContext.iframeProbeCount || readiness.iframeProbeCount || 0)
+    iframeProbeCount: Number(frameContext.iframeProbeCount || readiness.iframeProbeCount || 0),
+    embeddedFrameOrigins: [...new Set([
+      ...(Array.isArray(frameContext.embeddedFrameOrigins) ? frameContext.embeddedFrameOrigins : []),
+      ...(Array.isArray(readiness.embeddedFrameOrigins) ? readiness.embeddedFrameOrigins : [])
+    ])].slice(0, 20)
   };
 }
 
@@ -3346,6 +3577,8 @@ function isValidGenericFrameExtraction(frame = {}) {
 }
 
 function compareGenericFrameExtractions(a = {}, b = {}, targetUrl = "") {
+  const embeddedAtsDiff = embeddedAtsTargetAffinity(b, targetUrl) - embeddedAtsTargetAffinity(a, targetUrl);
+  if (embeddedAtsDiff) return embeddedAtsDiff;
   const identityDiff = frameTargetAffinity(b, targetUrl) - frameTargetAffinity(a, targetUrl);
   if (identityDiff) return identityDiff;
   const topFrameDiff = Number(Boolean(b.isTopFrame)) - Number(Boolean(a.isTopFrame));
@@ -3354,6 +3587,27 @@ function compareGenericFrameExtractions(a = {}, b = {}, targetUrl = "") {
   const confidenceDiff = (confidenceRank[b.confidence] || 0) - (confidenceRank[a.confidence] || 0);
   if (confidenceDiff) return confidenceDiff;
   return b.descriptionLength - a.descriptionLength;
+}
+
+function embeddedAtsTargetAffinity(frame = {}, targetUrl = "") {
+  if (frame.isTopFrame) return 0;
+  const provider = RoleSiftDomainPolicy.scannerProviderForUrl(frame.url || "");
+  if (!new Set(["greenhouse", "lever", "workday"]).has(provider)) return 0;
+  const targetId = RoleSiftScanContext.providerJobId({}, targetUrl);
+  const frameId = RoleSiftScanContext.providerJobId({}, frame.url || "");
+  return targetId && frameId && targetId === frameId ? 1000 : 0;
+}
+
+function safeFrameDebugUrl(value = "") {
+  try {
+    const parsed = new URL(String(value || ""));
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (/^(?:validityToken|signature|sig|nonce)$/i.test(key)) parsed.searchParams.delete(key);
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
 }
 
 function frameTargetAffinity(frame = {}, targetUrl = "") {
@@ -3509,8 +3763,9 @@ function aggregateLinkedInFrameExtractions(frameResults = [], targetUrl = "") {
   }
   const rejectionReasons = linkedInFrameAggregationRejectionReasons(frames, mismatch);
   const message = linkedInUnavailableMessageForFrameAggregation({ iframeDetected: provenFrameDescriptionEvidence, rejectionReasons });
-  const directJobUrl = resolveLinkedInJobRoute(targetUrl).directJobUrl;
-  const directJobPagePrimary = Boolean(directJobUrl);
+  const route = resolveLinkedInJobRoute(targetUrl);
+  const directJobUrl = route.directJobUrl;
+  const directJobPagePrimary = Boolean(directJobUrl && !route.isDirectJobView);
   const blocked = {
     ok: false,
     helperVersion: SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION,
@@ -3787,14 +4042,14 @@ function bestLinkedInSelectedCard(frames = [], targetUrl = "") {
   return frames
     .map((frame) => frame.selectedCard || {})
     .filter((card) => card.selectedCardFound || card.selectedCardTitle || card.selectedCardCompany || card.selectedCardLocation || card.selectedCardJobId)
-    .filter((card) => !activeJobId || !card.selectedCardJobId || String(card.selectedCardJobId) === String(activeJobId))
+    .filter((card) => !activeJobId || String(card.selectedCardJobId || "") === String(activeJobId))
     .sort((a, b) => Number(b.selectedCardScore || 0) - Number(a.selectedCardScore || 0))[0] || {
       selectedCardExtractionAttempted: frames.some((frame) => frame.selectedCardExtractionAttempted),
       selectedCardTitle: "",
       selectedCardCompany: "",
       selectedCardLocation: "",
       selectedCardJobId: "",
-      currentJobIdFromUrl: resolveLinkedInJobRoute(activeTabUrl || "").currentJobId || "",
+      currentJobIdFromUrl: activeJobId,
       selectedCardCurrentJobIdMismatch: false,
       selectedCardFound: false
     };
@@ -3876,15 +4131,7 @@ function isHostPermissionInjectionError(error) {
 }
 
 function optionalHostPermissionPatternForUrl(url = "") {
-  try {
-    const parsed = new URL(String(url || ""));
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
-    const host = parsed.hostname || "";
-    if (!host) return "";
-    return `${parsed.protocol}//${host}/*`;
-  } catch {
-    return "";
-  }
+  return RoleSiftHostPermissions.permissionDescriptorForUrl(url, RoleSiftDomainPolicy).requestPattern;
 }
 
 async function readSafeCurrentJobDebug(tabId) {
@@ -3918,8 +4165,22 @@ async function readSafeCurrentJobDebug(tabId) {
   }
 }
 
-function waitForPaint() {
-  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+function waitForPaint(timeoutMs = 100) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(fallbackTimer);
+      resolve();
+    };
+    const fallbackTimer = setTimeout(finish, Math.max(0, Number(timeoutMs) || 0));
+    if (document.visibilityState === "hidden" || typeof requestAnimationFrame !== "function") {
+      setTimeout(finish, 0);
+      return;
+    }
+    requestAnimationFrame(() => setTimeout(finish, 0));
+  });
 }
 
 function startScanLongRunningNotice(requestId) {
@@ -3948,55 +4209,7 @@ function isPopupScannerDebugEnabled() {
 function debugPopupScanner(event, details = {}) {
   try {
     if (!isPopupScannerDebugEnabled() || !console?.debug) return;
-    const payload = {
-      event,
-      contentScriptLoaded: Boolean(details.contentScriptLoaded),
-      currentUrl: details.currentUrl || "",
-      providerDetected: details.providerDetected || "",
-      scanButtonClicked: Boolean(details.scanButtonClicked),
-      extractorFunctionCalled: Boolean(details.extractorFunctionCalled),
-      titleFound: Boolean(details.titleFound),
-      companyFound: Boolean(details.companyFound),
-      locationFound: Boolean(details.locationFound),
-      descriptionLength: Number(details.descriptionLength || 0),
-      directJobUrl: details.directJobUrl || "",
-      directJobOpenRequired: Boolean(details.directJobOpenRequired),
-      directJobOpenIsOptional: Boolean(details.directJobOpenIsOptional),
-      permissionModel: details.permissionModel || "",
-      scanUserInitiated: Boolean(details.scanUserInitiated),
-      activeTabAvailable: Boolean(details.activeTabAvailable),
-      activeTabInjectionAttempted: Boolean(details.activeTabInjectionAttempted),
-      activeTabInjectionSucceeded: Boolean(details.activeTabInjectionSucceeded),
-      runtimeInjectionAttempted: Boolean(details.runtimeInjectionAttempted),
-      runtimeInjectionSucceeded: Boolean(details.runtimeInjectionSucceeded),
-      allFramesInjectionAttempted: Boolean(details.allFramesInjectionAttempted),
-      frameResultCount: Number(details.frameResultCount || 0),
-      pageAccessGranted: Boolean(details.pageAccessGranted),
-      injectionErrorCode: details.injectionErrorCode || "",
-      injectionErrorMessage: details.injectionErrorMessage || "",
-      permissionOrInjectionError: details.permissionOrInjectionError || "",
-      optionalHostPermissionRequired: Boolean(details.optionalHostPermissionRequired),
-      optionalHostPermissionPattern: details.optionalHostPermissionPattern || "",
-      optionalHostPermissionRequested: Boolean(details.optionalHostPermissionRequested),
-      optionalHostPermissionGranted: Boolean(details.optionalHostPermissionGranted),
-      injectionRetriedAfterPermission: Boolean(details.injectionRetriedAfterPermission),
-      manualPasteFallbackShown: Boolean(details.manualPasteFallbackShown),
-      scanHistorySaveAttempted: Boolean(details.scanHistorySaveAttempted),
-      scanHistorySaveSucceeded: Boolean(details.scanHistorySaveSucceeded),
-      finalAutoScanState: details.finalAutoScanState || "",
-      fallbackPrimaryAction: details.fallbackPrimaryAction || "",
-      fallbackSecondaryAction: details.fallbackSecondaryAction || "",
-      postWaitCandidateClassifications: Array.isArray(details.postWaitCandidateClassifications) ? details.postWaitCandidateClassifications.slice(0, 8) : [],
-      jobDescriptionUnavailableReason: details.jobDescriptionUnavailableReason || "",
-      clipboardPasteAvailable: Boolean(details.clipboardPasteAvailable),
-      manualPasteCtaShown: Boolean(details.manualPasteCtaShown),
-      confidence: details.confidence || "",
-      rejectionReasons: Array.isArray(details.rejectionReasons) ? details.rejectionReasons.slice(0, 12) : [],
-      contaminationReasons: Array.isArray(details.contaminationReasons) ? details.contaminationReasons.slice(0, 12) : [],
-      finalPayloadKeys: Array.isArray(details.finalPayloadKeys) ? details.finalPayloadKeys : [],
-      apiCallAttempted: Boolean(details.apiCallAttempted),
-      error: details.error || ""
-    };
+    const payload = RoleSiftScanLifecycle.popupDebugEventPayload(event, details);
     recordScannerDebugStage("frontend", payload);
     console.debug("[RoleSift scanner popup]", payload);
   } catch {
@@ -4004,10 +4217,12 @@ function debugPopupScanner(event, details = {}) {
   }
 }
 
-async function startManualScan(scanType) {
+async function startManualScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
-  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus);
+  const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus, {
+    allowCachedReplay: Boolean(options.allowCachedReplay)
+  });
   if (accessBlock) {
     statusEl.textContent = accessBlock.message;
     pricingButton.hidden = !accessBlock.showPricing;
@@ -4315,8 +4530,8 @@ function handleManualResultAction(action) {
   }
   if (action === "rescan") {
     const rescan = manualResultState?.mode === "current_job"
-      ? startCurrentJobScan(manualResultState?.scanType || selectedScanType)
-      : startManualScan(manualResultState?.scanType || selectedScanType);
+      ? startCurrentJobScan(manualResultState?.scanType || selectedScanType, { allowCachedReplay: true })
+      : startManualScan(manualResultState?.scanType || selectedScanType, { allowCachedReplay: true });
     rescan.catch((error) => {
       manualScanInProgress = false;
       currentJobScanInProgress = false;
@@ -4336,8 +4551,9 @@ function handleManualResultAction(action) {
 
 async function requestOptionalHostPermissionAndRetry() {
   const url = currentTabContext?.url || activeTabUrl || "";
-  const pattern = pendingOptionalHostPermissionPattern || optionalHostPermissionPatternForUrl(url);
-  if (!pattern || !chrome.permissions?.request) {
+  const descriptor = pendingOptionalHostPermissionDescriptor || RoleSiftHostPermissions.permissionDescriptorForUrl(url, RoleSiftDomainPolicy);
+  const pattern = pendingOptionalHostPermissionPattern || descriptor.requestPattern || optionalHostPermissionPatternForUrl(url);
+  if (!pattern || !descriptor.requestPatterns?.length || !chrome.permissions?.request) {
     recordScannerDebugStage("frontend", {
       optionalHostPermissionRequired: true,
       optionalHostPermissionPattern: pattern,
@@ -4367,9 +4583,11 @@ async function requestOptionalHostPermissionAndRetry() {
     backendScanAttempted: false,
     apiCallAttempted: false
   });
-  let granted = false;
+  let access = { granted: false, requested: false, alreadyGranted: false };
   try {
-    granted = Boolean(await chrome.permissions.request({ origins: [pattern] }));
+    access = await RoleSiftHostPermissions.requestPersistentAccess(chrome.permissions, descriptor, {
+      precheckedCurrentOriginAccess: pendingOptionalHostAccessPrechecked ? false : undefined
+    });
   } catch (error) {
     recordScannerDebugStage("frontend", {
       optionalHostPermissionRequired: true,
@@ -4383,12 +4601,12 @@ async function requestOptionalHostPermissionAndRetry() {
       apiCallAttempted: false
     });
   }
-  if (!granted) {
+  if (!access.granted) {
     statusEl.textContent = "";
     recordScannerDebugStage("frontend", {
       optionalHostPermissionRequired: true,
       optionalHostPermissionPattern: pattern,
-      optionalHostPermissionRequested: true,
+      optionalHostPermissionRequested: Boolean(access.requested),
       optionalHostPermissionGranted: false,
       injectionRetriedAfterPermission: false,
       manualPasteFallbackShown: true,
@@ -4409,8 +4627,9 @@ async function requestOptionalHostPermissionAndRetry() {
   recordScannerDebugStage("frontend", {
     optionalHostPermissionRequired: true,
     optionalHostPermissionPattern: pattern,
-    optionalHostPermissionRequested: true,
+    optionalHostPermissionRequested: Boolean(access.requested),
     optionalHostPermissionGranted: true,
+    optionalHostPermissionAlreadyGranted: Boolean(access.alreadyGranted),
     injectionRetriedAfterPermission: true,
     manualPasteFallbackShown: false,
     backendScanAttempted: false,
@@ -4430,6 +4649,9 @@ function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
   activeManualScanRequestId = "";
   pendingDirectJobUrl = "";
   pendingBackToLinkedInListUrl = "";
+  pendingOptionalHostPermissionPattern = "";
+  pendingOptionalHostPermissionDescriptor = null;
+  pendingOptionalHostAccessPrechecked = false;
   if (manualResultPanel) {
     manualResultPanel.hidden = true;
     manualResultPanel.innerHTML = "";
@@ -4488,8 +4710,8 @@ function isSafeLinkedInDirectJobUrl(url = "") {
     const parsed = new URL(String(url || ""));
     const host = parsed.hostname.toLowerCase();
     return parsed.protocol === "https:" &&
-      (host === "www.linkedin.com" || host === "linkedin.com") &&
-      /^\/jobs\/view\/\d{4,}\/?$/i.test(parsed.pathname);
+      (host === "linkedin.com" || host.endsWith(".linkedin.com")) &&
+      /^\/jobs\/view\/(?:[^/?#]*-)?\d{4,}\/?$/i.test(parsed.pathname);
   } catch {
     return false;
   }
@@ -4507,8 +4729,8 @@ function resolveLinkedInJobRoute(url = "") {
   try {
     const parsed = new URL(String(url || ""));
     const host = parsed.hostname.toLowerCase();
-    if (parsed.protocol !== "https:" || (host !== "www.linkedin.com" && host !== "linkedin.com")) return result;
-    const directMatch = parsed.pathname.match(/^\/jobs\/view\/(\d{4,})\/?$/i);
+    if (parsed.protocol !== "https:" || (host !== "linkedin.com" && !host.endsWith(".linkedin.com"))) return result;
+    const directMatch = parsed.pathname.match(/^\/jobs\/view\/(?:[^/?#]*-)?(\d{4,})\/?$/i);
     const queryJobId = RoleSiftShared.cleanText(parsed.searchParams.get("currentJobId") || parsed.searchParams.get("current_job_id") || "");
     const pathJobId = directMatch?.[1] || "";
     const currentJobId = pathJobId || (/^\d{4,}$/.test(queryJobId) ? queryJobId : "");
@@ -4518,7 +4740,7 @@ function resolveLinkedInJobRoute(url = "") {
     result.isDirectJobView = Boolean(directMatch);
     result.isCollectionOrSearchRoute = Boolean(collectionOrSearch);
     result.routeType = directMatch
-      ? "jobs-view"
+      ? "direct_job"
       : /^\/jobs\/search\/?/i.test(parsed.pathname)
         ? "jobs-search"
         : /^\/jobs\/collections\/recommended\/?/i.test(parsed.pathname)
@@ -4828,12 +5050,19 @@ function renderManualResult(state = {}) {
   const findOriginalButton = state.showFindOriginalListing
     ? `<button type="button" data-manual-result-action="find-original-listing">Find original listing</button>`
     : "";
+  const permissionTargetLabel = state.optionalHostPermissionDescriptor?.supportedProvider
+    ? state.optionalHostPermissionDescriptor.providerLabel
+    : "this site";
   const allowSitePermissionButton = state.allowSitePermission
-    ? `<button type="button" class="manual-primary-action" data-manual-result-action="allow-site-permission">Allow scan on this site</button>`
+    ? `<button type="button" class="manual-primary-action" data-manual-result-action="allow-site-permission">Always allow scans on ${escapeHtml(permissionTargetLabel)}</button>`
     : "";
   pendingOptionalHostPermissionPattern = state.allowSitePermission
     ? RoleSiftShared.cleanText(state.optionalHostPermissionPattern || optionalHostPermissionPatternForUrl(currentTabContext?.url || activeTabUrl || ""))
     : "";
+  pendingOptionalHostPermissionDescriptor = state.allowSitePermission
+    ? (state.optionalHostPermissionDescriptor || RoleSiftHostPermissions.permissionDescriptorForUrl(currentTabContext?.url || activeTabUrl || "", RoleSiftDomainPolicy))
+    : null;
+  pendingOptionalHostAccessPrechecked = Boolean(state.allowSitePermission && state.optionalHostAccessPrechecked);
   manualResultPanel.hidden = false;
   manualResultPanel.className = `manual-result ${state.ok === false ? "manual-result-error" : ""}`.trim();
   manualResultPanel.dataset.resultMode = "inline";
@@ -5542,7 +5771,7 @@ function canUseScanType(scanType, accountStatus) {
   return !scanBlockInfo(scanType, accountStatus);
 }
 
-function scanBlockInfo(scanType, accountStatus) {
+function scanBlockInfo(scanType, accountStatus, options = {}) {
   if (!accountStatus) {
     return {
       code: "ACCOUNT_STATUS_UNAVAILABLE",
@@ -5610,6 +5839,10 @@ function scanBlockInfo(scanType, accountStatus) {
   const remaining = creditsAvailableForScan(normalizedScanType, accountStatus);
   const cost = scanCost(normalizedScanType, accountStatus);
   if (remaining < cost) {
+    // Explicit replays may reach the backend cache lookup, which happens before
+    // allowance enforcement and never reserves credit on a miss. Initial scans
+    // remain blocked before page extraction when the balance is insufficient.
+    if (options.allowCachedReplay) return null;
     return {
       code: "SCAN_LIMIT_REACHED",
       message: privateBetaLimitMessage(normalizedScanType, accountStatus) || (remaining === 0 ? "No credits remaining." : "Not enough credits for this scan."),
@@ -6003,6 +6236,7 @@ if (typeof module !== "undefined" && module.exports) {
     normalizeSafeCurrentJobFrameExtraction,
     tryExtractActiveJobAcrossFrames,
     scanBlockInfo,
+    scanSelectionBlockStatusText,
     sanitizeScannerDebugDetails
   });
 }

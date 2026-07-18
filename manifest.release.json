@@ -1,0 +1,74 @@
+{
+  "manifest_version": 3,
+  "name": "RoleSift",
+  "short_name": "RoleSift",
+  "version": "0.1.37",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjqXoVRQ48/6FTK40ggxeWuLcd6GJC7kDonzMFRAyFMnvZ58wnVCYQEYHihq+Bc+YpXF5GP80dRSz9otlsKtmcCjHBS+NohGHUgOkv94GNTwq9yEo3oNdsK7pCnJT7oFrzH7KTLBuQ6UccviHnk3dcd8fic1STFjjwJ4wDpQFiJLw1WlPxsLWsJ9xplUa/GQ453+6rGxYyUzr6355scEMkAj69R5u/Z/Kw3B/8zd0eBfMlU+GM7PXIxnmEEs0GsVSrfyrQse/Qde2+xc6h/RBVFQPbzBYon0g2EmaL2kos4RqtJkqqouvutYzGzKIYlWeLTLz1DeVbkRioW6ar9CKnQIDAQAB",
+  "description": "RoleSift helps students and graduates scan job listings, spot blockers, and prioritise applications worth their time.",
+  "icons": {
+    "16": "src/icons/icon-16.png",
+    "32": "src/icons/icon-32.png",
+    "48": "src/icons/icon-48.png",
+    "128": "src/icons/icon-128.png"
+  },
+  "permissions": [
+    "storage",
+    "identity",
+    "tabs",
+    "activeTab",
+    "contextMenus",
+    "scripting",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://rolesift.com/*",
+    "https://www.rolesift.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/assets/brand/rolesift-icon-128.png",
+        "src/assets/brand/rolesift-logo.png",
+        "src/assets/brand/rolesift-logo-light.png",
+        "src/assets/brand/rolesift-logo-dark.png"
+      ],
+      "matches": [
+        "https://rolesift.com/*",
+        "https://www.rolesift.com/*"
+      ]
+    }
+  ],
+  "background": {
+    "service_worker": "src/background/index.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://rolesift.com/*",
+        "https://www.rolesift.com/*"
+      ],
+      "js": [
+        "src/content/siteAuthBridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_icon": {
+      "16": "src/icons/icon-16.png",
+      "32": "src/icons/icon-32.png",
+      "48": "src/icons/icon-48.png",
+      "128": "src/icons/icon-128.png"
+    },
+    "default_popup": "src/popup/popup.html",
+    "default_title": "RoleSift"
+  },
+  "side_panel": {
+    "default_path": "src/popup/popup.html"
+  },
+  "options_page": "src/options/options.html"
+}

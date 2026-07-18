@@ -1,5 +1,5 @@
 {
-  "schema_version": "rolesift_scan_analysis_evidence_v1",
+  "schema_version": "rolesift_scan_analysis_evidence_v2",
   "role_category": "product analyst",
   "sector": "technology",
   "seniority_level": "graduate",
@@ -16,6 +16,13 @@
   "application_roi": { "level": "medium", "reasoning": "A focused application is proportionate.", "recommended_time_investment": "30-45 minutes" },
   "recommended_action": "apply_after_tailoring",
   "cv_improvement_suggestions": ["Highlight Excel reporting."],
+  "strategic_insights": {
+    "screening_risks": [{ "insight": "SQL is a visible gap.", "job_evidence": ["SQL"], "profile_evidence": ["Excel reporting"] }],
+    "cv_emphasis": [{ "insight": "Lead with Excel reporting.", "job_evidence": ["Excel"], "profile_evidence": ["Excel reporting"] }],
+    "hidden_role_reality": [],
+    "positioning_priorities": [],
+    "recruiter_questions": []
+  },
   "evidence_quotes_from_job": ["salary of £120,000", "full visa sponsorship is guaranteed"],
   "uncertainty_flags": ["Salary is not visible"]
 }

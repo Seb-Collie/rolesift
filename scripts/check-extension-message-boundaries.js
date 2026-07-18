@@ -74,6 +74,7 @@ async function main() {
   assert.ok(security, "message security helper should be exported");
 
   assertMessageBoundaries();
+  assertScanContextTargetBinding();
   assertInvalidAuthMessagesFailClosed();
   assertLegacyPasswordAuthRemoved();
   assertSecureChromeIdentityFlowPresent();
@@ -99,6 +100,40 @@ async function main() {
   await assertSecureAuthHelpers();
 
   console.log("Extension message boundary checks passed.");
+}
+
+function assertScanContextTargetBinding() {
+  const popupSender = {
+    ...senderForExtensionPage("/src/popup/popup.html"),
+    tab: { id: 41 }
+  };
+  const popupContext = security.senderContext(popupSender, runtimeId);
+  assert.equal(popupContext.kind, "popup");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(security.scanContextTarget({ scanContext: { tabId: 73, frameId: 2 } }, popupSender, popupContext))),
+    { tabId: 73, frameId: 2, binding: "trusted_extension_context" },
+    "a side-panel sender tab must not replace the active job tab selected by the trusted popup"
+  );
+
+  const contentSender = {
+    ...senderForContentScript("https://employers.rolesift.com/jobs/123"),
+    tab: { id: 91 },
+    frameId: 4
+  };
+  const contentContext = security.senderContext(contentSender, runtimeId);
+  assert.equal(contentContext.kind, "job_content_script");
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(security.scanContextTarget({ scanContext: { tabId: 999, frameId: 8 } }, contentSender, contentContext))),
+    { tabId: 91, frameId: 4, binding: "sender_job_document" },
+    "job content scripts must remain bound to their real sender tab and frame"
+  );
+
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(security.scanContextTarget({ scanContext: { tabId: -4, frameId: -2 } }, popupSender, popupContext))),
+    { tabId: 0, frameId: 0, binding: "trusted_extension_context" },
+    "invalid popup scan targets must fail closed"
+  );
+  assert.match(backgroundSource, /const scanTarget = MessageSecurity\.scanContextTarget\(message, sender, authorization\.context\)/, "background scans should use the context-aware target binding helper");
 }
 
 function assertRedirectAudienceAllowlist() {

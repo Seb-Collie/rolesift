@@ -13,7 +13,14 @@ const {
   validJobText
 } = require("./smoke-api");
 const { scoreStructuredScanEvidence } = require("../api/scan-scoring");
-const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+
+function quickStructured(overrides = {}) {
+  return validStructuredScanAnalysis({
+    strategic_insights: strategicInsightsForScan("quick"),
+    ...overrides
+  });
+}
 
 main().catch((error) => {
   console.error(error);
@@ -101,7 +108,7 @@ async function assertValidUncertainCacheResultDoesNotRepair() {
         result_json: cachedResultJson({
           summary: "This valid scan has normal uncertainty: no salary, contract type, or start date is visible.",
           missingInformation: ["No salary, contract type, or start date is visible"],
-          structuredScanAnalysis: validStructuredScanAnalysis({
+          structuredScanAnalysis: quickStructured({
             uncertainty_flags: ["No salary, contract type, or start date is visible"]
           })
         }),
@@ -192,7 +199,7 @@ async function assertConcurrentRepairFixtureConverges() {
           status: 200,
           headers: { get: () => null },
           json: async () => ({
-            output_text: JSON.stringify(validStructuredScanAnalysis({
+            output_text: JSON.stringify(quickStructured({
               recommended_action: "apply_after_tailoring"
             }))
           })
@@ -296,7 +303,7 @@ async function runCacheFixture(fixture, requestId, options = {}) {
           status: 200,
           headers: { get: () => null },
           json: async () => ({
-            output_text: JSON.stringify(options.modelResponse || validStructuredScanAnalysis())
+            output_text: JSON.stringify(options.modelResponse || quickStructured())
           })
         };
       }
@@ -320,7 +327,7 @@ async function runCacheFixture(fixture, requestId, options = {}) {
 function readCacheFixture(name) {
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", "scan-cache", name), "utf8"));
   if (fixture.structured_fixture === "valid") {
-    fixture.result_json.structuredScanAnalysis = validStructuredScanAnalysis(fixture.structured_overrides || {});
+    fixture.result_json.structuredScanAnalysis = quickStructured(fixture.structured_overrides || {});
   }
   if (fixture.scoring_fixture === "current") {
     fixture.result_json.roleSiftScoring = scoreStructuredScanEvidence(fixture.result_json.structuredScanAnalysis);
@@ -369,7 +376,7 @@ async function assertCompletedReplayUsesAuthoritativeResultId() {
           status: 200,
           headers: { get: () => null },
           json: async () => ({
-            output_text: JSON.stringify(validStructuredScanAnalysis({
+            output_text: JSON.stringify(quickStructured({
               recommended_action: "apply_after_tailoring"
             }))
           })
@@ -463,9 +470,9 @@ function cachedResultJson(overrides = {}) {
     topReasons: ["The role has relevant graduate analyst evidence."],
     positiveSignals: ["Graduate analyst role"],
     missingInformation: [],
-    structuredScanAnalysis: validStructuredScanAnalysis(),
+    structuredScanAnalysis: quickStructured(),
     roleSiftMeta: {
-      pipelineVersion: "rolesift_scan_pipeline_v2",
+      pipelineVersion: "rolesift_scan_pipeline_v3",
       scanType: "quick"
     },
     ...overrides

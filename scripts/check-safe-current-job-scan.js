@@ -14,6 +14,7 @@ const sourcePath = path.join(repoRoot, "src", "content", "currentJobScan.js");
 const source = fs.readFileSync(sourcePath, "utf8");
 const popupJs = fs.readFileSync(path.join(repoRoot, "src", "popup", "popup.js"), "utf8");
 const popupHtml = fs.readFileSync(path.join(repoRoot, "src", "popup", "popup.html"), "utf8");
+const hostPermissionsJs = fs.readFileSync(path.join(repoRoot, "src", "lib", "hostPermissions.js"), "utf8");
 const publicManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.json"), "utf8"));
 const privateManifest = JSON.parse(fs.readFileSync(path.join(repoRoot, "manifest.private-test.json"), "utf8"));
 
@@ -34,7 +35,15 @@ async function main() {
   assertLeastPrivilegeManifestPermissions();
   assertRuntimeInjectionPermissionWiring();
   assertTargetJobsRegressionExtraction();
+  assertIndeedSelectedJobPaneExtraction();
   assertUnknownCareersPageExtraction();
+  assertLeverPostingPageExtraction();
+  await assertNonLinkedInSpaWaitsForExpandedContent();
+  await assertGenericStablePartialContentKeepsPartialQuality();
+  await assertNonLinkedInReadinessTimeoutFailsSafely();
+  assertReadableEmbeddedAtsJobPostingScans();
+  assertUnrelatedReadableEmbeddedFramesRejected();
+  assertEmbeddedAtsJobPostingOnListingPageRejected();
   assertLinkedInSelectedVisibleCardParser();
   assertLinkedInSelectedCardLocationRejectsVerificationPollution();
   assertLinkedInSelectedCardCurrentJobIdMismatch();
@@ -47,13 +56,17 @@ async function main() {
   await assertLinkedInReadinessWaitRetriesFooterOnlyPage();
   await assertLinkedInReadinessWaitTimesOutFooterOnlyPage();
   await assertLinkedInReadinessWaitCompanyPromoOnlyUnavailable();
+  await assertLinkedInDirectDelayedDescriptionInsertion();
+  await assertLinkedInDirectNavigationCancelsReadiness();
   assertLinkedInAnchorOnlyNodeWalksToBoundedParent();
+  assertChristianDiorAuthenticatedDirectLayoutScans();
   assertLinkedInDirectSingleColumnMainWorkspaceScans();
   assertLinkedInAuthenticatedDirectDescriptionWithoutAboutHeadingScans();
   assertLinkedInPublicGuestDirectPageBeatsSimilarSearches();
   assertLinkedInPublicGuestShortIdentityBoundDescriptionScans();
   assertLinkedInPublicGuestSparseIdentityBoundDescriptionScans();
   assertLinkedInPublicGuestSluggedDirectPageScans();
+  await assertLinkedInLiberisPublicGuestDirectPageScans();
   assertLinkedInDirectMissingAboutFailsWithoutOpenLoop();
   assertLinkedInDirectHiddenAboutAnchorIgnored();
   assertLinkedInDirectHandoffBackToListUxState();
@@ -100,8 +113,12 @@ async function main() {
   assertGenericMetadataUsesSelectedJobContext();
   assertGenericSectionHeadingsDoNotBecomeMetadata();
   assertGreenhouseDocumentTitleCompanyWinsOverSectionHeading();
+  assertGreenhouseVisibleGlobalHeaderLocationExtracted();
   assertMissingGenericMetadataDoesNotUseDescriptionSentence();
   assertStructuredDataActiveJobScans();
+  assertWorkdayBrandIdentityBeatsOpaqueLegalEntity();
+  assertSingleUrlLessStaleStructuredListingRejected();
+  assertSingleUrlLessStructuredDirectPageScans();
   assertMultipleStructuredJobsSelectActiveIdentity();
   assertMultipleStructuredJobsWithoutUrlsUseActiveTitle();
   assertStructuredDataGraphAndMalformedJsonLdScans();
@@ -110,7 +127,164 @@ async function main() {
   assertSidePanelTabContextCanBeResolved();
   assertNotificationChromeIsNotUsedAsTitle();
   assertReadinessMessageDoesNotExtract();
+  await assertAsyncMessageListenerLifecycle();
   console.log("PASS safe current-job scan checks");
+}
+
+async function assertAsyncMessageListenerLifecycle() {
+  const helper = loadHelper(makeLinkedInDirectSingleColumnDocument({
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)",
+    description: christianDiorDescription()
+  }), "https://www.linkedin.com/jobs/view/4433337420/");
+  const listener = helper.__testMessageListener;
+  assert.equal(typeof listener, "function", "safe helper should expose its installed listener to the deterministic harness");
+  let responseCount = 0;
+  const response = await new Promise((resolve, reject) => {
+    const returned = listener({
+      type: "ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8",
+      requestId: "extract-dior-listener-1"
+    }, {}, (value) => {
+      responseCount += 1;
+      resolve(value);
+    });
+    assert.equal(returned, true, "async extraction listener must keep the Chrome message channel open");
+    setTimeout(() => reject(new Error("async extraction listener did not send a terminal response")), 2500);
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.requestId, "extract-dior-listener-1");
+  assert.equal(responseCount, 1, "one extraction request must produce exactly one terminal response");
+  assert.equal(response.messageLifecycle.listenerInitialized, true);
+  assert.equal(response.messageLifecycle.requestReceived, true);
+  assert.equal(response.messageLifecycle.responseSent, true);
+  assert.equal(response.messageLifecycle.terminalResponseCount, 1);
+  assert.equal(response.messageLifecycle.terminalStatus, "success");
+
+  const readinessReturned = listener({
+    type: "ROLESIFT_GET_ACTIVE_JOB_READINESS_V8",
+    requestId: "closed-channel-1"
+  }, {}, () => {
+    throw new Error("The message port closed before a response was received.");
+  });
+  assert.equal(readinessReturned, true);
+  const closed = helper.getLastMessageLifecycle();
+  assert.equal(closed.requestId, "closed-channel-1");
+  assert.equal(closed.responseSent, false);
+  assert.equal(closed.terminalResponseCount, 1);
+  assert.equal(closed.terminalStatus, "channel_closed");
+  assert.equal(closed.errorCode, "MESSAGE_CHANNEL_CLOSED");
+}
+
+function christianDiorDescription() {
+  return [
+    "About the job",
+    "Position",
+    "Christian Dior Couture offers more than a beautiful brand to our clients: we invite them to be part of the heritage, to share the passion for luxury and to be part of the Dior family.",
+    "We look for the same desire in our employees, to have a natural enthusiasm and passion about being part of the House of Dior.",
+    "We are currently seeking new resourceful, passionate and driven team members to work across our boutiques from July for a full-time (40 hours per week) two months internship in Retail.",
+    "You will receive coaching to develop the highest standards of customer service, product training and the opportunity to learn from our experienced teams and develop your skills in a luxury environment.",
+    "Job responsibilities",
+    "Build and maintain strong relationships to ensure each client receives a consistent and professional service.",
+    "Display a genuine passion for luxury and interest in the retail and fashion industries.",
+    "Consistently maintain high standards, a drive to succeed and show motivation to deliver personal and team goals.",
+    "Use your excellent organisational skills to support the team in the operational aspects of the department.",
+    "Support the team in maintaining the highest standards of Visual Merchandising, housekeeping and Christian Dior standards within the department.",
+    "Requirements include clear communication, attention to detail, reliability, confidence working with clients and colleagues, and motivation to learn throughout the placement.",
+    "Applications should demonstrate interest in luxury retail, customer service and the heritage of Christian Dior Couture."
+  ].join("\n\n");
+}
+
+function christianDiorExtractedDescription() {
+  return christianDiorDescription().split(/\n+/).map((line) => line.trim()).filter(Boolean).slice(1).join("\n");
+}
+
+function assertChristianDiorAuthenticatedDirectLayoutScans() {
+  const description = christianDiorDescription();
+  const fixture = makeLinkedInDirectSingleColumnDocument({
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)",
+    description: [
+      description,
+      "More jobs like this",
+      "Regional Training Specialist | Retail, product, excellence and client service",
+      "Messaging Recruiter profile Christian Dior alumni",
+      "Recommended jobs",
+      "Footer Accessibility Help Center Privacy & Terms"
+    ].join("\n\n")
+  });
+  const helper = loadHelper(fixture, "https://www.linkedin.com/jobs/view/4433337420/?trackingId=acceptance");
+  const route = helper.resolveLinkedInJobRoute("https://www.linkedin.com/jobs/view/4433337420/?trackingId=acceptance");
+  assert.equal(route.isDirectJobView, true);
+  assert.equal(route.routeType, "direct_job");
+  assert.equal(route.currentJobId, "4433337420");
+  assert.equal(route.directJobOpenRequired, false);
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Christian Dior direct layout should scan");
+  assert.equal(extracted.job.title, "Sales Internship, London UK (Full-time, Summer Seasonal)");
+  assert.equal(extracted.job.company, "Christian Dior Couture");
+  assert.equal(extracted.job.location, "London, England, United Kingdom (On-site)");
+  assert.equal(extracted.job.currentJobIdFromUrl, "4433337420");
+  assert.equal(extracted.job.description, christianDiorExtractedDescription());
+  assert.equal(extracted.job.description.length, christianDiorExtractedDescription().length);
+  assert.equal(extracted.job.description.includes("Regional Training Specialist"), false);
+  assert.equal(extracted.job.description.includes("Messaging Recruiter"), false);
+  assert.equal(extracted.job.description.includes("Recommended jobs"), false);
+  assert.equal(extracted.job.description.includes("Accessibility Help Center"), false);
+  assert.equal(extracted.readiness.directJobOpenRequired, false);
+  assert.equal(extracted.readiness.fallbackSecondaryAction, "");
+  assert.equal(extracted.job.backendCallAttempted, false);
+}
+
+async function assertLinkedInDirectDelayedDescriptionInsertion() {
+  const common = {
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)"
+  };
+  const pending = makeLinkedInDirectSingleColumnDocument({ ...common, description: "" });
+  const ready = makeLinkedInDirectSingleColumnDocument({ ...common, description: christianDiorDescription() });
+  let inserted = false;
+  const delayed = {
+    get title() { return inserted ? ready.title : pending.title; },
+    get readyState() { return "complete"; },
+    get body() { return inserted ? ready.body : pending.body; },
+    querySelector(selector) { return (inserted ? ready : pending).querySelector(selector); },
+    querySelectorAll(selector) { return (inserted ? ready : pending).querySelectorAll(selector); },
+    createTreeWalker(...args) { return (inserted ? ready : pending).createTreeWalker(...args); }
+  };
+  const helper = loadHelper(delayed, "https://www.linkedin.com/jobs/view/4433337420/");
+  setTimeout(() => { inserted = true; }, 40);
+  const extracted = await helper.extractCurrentJobForScanWithReadinessWait({ readinessWaitMaxMs: 500, readinessWaitPollMs: 50 });
+  assert.equal(extracted.ok, true, extracted.error || "delayed direct description should resolve within the readiness bound");
+  assert.equal(extracted.readiness.readinessWaitAttempted, true);
+  assert.equal(extracted.readiness.readinessResolved, true);
+  assert.equal(extracted.readiness.readinessRetryCount >= 1, true);
+  assert.equal(extracted.job.description, christianDiorExtractedDescription());
+}
+
+async function assertLinkedInDirectNavigationCancelsReadiness() {
+  const pending = makeLinkedInDirectSingleColumnDocument({
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)",
+    description: ""
+  });
+  const helper = loadHelper(pending, "https://www.linkedin.com/jobs/view/4433337420/");
+  const extraction = helper.extractCurrentJobForScanWithReadinessWait({ readinessWaitMaxMs: 500, readinessWaitPollMs: 50 });
+  setTimeout(() => {
+    helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+    helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  }, 20);
+  const result = await extraction;
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "ACTIVE_JOB_CHANGED");
+  assert.equal(result.readiness.readinessCancelledByNavigation, true);
+  assert.equal(result.backendCallAttempted, false);
+  assert.equal(result.creditReservationReached, false);
+  assert.equal(result.directJobOpenRequired, false);
 }
 
 function assertSidePanelTabContextCanBeResolved() {
@@ -123,7 +297,7 @@ function assertSidePanelTabContextCanBeResolved() {
 }
 
 function assertPopupCopyMatchesSafeScanMode() {
-  const popupSource = `${popupHtml}\n${popupJs}`;
+  const popupSource = `${popupHtml}\n${hostPermissionsJs}\n${popupJs}`;
   const oldDirectScanCopy = ["direct page", "scanning"].join(" ");
   const oldManualLabel = ["Manual", "mode"].join(" ");
   const oldPasteLabel = ["Paste job description", "instead"].join(" ");
@@ -147,9 +321,10 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.doesNotMatch(popupSource, /role="tablist"/, "scan result section switches should not use an incomplete custom tab pattern");
   assert.match(popupSource, /manual-result-note-success/, "scan history save confirmation should have a distinct status treatment");
   assert.match(popupSource, /focusManualResultPanel/, "dynamic scan result states should manage focus after rendering");
-  assert.match(popupSource, /chrome\.permissions\.request\(\{\s*origins:\s*\[pattern\]\s*\}\)/, "safe current-job scan should request optional host access only after explicit user approval");
-  assert.doesNotMatch(popupSource, /chrome\.permissions\.contains/, "safe current-job scan should rely on activeTab rather than persistent host grants");
-  assert.equal(popupSource.includes("https://*.linkedin.com/*"), false, "popup should not request wildcard LinkedIn host access at runtime");
+  assert.match(popupSource, /permissionsApi\.request\(\{\s*origins:\s*descriptor\.requestPatterns\s*\}\)/, "safe current-job scan should request bounded optional host access only after explicit user approval");
+  assert.match(popupSource, /permissionsApi\.contains\(\{\s*origins:\s*descriptor\.requestPatterns\s*\}\)/, "safe current-job scan should check every justified persisted host before offering another request");
+  assert.equal(popupSource.includes("https://*.linkedin.com/*"), false, "LinkedIn access should stay on the root and www job-page hosts rather than all LinkedIn subdomains");
+  assert.equal(popupSource.includes("Allow site access for this scan"), false, "permission copy must not describe persistent optional access as single-scan access");
   assert.match(popupSource, /RoleSift can only scan normal web pages\. Paste the job description instead\./, "unsupported browser pages should show manual paste fallback copy");
   assert.match(popupSource, /const showManualFallback = manualMode;/, "paste fields should only show after explicit manual fallback mode");
   assert.match(popupSource, /showManualFallbackToggle = safeCurrentJobMode && !currentTabContext\?\.scanCurrentJobAvailable/, "manual paste should be a fallback toggle when direct safe scan is unavailable");
@@ -177,10 +352,16 @@ function assertPopupCopyMatchesSafeScanMode() {
 function assertPopupFrameAwareExtractionWiring() {
   assert.match(popupJs, /allFrames\s*\?\s*\{\s*tabId,\s*allFrames:\s*true\s*\}\s*:\s*\{\s*tabId,\s*frameIds:\s*\[0\]\s*\}/, "popup should use a top-frame fast path before its accessible-frame fallback");
   assert.match(popupJs, /topFrameFastPathSelected/, "popup debug should prove whether the top-frame fast path resolved extraction");
+  assert.match(popupJs, /topFrameFastPathSuppressedForEmbeddedAts:\s*supportedEmbeddedAtsDetected/, "a supported embedded ATS should suppress a generic employer-page fast-path result");
+  assert.match(popupJs, /supportedEmbeddedAtsDetected[\s\S]*containsRequestedAccess\(chrome\.permissions,\s*embeddedPermissionDescriptor\)/, "embedded ATS fallback should check the complete least-privilege grant before frame injection");
+  assert.match(popupJs, /frameAggregationStatus:\s*"blocked_embedded_ats_permission"/, "missing embedded ATS access should return a recoverable pre-backend permission state");
+  assert.match(popupJs, /if \(topFrameFastPathEligible\)[\s\S]*attachFramePassDebug\(topFrameAggregation\.selected/, "a generic top-frame result should only win when no supported embedded ATS is present");
   assert.match(popupJs, /allFramesFallbackAttempted/, "popup should retain an explicit all-frame fallback for iframe-hosted descriptions");
   assert.match(popupJs, /rolesiftExtractCurrentJobFrame/, "popup should execute a frame-local extraction function");
   assert.match(popupJs, /aggregateLinkedInFrameExtractions/, "popup should aggregate frame extraction responses before scanning");
   assert.match(popupJs, /aggregateGenericFrameExtractions/, "popup should aggregate non-LinkedIn frame responses before scanning");
+  assert.match(popupJs, /embeddedFrameOrigins/, "popup should discover bounded iframe origins without reading cross-origin frame content");
+  assert.match(popupJs, /additionalOrigins:\s*embeddedFrameOrigins/, "embedded ATS recovery should pass discovered iframe origins into the centralized permission policy");
   assert.match(popupJs, /mergeLinkedInFrameExtractionWithSelectedCard/, "popup should merge selected-card identity with a valid frame description");
   assert.match(popupJs, /backendScanAttempted:\s*false/, "frame extraction must not call the backend directly");
   assert.match(popupJs, /frameResultCount/, "frame aggregation debug should expose frame result counts");
@@ -208,6 +389,17 @@ function assertLeastPrivilegeManifestPermissions() {
     assert.equal((manifest.host_permissions || []).includes("http://*/*"), false, "manifest must not request all HTTP URLs as permanent access");
     assert.deepEqual((manifest.optional_host_permissions || []).slice().sort(), ["http://*/*", "https://*/*"], "manifest should support scan-anywhere only as optional current-site host access");
   }
+  assert.equal(
+    (privateManifest.host_permissions || []).includes("https://rolecheck-seven.vercel.app/*"),
+    true,
+    "private QA build should explicitly reach only the isolated acceptance backend"
+  );
+  assert.equal(
+    (publicManifest.host_permissions || []).includes("https://rolecheck-seven.vercel.app/*"),
+    false,
+    "normal development/production manifest must not ship the isolated acceptance backend"
+  );
+  assert.equal(Shared.extensionAllowsDeveloperBackendControls(privateManifest), true, "private QA build should permit explicit backend switching");
 }
 
 function assertRuntimeInjectionPermissionWiring() {
@@ -219,12 +411,17 @@ function assertRuntimeInjectionPermissionWiring() {
   assert.match(popupJs, /optionalHostPermissionRequired:\s*hostPermissionError[\s\S]*manualPasteFallbackShown:\s*true/, "host injection failure should show permission recovery and manual paste fallback instead of scanning");
   assert.match(popupJs, /job\.backendScanAttempted = true;[\s\S]*type:\s*"SCAN_JOB"/, "backend scan should be attempted only after a single validated popup payload is built");
   assert.match(popupJs, /requestOptionalHostPermissionAndRetry/, "popup should expose an explicit user-approved optional host permission retry");
-  assert.match(popupJs, /chrome\.permissions\.request\(\{\s*origins:\s*\[pattern\]\s*\}\)/, "popup should request only the current site origin pattern");
+  assert.match(popupJs, /RoleSiftHostPermissions\.requestPersistentAccess\(chrome\.permissions,\s*descriptor/, "popup should route permission requests through the checked persistent-access controller");
+  assert.match(popupJs, /RoleSiftHostPermissions\.containsCurrentOrigin\(chrome\.permissions,\s*permissionDescriptor\)/, "popup should retain exact outer-host diagnostics");
+  assert.match(popupJs, /RoleSiftHostPermissions\.containsRequestedAccess\(chrome\.permissions,\s*permissionDescriptor\)/, "popup should check every justified outer and embedded ATS host before rendering recovery UI");
+  assert.match(popupJs, /hostPermissionRequired = reportedHostPermissionRequired && !requestedHostAccessGranted/, "a missing embedded ATS grant must remain recoverable even when the outer employer origin is already granted");
+  assert.match(popupJs, /embeddedHostAccessRequired/, "embedded ATS permission recovery should be explicit in scanner diagnostics");
+  assert.match(popupJs, /SAFE_SCAN_GRANTED_HOST_STILL_BLOCKED_MESSAGE/, "already-granted frame failures should use a safe fallback instead of repeating permission recovery");
   assert.match(popupJs, /data-manual-result-action="allow-site-permission"/, "permission fallback should offer an allow-scan button");
-  assert.match(popupJs, /Allow scan on this site/, "permission fallback should use clear allow button copy");
+  assert.match(popupJs, /Always allow scans on/, "permission fallback should make the persistent scope clear");
   assert.match(popupJs, /SAFE_SCAN_HOST_PERMISSION_FALLBACK_MESSAGE/, "host access errors should use a safe RoleSift message instead of raw Chrome errors");
   assert.match(popupJs, /injectionErrorCode:\s*hostPermissionError \? "HOST_PERMISSION_REQUIRED"/, "host permission failures should get a stable debug code");
-  assert.match(popupJs, /optionalHostPermissionPatternForUrl[\s\S]*return `\$\{parsed\.protocol\}\/\/\$\{host\}\/\*`/, "permission fallback should derive exact current-origin patterns such as https://www.linkedin.com/*");
+  assert.match(popupJs, /optionalHostPermissionPatternForUrl[\s\S]*RoleSiftHostPermissions\.permissionDescriptorForUrl/, "permission fallback should use the centralized supported-provider scope resolver");
   assert.match(popupJs, /optionalHostPermissionGranted:\s*true[\s\S]*injectionRetriedAfterPermission:\s*true[\s\S]*startCurrentJobScan\(selectedScanType,\s*\{\s*retriedAfterPermission:\s*true/, "granted optional permission should retry injection once through the normal scan path");
   assert.match(popupJs, /optionalHostPermissionPatternForUrl/, "permission fallback should derive the current origin pattern");
   assert.doesNotMatch(popupJs, /ensureOptionalSafeScanHostAccess/, "popup should not use broad old optional-host access helper");
@@ -266,6 +463,62 @@ function assertTargetJobsRegressionExtraction() {
   assert.match(extracted.job.description, /stakeholder meetings/);
 }
 
+function assertIndeedSelectedJobPaneExtraction() {
+  const title = "Full Stack Software Engineer";
+  const company = "UNiDAYS";
+  const description = [
+    "A Software Engineer in UNiDAYS is a hands-on software development role focused on building reliable member products.",
+    "You will design TypeScript services, work with product and engineering teams, review code, and improve production systems.",
+    "In order to be your best self in this role, you will have strong JavaScript, TypeScript, testing, and communication skills.",
+    "Experience with cloud services, APIs, observability, security, and continuous delivery is preferred.",
+    "Benefits include hybrid work in London, mentoring, learning support, and a competitive salary."
+  ].join("\n\n");
+  const titleNode = fakeElement({ text: `${title}\n- job post` });
+  const companyNode = fakeElement({ text: company });
+  const locationNode = fakeElement({ text: "Hybrid work in London EC1Y 1AA" });
+  const descriptionNode = fakeElement({
+    text: description,
+    innerText: description,
+    attrs: { id: "jobDescriptionText", class: "jobsearch-JobComponent-description" },
+    selectorMap: { "[data-testid='company-name']": [] }
+  });
+  const paneNode = fakeElement({ text: `${title}\n${company}\n${description}` });
+  const document = makeDocument({
+    title: "graduate software engineer jobs in London",
+    company: "Wrong search-card employer",
+    description,
+    documentTitle: "Graduate Software Engineer Job in London (with Salaries) | Indeed United Kingdom",
+    descriptionSelector: "#jobDescriptionText",
+    jobCards: 8,
+    selectorMap: {
+      "#jobDescriptionText": [descriptionNode],
+      "#jobsearch-ViewjobPaneWrapper": [paneNode],
+      ".jobsearch-JobComponent": [paneNode],
+      "#jobsearch-ViewjobPaneWrapper [data-testid='jobsearch-JobInfoHeader-title']": [titleNode],
+      ".jobsearch-JobComponent [data-testid='jobsearch-JobInfoHeader-title']": [titleNode],
+      "[data-testid='jobsearch-JobInfoHeader-title']": [titleNode],
+      "#jobsearch-ViewjobPaneWrapper [data-testid='company-name']": [companyNode],
+      ".jobsearch-JobComponent [data-testid='company-name']": [companyNode],
+      "[data-testid='company-name']": [companyNode],
+      "[data-testid*='location' i]": [locationNode],
+      "[class*='location' i]": [locationNode]
+    },
+    bodyText: `12 jobs found\n${title}\n${company}\n${description}\nSimilar jobs\nApply now`
+  });
+  const url = "https://uk.indeed.com/jobs?q=graduate+software+engineer&l=London&vjk=c72281f576b52058";
+  const helper = loadHelper(document, url);
+  assert.equal(helper.indeedCurrentJobTitle(document), title);
+  assert.equal(helper.indeedCurrentJobCompany(document, descriptionNode), company);
+  assert.equal(helper.isIndeedSelectedJobDetail(document, description, { provider: "indeed", selector: "#jobDescriptionText", url }), true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Indeed selected job pane should scan even on the search route");
+  assert.equal(extracted.job.provider, "indeed");
+  assert.equal(extracted.job.title, title);
+  assert.equal(extracted.job.company, company);
+  assert.equal(extracted.job.location, "Hybrid work in London EC1Y 1AA");
+  assert.match(extracted.job.description, /TypeScript services/);
+}
+
 function assertUnknownCareersPageExtraction() {
   const description = [
     "About this job",
@@ -293,6 +546,386 @@ function assertUnknownCareersPageExtraction() {
   assert.equal(extracted.job.title, "Graduate Operations Associate");
   assert.match(extracted.job.description, /coordinate delivery/);
   assert.equal(extracted.job.sourceMode, "user_initiated_expanded_current_job_scan");
+}
+
+function assertLeverPostingPageExtraction() {
+  const title = "Software Engineer - Apollo Platform";
+  const description = [
+    "A World-Changing Company",
+    "The Role",
+    "As a Software Engineer on the Apollo platform you will build software at scale for organisations around the world.",
+    "Core Responsibilities",
+    "Build and maintain highly available systems responsible for orchestration of software deployment across hundreds of production environments.",
+    "Engage directly with other teams and customers to solve problems with a tight feedback loop.",
+    "What We Value",
+    "Experience developing and managing highly available distributed systems, containers, Kubernetes, monitoring, stability, and scalability.",
+    "What We Require",
+    "Strong coding skills, engineering judgement, communication, and experience delivering reliable production software.",
+    "This full-time hybrid role is based in London, United Kingdom."
+  ].join("\n");
+  const titleNode = fakeElement({ text: title, attrs: { tag: "h2" } });
+  const locationNode = fakeElement({
+    text: "London, United Kingdom",
+    attrs: { class: "sort-by-time posting-category location" }
+  });
+  const helper = loadHelper(makeDocument({
+    title,
+    company: "Palantir Technologies",
+    description,
+    documentTitle: `Palantir Technologies - ${title}`,
+    descriptionSelector: ".posting-page .section-wrapper.page-full-width:not(.accent-section)",
+    selectorMap: {
+      "main": [],
+      "[role='main']": [],
+      "section": [],
+      "h1": [],
+      "[role='heading']": [],
+      ".jobs-unified-top-card__job-title h1": [],
+      ".job-details-jobs-unified-top-card__job-title": [],
+      ".jobs-unified-top-card__job-title": [],
+      ".jobs-details-top-card__job-title": [],
+      ".posting-headline h2": [titleNode],
+      ".jobs-unified-top-card__company-name a": [],
+      ".job-details-jobs-unified-top-card__company-name": [],
+      ".jobs-unified-top-card__company-name": [],
+      ".jobs-details-top-card__company-url": [],
+      "a[href*='/company/']": [],
+      "[data-testid*='company' i]": [],
+      ".company-name": [],
+      ".employer-name": [],
+      ".organisation-name": [],
+      ".recruiter-name": [],
+      "[class*='location' i]": [locationNode]
+    },
+    bodyText: `${title}\nLondon, United Kingdom\n${description}`
+  }), "https://jobs.lever.co/palantir/f75cb0d2-6608-450b-848e-0f27937c930d");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Lever posting-page extraction should succeed");
+  assert.equal(extracted.job.provider, "lever");
+  assert.equal(extracted.job.title, title);
+  assert.equal(extracted.job.company, "Palantir Technologies");
+  assert.equal(extracted.job.location, "London, United Kingdom");
+  assert.match(extracted.job.description, /Core Responsibilities/);
+  assert.match(extracted.job.description, /What We Require/);
+}
+
+async function assertNonLinkedInSpaWaitsForExpandedContent() {
+  const title = "Graduate Dynamic Analyst";
+  const company = "Example Analytics";
+  const partial = makeDocument({
+    title,
+    company,
+    description: partialDynamicJobDescription(),
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\n${partialDynamicJobDescription()}`
+  });
+  const expanded = makeDocument({
+    title,
+    company,
+    description: expandedDynamicJobDescription(),
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\n${expandedDynamicJobDescription()}`
+  });
+  const document = makeMutableDocument([partial, expanded]);
+  const helper = loadHelper(document, "https://jobs.lever.co/example/graduate-dynamic-analyst");
+  const initial = helper.extractCurrentJobForScan();
+  assert.equal(initial.ok, true);
+  assert.equal(initial.job.descriptionState, "unknown");
+  assert.equal(initial.job.scanQuality, "partial_or_uncertain");
+  setTimeout(() => document.__showState(1), 25);
+
+  const extracted = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 220,
+    readinessWaitPollMs: 10,
+    readinessQuietMs: 45
+  });
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.readinessWaitAttempted, true);
+  assert.equal(extracted.readinessResolved, true);
+  assert.equal(extracted.readinessResolvedReason, "expanded-job-content-ready");
+  assert.equal(extracted.initialScanQuality, "partial_or_uncertain");
+  assert.equal(extracted.postWaitScanQuality, "expanded_current_job");
+  assert.equal(extracted.job.descriptionState, "expanded_likely");
+  assert.equal(extracted.job.scanQuality, "expanded_current_job");
+  assert.match(extracted.job.description, /application deadline/);
+
+  const alreadyReady = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 220,
+    readinessWaitPollMs: 10,
+    readinessQuietMs: 45
+  });
+  assert.equal(alreadyReady.ok, true);
+  assert.notEqual(alreadyReady.readinessWaitAttempted, true, "already-expanded pages should keep the immediate path");
+}
+
+async function assertGenericStablePartialContentKeepsPartialQuality() {
+  const title = "Graduate Operations Coordinator";
+  const company = "Northstar Labs";
+  const description = partialDynamicJobDescription();
+  const helper = loadHelper(makeDocument({
+    title,
+    company,
+    description,
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\n${description}`
+  }), "https://careers.northstarlabs.example/jobs/graduate-operations-coordinator");
+  const extracted = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 180,
+    readinessWaitPollMs: 10,
+    readinessQuietMs: 35
+  });
+  assert.equal(extracted.ok, true);
+  assert.equal(extracted.readinessResolved, true);
+  assert.equal(extracted.readinessResolvedReason, "stable-partial-job-content");
+  assert.equal(extracted.readinessContentStable, true);
+  assert.equal(extracted.job.descriptionState, "unknown");
+  assert.equal(extracted.job.scanQuality, "partial_or_uncertain");
+  assert.equal(extracted.readiness.descriptionState, "unknown");
+  assert.equal(extracted.readiness.scanQuality, "partial_or_uncertain");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+}
+
+async function assertNonLinkedInReadinessTimeoutFailsSafely() {
+  const helper = loadHelper(makeDocument({
+    title: "Graduate Loading Role",
+    company: "Example Company",
+    description: "Loading job details...",
+    documentTitle: "Graduate Loading Role | Example Company",
+    bodyText: "Graduate Loading Role Example Company Loading job details..."
+  }), "https://example.wd3.myworkdayjobs.com/en-US/careers/job/loading-role");
+  const extracted = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 45,
+    readinessWaitPollMs: 10,
+    readinessQuietMs: 25
+  });
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.readinessWaitAttempted, true);
+  assert.equal(extracted.readinessResolved, false);
+  assert.equal(extracted.readinessResolvedReason, "job-content-stability-timeout");
+  assert.equal(extracted.finalFailureAfterReadiness, true);
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+}
+
+function partialDynamicJobDescription() {
+  return [
+    "About the role",
+    "You will support product operations, speak with customers, document requirements, and coordinate delivery across sales and engineering teams.",
+    "Responsibilities include preparing weekly updates, maintaining trackers, checking data quality, and escalating delivery risks to stakeholders.",
+    "Requirements include analytical thinking, clear written communication, spreadsheet confidence, organisation, and willingness to learn new systems."
+  ].join("\n\n");
+}
+
+function expandedDynamicJobDescription() {
+  return [
+    partialDynamicJobDescription(),
+    "You will also research recurring customer issues, summarise evidence for managers, and help improve the team processes used for launches and handovers.",
+    "Benefits include structured onboarding, mentoring, hybrid working, pension, training, and a clear progression path into product operations.",
+    "Location: London, hybrid. The role is full-time and has an application deadline of 30 June 2026."
+  ].join("\n\n");
+}
+
+function assertWorkdayBrandIdentityBeatsOpaqueLegalEntity() {
+  const description = [
+    "G-Research is a leading quantitative research and technology firm.",
+    validDescription(),
+    "The role also requires practical business analytics experience, statistical modelling, SQL, Python, and communication with senior stakeholders."
+  ].join("\n\n");
+  const brandedLogo = fakeElement({ attrs: { tag: "img", alt: "G-Research" } });
+  const careersHome = fakeElement({ attrs: { tag: "img", alt: " careers home" } });
+  const helper = loadHelper(makeDocument({
+    title: "Insight Analyst",
+    company: "Alastair LLP",
+    description,
+    documentTitle: "Insight Analyst",
+    bodyText: `Insight Analyst\nG-Research\n${description}`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Insight Analyst",
+      hiringOrganization: { name: "Alastair LLP" },
+      jobLocation: { address: { addressLocality: "London", addressCountry: "United Kingdom" } },
+      description
+    }],
+    selectorMap: { "img[alt]": [careersHome, brandedLogo] }
+  }), "https://gresearch.wd103.myworkdayjobs.com/g-research/job/London-UK/Insight-Analyst_R2570");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Workday JSON-LD job should scan");
+  assert.equal(extracted.job.title, "Insight Analyst");
+  assert.equal(extracted.job.company, "G-Research", "visible Workday employer brand must beat an opaque legal entity in JSON-LD");
+}
+
+function assertReadableEmbeddedAtsJobPostingScans() {
+  const title = "Graduate Embedded Analyst";
+  const company = "Example Analytics";
+  const frameUrl = "https://careers.example.test/embedded/jobs/123456";
+  const frameDocument = makeDocument({
+    title,
+    company,
+    description: "Embedded job application",
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\n${validDescription()}`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title,
+      url: frameUrl,
+      hiringOrganization: { name: company },
+      description: validDescription()
+    }]
+  });
+  const frame = makeReadableIframe(frameDocument, frameUrl);
+  const outerDocument = makeDocument({
+    title,
+    company,
+    description: "Job application loading inside the embedded careers frame.",
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\nJob application`,
+    selectorMap: { iframe: [frame] }
+  });
+  const outerUrl = "https://careers.example.test/jobs/graduate-embedded-analyst";
+  const helper = loadHelper(outerDocument, outerUrl);
+  const active = helper.extractActiveJobPosting(outerDocument, outerUrl);
+  assert.equal(active.embeddedFrameUsed, true);
+  assert.equal(active.extractionStrategy, "embedded_jsonld");
+  assert.equal(active.embeddedFrameUrl, frameUrl);
+  assert.equal(active.embeddedFrameIdentityScore >= 30, true);
+  assert.equal(active.embeddedOuterIdentityScore >= 30, true);
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "positively identified readable embedded ATS job should scan");
+  assert.equal(extracted.job.title, title);
+  assert.equal(extracted.job.company, company);
+  assert.equal(extracted.job.sourceUrl, outerUrl, "the outer current-job URL remains the scan source");
+  assert.equal(extracted.job.embeddedFrameUsed, true);
+  assert.match(extracted.job.description, /dashboard maintenance/);
+}
+
+function assertUnrelatedReadableEmbeddedFramesRejected() {
+  const mismatchedFrameUrl = "https://careers.example.test/embedded/jobs/999999";
+  const mismatchedFrameDocument = makeDocument({
+    title: "Recommended Strategy Director",
+    company: "Other Company",
+    description: "Embedded recommended job",
+    documentTitle: "Recommended Strategy Director | Other Company",
+    bodyText: `Recommended Strategy Director\nOther Company\n${validDescription()}`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Recommended Strategy Director",
+      url: mismatchedFrameUrl,
+      hiringOrganization: { name: "Other Company" },
+      description: validDescription()
+    }]
+  });
+  const genericFrameUrl = "https://careers.example.test/widgets/company-profile";
+  const genericFrameDocument = makeDocument({
+    title: "Company profile",
+    company: "Example Analytics",
+    description: validDescription(),
+    documentTitle: "Company profile",
+    bodyText: validDescription()
+  });
+  const outerDocument = makeDocument({
+    title: "Graduate Current Analyst",
+    company: "Example Analytics",
+    description: "The current job is still loading.",
+    documentTitle: "Graduate Current Analyst | Example Analytics",
+    bodyText: "Graduate Current Analyst Example Analytics Job loading",
+    selectorMap: {
+      iframe: [
+        makeReadableIframe(mismatchedFrameDocument, mismatchedFrameUrl),
+        makeReadableIframe(genericFrameDocument, genericFrameUrl)
+      ]
+    }
+  });
+  const outerUrl = "https://careers.example.test/jobs/graduate-current-analyst";
+  const helper = loadHelper(outerDocument, outerUrl);
+  const active = helper.extractActiveJobPosting(outerDocument, outerUrl);
+  assert.equal(active.embeddedFrameUsed, undefined);
+  assert.notEqual(active.jobTitle, "Recommended Strategy Director");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false, "mismatched structured and generic readable frames must remain fail-closed");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+}
+
+function assertEmbeddedAtsJobPostingOnListingPageRejected() {
+  const title = "Graduate Embedded Analyst";
+  const company = "Example Analytics";
+  const frameUrl = "https://careers.example.test/embedded/jobs/123456";
+  const frameDocument = makeDocument({
+    title,
+    company,
+    description: "Embedded job application",
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\n${validDescription()}`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title,
+      url: frameUrl,
+      hiringOrganization: { name: company },
+      description: validDescription()
+    }]
+  });
+  const listingText = "Search results Jobs found Filter by department Sort by Recommended jobs Similar jobs Apply now Apply now Apply now Apply now Apply now Apply now";
+  const outerDocument = makeDocument({
+    title,
+    company,
+    description: listingText,
+    documentTitle: `${title} | Search jobs`,
+    bodyText: listingText,
+    jobCards: 6,
+    selectorMap: { iframe: [makeReadableIframe(frameDocument, frameUrl)] }
+  });
+  const outerUrl = "https://careers.example.test/jobs/search";
+  const helper = loadHelper(outerDocument, outerUrl);
+  const active = helper.extractActiveJobPosting(outerDocument, outerUrl);
+  assert.equal(active.embeddedFrameUsed, undefined, "listing classification must veto embedded candidates");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+
+  const frameListingUrl = "https://careers.example.test/embedded/jobs/search?q=analyst";
+  const frameListingDocument = makeDocument({
+    title,
+    company,
+    description: listingText,
+    documentTitle: `${title} | Search jobs`,
+    bodyText: listingText,
+    jobCards: 6,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title,
+      url: frameListingUrl,
+      hiringOrganization: { name: company },
+      description: validDescription()
+    }]
+  });
+  const directOuterDocument = makeDocument({
+    title,
+    company,
+    description: "Job application loading inside the embedded careers frame.",
+    documentTitle: `${title} | ${company}`,
+    bodyText: `${title}\n${company}\nJob application`,
+    selectorMap: { iframe: [makeReadableIframe(frameListingDocument, frameListingUrl)] }
+  });
+  const directHelper = loadHelper(directOuterDocument, "https://careers.example.test/jobs/graduate-embedded-analyst");
+  const directActive = directHelper.extractActiveJobPosting();
+  assert.equal(directActive.embeddedFrameUsed, undefined, "an embedded listing frame must not become the active posting");
+  const directExtracted = directHelper.extractCurrentJobForScan();
+  assert.equal(directExtracted.ok, false);
+  assert.equal(directExtracted.backendCallAttempted, false);
+  assert.equal(directExtracted.creditReservationReached, false);
+  assert.equal(directExtracted.cost, 0);
 }
 
 function assertLinkedInSelectedVisibleCardParser() {
@@ -920,7 +1553,7 @@ function assertLinkedInDirectSingleColumnMainWorkspaceScans() {
 
   const readiness = helper.getCurrentJobReadiness();
   assert.equal(readiness.canScanCurrentJob, true);
-  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.routeType, "direct_job");
   assert.equal(readiness.isDirectJobView, true);
   assert.equal(readiness.extractionMode, "linkedin_about_anchor_bounded");
   assert.equal(readiness.aboutAnchorSearchAttempted, true);
@@ -1063,7 +1696,7 @@ function assertLinkedInPublicGuestSluggedDirectPageScans() {
   const sourceUrl = "https://www.linkedin.com/jobs/view/graduate-software-engineer-open-source-and-linux-at-example-4421815086";
   const helper = loadHelper(makeLinkedInPublicGuestDirectDocument({ location: "APJ" }), sourceUrl);
   const route = helper.resolveLinkedInJobRoute(sourceUrl);
-  assert.equal(route.routeType, "jobs-view");
+  assert.equal(route.routeType, "direct_job");
   assert.equal(route.currentJobId, "4421815086");
   assert.equal(route.isDirectJobView, true);
   assert.equal(route.directJobUrl, "https://www.linkedin.com/jobs/view/4421815086/");
@@ -1078,6 +1711,101 @@ function assertLinkedInPublicGuestSluggedDirectPageScans() {
   assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
   assert.equal(extracted.job.backendCallAttempted, false);
   assert.equal(extracted.readiness.creditReservationReached, false);
+}
+
+async function assertLinkedInLiberisPublicGuestDirectPageScans() {
+  const sourceUrl = "https://uk.linkedin.com/jobs/view/software-engineer-at-liberis-4439279260";
+  const description = liberisSoftwareEngineerDescription();
+  const helper = loadHelper(makeLinkedInPublicGuestDirectDocument({
+    title: "Software Engineer",
+    company: "Liberis",
+    location: "London, England, United Kingdom",
+    description,
+    similarJobText: [
+      "Software Engineer - XBRL 2026",
+      "Suade",
+      "London, England, United Kingdom"
+    ].join("\n")
+  }), sourceUrl);
+
+  const rawListValidation = helper.validateNoLeftListContamination({
+    sourceUrl,
+    routeType: "direct_job",
+    isDirectJobView: true,
+    publicGuestDirectJobEvidence: true,
+    selectedExtractionPath: "linkedin_active_detail_panel",
+    activeContainerType: "direct_job_main_container",
+    jobTitle: "Software Engineer",
+    companyName: "Liberis",
+    jobDescription: description
+  });
+  assert.equal(rawListValidation.reasons.length, 0, "role-section headings inside the bounded Liberis advert must not be mistaken for unrelated job cards");
+
+  const selectedCard = helper.extractLinkedInSelectedCardIdentity();
+  assert.equal(selectedCard.selectedCardFound, false, "direct routes must not adopt an unrelated Similar Jobs card as active identity");
+  assert.equal(selectedCard.currentJobIdFromUrl, "4439279260");
+  assert.equal(selectedCard.selectedCardRejectionReasons.length, 1);
+  assert.equal(selectedCard.selectedCardRejectionReasons[0], "direct-job-route-uses-top-card-identity");
+
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "the identity-bound Liberis public guest advert should scan");
+  assert.equal(extracted.job.title, "Software Engineer");
+  assert.equal(extracted.job.company, "Liberis");
+  assert.equal(extracted.job.location, "London, England, United Kingdom");
+  assert.equal(extracted.job.publicGuestDirectJobEvidence, true);
+  assert.equal(extracted.job.currentJobIdFromUrl, "4439279260");
+  assert.equal(extracted.job.selectedExtractionPath, "linkedin_active_detail_panel");
+  assert.match(extracted.job.description, /What We Think You’ll Need/);
+  assert.equal(extracted.job.description.includes("Software Engineer - XBRL 2026"), false);
+  assert.equal(extracted.job.backendCallAttempted, false);
+  assert.equal(extracted.job.creditReservationReached, false);
+
+  const waited = await helper.extractCurrentJobForScanWithReadinessWait({
+    readinessWaitMaxMs: 40,
+    readinessWaitPollMs: 10
+  });
+  assert.equal(waited.ok, true, waited.error || "the ready direct guest advert must not be overwritten by the unavailable fallback");
+  assert.equal(waited.readinessWaitAttempted, false);
+  assert.equal(waited.readinessResolvedReason, "direct-job-fast-path-ready");
+  assert.equal(waited.job.title, "Software Engineer");
+  assert.equal(waited.job.company, "Liberis");
+
+  const popup = loadPopupModule();
+  const aggregation = popup.aggregateLinkedInFrameExtractions([{
+    frameId: 0,
+    result: {
+      ...waited,
+      frameContext: {
+        isTopFrame: true,
+        url: sourceUrl,
+        documentReadyState: "complete",
+        textContainsAboutJob: false,
+        directDescriptionText: description,
+        directDescriptionTextLength: description.length,
+        directDescriptionSelector: ".show-more-less-html__markup",
+        rawTextLength: description.length,
+        iframeProbeDetected: false,
+        iframeProbeCount: 0
+      },
+      selectedCard: {
+        selectedCardExtractionAttempted: true,
+        selectedCardTitle: "Software Engineer - XBRL 2026",
+        selectedCardCompany: "Suade",
+        selectedCardLocation: "London, England, United Kingdom",
+        selectedCardJobId: "",
+        currentJobIdFromUrl: "4439279260",
+        selectedCardFound: true,
+        selectedCardScore: 99
+      }
+    }
+  }], sourceUrl);
+  assert.equal(Boolean(aggregation.selected), true);
+  assert.equal(aggregation.selected.job.title, "Software Engineer");
+  assert.equal(aggregation.selected.job.company, "Liberis");
+  assert.equal(aggregation.selected.readiness.selectedCardTitle, "");
+  assert.equal(aggregation.selected.readiness.selectedCardCompany, "");
+  assert.equal(aggregation.selected.readiness.frameAggregationStatus, "selected_valid_frame");
+  assert.equal(aggregation.selected.job.backendCallAttempted, false);
 }
 
 function assertLinkedInAnchorOnlyNodeWalksToBoundedParent() {
@@ -1129,7 +1857,7 @@ function assertLinkedInDirectMissingAboutFailsWithoutOpenLoop() {
     ].join("\n\n")
   }), "https://www.linkedin.com/jobs/view/4402987230/");
   const readiness = helper.getCurrentJobReadiness();
-  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.routeType, "direct_job");
   assert.equal(readiness.isDirectJobView, true);
   assert.equal(readiness.directJobOpenRequired, false);
   assert.notEqual(readiness.actionRequiredCode, "LINKEDIN_OPEN_DIRECT_JOB_REQUIRED");
@@ -1145,7 +1873,7 @@ function assertLinkedInDirectMissingAboutFailsWithoutOpenLoop() {
 function assertLinkedInDirectHiddenAboutAnchorIgnored() {
   const helper = loadHelper(makeLinkedInDirectHiddenAboutAnchorDocument(), "https://www.linkedin.com/jobs/view/4402987230/");
   const readiness = helper.getCurrentJobReadiness();
-  assert.equal(readiness.routeType, "jobs-view");
+  assert.equal(readiness.routeType, "direct_job");
   assert.equal(readiness.isDirectJobView, true);
   assert.equal(readiness.rightColumnRequired, false);
   assert.equal(readiness.directJobOpenRequired, false);
@@ -2126,6 +2854,27 @@ function assertGreenhouseDocumentTitleCompanyWinsOverSectionHeading() {
   assert.notEqual(extracted.job.company, "Qualifications");
 }
 
+function assertGreenhouseVisibleGlobalHeaderLocationExtracted() {
+  const title = "Integration Developer - Business Systems Analyst";
+  const description = [
+    "Here's a summary of the role:",
+    "Design and support enterprise integration solutions that connect cloud and on-premises applications across the business.",
+    "Responsibilities include building secure APIs, data transformations, and integration workflows using Boomi, Workato, and AWS.",
+    "Requirements include five years of enterprise integration experience, JavaScript or Python, troubleshooting, and clear communication.",
+    "Benefits include hybrid collaboration, training, annual leave, and health support."
+  ].join("\n");
+  const helper = loadHelper(makeDocument({
+    description,
+    title,
+    company: "",
+    documentTitle: `Job Application for ${title} at Diligent Corporation`,
+    bodyText: ["Back to jobs", "New", title, "Bengaluru, Karnataka, India", "Apply", description].join("\n")
+  }), "https://job-boards.greenhouse.io/diligentcorporation/jobs/6109099004");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Greenhouse job should scan");
+  assert.equal(extracted.job.location, "Bengaluru, Karnataka, India");
+}
+
 function assertMissingGenericMetadataDoesNotUseDescriptionSentence() {
   const description = [
     "Job description",
@@ -2220,6 +2969,57 @@ function assertStructuredDataActiveJobScans() {
   assert.equal(extracted.job.scanQuality, "expanded_current_job");
 }
 
+function assertSingleUrlLessStaleStructuredListingRejected() {
+  const staleDescription = Array.from(
+    { length: 12 },
+    (_, index) => `Recommended responsibility ${index + 1} covers unrelated leadership, strategy, requirements, and benefits.`
+  ).join(" ");
+  const helper = loadHelper(makeDocument({
+    description: "Search jobs Filter by department Sort by Recommended jobs Similar jobs Apply now Apply now Apply now Apply now Apply now Apply now",
+    title: "Search jobs",
+    company: "",
+    documentTitle: "Search jobs | Careers",
+    bodyText: "Search results Jobs found Filter by department Sort by Recommended jobs Similar jobs",
+    jobCards: 6,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: "Recommended Strategy Director",
+      hiringOrganization: { name: "Other Company" },
+      description: staleDescription
+    }]
+  }), "https://careers.example.test/jobs/search");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false, "a single URL-less stale listing payload must not become the active job");
+  assert.notEqual(extracted.job?.title, "Recommended Strategy Director");
+  assert.equal(extracted.readiness?.backendCallAttempted, false);
+  assert.equal(extracted.readiness?.creditReservationReached, false);
+  assert.equal(extracted.cost, 0);
+}
+
+function assertSingleUrlLessStructuredDirectPageScans() {
+  const activeTitle = "Graduate Evidence Analyst";
+  const helper = loadHelper(makeDocument({
+    description: "Direct job page fallback text.",
+    title: activeTitle,
+    company: "Example Analytics",
+    documentTitle: `${activeTitle} | Example Analytics`,
+    bodyText: `${activeTitle} Example Analytics ${validDescription()}`,
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: activeTitle,
+      hiringOrganization: { name: "Example Analytics" },
+      description: validDescription()
+    }]
+  }), "https://careers.example.test/jobs/graduate-evidence-analyst");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, "a URL-less direct JobPosting with matching visible identity should still scan");
+  assert.equal(extracted.job.title, activeTitle);
+  assert.equal(extracted.job.company, "Example Analytics");
+  assert.match(extracted.job.description, /dashboard maintenance/);
+}
+
 function assertMultipleStructuredJobsSelectActiveIdentity() {
   const activeUrl = "https://jobs.example.test/roles/active-123";
   const activeDescription = Array.from({ length: 8 }, (_, index) => `Active responsibility ${index + 1} covers analysis, evidence, stakeholder reporting, and graduate development.`).join(" ");
@@ -2288,10 +3088,12 @@ function assertMultipleStructuredJobsWithoutUrlsUseActiveTitle() {
 }
 
 function assertStructuredDataGraphAndMalformedJsonLdScans() {
+  const activeTitle = "Junior Operations Associate";
   const helper = loadHelper(makeDocument({
     description: "Fallback careers page text that should lose to structured JobPosting data.",
-    title: "Fallback Careers",
+    title: activeTitle,
     company: "",
+    documentTitle: `${activeTitle} | GraphCo`,
     jsonLdPostings: [
       "{ invalid json",
       {
@@ -2303,7 +3105,7 @@ function assertStructuredDataGraphAndMalformedJsonLdScans() {
           },
           {
             "@type": ["Thing", "JobPosting"],
-            title: "Junior Operations Associate",
+            title: activeTitle,
             hiringOrganization: { "@type": "Organization", name: "GraphCo" },
             employmentType: "FULL_TIME",
             jobLocation: {
@@ -2392,8 +3194,8 @@ function assertReadinessMessageDoesNotExtract() {
   assert.doesNotMatch(source, /ROLESIFT_(?:GET|EXTRACT)_ACTIVE_JOB_[A-Z_]+_V[3-7]/, "retired helper message versions must not remain accepted");
   const handleStart = source.indexOf("function handleMessage");
   assert.notEqual(handleStart, -1, "message handler should exist");
-  const handleSource = source.slice(handleStart, source.indexOf("try {", handleStart));
-  assert.match(handleSource, /READINESS_MESSAGE_TYPES\.has\(message\.type\)[\s\S]*sendResponse\(getCurrentJobReadiness\(\)\)/, "readiness messages should only call readiness detection");
+  const handleSource = source.slice(handleStart, source.indexOf("function installLinkedInDebugCommand", handleStart));
+  assert.match(handleSource, /READINESS_MESSAGE_TYPES\.has\(message\.type\)[\s\S]*respondOnce\(getCurrentJobReadiness\(\),\s*"success"\)/, "readiness messages should only call readiness detection and one terminal responder");
   assert.match(handleSource, /EXTRACTION_MESSAGE_TYPES\.has\(message\.type\)[\s\S]*extractCurrentJobForScanWithReadinessWait\(\)/, "extraction messages should wait and retry only after an explicit scan");
 }
 
@@ -2432,7 +3234,10 @@ function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
   context.globalThis = context.window;
   vm.runInNewContext(source, context, { filename: sourcePath });
   assert.equal(listeners.length, 1, "safe helper should register one message listener");
-  return context.window.RoleSiftCurrentJobScan;
+  const helper = context.window.RoleSiftCurrentJobScan;
+  Object.defineProperty(helper, "__testMessageListener", { value: listeners[0], enumerable: false });
+  Object.defineProperty(helper, "__testWindow", { value: context.window, enumerable: false });
+  return helper;
 }
 
 function loadPopupModule() {
@@ -2621,6 +3426,31 @@ function makeDocument({ description, descriptionInnerText = description, title, 
       return selectedNodes(selector, documentSelectorMap);
     }
   };
+}
+
+function makeMutableDocument(states = []) {
+  let current = states[0];
+  return {
+    get title() { return current?.title || ""; },
+    get body() { return current?.body || null; },
+    get documentElement() { return current?.documentElement || current?.body || null; },
+    createElement(...args) { return current?.createElement?.(...args); },
+    querySelector(...args) { return current?.querySelector?.(...args) || null; },
+    querySelectorAll(...args) { return current?.querySelectorAll?.(...args) || []; },
+    __showState(index) { current = states[index] || current; }
+  };
+}
+
+function makeReadableIframe(document, url) {
+  const frame = fakeElement({
+    text: "",
+    attrs: { tag: "iframe", src: url },
+    rect: { left: 0, top: 120, width: 1100, height: 900 }
+  });
+  frame.src = url;
+  frame.contentDocument = document;
+  frame.contentWindow = { document, location: { href: url } };
+  return frame;
 }
 
 function makeLinkedInTwoPaneDocument({
@@ -3022,7 +3852,8 @@ function makeLinkedInPublicGuestDirectDocument({
   location = "Albany, NY",
   title = "Software Developer",
   company = "Example Consulting Inc.",
-  description = ""
+  description = "",
+  similarJobText = ""
 } = {}) {
   const resolvedDescription = description || [
     "Five years of experience developing, building, and testing Java applications using modern development environments and source control.",
@@ -3057,9 +3888,9 @@ function makeLinkedInPublicGuestDirectDocument({
     rect: { left: 60, top: 100, width: 735, height: 320 }
   });
   const descriptionNode = fakeElement({
-    text: resolvedDescription,
+    text: resolvedDescription.replace(/\s+/g, ""),
     innerText: resolvedDescription,
-    cloneText: resolvedDescription,
+    cloneText: resolvedDescription.replace(/\s+/g, ""),
     cloneInnerText: resolvedDescription,
     attrs: { tag: "div", class: "show-more-less-html__markup show-more-less-html__markup--clamp-after-5" },
     rect: { left: 84, top: 440, width: 576, height: 420 }
@@ -3069,10 +3900,15 @@ function makeLinkedInPublicGuestDirectDocument({
     attrs: { tag: "section", class: "aside-section-container similar-searches" },
     rect: { left: 850, top: 200, width: 380, height: 500 }
   });
+  const similarJob = similarJobText ? fakeElement({
+    text: similarJobText,
+    attrs: { tag: "li", class: "job-card-container active similar-job-card" },
+    rect: { left: 850, top: 720, width: 380, height: 180 }
+  }) : null;
   const body = fakeElement({
-    text: `${title}\n${company}\n${resolvedDescription}\n${similarSearches.textContent}`,
+    text: `${title}\n${company}\n${resolvedDescription}\n${similarSearches.textContent}${similarJob ? `\n${similarJob.textContent}` : ""}`,
     attrs: { "aria-hidden": "true" },
-    children: [headerNode, descriptionNode, similarSearches],
+    children: [headerNode, descriptionNode, similarSearches, similarJob].filter(Boolean),
     rect: { left: 0, top: 0, width: 1280, height: 1400 }
   });
   const selectorMap = {
@@ -3090,7 +3926,10 @@ function makeLinkedInPublicGuestDirectDocument({
     "[role='main']": [],
     "section": [headerNode, similarSearches],
     "h1": [titleNode],
-    "[role='heading']": [titleNode]
+    "[role='heading']": [titleNode],
+    "[class*='active' i]": similarJob ? [similarJob] : [],
+    ".job-card-container": similarJob ? [similarJob] : [],
+    "[class*='job-card' i]": similarJob ? [similarJob] : []
   };
   return {
     title: `${title} | LinkedIn`,
@@ -3106,6 +3945,33 @@ function makeLinkedInPublicGuestDirectDocument({
       return makeTextWalker([]);
     }
   };
+}
+
+function liberisSoftwareEngineerDescription() {
+  return [
+    "Some key info for you:",
+    "We were founded in 2007 and have provided over $3bn of funding to small businesses so far.",
+    "We have been named in CNBC & Statista Top 150 UK Fintechs for 2025 and are a global team with a dynamic presence in six locations.",
+    "We are a thriving community of over 290 innovative minds representing more than 27 nationalities and experience from startups to global giants.",
+    "Our Product & Engineering Team:",
+    "Liberis is building the embedded finance platform that lets partners around the world offer innovative funding products to their small business customers.",
+    "Engineering is going through an AI-first transformation, rethinking how teams are structured and how they ship. We empower teams to make decisions, move fast, and take responsibility for the solutions they deliver.",
+    "The role:",
+    "At Liberis, engineers solve real-world problems for small businesses, shaping products that unlock opportunity at scale. We are hiring across several teams and would love to discuss where you could make the biggest impact.",
+    "You will start with an informal recruiter chat before discussing the teams that are hiring and which role could be the best fit. We want engineers who enjoy solving complex problems and taking ownership of what they deliver.",
+    "The interview process:",
+    "Screening call with Chess (Internal Recruiter) (30 mins)",
+    "Video interview with the Hiring Manager (45 mins)",
+    "In person code pairing interview with a member of Engineering team (1 hour)",
+    "Video interview with the wider Liberis team (1 hour)",
+    "What We Think You’ll Need",
+    "Proven success writing code in two or more programming languages and a willingness to learn our stack, mostly C# .NET, Node and React.",
+    "Requirements include experience developing APIs and services, understanding Agile methods, and resilience where requirements evolve and experimentation is required.",
+    "Bonus points include cloud technologies, collaborative pairing methods, financial software, and Test Driven Development experience.",
+    "There is an on-call element to this role, which the recruiter will outline at the screening stage.",
+    "Our hybrid approach",
+    "The hybrid policy requires team members to work in the office at least three days each week while retaining flexibility as a core part of the culture."
+  ].join("\n\n");
 }
 
 function makeGenericSectionHeadingDocument() {

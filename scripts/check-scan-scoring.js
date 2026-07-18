@@ -10,6 +10,8 @@ function main() {
   assertStrongMatchReturnsHighScore();
   assertPreferredSkillGapsDoNotOverPenalise();
   assertHardBlockerCapsScore();
+  assertMandatoryMayOnlyBlockerIsNotDowngraded();
+  assertUnknownCoreEvidenceCapsPositiveScore();
   assertSeniorityMismatchLowersScore();
   assertTransferableEvidenceImprovesScoreModestly();
   assertStableForSameInput();
@@ -80,6 +82,45 @@ function assertHardBlockerCapsScore() {
 
   assert.ok(result.overall_score <= 40, `hard blocker should cap final score, got ${result.overall_score}`);
   assert.equal(result.score_explanation_inputs.hard_blocker_cap.reason, "high_hard_blocker");
+}
+
+function assertMandatoryMayOnlyBlockerIsNotDowngraded() {
+  const result = scoreStructuredScanEvidence(validStructuredScanAnalysis({
+    matched_skills: ["SQL", "Excel", "Python", "stakeholder communication"],
+    missing_skills: [],
+    hard_blockers: [{
+      label: "Mandatory right-to-work requirement",
+      evidence: "Applicants may only apply if they have unrestricted right to work.",
+      severity: "high"
+    }],
+    soft_risks: [],
+    education_match_evidence: match("strong"),
+    experience_match_evidence: match("strong"),
+    skills_match_evidence: match("strong"),
+    seniority_risk: risk("low"),
+    competition_risk: risk("low"),
+    application_roi: roi("high")
+  }));
+  assert.ok(result.overall_score <= 40, `mandatory 'may only' wording must keep the hard-blocker cap, got ${result.overall_score}`);
+  assert.equal(result.score_explanation_inputs.hard_blocker_cap.reason, "high_hard_blocker");
+}
+
+function assertUnknownCoreEvidenceCapsPositiveScore() {
+  const result = scoreStructuredScanEvidence(validStructuredScanAnalysis({
+    matched_skills: ["Excel", "communication", "analysis"],
+    missing_skills: [],
+    transferable_skills: [],
+    hard_blockers: [],
+    soft_risks: [],
+    education_match_evidence: match("unknown"),
+    experience_match_evidence: match("unknown"),
+    skills_match_evidence: match("unknown"),
+    seniority_risk: risk("low"),
+    competition_risk: risk("low"),
+    application_roi: roi("high")
+  }));
+  assert.ok(result.overall_score <= 55, `unknown core evidence must not produce a confident Apply score, got ${result.overall_score}`);
+  assert.equal(result.score_explanation_inputs.hard_blocker_cap.reason, "core_evidence_unknown_3");
 }
 
 function assertSeniorityMismatchLowersScore() {

@@ -137,6 +137,22 @@
     return rawType;
   }
 
+  function scanContextTarget(message = {}, sender = {}, context = {}) {
+    const claimed = message?.scanContext && typeof message.scanContext === "object"
+      ? message.scanContext
+      : {};
+    const senderOwnsJobDocument = context?.kind === "job_content_script";
+    const rawTabId = senderOwnsJobDocument ? sender?.tab?.id : claimed.tabId;
+    const rawFrameId = senderOwnsJobDocument ? sender?.frameId : claimed.frameId;
+    const tabId = Number(rawTabId);
+    const frameId = Number(rawFrameId);
+    return {
+      tabId: Number.isFinite(tabId) && tabId > 0 ? tabId : 0,
+      frameId: Number.isFinite(frameId) && frameId >= 0 ? frameId : 0,
+      binding: senderOwnsJobDocument ? "sender_job_document" : "trusted_extension_context"
+    };
+  }
+
   function parseUrl(value) {
     try {
       return value ? new URL(value) : null;
@@ -159,6 +175,7 @@
     allowedMessageTypesForContext,
     isTrustedSiteBridgeUrl,
     isSupportedJobContentUrl,
-    isUserInvokedUniversalJobContentUrl
+    isUserInvokedUniversalJobContentUrl,
+    scanContextTarget
   };
 })();

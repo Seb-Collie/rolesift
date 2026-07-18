@@ -33,7 +33,10 @@
     if (!source) return "";
     try {
       const parsed = new URL(source);
-      const queryId = parsed.searchParams.get("currentJobId") || parsed.searchParams.get("jobId") || parsed.searchParams.get("gh_jid");
+      const greenhouseEmbedToken = /(^|\.)greenhouse\.io$/i.test(parsed.hostname) && /^\/embed\/job_app\/?$/i.test(parsed.pathname)
+        ? parsed.searchParams.get("token")
+        : "";
+      const queryId = parsed.searchParams.get("currentJobId") || parsed.searchParams.get("jobId") || parsed.searchParams.get("gh_jid") || greenhouseEmbedToken;
       if (queryId) return cleanText(queryId).slice(0, 160);
       const linkedIn = parsed.pathname.match(/\/jobs\/view\/(\d+)/i);
       if (linkedIn) return linkedIn[1];
@@ -73,6 +76,9 @@
       title: cleanText(input.title || job.title || job.jobTitle || "").slice(0, 300),
       company: cleanText(input.company || job.company || job.companyName || "").slice(0, 300),
       location: cleanText(input.location || job.location || "").slice(0, 300),
+      salary: cleanText(input.salary || job.salary || job.salaryRange || job.compensation || "").slice(0, 300),
+      contractType: cleanText(input.contractType || job.contractType || job.employmentType || "").slice(0, 160),
+      remoteSignal: cleanText(input.remoteSignal || job.remoteSignal || job.workplaceType || job.workplace_type || job.remoteType || "").slice(0, 160),
       contentHash: cleanText(input.contentHash || contentHash(job)).slice(0, 120),
       requestId: String(input.requestId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 120)
     });
@@ -92,7 +98,13 @@
     const right = create(current);
     if (!pageMatches(left, right)) return false;
     if (left.requestId && right.requestId && left.requestId !== right.requestId) return false;
-    if (left.frameId >= 0 && right.frameId >= 0 && left.frameId !== right.frameId) return false;
+    const frameChanged = left.frameId >= 0 && right.frameId >= 0 && left.frameId !== right.frameId;
+    const stableJobSurvivedFrameReload = frameChanged && Boolean(
+      left.canonicalUrl && right.canonicalUrl && left.canonicalUrl === right.canonicalUrl &&
+      left.providerJobId && right.providerJobId && left.providerJobId === right.providerJobId &&
+      left.contentHash && right.contentHash && left.contentHash === right.contentHash
+    );
+    if (frameChanged && !stableJobSurvivedFrameReload) return false;
     if (left.sourceRoute && right.sourceRoute && left.sourceRoute !== right.sourceRoute) return false;
     if (left.contentHash && right.contentHash && left.contentHash !== right.contentHash) return false;
     const leftTitle = normalizeIdentityText(left.title);
@@ -101,6 +113,11 @@
     const leftCompany = normalizeIdentityText(left.company);
     const rightCompany = normalizeIdentityText(right.company);
     if (leftCompany && rightCompany && leftCompany !== rightCompany) return false;
+    for (const key of ["location", "salary", "contractType", "remoteSignal"]) {
+      const leftValue = normalizeIdentityText(left[key]);
+      const rightValue = normalizeIdentityText(right[key]);
+      if (leftValue && rightValue && leftValue !== rightValue) return false;
+    }
     return true;
   }
 

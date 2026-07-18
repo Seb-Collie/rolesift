@@ -22,6 +22,8 @@ function main() {
   assertLinkedInJobHeaderBeatsNotificationChrome();
   assertLinkedInListingShellRejected();
   assertJsonLdJobPostingExtracts();
+  assertGreenhouseVisibleGlobalHeaderLocationExtracts();
+  assertWorkdayBrandBeatsLegalEntityName();
   assertMultipleJsonLdSelectsActiveJobIdentity();
   assertMultipleJsonLdWithoutUrlsUsesUniqueActiveTitle();
   assertGenericCompanyDomExtracts();
@@ -138,6 +140,63 @@ function assertJsonLdJobPostingExtracts() {
   assert.equal(job.company, "Example Analytics");
   assert.equal(job.extractionSource, "jsonld");
   assert.match(job.description, /willingness to learn SQL/i);
+}
+
+function assertGreenhouseVisibleGlobalHeaderLocationExtracts() {
+  const title = "Integration Developer - Business Systems Analyst";
+  const description = [
+    "About the role",
+    "Design and support enterprise integration solutions that connect cloud and on-premises applications across the business.",
+    "Responsibilities include building secure APIs, data transformations, and integration workflows using Boomi, Workato, and AWS.",
+    "Requirements include five years of enterprise integration experience, JavaScript or Python, troubleshooting, and communication.",
+    "Benefits include hybrid collaboration, training, annual leave, and health support."
+  ].join("\n");
+  const document = fakeDocument({
+    url: "https://job-boards.greenhouse.io/diligentcorporation/jobs/6109099004",
+    title: `Job Application for ${title} at Diligent Corporation`,
+    body: el("body", {}, [
+      el("main", {}, [
+        el("h1", {}, [], title),
+        el("p", {}, [], "Bengaluru, Karnataka, India"),
+        el("section", { class: "job-description" }, [], description)
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractUniversalDomJob();
+  assert.equal(job?.location, "Bengaluru, Karnataka, India");
+}
+
+function assertWorkdayBrandBeatsLegalEntityName() {
+  const description = [
+    "G-Research is a leading quantitative research and technology firm.",
+    "The Insight Analyst will lead end-to-end analytics projects, build trusted data products, and communicate findings to senior stakeholders.",
+    "Requirements include practical business analytics experience, statistical modelling, SQL, Python, systems thinking, and strong communication.",
+    "Benefits include pension, healthcare, annual leave, training, and hybrid working in London."
+  ].join(" ");
+  const document = fakeDocument({
+    url: "https://gresearch.wd103.myworkdayjobs.com/g-research/job/London-UK/Insight-Analyst_R2570",
+    title: "Insight Analyst",
+    scripts: [{
+      type: "application/ld+json",
+      text: JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        title: "Insight Analyst",
+        hiringOrganization: { name: "Alastair LLP" },
+        jobLocation: { address: { addressLocality: "London", addressCountry: "United Kingdom" } },
+        description
+      })
+    }],
+    body: el("body", {}, [
+      el("img", { alt: " careers home" }),
+      el("img", { alt: "G-Research" }),
+      el("main", {}, [el("h1", {}, [], "Insight Analyst")])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [universalSource]);
+  const job = sandbox.RoleSiftExtractors.extractJsonLdJobPosting();
+  assert.equal(job?.company, "G-Research", "Workday's visible employer brand must beat an opaque legal entity in JobPosting JSON-LD");
 }
 
 function assertMultipleJsonLdSelectsActiveJobIdentity() {
@@ -506,6 +565,7 @@ function matchesSimple(node, selector) {
   if (clean === "h1" || clean === "h2" || clean === "h3") return tag === clean;
   if (clean === "h1, h2") return tag === "h1" || tag === "h2";
   if (clean === "a[href]") return tag === "a" && Boolean(href);
+  if (clean === "img[alt]") return tag === "img" && Boolean(node.attrs.alt);
   if (clean === "button") return tag === "button";
   if (clean === "[role='button']") return role === "button";
   if (clean === "[role='main']") return role === "main";

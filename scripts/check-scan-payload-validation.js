@@ -928,7 +928,7 @@ function assertLinkedInPublicGuestDirectJobPayloadAccepted() {
     selectedExtractionPath: "linkedin_active_detail_panel",
     aboutTheJobFound: false,
     aboutAnchorSearchAttempted: false,
-    routeType: "jobs-view",
+    routeType: "direct_job",
     currentJobIdFromUrl: "4398370231",
     directJobUrl: sourceUrl,
     isDirectJobView: true,
@@ -1024,7 +1024,7 @@ function assertLinkedInSparsePublicGuestDirectJobPayloadAccepted() {
   const evidence = {
     selectedExtractionPath: "linkedin_active_detail_panel",
     aboutTheJobFound: false,
-    routeType: "jobs-view",
+    routeType: "direct_job",
     currentJobIdFromUrl: "4438360217",
     directJobUrl: sourceUrl,
     isDirectJobView: true,
@@ -1142,7 +1142,7 @@ function assertValidLinkedInDirectJobViewPayloadAccepted() {
     ...linkedInAboutAnchorEvidence({
       selectedExtractionPath: "linkedin_about_anchor_bounded",
       extractionMode: "linkedin_about_anchor_bounded",
-      routeType: "jobs-view",
+      routeType: "direct_job",
       isDirectJobView: true,
       isCollectionOrSearchRoute: false,
       directJobLayoutMode: "direct_job_about_anchor",

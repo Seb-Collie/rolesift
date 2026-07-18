@@ -77,7 +77,7 @@ function writePackagedBuildInfo() {
     buildName: "private-test",
     buildId,
     buildTimestamp,
-    popupBundleVersion: "popup-debug-v21"
+    popupBundleVersion: "popup-debug-v26"
   }, null, 2)};
 
   if (typeof module !== "undefined" && module.exports) {

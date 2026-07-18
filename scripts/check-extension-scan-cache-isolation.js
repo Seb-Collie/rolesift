@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ScanContext = require("../src/lib/scanContext");
+const { buildScanCacheKey } = require("../api/analyze-job");
 
 const root = path.resolve(__dirname, "..");
 const background = fs.readFileSync(path.join(root, "src/background/index.js"), "utf8");
@@ -14,6 +15,8 @@ assertAuthenticationAndContextValidationPrecedeSubmission();
 assertLegacyResultCachesArePurgedAtPrivacyBoundaries();
 assertBackendCacheIsUserAndTrustedProfileScoped();
 assertImmutableContextSeparatesJobContent();
+assertRecommendationMetadataSeparatesIdentity();
+assertSensitiveUrlParametersAreNotPersisted();
 
 console.log("PASS extension scan cache isolation checks");
 
@@ -63,4 +66,46 @@ function assertImmutableContextSeparatesJobContent() {
   assert.equal(contextA.canonicalUrl, "https://jobs.example/role/123", "tracking parameters should not alter canonical identity");
   assert.notEqual(contextA.contentHash, contextB.contentHash, "different job payloads need different content hashes");
   assert.equal(ScanContext.matches(contextA, contextB), false, "Job A payload must not validate as Job B");
+}
+
+function assertRecommendationMetadataSeparatesIdentity() {
+  const base = {
+    tabId: 17,
+    url: "https://jobs.example/role/123",
+    sourceRoute: "popup_current_job",
+    requestId: "metadata-identity"
+  };
+  const sharedJob = {
+    title: "Graduate Analyst",
+    company: "Example",
+    description: "Analyse customer data and communicate findings. ".repeat(12)
+  };
+  const london = ScanContext.create({ ...base, job: { ...sharedJob, location: "London", salary: "£30,000", contractType: "Permanent", workplaceType: "Hybrid" } });
+  const newYork = ScanContext.create({ ...base, job: { ...sharedJob, location: "New York", salary: "$70,000", contractType: "Permanent", workplaceType: "On-site" } });
+  assert.equal(ScanContext.matches(london, newYork), false, "location/salary/workplace changes must invalidate a live scan context");
+
+  const cacheInput = {
+    scanType: "quick",
+    sourceUrl: base.url,
+    jobDescription: sharedJob.description,
+    jobMetadata: { title: sharedJob.title, company: sharedJob.company, location: "London", salary: "£30,000", contractType: "Permanent", workplaceType: "Hybrid", providerJobId: "123" }
+  };
+  const londonKey = buildScanCacheKey("user-1", cacheInput);
+  const changedMetadataKey = buildScanCacheKey("user-1", {
+    ...cacheInput,
+    jobMetadata: { ...cacheInput.jobMetadata, location: "New York", salary: "$70,000", workplaceType: "On-site" }
+  });
+  assert.notEqual(londonKey.jobFingerprint, changedMetadataKey.jobFingerprint, "recommendation-affecting metadata must invalidate backend cache identity");
+}
+
+function assertSensitiveUrlParametersAreNotPersisted() {
+  const key = buildScanCacheKey("user-1", {
+    scanType: "quick",
+    sourceUrl: "https://jobs.example/role/123?jobId=ABC123&token=secret-token&email=person%40example.com&utm_source=newsletter#private",
+    jobDescription: "Analyse customer data and communicate findings. ".repeat(12),
+    jobMetadata: { title: "Graduate Analyst", company: "Example" }
+  });
+  assert.match(key.sourceUrl, /jobId=ABC123/);
+  assert.doesNotMatch(key.sourceUrl, /secret-token|person%40example|utm_source|private/i);
+  assert.doesNotMatch(key.jobUrl, /secret-token|person%40example|utm_source|private/i);
 }

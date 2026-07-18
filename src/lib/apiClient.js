@@ -767,7 +767,7 @@
     const routeType = root.RoleSiftShared.cleanText(input.routeType || "").toLowerCase();
     const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
     const sourceUrl = root.RoleSiftShared.cleanText(`${input.sourceUrl || ""} ${input.directJobUrl || ""}`);
-    const supportedRoute = routeType === "jobs-view" ||
+    const supportedRoute = /^(?:jobs-view|direct_job)$/.test(routeType) ||
       /^jobs-(?:collections|search|other)/i.test(routeType) ||
       input.isDirectJobView === true ||
       input.isCollectionOrSearchRoute === true ||
@@ -795,7 +795,7 @@
     const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
     return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
       input.publicGuestDirectJobEvidence === true &&
-      routeType === "jobs-view" &&
+      /^(?:jobs-view|direct_job)$/.test(routeType) &&
       input.isDirectJobView === true &&
       input.isCollectionOrSearchRoute !== true &&
       activeContainerType === "direct_job_main_container" &&
@@ -817,7 +817,7 @@
     const activeContainerType = root.RoleSiftShared.cleanText(input.activeContainerType || "").toLowerCase();
     const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
     const hasDirectJobId = Boolean(root.RoleSiftShared.cleanText(input.currentJobIdFromUrl || "") || /\/jobs\/view\/\d+/i.test(sourceUrl));
-    const isLinkedInJobRoute = routeType === "jobs-view" ||
+    const isLinkedInJobRoute = /^(?:jobs-view|direct_job)$/.test(routeType) ||
       /^jobs-(?:collections|search|other)/i.test(routeType) ||
       input.isDirectJobView === true ||
       /\/jobs\/(?:view|collections|search)\b/i.test(sourceUrl);

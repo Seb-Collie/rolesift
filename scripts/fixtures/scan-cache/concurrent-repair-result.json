@@ -3,7 +3,7 @@
   "result_json": {
     "summary": "The saved scan result is missing its job analysis payload.",
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v2",
+      "pipelineVersion": "rolesift_scan_pipeline_v3",
       "cacheRepairRequired": true,
       "invalidCacheReason": "missing_job_payload"
     }

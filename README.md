@@ -1051,15 +1051,15 @@ Packaged builds default to the deployed RoleSift backend configured in `src/lib/
 
 Use the development `manifest.json` for local work because it includes localhost host permissions. Do not upload that manifest to Chrome Web Store review.
 
-For private QA packaging, build the production-safe unpacked extension folder:
+For private QA packaging, build the isolated acceptance extension folder:
 
 ```bash
 npm run build:extension:private
 ```
 
-Before packaging a release candidate, run the safe validation checks that apply to the release: `npm run check`, `npm run build:extension:private`, `npm run validate:extension`, and `npm run smoke` where a suitable backend is available. Do not package a private QA build if these checks fail.
+Before packaging a private QA candidate, run `npm run check`, `npm run build:extension:private`, `npm run validate:extension`, and `npm run smoke` where a suitable backend is available. Do not package a private QA build if these checks fail.
 
-For private extension distribution, `npm run package:extension:private` reruns the private build, validates the package, and creates the Chrome Web Store upload ZIP:
+For private extension distribution, `npm run package:extension:private` reruns the private build, validates it, and creates a QA ZIP. This ZIP is not a Chrome Web Store upload candidate:
 
 ```bash
 npm run package:extension:private
@@ -1072,22 +1072,39 @@ dist/rolesift-private-test/
 dist/rolesift-private-test.zip
 ```
 
-The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes all third-party job-board host permissions and keeps exactly these private-test host permissions:
+The private-test package uses `manifest.private-test.json` as its `manifest.json`. It removes always-on third-party job-board access but deliberately keeps QA/developer backend access:
 
+- `http://localhost/*`
+- `http://127.0.0.1/*`
 - `https://rolesift.com/*`
 - `https://www.rolesift.com/*`
 - `https://*.rolesift.com/*`
+- `https://rolecheck-seven.vercel.app/*`
 
 Private-test host permission justifications:
 
+- Localhost and the isolated Vercel origin support disposable acceptance testing and developer backend controls.
 - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
 - Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. They use private scan mode in the side panel/popup after explicit user action, with manual paste fallback when the full current job cannot be confidently detected.
 
-The packaged extension defaults to the deployed RoleSift backend at `https://rolesift.com` through `src/lib/shared.js`. QA-specific local overrides can still be set in Extension Options during development, but the store/private-test manifest does not request localhost access. If an old unpacked install still says `Backend unavailable at http://127.0.0.1:4173` or points at the previous Vercel preview URL, open Extension Options and click `Use production backend`; current builds migrate stale localhost defaults and the old preview URL back to production unless local dev was explicitly selected.
+The private package defaults to `https://rolesift.com`, but its developer controls can select an explicitly configured local or isolated acceptance backend. Never submit it to a public channel.
+
+## Public-channel extension package
+
+Build and validate the least-privilege public candidate separately:
+
+```bash
+npm run package:extension:release
+npm run validate:extension:release
+```
+
+This creates `dist/rolesift-release/` and `dist/rolesift-release.zip` from `manifest.release.json`. The release builder removes the scanner-debug panel/toggle, hard-disables popup/API/overlay diagnostics in the copied package, and excludes localhost and the isolated acceptance host. The manifest includes the Chrome Web Store public key so unpacked acceptance resolves to the configured production extension ID; this key is public identity material, not a credential. Always-on hosts are exactly `https://rolesift.com/*` and `https://www.rolesift.com/*`; third-party page access remains an exact-origin, user-triggered optional permission.
+
+Static validation is not release acceptance. Load the exact extracted ZIP in a fresh headed Chrome profile and complete the provider, permission, auth, ownership, persistence, settlement, restart/update, and tier smoke in `docs/scanner-release-operations-runbook.md` before store submission.
 
 Private QA install guide for desktop Google Chrome:
 
-1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the Chrome Web Store upload ZIP.
+1. Run `npm run build:extension:private` for unpacked QA, or `npm run package:extension:private` for the private QA ZIP.
 2. Open Chrome and go to `chrome://extensions`.
 3. Turn on `Developer mode`.
 4. Click `Load unpacked`.

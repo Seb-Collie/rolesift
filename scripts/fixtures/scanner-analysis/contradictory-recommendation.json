@@ -1,5 +1,5 @@
 {
-  "schema_version": "rolesift_scan_analysis_evidence_v1",
+  "schema_version": "rolesift_scan_analysis_evidence_v2",
   "role_category": "product analyst",
   "sector": "technology",
   "seniority_level": "graduate",
@@ -16,6 +16,13 @@
   "application_roi": { "level": "high", "reasoning": "The skill match is otherwise strong.", "recommended_time_investment": "45 minutes" },
   "recommended_action": "strong_apply",
   "cv_improvement_suggestions": ["Highlight Excel reporting."],
+  "strategic_insights": {
+    "screening_risks": [{ "insight": "Work authorisation is an eligibility screen.", "job_evidence": ["unrestricted right to work in the United Kingdom"], "profile_evidence": [] }],
+    "cv_emphasis": [{ "insight": "Lead with Excel reporting.", "job_evidence": ["Excel"], "profile_evidence": ["Excel reporting"] }],
+    "hidden_role_reality": [],
+    "positioning_priorities": [],
+    "recruiter_questions": []
+  },
   "evidence_quotes_from_job": ["unrestricted right to work in the United Kingdom", "cannot provide visa sponsorship", "Own the weekly product usage report"],
   "uncertainty_flags": []
 }

@@ -452,14 +452,15 @@ async function handleMessage(message, sender = {}) {
   if (message.type === "SCAN_JOB") {
     const profileOverride = authorization.context?.kind === "job_content_script" ? null : message.profile || null;
     const job = message.job || {};
+    const scanTarget = MessageSecurity.scanContextTarget(message, sender, authorization.context);
     const sourceRoute = message.scanContext?.sourceRoute || authorization.context?.kind || "extension";
     const manualPaste = /manual_paste/i.test(sourceRoute || job.sourceMode || job.scanInputMode || "");
     const contextUrl = manualPaste
       ? message.scanContext?.canonicalUrl || message.scanContext?.url || job.sourceUrl || job.applicationUrl || ""
       : job.sourceUrl || job.applicationUrl || message.scanContext?.canonicalUrl || message.scanContext?.url || "";
     const scanContext = ScanContext.create({
-      tabId: Number(sender?.tab?.id || message.scanContext?.tabId || 0),
-      frameId: Number(sender?.frameId ?? message.scanContext?.frameId ?? 0),
+      tabId: scanTarget.tabId,
+      frameId: scanTarget.frameId,
       sourceRoute,
       url: contextUrl,
       providerJobId: ScanContext.providerJobId(job, contextUrl),
@@ -2362,7 +2363,7 @@ function isStrongLinkedInActiveDetailBody(input = {}, textValue = "") {
   const routeType = Shared.cleanText(input.routeType || input.route_type || "").toLowerCase();
   const roleSpecSignalScore = Number(input.roleSpecSignalScore || input.role_spec_signal_score || linkedInRoleSpecSignalScore(text));
   const sourceUrl = Shared.cleanText(`${input.sourceUrl || input.source_url || ""} ${input.directJobUrl || input.direct_job_url || ""}`);
-  const supportedRoute = routeType === "jobs-view" ||
+  const supportedRoute = /^(?:jobs-view|direct_job)$/.test(routeType) ||
     /^jobs-(?:collections|search|other)/i.test(routeType) ||
     input.isDirectJobView === true ||
     input.is_direct_job_view === true ||
@@ -2394,7 +2395,7 @@ function isStrongLinkedInPublicGuestDirectBody(input = {}, textValue = "") {
   const roleSpecSignalScore = Number(input.roleSpecSignalScore || input.role_spec_signal_score || linkedInRoleSpecSignalScore(text));
   return selectedPath === LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH &&
     input.publicGuestDirectJobEvidence === true &&
-    routeType === "jobs-view" &&
+    /^(?:jobs-view|direct_job)$/.test(routeType) &&
     (input.isDirectJobView === true || input.is_direct_job_view === true) &&
     input.isCollectionOrSearchRoute !== true &&
     input.is_collection_or_search_route !== true &&
@@ -2419,7 +2420,7 @@ function isStrongLinkedInDirectAnchorBody(input = {}) {
   const activeContainerType = Shared.cleanText(input.activeContainerType || "").toLowerCase();
   const roleSpecSignalScore = Number(input.roleSpecSignalScore || linkedInRoleSpecSignalScore(text));
   const hasDirectJobId = Boolean(Shared.cleanText(input.currentJobIdFromUrl || "") || /\/jobs\/view\/\d+/i.test(sourceUrl));
-  const isLinkedInJobRoute = routeType === "jobs-view" ||
+  const isLinkedInJobRoute = /^(?:jobs-view|direct_job)$/.test(routeType) ||
     /^jobs-(?:collections|search|other)/i.test(routeType) ||
     input.isDirectJobView === true ||
     /\/jobs\/(?:view|collections|search)\b/i.test(sourceUrl);

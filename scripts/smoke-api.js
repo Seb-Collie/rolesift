@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { Readable } = require("node:stream");
-const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 const { buildLegacyAnalysisFromStructuredScanAnalysis } = require("../api/analyze-job");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
@@ -334,6 +334,33 @@ async function run() {
     }
   });
 
+  await test("POST /api/analyze-job maintenance switch stops before validation, reservation, or AI", async () => {
+    const env = preserveEnv(["ROLESIFT_DISABLE_SCANNER"]);
+    const harness = loadAnalyzeJobWithMockAuth();
+    try {
+      process.env.ROLESIFT_DISABLE_SCANNER = "true";
+      const response = await harness.postAnalyze({
+        scan_type: "quick",
+        job_text: validJobText()
+      });
+      expectStatus(response, 503);
+      expectError(response, "SCANNER_MAINTENANCE");
+      if (!/temporarily paused/i.test(String(response.json?.message || "")) || !/No credits were used/i.test(String(response.json?.message || ""))) {
+        throw new Error(`Expected truthful maintenance/no-credit guidance, received ${JSON.stringify(response.json)}`);
+      }
+      expectNoCreditDeduction(harness);
+      if (harness.reserveCalls.length || harness.recordCalls.length) {
+        throw new Error(`Maintenance mode reached reservation or successful-scan recording: ${JSON.stringify({
+          reserveCalls: harness.reserveCalls.length,
+          recordCalls: harness.recordCalls.length
+        })}`);
+      }
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("POST /api/analyze-job missing OpenAI config returns AI_BACKEND_NOT_CONFIGURED without deducting credits", async () => {
     const harness = loadAnalyzeJobWithMockAuth();
     const originalFetch = global.fetch;
@@ -438,12 +465,12 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-      const cachedStructured = validStructuredScanAnalysis();
+      const cachedStructured = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
       const cachedAnalysis = buildLegacyAnalysisFromStructuredScanAnalysis(cachedStructured, {
         scanType: "quick",
         jobDescription: validJobText()
       });
-      cachedAnalysis.roleSiftMeta = { pipelineVersion: "rolesift_scan_pipeline_v2" };
+      cachedAnalysis.roleSiftMeta = { pipelineVersion: "rolesift_scan_pipeline_v3" };
 
       global.fetch = async (url, options = {}) => {
         const requestUrl = String(url || "");
@@ -531,7 +558,7 @@ async function run() {
               overallVerdict: "apply",
               confidence: "high",
               summary: "This cached result must not be returned after entitlement denial.",
-              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v2" }
+              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v3" }
             },
             credits_charged: 10,
             created_at: new Date().toISOString(),
@@ -599,7 +626,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "save_for_later"
               }))
             })
@@ -714,7 +741,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -1054,7 +1081,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -1141,7 +1168,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 role_category: "commercial analyst",
                 sector: "retail",
                 recommended_action: "apply_after_tailoring"
@@ -1262,7 +1289,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -1339,7 +1366,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -1403,7 +1430,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -1483,7 +1510,7 @@ async function run() {
           return {
             ok: true,
             json: async () => ({
-              output_text: JSON.stringify(validStructuredScanAnalysis({
+              output_text: JSON.stringify(validStructuredScanForOpenAiRequest(options, {
                 recommended_action: "apply_after_tailoring"
               }))
             })
@@ -3889,8 +3916,8 @@ function validJobFitProfile() {
       degree_subject: "Business and analytics",
       graduation_year: 2026,
       education_summary: ["Final-year business and analytics student"],
-      experience_summary: ["Customer-facing internship with basic CRM reporting"],
-      skills: ["Excel", "communication", "data analysis"],
+      experience_summary: ["Customer-facing internship with basic CRM reporting", "University analytics project", "Presentation experience"],
+      skills: ["Excel", "Stakeholder communication", "customer research", "data analysis"],
       tools_platforms: ["Microsoft Excel", "CRM"],
       seniority_level: "student",
       profile_completeness: "medium"
@@ -3919,6 +3946,23 @@ function normalizeScanType(scanType) {
   const clean = String(scanType || "full").trim().toLowerCase();
   if (clean === "full_cv") return "full";
   return ["quick", "full", "deep"].includes(clean) ? clean : "full";
+}
+
+function validStructuredScanForOpenAiRequest(options = {}, overrides = {}) {
+  let scanType = "quick";
+  try {
+    const request = JSON.parse(String(options.body || "{}"));
+    const userInput = Array.isArray(request.input)
+      ? request.input.find((item) => item?.role === "user")?.content
+      : "";
+    scanType = normalizeScanType(JSON.parse(String(userInput || "{}")).scanType);
+  } catch {
+    scanType = "quick";
+  }
+  return validStructuredScanAnalysis({
+    strategic_insights: strategicInsightsForScan(scanType),
+    ...overrides
+  });
 }
 
 function normalizeCheckoutPlan(plan) {

@@ -1,13 +1,17 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const rootDir = path.resolve(__dirname, "..");
 const extensionDir = path.resolve(rootDir, process.argv[2] || ".");
 const manifestPath = path.join(extensionDir, "manifest.json");
+const releaseMode = process.argv.slice(3).includes("--release");
+const PRODUCTION_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
 
 const failures = [];
 const REQUIRED_DYNAMIC_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
+  "src/lib/hostPermissions.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/content/currentJobScan.js",
@@ -120,6 +124,47 @@ function validateManifest(manifest) {
   if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern))) {
     fail("manifest.json", "Job boards must not be listed in always-on host_permissions");
   }
+
+  if (releaseMode) validateReleaseManifest(manifest);
+}
+
+function validateReleaseManifest(manifest) {
+  if (!manifest.key) {
+    fail("manifest.json", "Public-channel manifest must include the Chrome Web Store public key so unpacked acceptance uses the production extension ID");
+  } else if (extensionIdFromManifestKey(manifest.key) !== PRODUCTION_EXTENSION_ID) {
+    fail("manifest.json", `Public-channel manifest key must resolve to production extension ID ${PRODUCTION_EXTENSION_ID}`);
+  }
+
+  const expectedProductionHosts = ["https://rolesift.com/*", "https://www.rolesift.com/*"];
+  const actualProductionHosts = (manifest.host_permissions || []).slice().sort();
+  if (JSON.stringify(actualProductionHosts) !== JSON.stringify(expectedProductionHosts.slice().sort())) {
+    fail("manifest.json", `Public-channel host_permissions must be exactly: ${expectedProductionHosts.join(", ")}`);
+  }
+
+  const contentMatches = (manifest.content_scripts || [])
+    .flatMap((script) => Array.isArray(script?.matches) ? script.matches : [])
+    .slice()
+    .sort();
+  if (JSON.stringify(contentMatches) !== JSON.stringify(expectedProductionHosts.slice().sort())) {
+    fail("manifest.json", `Public-channel content-script matches must be exactly: ${expectedProductionHosts.join(", ")}`);
+  }
+
+  const manifestText = JSON.stringify(manifest);
+  if (/localhost|127\.0\.0\.1|rolecheck-seven\.vercel\.app/i.test(manifestText)) {
+    fail("manifest.json", "Public-channel manifest must not include localhost or the isolated acceptance backend");
+  }
+}
+
+function extensionIdFromManifestKey(value) {
+  try {
+    const digest = crypto.createHash("sha256").update(Buffer.from(String(value || ""), "base64")).digest();
+    return [...digest.subarray(0, 16)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("")
+      .replace(/[0-9a-f]/g, (character) => String.fromCharCode("a".charCodeAt(0) + Number.parseInt(character, 16)));
+  } catch {
+    return "";
+  }
 }
 
 function validateDynamicScriptFiles() {
@@ -177,21 +222,45 @@ function validateSafeScanPackageGuards() {
     if (!popupSource.includes("__ROLESIFT_SCANNER_DEBUG_STATE__")) {
       fail("src/popup/popup.js", "Packaged sidebar is missing the scanner debug state hook");
     }
+    if (releaseMode && !/function isPopupScannerDebugEnabled\(\) \{\s*return false;\s*\}/.test(popupSource)) {
+      fail("src/popup/popup.js", "Public-channel package must hard-disable popup scanner diagnostics");
+    }
   }
 
   const popupHtmlPath = path.join(extensionDir, "src", "popup", "popup.html");
   const popupHtml = readTextIfExists(popupHtmlPath);
-  if (popupHtml && !popupHtml.includes("scannerDebugPanel")) {
-    fail("src/popup/popup.html", "Packaged sidebar is missing the dev-only scanner debug panel");
-  }
-  if (popupHtml && !popupHtml.includes("scannerDebugToggle")) {
-    fail("src/popup/popup.html", "Packaged sidebar is missing the scanner debug flag button");
+  if (releaseMode) {
+    if (popupHtml && /scannerDebugPanel|scannerDebugToggle|Scanner debug:/i.test(popupHtml)) {
+      fail("src/popup/popup.html", "Public-channel sidebar must not contain scanner diagnostic UI");
+    }
+  } else {
+    if (popupHtml && !popupHtml.includes("scannerDebugPanel")) {
+      fail("src/popup/popup.html", "Packaged sidebar is missing the dev-only scanner debug panel");
+    }
+    if (popupHtml && !popupHtml.includes("scannerDebugToggle")) {
+      fail("src/popup/popup.html", "Packaged sidebar is missing the scanner debug flag button");
+    }
   }
 
   const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
   const buildInfoSource = readTextIfExists(buildInfoPath);
-  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes("popup-debug-v21")) {
+  const requiredPopupMarker = releaseMode ? "popup-v26" : "popup-debug-v26";
+  if (!buildInfoSource || !buildInfoSource.includes("RoleSiftBuildInfo") || !buildInfoSource.includes(requiredPopupMarker)) {
     fail("src/lib/buildInfo.js", "Packaged extension is missing the scanner build marker");
+  }
+  if (releaseMode && (!buildInfoSource.includes('"buildName": "release"') || !buildInfoSource.includes('"debugDiagnosticsEnabled": false'))) {
+    fail("src/lib/buildInfo.js", "Public-channel build marker must identify a release with diagnostics disabled");
+  }
+
+  if (releaseMode) {
+    const apiClientSource = readTextIfExists(path.join(extensionDir, "src", "lib", "apiClient.js"));
+    if (!/function isScannerDebugRequest\(\) \{\s*return false;\s*\}/.test(apiClientSource) || !apiClientSource.includes("const enabled = false;")) {
+      fail("src/lib/apiClient.js", "Public-channel package must suppress scanner debug requests and payload logging");
+    }
+    const overlaySource = readTextIfExists(path.join(extensionDir, "src", "content", "index.js"));
+    if (!overlaySource.includes("const DEBUG_OVERLAY = false;")) {
+      fail("src/content/index.js", "Public-channel package must hard-disable overlay diagnostics");
+    }
   }
 
   const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");

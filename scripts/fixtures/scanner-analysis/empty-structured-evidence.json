@@ -1,5 +1,5 @@
 {
-  "schema_version": "rolesift_scan_analysis_evidence_v1",
+  "schema_version": "rolesift_scan_analysis_evidence_v2",
   "role_category": "",
   "sector": "",
   "seniority_level": "unknown",
@@ -16,6 +16,7 @@
   "application_roi": { "level": "unclear", "reasoning": "", "recommended_time_investment": "" },
   "recommended_action": "strong_apply",
   "cv_improvement_suggestions": [],
+  "strategic_insights": { "screening_risks": [], "cv_emphasis": [], "hidden_role_reality": [], "positioning_priorities": [], "recruiter_questions": [] },
   "evidence_quotes_from_job": [],
   "uncertainty_flags": []
 }

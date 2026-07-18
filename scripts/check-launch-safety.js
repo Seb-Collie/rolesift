@@ -18,6 +18,7 @@ async function main() {
   checkAtomicScanRepair();
   checkTimeoutBudget();
   checkServerEntitlementGates();
+  checkAdminTestCreditConfig();
   checkDeletedCacheFilter();
   checkSignupRecovery();
   checkPasteScannerContract();
@@ -25,6 +26,25 @@ async function main() {
   checkLocalXlsxAndCsp();
   await checkGeneratedWorkbook();
   console.log("Launch safety checks passed.");
+}
+
+function checkAdminTestCreditConfig() {
+  const admin = require("../api/admin-validation");
+  const previousEmail = process.env.ADMIN_TEST_CREDIT_EMAIL;
+  const previousAmount = process.env.ADMIN_TEST_CREDIT_AMOUNT;
+  try {
+    process.env.ADMIN_TEST_CREDIT_EMAIL = "acceptance+rolesift-test-user@example.com";
+    process.env.ADMIN_TEST_CREDIT_AMOUNT = "300";
+    assert.equal(admin.adminTestCreditEmail(), "acceptance+rolesift-test-user@example.com");
+    assert.equal(admin.adminTestCreditAmount(), 300);
+    process.env.ADMIN_TEST_CREDIT_AMOUNT = "1001";
+    assert.throws(() => admin.adminTestCreditAmount(), /integer from 1 to 1000/);
+  } finally {
+    if (previousEmail === undefined) delete process.env.ADMIN_TEST_CREDIT_EMAIL;
+    else process.env.ADMIN_TEST_CREDIT_EMAIL = previousEmail;
+    if (previousAmount === undefined) delete process.env.ADMIN_TEST_CREDIT_AMOUNT;
+    else process.env.ADMIN_TEST_CREDIT_AMOUNT = previousAmount;
+  }
 }
 
 function checkAtomicScanSettlement() {

@@ -7,8 +7,9 @@ const { allowedCorsOrigin } = require("./cors");
 
 const MAX_ROWS = 2000;
 const DEFAULT_ADMIN_EMAILS = ["sebcolliedog@gmail.com"];
-const ADMIN_TEST_CREDIT_EMAIL = "sebcolliedog@gmail.com";
-const ADMIN_TEST_CREDIT_AMOUNT = 1000;
+const DEFAULT_ADMIN_TEST_CREDIT_EMAIL = "sebcolliedog@gmail.com";
+const DEFAULT_ADMIN_TEST_CREDIT_AMOUNT = 1000;
+const MAX_ADMIN_TEST_CREDIT_AMOUNT = 1000;
 const ADMIN_TEST_CREDIT_EVENT = "admin_test_credit_grant";
 const ADMIN_TEST_CREDIT_SOURCE = "admin_test";
 
@@ -102,6 +103,7 @@ async function handleAdminGrantTestCredits(req, res) {
       return;
     }
 
+    const creditAmount = adminTestCreditAmount();
     const target = await resolveAdminTestCreditTarget(user);
     if (!target?.user_id) {
       sendJson(res, 404, {
@@ -117,18 +119,18 @@ async function handleAdminGrantTestCredits(req, res) {
       sendJson(res, 200, {
         ok: true,
         already_granted: true,
-        credits_granted: Number(existingGrant.credits_delta || ADMIN_TEST_CREDIT_AMOUNT),
+        credits_granted: Number(existingGrant.credits_delta || creditAmount),
         target_user_id: target.user_id,
         message: "Admin testing credits were already granted for this account."
       });
       return;
     }
 
-    const grant = await insertAdminTestCreditGrant(target.user_id);
+    const grant = await insertAdminTestCreditGrant(target.user_id, creditAmount);
     sendJson(res, 200, {
       ok: true,
       already_granted: false,
-      credits_granted: ADMIN_TEST_CREDIT_AMOUNT,
+      credits_granted: creditAmount,
       credit_event_id: grant?.id || null,
       target_user_id: target.user_id,
       message: "Admin testing credits granted."
@@ -232,7 +234,7 @@ function buildInternalDataExclusion(admin, profiles) {
 
 function internalValidationExcludedEmails() {
   return new Set([
-    ADMIN_TEST_CREDIT_EMAIL,
+    adminTestCreditEmail(),
     ...DEFAULT_ADMIN_EMAILS,
     ...String(process.env.ADMIN_VALIDATION_EXCLUDED_EMAILS || "")
       .split(",")
@@ -514,12 +516,13 @@ async function readProfiles() {
 }
 
 async function resolveAdminTestCreditTarget(user) {
-  if (cleanEmail(user.email) === ADMIN_TEST_CREDIT_EMAIL) {
-    return { user_id: user.id, email: ADMIN_TEST_CREDIT_EMAIL };
+  const targetEmail = adminTestCreditEmail();
+  if (cleanEmail(user.email) === targetEmail) {
+    return { user_id: user.id, email: targetEmail };
   }
 
   const rows = await supabaseServiceRest(
-    `profiles?email=eq.${encodeValue(ADMIN_TEST_CREDIT_EMAIL)}&select=user_id,email&limit=1`
+    `profiles?email=eq.${encodeValue(targetEmail)}&select=user_id,email&limit=1`
   ).catch((error) => {
     if (isMissingColumnOrTable(error)) return [];
     throw error;
@@ -537,7 +540,7 @@ async function findExistingAdminTestGrant(userId) {
   return rows[0] || null;
 }
 
-async function insertAdminTestCreditGrant(userId) {
+async function insertAdminTestCreditGrant(userId, creditAmount = adminTestCreditAmount()) {
   const rows = await supabaseServiceRest("scan_credit_events", {
     method: "POST",
     prefer: "return=representation",
@@ -545,7 +548,7 @@ async function insertAdminTestCreditGrant(userId) {
       user_id: userId,
       event_type: ADMIN_TEST_CREDIT_EVENT,
       scan_type: null,
-      credits_delta: ADMIN_TEST_CREDIT_AMOUNT,
+      credits_delta: creditAmount,
       scan_result_id: null,
       source: ADMIN_TEST_CREDIT_SOURCE
     }
@@ -618,6 +621,20 @@ function adminEmailSet() {
     .map(cleanEmail)
     .filter(Boolean)
   ]);
+}
+
+function adminTestCreditEmail() {
+  return cleanEmail(process.env.ADMIN_TEST_CREDIT_EMAIL || DEFAULT_ADMIN_TEST_CREDIT_EMAIL) || DEFAULT_ADMIN_TEST_CREDIT_EMAIL;
+}
+
+function adminTestCreditAmount() {
+  const raw = String(process.env.ADMIN_TEST_CREDIT_AMOUNT || "").trim();
+  if (!raw) return DEFAULT_ADMIN_TEST_CREDIT_AMOUNT;
+  const amount = Number(raw);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_ADMIN_TEST_CREDIT_AMOUNT) {
+    throw new Error(`ADMIN_TEST_CREDIT_AMOUNT must be an integer from 1 to ${MAX_ADMIN_TEST_CREDIT_AMOUNT}.`);
+  }
+  return amount;
 }
 
 function normalizeDecision(value) {
@@ -818,6 +835,8 @@ module.exports = {
   handleAdminValidation,
   handleAdminGrantTestCredits,
   getAdminAuthorization,
+  adminTestCreditEmail,
+  adminTestCreditAmount,
   normalizeDecision,
   hasDecisionChanged,
   calculateValidationMetrics

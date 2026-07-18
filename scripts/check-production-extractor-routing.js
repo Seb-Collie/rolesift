@@ -8,6 +8,7 @@ const DomainPolicy = require("../src/lib/domainPolicy");
 const Shared = require("../src/lib/shared");
 const Metadata = require("../src/lib/jobMetadata");
 const ScanContext = require("../src/lib/scanContext");
+const HostPermissions = require("../src/lib/hostPermissions");
 const {
   loadHelper,
   makeDocument,
@@ -32,6 +33,8 @@ const requiredFixtures = [
   "prospects-generic-detail.html",
   "multi-jsonld-current-plus-recommended.html",
   "generic-multi-frame-active-vs-recommendation.html",
+  "embedded-ats-ccof-greenhouse.html",
+  "embedded-ats-nasuni-greenhouse.html",
   "generic-job-advert-class.html",
   "smartrecruiters-microdata-location.html",
   "mixed-listing-with-detail-pane.html"
@@ -56,12 +59,85 @@ async function main() {
   assertUxWiring(popup);
   await assertSafeProductionInjection(popup);
   await assertTopFrameFastPathSurvivesHungChildFrame(popup);
+  await assertEmbeddedAtsSuppressesTopFrameFastPath(popup);
+  await assertEmbeddedFrameUsesItsOwnProviderUrl(popup);
+  await assertEmbeddedAtsChildWinsAfterPermission(popup);
+  await assertAllFrameFallbackKeepsValidFrameWhenSiblingHasNoResponse(popup);
+  await assertZeroFrameResponsesFailExplicitly(popup);
 
   for (const filename of requiredFixtures) {
     const fixture = readFixture(filename);
     await runFixture(popup, fixture, filename);
   }
   console.log(`PASS production extractor routing (${requiredFixtures.length} fixtures)`);
+}
+
+async function assertAllFrameFallbackKeepsValidFrameWhenSiblingHasNoResponse(popup) {
+  const url = "https://www.linkedin.com/jobs/view/4433337420/";
+  const doc = buildLinkedInDocument({
+    kind: "linkedin-detail",
+    url,
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)",
+    activeJobId: "4433337420"
+  }, [
+    "About the job",
+    "Christian Dior Couture invites interns to learn from experienced retail teams while supporting clients across London boutiques.",
+    "Responsibilities include building client relationships, maintaining professional service, supporting merchandising and operational standards, and recording follow-up actions.",
+    "Requirements include organisation, communication, attention to detail, passion for luxury retail, teamwork, resilience, and motivation to learn throughout the placement.",
+    validDescription()
+  ].join("\n"));
+  const valid = await executeProductionFrame(popup, doc, url, 0, true, url);
+  let injectionCount = 0;
+  let extractionCount = 0;
+  global.chrome = {
+    scripting: {
+      async executeScript(spec) {
+        if (spec.files) {
+          injectionCount += 1;
+          return injectionCount === 1
+            ? [{ frameId: 0, result: null }]
+            : [{ frameId: 0, result: null }, { frameId: 2, result: null }];
+        }
+        extractionCount += 1;
+        if (extractionCount === 1) return [];
+        if (spec.target?.frameIds?.[0] === 0) return [valid];
+        return [];
+      }
+    }
+  };
+  const response = await popup.tryExtractActiveJobAcrossFrames(7, url);
+  assert.equal(response.ok, true, response.error || "one valid frame must survive a sibling with no response");
+  assert.equal(response.job.title, "Sales Internship, London UK (Full-time, Summer Seasonal)");
+  assert.equal(response.job.currentJobIdFromUrl, "4433337420");
+  assert.equal(response.allFramesTerminalResponseCount, 1);
+  assert.equal(response.allFramesTimeoutCount, 1);
+  assert.equal(response.allFramesErrorCount, 0);
+  assert.equal(response.allFramesFallbackAttempted, true);
+}
+
+async function assertZeroFrameResponsesFailExplicitly(popup) {
+  const url = "https://www.linkedin.com/jobs/view/4433337420/";
+  global.chrome = {
+    scripting: {
+      async executeScript(spec) {
+        if (spec.files) {
+          return spec.target?.allFrames
+            ? [{ frameId: 0, result: null }, { frameId: 2, result: null }]
+            : [{ frameId: 0, result: null }];
+        }
+        return [];
+      }
+    }
+  };
+  const response = await popup.tryExtractActiveJobAcrossFrames(7, url);
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE");
+  assert.equal(response.backendCallAttempted, false);
+  assert.equal(response.creditReservationReached, false);
+  assert.equal(response.cost, 0);
+  assert.equal(response.directJobOpenRequired, false);
 }
 
 async function assertSafeProductionInjection(popup) {
@@ -133,6 +209,126 @@ async function assertTopFrameFastPathSurvivesHungChildFrame(popup) {
   assert.equal(calls.some((spec) => spec.target?.allFrames), false, "valid top-frame extraction must not start the hung all-frame pass");
 }
 
+async function assertEmbeddedAtsSuppressesTopFrameFastPath(popup) {
+  const url = "https://www.ccof.org/about/careers/?gh_jid=5317103008";
+  const marketingText = [
+    "Work at CCOF",
+    "Our Mission, Vision, and Values",
+    "Join a collaborative organisation supporting organic certification and sustainable agriculture.",
+    "Benefits include holidays, flexible paid time off, staff celebrations, remote work, and a cohesive staff culture.",
+    validDescription()
+  ].join("\n");
+  const iframe = fakeElement({ attrs: { src: "https://job-boards.greenhouse.io/embed/job_app?for=ccof&token=5317103008" } });
+  const doc = makeDocument({
+    title: "Work at CCOF",
+    company: "Our Mission, Vision, and Values",
+    description: marketingText,
+    bodyText: marketingText,
+    selectorMap: { "iframe[src]": [iframe], "iframe": [iframe] }
+  });
+  const topFrameResult = await executeProductionFrame(popup, doc, url, 0, true, url);
+  assert.equal(topFrameResult?.result?.ok, true, "fixture must reproduce a plausible generic top-frame false positive");
+  let allFramesStarted = false;
+  global.chrome = {
+    permissions: {
+      async contains() {
+        return false;
+      }
+    },
+    scripting: {
+      async executeScript(spec) {
+        if (spec.target?.allFrames) allFramesStarted = true;
+        if (spec.files) return [{ frameId: 0, result: null }];
+        return [topFrameResult];
+      }
+    }
+  };
+  const response = await popup.tryExtractActiveJobAcrossFrames(7, url);
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "ACTIVE_TAB_ACCESS_FAILED");
+  assert.equal(response.backendCallAttempted, false);
+  assert.equal(response.topFrameFastPathSuppressedForEmbeddedAts, true);
+  assert.deepEqual(response.embeddedFrameOrigins, ["https://job-boards.greenhouse.io"]);
+  assert.equal(allFramesStarted, false, "missing embedded ATS permission should be recovered before all-frame injection");
+}
+
+async function assertEmbeddedFrameUsesItsOwnProviderUrl(popup) {
+  const outerUrl = "https://www.ccof.org/about/careers/?gh_jid=5317103008";
+  const frameUrl = "https://job-boards.greenhouse.io/embed/job_app?for=ccof&validityToken=test-secret&token=5317103008";
+  const doc = makeDocument({ bodyText: validDescription() });
+  let observedUrl = "";
+  const frameWindow = {
+    location: { href: frameUrl },
+    RoleSiftCurrentJobScan: {
+      extractLinkedInSelectedCardIdentity() { return {}; },
+      async extractCurrentJobForScanWithReadinessWait(options = {}) {
+        observedUrl = options.url || "";
+        return { ok: false, code: "TEST_COMPLETE", readiness: {}, job: null };
+      }
+    }
+  };
+  frameWindow.top = {};
+  global.window = frameWindow;
+  global.document = doc;
+  await popup.rolesiftExtractCurrentJobFrame(outerUrl, "active-job-visible-anchor-v1", "test-request");
+  assert.equal(observedUrl, frameUrl, "embedded extraction must classify the child document by its own provider URL");
+}
+
+async function assertEmbeddedAtsChildWinsAfterPermission(popup) {
+  const outerUrl = "https://www.ccof.org/about/careers/?gh_jid=5317103008";
+  const frameUrl = "https://job-boards.greenhouse.io/embed/job_app?for=ccof&validityToken=test-secret&token=5317103008";
+  const marketingText = [
+    "Work at CCOF",
+    "Our Mission, Vision, and Values",
+    "Join a collaborative organisation supporting organic certification and sustainable agriculture.",
+    "Benefits include holidays, flexible paid time off, staff celebrations, remote work, and a cohesive staff culture.",
+    validDescription()
+  ].join("\n");
+  const iframe = fakeElement({ attrs: { src: frameUrl } });
+  const outer = makeDocument({
+    title: "Work at CCOF",
+    company: "Our Mission, Vision, and Values",
+    description: marketingText,
+    bodyText: marketingText,
+    selectorMap: { "iframe[src]": [iframe], "iframe": [iframe] }
+  });
+  const child = buildGenericDocument({
+    kind: "embedded-multi-frame",
+    title: "Bilingual Certification Operations Assistant (Spanish)",
+    company: "CCOF",
+    location: "Remote - in the United States"
+  }, ensureBackendLength([
+    "CCOF advances organic agriculture for a healthy world.",
+    "The assistant reviews certification applications, maintains accurate records, and communicates with Spanish-speaking clients.",
+    "Candidates must be fluent in English and Spanish, organised, detail-oriented, and authorised to work in the United States.",
+    validDescription()
+  ].join("\n")));
+  const outerProof = await executeProductionFrame(popup, outer, outerUrl, 0, true, outerUrl);
+  const childProof = await executeProductionFrame(popup, child, outerUrl, 2, false, frameUrl);
+  assert.equal(childProof?.result?.ok, true, JSON.stringify(childProof?.result || {}));
+  const directAggregation = popup.aggregateGenericFrameExtractions([outerProof, childProof], outerUrl);
+  assert.equal(directAggregation.selected?.job?.title, "Bilingual Certification Operations Assistant (Spanish)", JSON.stringify(directAggregation.debug || {}));
+  const response = await executeIntegratedProductionRoute(popup, [
+    { doc: outer, frameId: 0, isTopFrame: true, url: outerUrl },
+    { doc: child, frameId: 2, isTopFrame: false, url: frameUrl }
+  ], outerUrl);
+  assert.equal(response?.ok, true, response?.error || "matching embedded ATS child should be selected");
+  assert.equal(response.topFrameFastPathSuppressedForEmbeddedAts, true, JSON.stringify({
+    topFrameFastPathSelected: response.topFrameFastPathSelected,
+    topFrameFastPathSuppressedForEmbeddedAts: response.topFrameFastPathSuppressedForEmbeddedAts,
+    embeddedFrameOrigins: response.embeddedFrameOrigins,
+    allFramesFallbackAttempted: response.allFramesFallbackAttempted,
+    selectedFrameId: response.job?.selectedFrameId,
+    selectedFrameUrl: response.job?.selectedFrameUrl
+  }));
+  assert.equal(response.job.title, "Bilingual Certification Operations Assistant (Spanish)");
+  assert.equal(response.job.company, "CCOF");
+  assert.equal(response.job.selectedFrameId, "2");
+  assert.match(response.job.selectedFrameUrl, /token=5317103008/);
+  assert.doesNotMatch(response.job.selectedFrameUrl, /validityToken/i, "ephemeral Greenhouse tokens must not enter diagnostics");
+  assert.doesNotMatch(response.job.description || "", /Our Mission, Vision, and Values/);
+}
+
 function installPopupGlobals() {
   global.document = { getElementById: () => null };
   global.window = { RoleSiftBuildInfo: {} };
@@ -141,6 +337,7 @@ function installPopupGlobals() {
   global.RoleSiftDomainPolicy = DomainPolicy;
   global.RoleSiftJobMetadata = Metadata;
   global.RoleSiftScanContext = ScanContext;
+  global.RoleSiftHostPermissions = HostPermissions;
   global.chrome = {};
 }
 
@@ -203,7 +400,7 @@ function assertUxWiring(popupHooks) {
   const content = fs.readFileSync(path.join(root, "src", "content", "index.js"), "utf8");
   assert.doesNotMatch(popup, /scanBlocked\.code !== "SCAN_LIMIT_REACHED"/);
   assert.doesNotMatch(popup, /block && block\.code !== "SCAN_LIMIT_REACHED"/);
-  assert.match(popup, /async function startCurrentJobScan[\s\S]*scanBlockInfo\(normalizedScanType, currentAccountStatus\)[\s\S]*return;/);
+  assert.match(popup, /async function startCurrentJobScan[\s\S]*scanBlockInfo\(normalizedScanType, currentAccountStatus,[\s\S]*allowCachedReplay:[\s\S]*return;/);
   assert.match(background, /preserveManualSelectionForFallback[\s\S]*chrome\.storage\.session\.set/);
   assert.match(popup, /GET_PENDING_MANUAL_SELECTION[\s\S]*Selected job text is ready to review/);
   assert.match(content, /catch \(error\) \{[\s\S]*RUNTIME_MESSAGE_FAILED[\s\S]*render\(\{ reason: "runtime_message_failed"/);
@@ -218,8 +415,34 @@ function assertUxWiring(popupHooks) {
     scan_costs: { quick: 1, full_cv: 2, deep: 4 }
   });
   assert.equal(exhausted.code, "SCAN_LIMIT_REACHED", "trusted zero-credit state must block before extraction");
+  const cachedReplay = popupHooks.scanBlockInfo("quick", {
+    ok: true,
+    plan: "free",
+    profile_complete: true,
+    allowed_scan_types: ["quick"],
+    credit_allowance: 8,
+    credits_remaining: 0,
+    scan_costs: { quick: 1, full_cv: 2, deep: 4 }
+  }, { allowCachedReplay: true });
+  assert.equal(cachedReplay, null, "an explicit replay may reach the zero-cost backend cache lookup at zero credits");
+  const unavailableDeep = popupHooks.scanBlockInfo("deep", {
+    ok: true,
+    plan: "beta",
+    profile_complete: true,
+    allowed_scan_types: ["quick", "full_cv"],
+    credit_allowance: 336,
+    credits_remaining: 289,
+    scan_costs: { quick: 2, full_cv: 5, deep: 10 }
+  });
+  assert.equal(unavailableDeep.code, "SCAN_TYPE_NOT_ALLOWED");
+  assert.equal(
+    popupHooks.scanSelectionBlockStatusText(unavailableDeep),
+    "This invite-access account is not approved for this scan level. Choose an included scan type or upgrade your plan."
+  );
+  assert.match(popup, /function selectScanType[\s\S]*scanSelectionBlockStatusText\(block\)[\s\S]*scanSelectionBlockStatusActive = true/, "selecting an unavailable tier must show its exact entitlement reason");
+  assert.match(popup, /action === "rescan"[\s\S]*startCurrentJobScan\([\s\S]*allowCachedReplay:\s*true[\s\S]*startManualScan\([\s\S]*allowCachedReplay:\s*true/, "only the explicit re-scan action should request cached-replay access");
   const startSource = popup.slice(popup.indexOf("async function startCurrentJobScan"), popup.indexOf("async function tryExtractActiveJobWithTemporaryAccess"));
-  assert.ok(startSource.indexOf("scanBlockInfo(normalizedScanType, currentAccountStatus)") < startSource.indexOf("tryExtractActiveJobWithTemporaryAccess"), "credit block must precede page injection/extraction");
+  assert.ok(startSource.indexOf("scanBlockInfo(normalizedScanType, currentAccountStatus") < startSource.indexOf("tryExtractActiveJobWithTemporaryAccess"), "initial-scan credit block must precede page injection/extraction");
 }
 
 function readFixture(filename) {
@@ -232,6 +455,7 @@ function readFixture(filename) {
 async function runFixture(popup, fixture, filename) {
   const { model, html } = fixture;
   if (model.kind === "multi-frame") return runMultiFrameFixture(popup, model);
+  if (model.kind === "embedded-multi-frame") return runEmbeddedMultiFrameFixture(popup, model);
   if (model.kind === "linkedin-spa") return runSpaFixture(popup, model);
 
   const doc = buildDocument(model, html);
@@ -261,6 +485,27 @@ async function runMultiFrameFixture(popup, model) {
   assert.doesNotMatch(response.job.description || "", /Recommended role content/);
 }
 
+async function runEmbeddedMultiFrameFixture(popup, model) {
+  const outer = makeDocument({
+    title: model.outerTitle || "Careers",
+    company: model.company,
+    bodyText: model.outerText || "Careers Open positions View our current opportunities and apply through the embedded job board."
+  });
+  const frameModel = { ...model, url: model.frameUrl };
+  const frame = buildGenericDocument(frameModel, ensureBackendLength(model.activeDescription));
+  const outerProof = await executeProductionFrame(popup, outer, model.url, 0, true, model.url);
+  const childProof = await executeProductionFrame(popup, frame, model.url, 2, false, model.frameUrl);
+  assert.ok(childProof?.result?.ok, `embedded child frame extraction failed: ${JSON.stringify(childProof?.result)}`);
+  const aggregation = popup.aggregateGenericFrameExtractions([outerProof, childProof], model.url);
+  const response = aggregation.selected;
+  assert.ok(response?.ok, `${model.url} embedded ATS frame should be selected: ${JSON.stringify(aggregation)}`);
+  assert.equal(response.job.title, model.title);
+  assert.equal(response.job.company, model.company);
+  assert.equal(response.job.location, model.location);
+  assert.equal(response.job.selectedFrameId, "2");
+  assert.doesNotMatch(response.job.description || "", /View our current opportunities|Recommended role content/);
+}
+
 async function runSpaFixture(popup, model) {
   const previousModel = { ...model, url: model.previousUrl, title: model.previousTitle, company: model.previousCompany, activeJobId: model.previousJobId };
   const oldDoc = buildLinkedInDocument(previousModel, ensureBackendLength(model.previousDescription));
@@ -276,11 +521,21 @@ async function runSpaFixture(popup, model) {
 
 async function executeIntegratedProductionRoute(popup, frames, targetUrl) {
   global.chrome = {
+    permissions: {
+      async contains() {
+        return true;
+      }
+    },
     scripting: {
       async executeScript(spec) {
+        const requestedFrameIds = Array.isArray(spec.target?.frameIds)
+          ? new Set(spec.target.frameIds.map(Number))
+          : null;
         const targetedFrames = spec.target?.allFrames
           ? frames
-          : frames.filter((frame) => Number(frame.frameId) === 0);
+          : requestedFrameIds
+            ? frames.filter((frame) => requestedFrameIds.has(Number(frame.frameId)))
+            : frames.filter((frame) => Number(frame.frameId) === 0);
         if (spec.files) {
           assert.deepEqual(spec.files, popup.SAFE_CURRENT_JOB_SCRIPT_FILES);
           return targetedFrames.map((frame) => ({ frameId: frame.frameId, result: null }));

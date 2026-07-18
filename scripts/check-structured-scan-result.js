@@ -8,7 +8,7 @@ const {
   scanAnalysisResponseFormat,
   validateStructuredScanAnalysis
 } = require("../api/analyze-job");
-const { validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 main();
 
@@ -18,6 +18,7 @@ function main() {
   assertStructuredPersistenceFields();
   assertInvalidStructuredResultFailsSafely();
   assertQuickUiCompatibility();
+  assertDeepTierUsesModelStrategicEvidence();
   console.log("PASS structured scan result schema and compatibility checks");
 }
 
@@ -37,7 +38,7 @@ function assertValidStructuredResultNormalizesForUi() {
   const result = normalizeAnalysisResult(legacy, "fixture", { scanType: "full" });
 
   assert.equal(result.scanType, "full");
-  assert.equal(result.structuredScanAnalysis.schema_version, "rolesift_scan_analysis_evidence_v1");
+  assert.equal(result.structuredScanAnalysis.schema_version, "rolesift_scan_analysis_evidence_v2");
   assert.equal(result.structuredScanAnalysis.recommended_action, "apply_after_tailoring");
   assert.equal(Number.isFinite(result.overallScore), true);
   assert.equal(Number.isFinite(result.fitScore), true);
@@ -48,6 +49,20 @@ function assertValidStructuredResultNormalizesForUi() {
   assert.ok(result.topReasons.length >= 1);
   assert.ok(result.cvFitNotes.matchedSkills.includes("Excel reporting"));
   assert.ok(result.plusAnalysis);
+}
+
+function assertDeepTierUsesModelStrategicEvidence() {
+  const structured = validateStructuredScanAnalysis(validStructuredScanAnalysis({
+    strategic_insights: strategicInsightsForScan("deep")
+  }));
+  const result = normalizeAnalysisResult(
+    buildLegacyAnalysisFromStructuredScanAnalysis(structured, { scanType: "deep" }),
+    "fixture",
+    { scanType: "deep" }
+  );
+  assert.match(result.proStrategy.hiddenRoleReality, /product reporting/i);
+  assert.ok(result.proStrategy.recruiterPriorities.some((item) => /explain findings/i.test(item)));
+  assert.ok(result.applicationStrategyPlan.recruiter_questions.some((item) => /SQL is expected/i.test(item)));
 }
 
 function assertStructuredPersistenceFields() {
@@ -106,5 +121,5 @@ function assertQuickUiCompatibility() {
   assert.deepEqual(result.screeningRisks, []);
   assert.ok(result.verdictExplanation);
   assert.ok(result.recommendedNextStep);
-  assert.equal(result.structuredScanAnalysis.recommended_action, "only_apply_if_time");
+  assert.equal(result.structuredScanAnalysis.recommended_action, "skip");
 }
