@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Generic Dynamic Split View</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <style>
+      .generic-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; }
+      .listing, .detail-panel { padding: 18px; border: 2px solid #cfd7e3; border-radius: 12px; background: #fff; }
+      .listing[aria-selected="true"] { border-color: #155eef; background: #eef4ff; }
+      .detail-stack { display: grid; gap: 12px; }
+      .detail-panel:not([aria-current="true"]) { opacity: .62; }
+      .detail-panel[aria-current="true"] { border-color: #155eef; }
+    </style>
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "generic-dynamic-split-view",
+        sourceUrl: "https://careers.example.test/search?jobId=active-222",
+        expected: {
+          ok: true,
+          title: "Graduate Implementation Engineer",
+          company: "Active Systems",
+          providerJobId: "active-222",
+          mustContain: "configure customer integrations",
+          mustNotContain: "prepare legacy marketing campaigns"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/lib/scanContext.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header">
+      <h1>Generic ARIA-controlled split view</h1>
+      <p>Both detail panels stay mounted while the selected card controls the active detail root.</p>
+    </header>
+    <div class="fixture-controls">
+      <button type="button" data-select-job="stale-111">Select stale listing</button>
+      <button type="button" data-select-job="active-222">Select active listing</button>
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="generic-grid">
+      <aside role="listbox" aria-label="Available jobs">
+        <article class="listing" role="option" data-job-id="stale-111" aria-selected="false" aria-controls="detail-stale-111">
+          <h2>Graduate Marketing Coordinator</h2>
+          <p class="company">Legacy Campaigns</p>
+        </article>
+        <article class="listing is-selected" role="option" data-job-id="active-222" aria-selected="true" aria-controls="detail-active-222">
+          <h2>Graduate Implementation Engineer</h2>
+          <p class="company">Active Systems</p>
+        </article>
+      </aside>
+      <section class="detail-stack">
+        <article id="detail-stale-111" class="detail-panel job-detail" data-job-id="stale-111" aria-current="false">
+          <header><h1>Graduate Marketing Coordinator</h1><p class="company">Legacy Campaigns</p></header>
+          <section class="job-description">
+            The old listing asks candidates to prepare legacy marketing campaigns, maintain content calendars, coordinate agencies, and produce monthly channel reports. Responsibilities include event support, social copy, budget tracking, and campaign administration. Requirements include organisation, writing, spreadsheet confidence, and prior marketing experience. This deliberately longer stale detail remains visible and must never outrank the selected listing.
+          </section>
+          <a href="https://careers.example.test/jobs/stale-111">Apply to stale listing</a>
+        </article>
+        <article id="detail-active-222" class="detail-panel job-detail is-active" data-job-id="active-222" aria-current="true">
+          <header><h1>Graduate Implementation Engineer</h1><p class="company">Active Systems</p></header>
+          <section class="job-description">
+            The selected role asks candidates to configure customer integrations, troubleshoot APIs, document implementation decisions, and coordinate technical handovers. Responsibilities include testing webhooks, preparing customer demonstrations, reviewing logs, and translating requirements into clear setup steps. Requirements include HTTP fundamentals, JavaScript, communication, careful problem solving, and willingness to learn cloud systems. Benefits include mentoring, hybrid work, structured training, and progression into solutions engineering.
+          </section>
+          <a href="https://careers.example.test/jobs/active-222">Apply to active listing</a>
+        </article>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Choose a listing and run extraction.</pre>
+    <script>
+      const jobs = {
+        "stale-111": {
+          title: "Graduate Marketing Coordinator",
+          company: "Legacy Campaigns",
+          mustContain: "prepare legacy marketing campaigns",
+          mustNotContain: "configure customer integrations"
+        },
+        "active-222": {
+          title: "Graduate Implementation Engineer",
+          company: "Active Systems",
+          mustContain: "configure customer integrations",
+          mustNotContain: "prepare legacy marketing campaigns"
+        }
+      };
+      document.querySelectorAll("[data-select-job]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset.selectJob;
+          document.querySelectorAll(".listing").forEach((node) => {
+            const selected = node.dataset.jobId === id;
+            node.setAttribute("aria-selected", selected ? "true" : "false");
+            node.classList.toggle("is-selected", selected);
+          });
+          document.querySelectorAll(".detail-panel").forEach((node) => {
+            const selected = node.dataset.jobId === id;
+            node.setAttribute("aria-current", selected ? "true" : "false");
+            node.classList.toggle("is-active", selected);
+          });
+          window.__ROLESIFT_FIXTURE_CONFIG.sourceUrl = `https://careers.example.test/search?jobId=${encodeURIComponent(id)}`;
+          window.__ROLESIFT_FIXTURE_CONFIG.expected = { ok: true, providerJobId: id, ...jobs[id] };
+          document.querySelector("[data-fixture-output]").textContent = `Selected ${id}; run extraction.`;
+        });
+      });
+    </script>
+  </body>
+</html>

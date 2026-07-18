@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - Indeed Dynamic Split View</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <style>
+      .indeed-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; }
+      .result-card, .jobsearch-JobComponent { padding: 18px; border: 2px solid #cfd7e3; border-radius: 12px; background: #fff; }
+      .result-card[aria-selected="true"] { border-color: #155eef; background: #eef4ff; }
+      .panes { display: grid; gap: 12px; }
+      .jobsearch-JobComponent:not(.is-active) { opacity: .62; }
+      .jobsearch-JobComponent.is-active { border-color: #155eef; }
+    </style>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "identifier": { "@type": "PropertyValue", "value": "first111" },
+        "title": "Graduate Data Analyst",
+        "hiringOrganization": { "@type": "Organization", "name": "First Listing Analytics" },
+        "description": "The stale first listing asks candidates to build dashboards, maintain reporting datasets, prepare monthly analytics packs, and communicate data trends. Requirements include Python, Excel, statistics, and prior analytics experience. This JSON-LD must never override the visibly selected second listing."
+      }
+    </script>
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "indeed-dynamic-split-view",
+        sourceUrl: "https://uk.indeed.com/jobs?q=graduate&l=London&vjk=second222",
+        expected: {
+          ok: true,
+          title: "Graduate Platform Engineer",
+          company: "Second Listing Systems",
+          providerJobId: "second222",
+          mustContain: "build TypeScript services",
+          mustNotContain: "monthly analytics packs"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/lib/scanContext.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header">
+      <h1>Indeed-style dynamic split view</h1>
+      <p>Both detail panels remain mounted. Click a listing, then run extraction.</p>
+    </header>
+    <div class="fixture-controls">
+      <button type="button" data-select-job="first111">Select first listing</button>
+      <button type="button" data-select-job="second222">Select second listing</button>
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="indeed-grid">
+      <aside aria-label="Search results">
+        <article class="result-card job_seen_beacon" data-jk="first111" aria-selected="false">
+          <h2>Graduate Data Analyst</h2>
+          <p class="companyName">First Listing Analytics</p>
+        </article>
+        <article class="result-card job_seen_beacon is-selected" data-jk="second222" aria-selected="true">
+          <h2>Graduate Platform Engineer</h2>
+          <p class="companyName">Second Listing Systems</p>
+        </article>
+      </aside>
+      <section class="panes" id="jobsearch-ViewjobPaneWrapper">
+        <article class="jobsearch-JobComponent" data-jk="first111">
+          <h1 data-testid="jobsearch-JobInfoHeader-title">Graduate Data Analyst</h1>
+          <p data-testid="company-name">First Listing Analytics</p>
+          <div class="jobsearch-jobDescriptionText" data-testid="jobDescriptionText">
+            The stale first panel asks candidates to prepare monthly analytics packs, build dashboards, maintain reporting datasets, and explain trends. Responsibilities include Python reporting, spreadsheet checks, stakeholder updates, and documentation. Requirements include statistics, Excel, communication, and attention to detail. This longer stale panel stays visibly mounted to exercise candidate identity ranking.
+          </div>
+        </article>
+        <article class="jobsearch-JobComponent is-active" data-jk="second222">
+          <h1 data-testid="jobsearch-JobInfoHeader-title">Graduate Platform Engineer</h1>
+          <p data-testid="company-name">Second Listing Systems</p>
+          <div id="jobDescriptionText" class="jobsearch-jobDescriptionText" data-testid="jobDescriptionText">
+            The visibly selected second listing is a graduate platform engineering role. You will build TypeScript services, improve deployment tooling, review code, and support production systems. Requirements include JavaScript, TypeScript, Git, testing, clear communication, and an interest in cloud infrastructure. Benefits include engineering mentoring, hybrid work in London, and a funded technical learning programme.
+          </div>
+        </article>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Choose a listing and run extraction.</pre>
+    <script>
+      const jobs = {
+        first111: {
+          title: "Graduate Data Analyst",
+          company: "First Listing Analytics",
+          mustContain: "monthly analytics packs",
+          mustNotContain: "build TypeScript services"
+        },
+        second222: {
+          title: "Graduate Platform Engineer",
+          company: "Second Listing Systems",
+          mustContain: "build TypeScript services",
+          mustNotContain: "monthly analytics packs"
+        }
+      };
+      document.querySelectorAll("[data-select-job]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset.selectJob;
+          document.querySelectorAll("[data-jk]").forEach((node) => {
+            const selected = node.dataset.jk === id;
+            if (node.classList.contains("result-card")) {
+              node.setAttribute("aria-selected", selected ? "true" : "false");
+              node.classList.toggle("is-selected", selected);
+            } else {
+              node.classList.toggle("is-active", selected);
+            }
+          });
+          window.__ROLESIFT_FIXTURE_CONFIG.sourceUrl = `https://uk.indeed.com/jobs?q=graduate&l=London&vjk=${id}`;
+          window.__ROLESIFT_FIXTURE_CONFIG.expected = { ok: true, providerJobId: id, ...jobs[id] };
+          document.querySelector("[data-fixture-output]").textContent = `Selected ${id}; run extraction.`;
+        });
+      });
+    </script>
+  </body>
+</html>

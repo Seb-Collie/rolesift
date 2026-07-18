@@ -2896,7 +2896,9 @@ async function startCurrentJobScan(scanType, options = {}) {
   }
   const currentJobContextValid = await revalidateCurrentJobScanContext(scanContext, { allowSameVisibleJob: true });
   if (activeManualScanRequestId !== requestId) return;
-  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) || !currentJobContextValid) {
+  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) ||
+      !popupResponseIdentityMatches(response, scanContext, job) ||
+      !currentJobContextValid) {
     if (response?.savedResultHandoff) {
       activeManualScanRequestId = "";
       activePopupScanPhase = "";
@@ -4366,7 +4368,8 @@ async function startManualScan(scanType, options = {}) {
   }
 
   if (activeManualScanRequestId !== requestId) return;
-  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {})) {
+  if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) ||
+      !popupResponseIdentityMatches(response, scanContext, job)) {
     discardPopupStaleScan(requestId, normalizedScanType, true);
     return;
   }
@@ -4864,6 +4867,72 @@ async function revalidateCurrentJobScanContext(expected = {}, options = {}) {
   return options.allowSameVisibleJob
     ? RoleSiftScanContext.resultPageMatches(expected, current)
     : RoleSiftScanContext.matches(expected, current);
+}
+
+function popupResponseIdentityMatches(response = {}, scanContext = {}, job = {}) {
+  if (!response?.backendScan || response?.ok !== true || !response?.result) return true;
+  const returned = response.jobIdentity ||
+    response.result?.roleSiftMeta?.jobIdentity ||
+    response.result?.["role" + "CheckMeta"]?.jobIdentity || {};
+  const returnedFingerprint = String(returned.fingerprint || "").trim();
+  if (!returnedFingerprint) return false;
+  const provider = RoleSiftShared.cleanText(job.provider || job.sourceSite || "").toLowerCase().slice(0, 80);
+  const providerJobId = RoleSiftShared.cleanText(scanContext.providerJobId || RoleSiftScanContext.providerJobId(job, scanContext.canonicalUrl || "")).slice(0, 160);
+  const canonicalUrl = popupIdentityCanonicalUrl(scanContext.canonicalUrl || job.sourceUrl || job.applicationUrl || "", providerJobId);
+  const title = RoleSiftShared.cleanText(scanContext.title || job.title || job.jobTitle || "").slice(0, 300);
+  const company = RoleSiftShared.cleanText(scanContext.company || job.company || job.companyName || "").slice(0, 300);
+  const contentHash = RoleSiftShared.cleanText(scanContext.contentHash || RoleSiftScanContext.contentHash(job)).slice(0, 120);
+  const expectedFingerprint = popupIdentityHash([
+    1,
+    provider,
+    providerJobId,
+    canonicalUrl,
+    title.toLowerCase(),
+    company.toLowerCase(),
+    contentHash
+  ].join("|"));
+  return returnedFingerprint === expectedFingerprint;
+}
+
+function popupIdentityHash(value = "") {
+  const text = String(value || "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function popupIdentityCanonicalUrl(value = "", acceptedProviderJobId = "") {
+  try {
+    const url = new URL(String(value || ""));
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = "";
+    url.password = "";
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase();
+    if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = "";
+    const host = url.hostname;
+    const accepted = RoleSiftShared.cleanText(acceptedProviderJobId || "");
+    for (const [key, item] of [...url.searchParams.entries()]) {
+      const name = String(key || "").toLowerCase();
+      const exactIdentity = accepted && RoleSiftShared.cleanText(item || "") === accepted;
+      let allowedName = false;
+      if (host === "linkedin.com" || host.endsWith(".linkedin.com")) allowedName = new Set(["currentjobid", "jobid"]).has(name);
+      else if (host === "indeed.com" || host.endsWith(".indeed.com")) allowedName = new Set(["jk", "vjk", "fromjk"]).has(name);
+      else if (host === "greenhouse.io" || host.endsWith(".greenhouse.io")) allowedName = name === "gh_jid" || (name === "token" && /^\/embed\/job_app\/?$/i.test(url.pathname));
+      else if (host === "workday.com" || host.endsWith(".workday.com") || host === "myworkdayjobs.com" || host.endsWith(".myworkdayjobs.com")) allowedName = new Set(["requisitionid", "requisition_id", "reqid", "jobreqid"]).has(name);
+      else allowedName = new Set(["currentjobid", "jobid", "job_id"]).has(name);
+      const allowed = exactIdentity && allowedName;
+      if (!allowed) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+    return url.toString();
+  } catch {
+    return "";
+  }
 }
 
 function discardPopupStaleScan(requestId, scanType, manual, message = "The active job changed. Start a new scan for this job.") {

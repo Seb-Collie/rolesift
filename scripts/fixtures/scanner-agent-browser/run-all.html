@@ -26,6 +26,9 @@
     </main>
     <script>
       const fixtureFiles = [
+        "indeed-dynamic-split-view.html",
+        "linkedin-dynamic-collection.html",
+        "generic-dynamic-split-view.html",
         "split-layout-active-right-panel.html",
         "split-layout-active-left-panel.html",
         "company-promo-before-job-description.html",
@@ -55,9 +58,20 @@
       }
 
       function loadFixture(frame, file) {
-        return new Promise((resolve) => {
-          frame.addEventListener("load", () => resolve(), { once: true });
-          frame.src = file;
+        return new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => {
+            frame.removeEventListener("load", handleLoad);
+            reject(new Error(`Timed out loading ${file}`));
+          }, 5000);
+          function handleLoad() {
+            const loadedPath = frame.contentWindow?.location?.pathname || "";
+            if (!loadedPath.endsWith(`/${file}`) || !frame.contentDocument?.documentElement) return;
+            clearTimeout(timeout);
+            frame.removeEventListener("load", handleLoad);
+            resolve();
+          }
+          frame.addEventListener("load", handleLoad);
+          frame.src = `${file}?fixtureRun=${Date.now()}`;
         });
       }
 
@@ -101,6 +115,10 @@
       document.querySelector("[data-run-all-fixtures]").addEventListener("click", () => {
         runAllFixtures().catch((error) => {
           document.querySelector("[data-runner-status]").textContent = error.message || "Fixture runner failed.";
+          document.body.dataset.qaRunning = "false";
+          document.body.dataset.qaPassed = "0";
+          document.body.dataset.qaTotal = String(fixtureFiles.length);
+          document.querySelector("[data-run-all-fixtures]").disabled = false;
         });
       });
     </script>

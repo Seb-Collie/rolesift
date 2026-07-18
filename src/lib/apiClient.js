@@ -5,6 +5,189 @@
   const LINKEDIN_PUBLIC_GUEST_DIRECT_MIN_DESCRIPTION_CHARS = 400;
   const ANALYSIS_CLIENT_TIMEOUT_MS = 55_000;
   const ANALYSIS_RECONCILIATION_TIMEOUT_MS = 5_000;
+
+  function buildJobIdentity(job = {}, overrides = {}) {
+    const sourceUrl = root.RoleSiftShared.cleanText(overrides.sourceUrl || job.sourceUrl || job.applicationUrl || "");
+    const title = root.RoleSiftShared.cleanText(overrides.title || job.title || job.jobTitle || "").slice(0, 300);
+    const company = root.RoleSiftShared.cleanText(overrides.company || job.company || job.companyName || "").slice(0, 300);
+    const description = root.RoleSiftShared.cleanText(overrides.description || job.description || job.rawText || job.scanText || "");
+    const existing = job.jobIdentity && typeof job.jobIdentity === "object" && !Array.isArray(job.jobIdentity)
+      ? job.jobIdentity
+      : {};
+    const providerJobId = root.RoleSiftShared.cleanText(
+      root.RoleSiftScanContext?.providerJobId?.(job, sourceUrl) ||
+      existing.providerJobId ||
+      job.providerJobId ||
+      job.currentJobIdFromUrl ||
+      job.selectedCardJobId ||
+      providerJobIdFromClientUrl(sourceUrl) ||
+      ""
+    ).slice(0, 160);
+    const canonicalUrl = canonicalizeJobIdentityUrl(sourceUrl, providerJobId);
+    const contentHash = root.RoleSiftScanContext?.contentHash?.(description) || scanIdentityContentHash(description);
+    const evidence = [...new Set([
+      ...(Array.isArray(existing.evidence) ? existing.evidence : []),
+      providerJobId ? "provider_job_id" : "",
+      canonicalUrl ? "canonical_url" : "",
+      title ? "title" : "",
+      company ? "company" : "",
+      contentHash ? "content_hash" : "",
+      job.selectedCardJobId ? "selected_card_id" : "",
+      job.selectedFrameId !== undefined && job.selectedFrameId !== "" ? "selected_frame" : "",
+      job.selectedExtractionPath ? "extraction_path" : ""
+    ].map((value) => root.RoleSiftShared.cleanText(value).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, 80)).filter(Boolean))].slice(0, 12);
+    const identity = {
+      version: 1,
+      provider: root.RoleSiftShared.cleanText(existing.provider || job.provider || job.sourceSite || "").toLowerCase().slice(0, 80),
+      providerJobId,
+      canonicalUrl: canonicalUrl.slice(0, 2048),
+      title,
+      company,
+      contentHash: root.RoleSiftShared.cleanText(contentHash).slice(0, 120),
+      evidence
+    };
+    return Object.freeze({
+      ...identity,
+      fingerprint: fnvIdentityHash([
+        identity.version,
+        identity.provider,
+        identity.providerJobId,
+        identity.canonicalUrl,
+        identity.title.toLowerCase(),
+        identity.company.toLowerCase(),
+        identity.contentHash
+      ].join("|"))
+    });
+  }
+
+  function fnvIdentityHash(value = "") {
+    const text = String(value || "");
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  }
+
+  function scanIdentityContentHash(value = "") {
+    const text = root.RoleSiftShared.cleanText(value || "").toLowerCase();
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `fnv1a_${(hash >>> 0).toString(16).padStart(8, "0")}_${text.length}`;
+  }
+
+  function canonicalizeJobIdentityUrl(value = "", acceptedProviderJobId = "") {
+    const source = String(value || "").trim();
+    try {
+      const url = new URL(source);
+      if (!/^https?:$/.test(url.protocol)) return "";
+      url.username = "";
+      url.password = "";
+      url.hash = "";
+      url.hostname = url.hostname.toLowerCase();
+      if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = "";
+      for (const [key, item] of [...url.searchParams.entries()]) {
+        if (!identityQueryParamAllowed(url.hostname, url.pathname, key, item, acceptedProviderJobId)) url.searchParams.delete(key);
+      }
+      url.searchParams.sort();
+      if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+      return url.toString();
+    } catch {
+      if (!/^https?:\/\//i.test(source)) return "";
+      const withoutHash = source.replace(/#.*$/, "");
+      const [rawBase, rawQuery = ""] = withoutHash.split("?", 2);
+      const baseMatch = rawBase.match(/^(https?:\/\/)([^/]+)(.*)$/i);
+      if (!baseMatch) return "";
+      const protocol = baseMatch[1].toLowerCase();
+      const host = baseMatch[2].toLowerCase().replace(/:(?:80|443)$/, "");
+      const path = (baseMatch[3] || "/").length > 1 ? (baseMatch[3] || "/").replace(/\/+$/, "") : (baseMatch[3] || "/");
+      const query = rawQuery.split("&")
+        .filter(Boolean)
+        .filter((part) => {
+          const [rawKey, rawItem = ""] = part.split("=", 2);
+          return identityQueryParamAllowed(host, path, decodeURIComponent(rawKey || ""), decodeURIComponent(rawItem || ""), acceptedProviderJobId);
+        })
+        .sort((a, b) => decodeURIComponent(a.split("=", 1)[0] || "").localeCompare(decodeURIComponent(b.split("=", 1)[0] || "")))
+        .join("&");
+      return `${protocol}${host}${path}${query ? `?${query}` : ""}`;
+    }
+  }
+
+  function identityQueryParamAllowed(hostname = "", pathname = "", key = "", value = "", acceptedProviderJobId = "") {
+    const host = String(hostname || "").toLowerCase().replace(/:\d+$/, "");
+    const name = String(key || "").toLowerCase();
+    const item = root.RoleSiftShared.cleanText(value || "");
+    const accepted = root.RoleSiftShared.cleanText(acceptedProviderJobId || "");
+    if (!item || !accepted || item !== accepted) return false;
+    if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return new Set(["currentjobid", "jobid"]).has(name);
+    if (host === "indeed.com" || host.endsWith(".indeed.com")) return new Set(["jk", "vjk", "fromjk"]).has(name);
+    if (host === "greenhouse.io" || host.endsWith(".greenhouse.io")) {
+      return name === "gh_jid" || (name === "token" && /^\/embed\/job_app\/?$/i.test(pathname));
+    }
+    if (host === "workday.com" || host.endsWith(".workday.com") || host === "myworkdayjobs.com" || host.endsWith(".myworkdayjobs.com")) {
+      return new Set(["requisitionid", "requisition_id", "reqid", "jobreqid"]).has(name);
+    }
+    return new Set(["currentjobid", "jobid", "job_id"]).has(name);
+  }
+
+  function providerJobIdFromClientUrl(value = "") {
+    try {
+      const url = new URL(value);
+      const hostname = url.hostname.toLowerCase();
+      const names = new Set();
+      if (hostname === "linkedin.com" || hostname.endsWith(".linkedin.com")) {
+        names.add("currentjobid");
+        names.add("jobid");
+      }
+      if (hostname === "indeed.com" || hostname.endsWith(".indeed.com")) {
+        names.add("jk");
+        names.add("vjk");
+        names.add("fromjk");
+      }
+      if (hostname === "greenhouse.io" || hostname.endsWith(".greenhouse.io")) names.add("gh_jid");
+      if (hostname === "workday.com" || hostname.endsWith(".workday.com") || hostname === "myworkdayjobs.com" || hostname.endsWith(".myworkdayjobs.com")) {
+        ["requisitionid", "requisition_id", "reqid", "jobreqid"].forEach((name) => names.add(name));
+      }
+      for (const [key, item] of url.searchParams) {
+        if (names.has(String(key || "").toLowerCase()) && root.RoleSiftShared.cleanText(item)) return item;
+      }
+      if (hostname === "linkedin.com" || hostname.endsWith(".linkedin.com")) {
+        return url.pathname.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+      }
+      if (hostname === "greenhouse.io" || hostname.endsWith(".greenhouse.io")) {
+        return (/^\/embed\/job_app\/?$/i.test(url.pathname) ? root.RoleSiftShared.cleanText(url.searchParams.get("token") || "") : "") ||
+          url.pathname.match(/\/jobs\/(\d+)(?:\/|$)/i)?.[1] || "";
+      }
+    } catch {
+      const source = String(value || "");
+      const host = source.match(/^https?:\/\/([^/?#]+)/i)?.[1]?.toLowerCase() || "";
+      if (host === "linkedin.com" || host.endsWith(".linkedin.com")) {
+        const linkedInId = source.match(/[?&](?:currentjobid|jobid)=([^&#]+)/i)?.[1] || "";
+        if (linkedInId) return decodeURIComponent(linkedInId);
+      }
+      if (host === "indeed.com" || host.endsWith(".indeed.com")) {
+        const indeedId = source.match(/[?&](?:jk|vjk|fromjk)=([^&#]+)/i)?.[1] || "";
+        if (indeedId) return decodeURIComponent(indeedId);
+      }
+      if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return source.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+      if (host === "greenhouse.io" || host.endsWith(".greenhouse.io")) {
+        const greenhouseId = source.match(/[?&]gh_jid=([^&#]+)/i)?.[1] ||
+          (/\/embed\/job_app\/?(?:\?|$)/i.test(source) ? source.match(/[?&]token=([^&#]+)/i)?.[1] || "" : "");
+        if (greenhouseId) return decodeURIComponent(greenhouseId);
+        return source.match(/\/jobs\/(\d+)(?:\/|$)/i)?.[1] || "";
+      }
+      if (host === "workday.com" || host.endsWith(".workday.com") || host === "myworkdayjobs.com" || host.endsWith(".myworkdayjobs.com")) {
+        const workdayId = source.match(/[?&](?:requisitionid|requisition_id|reqid|jobreqid)=([^&#]+)/i)?.[1] || "";
+        if (workdayId) return decodeURIComponent(workdayId);
+      }
+      return "";
+    }
+    return "";
+  }
   async function analyzeJob(job, profile, scanType, accessToken = "", requestId = "") {
     const backendUrl = String(profile.backendUrl || "").replace(/\/$/, "");
     if (!backendUrl) {
@@ -95,6 +278,9 @@
         requestId: data.request_id || safeRequestId,
         correlationId: data.correlation_id || data.request_id || safeRequestId,
         settlementState: data.settlement_state || "saved",
+        jobIdentity: data.job_identity || result.roleSiftMeta?.jobIdentity || legacyMeta?.jobIdentity || null,
+        jobIdentityFingerprint: data.job_identity?.fingerprint || result.roleSiftMeta?.jobIdentityFingerprint || legacyMeta?.jobIdentityFingerprint || "",
+        providerJobId: data.job_identity?.providerJobId || result.roleSiftMeta?.providerJobId || legacyMeta?.providerJobId || "",
         repairApplied: Boolean(data.repair?.applied),
         upgradeApplied: Boolean(data.upgrade?.applied),
         upgradeFromScanType: data.upgrade?.from_scan_type || "",
@@ -348,6 +534,12 @@
     const jobTitle = metadata.title || "";
     const companyName = metadata.company || "";
     const jobDescription = canonicalJobDescriptionFromJob(job);
+    const jobIdentity = buildJobIdentity(job, {
+      sourceUrl,
+      title: jobTitle,
+      company: companyName,
+      description: jobDescription
+    });
     validateClientJobDescription(jobDescription, {
       sourceMode,
       scanInputMode,
@@ -400,6 +592,9 @@
       description_state: descriptionState,
       scan_quality: scanQuality,
       extraction_method: extractionMethod,
+      job_identity: jobIdentity,
+      provider_job_id: jobIdentity.providerJobId,
+      job_identity_fingerprint: jobIdentity.fingerprint,
       selected_extraction_path: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
       fallback_extractor_used: Boolean(job.fallbackExtractorUsed),
       broad_dom_fallback_used: Boolean(job.broadDomFallbackUsed),
@@ -478,6 +673,9 @@
         descriptionState,
         scanQuality,
         extractionMethod,
+        providerJobId: jobIdentity.providerJobId,
+        jobIdentityFingerprint: jobIdentity.fingerprint,
+        jobIdentity,
         selectedExtractionPath: root.RoleSiftShared.cleanText(job.selectedExtractionPath || ""),
         fallbackExtractorUsed: Boolean(job.fallbackExtractorUsed),
         fallbackSourceType: root.RoleSiftShared.cleanText(job.fallbackSourceType || ""),
@@ -1187,5 +1385,5 @@
     return data?.message || data?.error || `Analysis API failed with ${status}`;
   }
 
-  root.RoleSiftApiClient = { analyzeJob, buildAnalysisPayload, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback, recordScannerFailure };
+  root.RoleSiftApiClient = { analyzeJob, buildAnalysisPayload, buildJobIdentity, getAccountStatus, getJobFitProfile, getScanAllowance, submitScanFeedback, recordScannerFailure };
 })();

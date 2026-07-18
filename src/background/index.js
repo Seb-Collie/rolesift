@@ -1570,12 +1570,24 @@ function sanitizeReturnUrl(url = "") {
 
 async function scanJob(job, scanType, profileOverride, requestId = "", submittedScanContext = {}) {
   const scanStartedAt = Date.now();
+  const submittedJobPresent = Boolean(job);
   const timing = { startedAt: scanStartedAt };
   const scanRequestId = sanitizeTimingRequestId(requestId) || createScanRequestId();
   const scanContext = ScanContext.create({ ...submittedScanContext, requestId: scanRequestId, job: job || {} });
+  const jobIdentity = ApiClient.buildJobIdentity(job || {}, {
+    sourceUrl: scanContext.canonicalUrl,
+    title: scanContext.title,
+    company: scanContext.company,
+    description: job?.description || job?.rawText || job?.scanText || ""
+  });
+  job = {
+    ...(job || {}),
+    providerJobId: jobIdentity.providerJobId || job?.providerJobId || "",
+    jobIdentity
+  };
   const normalizedScanType = normalizeScanType(scanType);
   const scannerDebugEnabled = isScannerDebugJob(job);
-  if (!job) {
+  if (!submittedJobPresent) {
     const response = {
       ok: false,
       error: "No job provided",
@@ -1728,6 +1740,11 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
 
   const preflightContext = await validateLiveScanContext(scanContext);
   if (!preflightContext.ok) return staleScanContextResponse(preflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+  const visiblePreflightContext = await validateLiveScanContext(scanContext, {
+    requireVisibleContent: true,
+    job
+  });
+  if (!visiblePreflightContext.ok) return staleScanContextResponse(visiblePreflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
 
   try {
     // The backend fetches the trusted compact profile summary and partitions its
@@ -1824,11 +1841,22 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     }
     return response;
   }
+  const serverJobIdentity = result?.roleSiftMeta?.jobIdentity || result?.["role" + "CheckMeta"]?.jobIdentity || null;
+  const responseIdentityValid = !usesBackend || Boolean(
+    serverJobIdentity?.fingerprint && serverJobIdentity.fingerprint === jobIdentity.fingerprint
+  );
   const completedContext = await validateLiveScanContext(scanContext, {
     requireVisibleContent: true,
     allowSameVisibleJob: true,
     job
   });
+  if (!responseIdentityValid) {
+    Object.assign(completedContext, {
+      ok: false,
+      code: "JOB_IDENTITY_MISMATCH",
+      error: "The completed scan no longer matches the selected job. Open the saved result from scan history."
+    });
+  }
   const deliveryState = ScanLifecycle.resultDeliveryState(completedContext.ok, result);
   if (deliveryState === ScanLifecycle.STALE_RESULT_STATE) {
     return staleScanContextResponse(completedContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
@@ -1841,7 +1869,8 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
         requestId: settlement.requestId || scanRequestId,
         scanType: normalizedScanType,
         creditsCharged: backendCreditsCharged,
-        completedAt: Date.now()
+        completedAt: Date.now(),
+        jobIdentityFingerprint: jobIdentity.fingerprint
       })
     : null;
   let refreshedAccountState = null;
@@ -1896,6 +1925,7 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     deliveryState,
     savedResultHandoff,
     credits: nextCredits,
+    jobIdentity,
     cost: usesBackend ? backendCreditsCharged : cost,
     cached: usesBackend ? backendCached : false,
     cacheStored: usesBackend ? Boolean(serverMeta.cacheStored) : false,

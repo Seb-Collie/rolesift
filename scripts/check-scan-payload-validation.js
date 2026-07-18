@@ -4,11 +4,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { validateAnalysisPayload } = require("../api/analyze-job");
+const { validateAnalysisPayload, buildScanCacheKey, inspectCachedScanResult } = require("../api/analyze-job");
 const { buildScanEventPayload } = require("../api/scan-events");
 const DomainPolicy = require("../src/lib/domainPolicy");
 const Metadata = require("../src/lib/jobMetadata");
 const Shared = require("../src/lib/shared");
+const ScanContext = require("../src/lib/scanContext");
 
 main().catch((error) => {
   console.error(error);
@@ -17,6 +18,8 @@ main().catch((error) => {
 
 async function main() {
   assertFrontendLinkedInPayloadPreservesDescription();
+  assertSelectedJobIdentitySurvivesPayloadCacheStorageAndRenderBoundaries();
+  assertPersistedJobIdentityUrlDropsPrivateQueryData();
   assertFrontendDebugPayloadUsesCanonicalDescription();
   assertFrontendPlaceholderPayloadRejected();
   assertFrontendLinkedInPromoPayloadRejected();
@@ -73,10 +76,30 @@ async function main() {
   await assertImmediateTransportFailureIsNotPending();
   assertExtensionUsesBackendOnlyPersonalizedResultCache();
   assertBadBackendCachedScanCanBeBypassed();
+  assertIdentityBearingRequestsRejectIdentitylessAndMismatchedCacheRows();
   assertRawJobTextIsNotPersisted();
   assertScanEventsKeepOnlySafeMetadata();
 
   console.log("PASS scan payload validation checks");
+}
+
+function assertIdentityBearingRequestsRejectIdentitylessAndMismatchedCacheRows() {
+  const requestIdentity = { fingerprint: "identity_v1_selected_job", providerJobId: "selected-job-222" };
+  const currentPipelineCache = {
+    roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v3" }
+  };
+  const missing = inspectCachedScanResult(currentPipelineCache, { jobIdentity: requestIdentity });
+  assert.equal(missing.valid, false, "an identity-bearing request must not reuse an identity-less cache row");
+  assert.equal(missing.reason, "CACHE_JOB_IDENTITY_MISSING");
+
+  const mismatched = inspectCachedScanResult({
+    roleSiftMeta: {
+      pipelineVersion: "rolesift_scan_pipeline_v3",
+      jobIdentity: { fingerprint: "identity_v1_other_job", providerJobId: "other-job-111" }
+    }
+  }, { jobIdentity: requestIdentity });
+  assert.equal(mismatched.valid, false, "a cache row for another job must not be relabelled with the request identity");
+  assert.equal(mismatched.reason, "CACHE_JOB_IDENTITY_MISMATCH");
 }
 
 function assertFrontendLinkedInPayloadPreservesDescription() {
@@ -106,6 +129,119 @@ function assertFrontendLinkedInPayloadPreservesDescription() {
   assert.equal(input.jobDescription, description);
   assert.equal(input.jobMetadata.title, "Sales Development Representative (SDR)");
   assert.equal(input.jobMetadata.company, "Decagon");
+}
+
+function assertSelectedJobIdentitySurvivesPayloadCacheStorageAndRenderBoundaries() {
+  const expected = {
+    providerJobId: "later999",
+    title: "Graduate Customer Engineer",
+    company: "Later Listing Cloud",
+    sourceUrl: "https://uk.indeed.com/jobs?q=graduate&l=London&vjk=later999"
+  };
+  const description = [
+    "The visibly selected later listing is a graduate customer engineering role.",
+    "Responsibilities include troubleshooting APIs, preparing technical demonstrations, documenting integrations, and coordinating customer implementations.",
+    "Requirements include clear communication, JavaScript fundamentals, HTTP knowledge, careful problem solving, teamwork, and willingness to learn cloud systems.",
+    "Benefits include mentoring, hybrid work, a structured development programme, pension, and regular feedback from experienced engineers."
+  ].join("\n\n");
+  const client = loadApiClient();
+  const payload = client.buildAnalysisPayload({
+    ...expected,
+    description,
+    provider: "indeed",
+    sourceMode: "user_initiated_expanded_current_job_scan",
+    scanInputMode: "auto_current_job",
+    restrictedSource: true,
+    eligibleForSharedJobInventory: false,
+    descriptionState: "expanded_likely",
+    scanQuality: "expanded_current_job",
+    extractionMethod: "user_initiated_expanded_dom",
+    selectedExtractionPath: "indeed_selected_detail_panel",
+    activePanelFound: true
+  }, { backendUrl: "https://rolesift.com" }, "quick", "identity-chain-later999");
+  assert.equal(payload.provider_job_id, expected.providerJobId);
+  assert.equal(payload.job_identity.providerJobId, expected.providerJobId);
+  assert.equal(payload.jobMetadata.providerJobId, expected.providerJobId);
+  assert.equal(payload.jobMetadata.title, expected.title);
+  assert.equal(payload.jobMetadata.company, expected.company);
+  assert.equal(payload.source_url, expected.sourceUrl);
+
+  const normalized = validateAnalysisPayload(payload);
+  assert.equal(normalized.jobMetadata.providerJobId, expected.providerJobId);
+  assert.equal(normalized.jobMetadata.title, expected.title);
+  assert.equal(normalized.jobMetadata.company, expected.company);
+  assert.equal(normalized.sourceUrl, expected.sourceUrl);
+  assert.equal(normalized.jobDescription, description);
+
+  const cacheKey = buildScanCacheKey("identity-user", normalized);
+  assert.equal(cacheKey.jobTitle, expected.title);
+  assert.equal(cacheKey.company, expected.company);
+  assert.match(cacheKey.sourceUrl, /vjk=later999/);
+  const storedIdentity = {
+    providerJobId: normalized.jobMetadata.providerJobId,
+    title: cacheKey.jobTitle,
+    company: cacheKey.company,
+    sourceUrl: cacheKey.sourceUrl,
+    cacheIdentity: cacheKey.jobFingerprint
+  };
+  const renderedContext = ScanContext.create({
+    tabId: 7,
+    url: storedIdentity.sourceUrl,
+    requestId: payload.request_id,
+    sourceRoute: "popup_current_job",
+    job: {
+      providerJobId: storedIdentity.providerJobId,
+      title: storedIdentity.title,
+      company: storedIdentity.company,
+      description
+    }
+  });
+  assert.equal(renderedContext.providerJobId, expected.providerJobId);
+  assert.equal(renderedContext.title, expected.title);
+  assert.equal(renderedContext.company, expected.company);
+  assert.match(renderedContext.canonicalUrl, /vjk=later999/);
+  assert.equal(typeof storedIdentity.cacheIdentity, "string");
+  assert.equal(storedIdentity.cacheIdentity.length > 20, true);
+}
+
+function assertPersistedJobIdentityUrlDropsPrivateQueryData() {
+  const client = loadApiClient();
+  const description = validJobText();
+  const payload = client.buildAnalysisPayload({
+    title: "Graduate Product Analyst",
+    company: "Example Analytics",
+    description,
+    provider: "indeed",
+    providerJobId: "selected123",
+    sourceUrl: "https://uk.indeed.com/jobs?q=graduate&l=London&vjk=selected123&email=private%40example.com&token=secret&utm_source=test",
+    sourceMode: "manual_paste",
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste"
+  }, { backendUrl: "https://rolesift.com" }, "quick", "identity-url-privacy");
+  assert.equal(payload.job_identity.canonicalUrl, "https://uk.indeed.com/jobs?vjk=selected123");
+  assert.doesNotMatch(JSON.stringify(payload.job_identity), /private%40example|secret|utm_source|[?&](?:q|l)=/i);
+  const normalized = validateAnalysisPayload(payload);
+  assert.equal(normalized.jobIdentity.canonicalUrl, payload.job_identity.canonicalUrl);
+  assert.equal(normalized.jobIdentity.fingerprint, payload.job_identity.fingerprint);
+
+  const greenhouse = client.buildJobIdentity({
+    provider: "greenhouse",
+    providerJobId: "5317103008",
+    sourceUrl: "https://job-boards.greenhouse.io/embed/job_app?for=ccof&token=5317103008&email=private%40example.com",
+    title: "Policy Director",
+    company: "CCOF",
+    description
+  });
+  assert.equal(greenhouse.canonicalUrl, "https://job-boards.greenhouse.io/embed/job_app?token=5317103008");
+  const unrelatedToken = client.buildJobIdentity({
+    providerJobId: "5317103008",
+    sourceUrl: "https://careers.example/embed/job_app?token=5317103008&email=private%40example.com",
+    title: "Policy Director",
+    company: "CCOF",
+    description
+  });
+  assert.equal(unrelatedToken.canonicalUrl, "https://careers.example/embed/job_app");
 }
 
 function assertFrontendDebugPayloadUsesCanonicalDescription() {

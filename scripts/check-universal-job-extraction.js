@@ -27,6 +27,9 @@ function main() {
   assertMultipleJsonLdSelectsActiveJobIdentity();
   assertMultipleJsonLdWithoutUrlsUsesUniqueActiveTitle();
   assertGenericCompanyDomExtracts();
+  assertAriaSelectedDetailRootBeatsLongerStaleAndRecommendedContent();
+  assertAmbiguousActiveDetailRootsFailClosed();
+  assertLegacyRetryCandidatesAreIdentityBound();
   assertListingPageRejected();
   assertNonJobPageRejected();
   assertLongUniversalPostingPreparedSafely();
@@ -311,6 +314,97 @@ function assertGenericCompanyDomExtracts() {
   assert.match(job.description, /Responsibilities/i);
 }
 
+function assertAriaSelectedDetailRootBeatsLongerStaleAndRecommendedContent() {
+  const staleText = repeated("Stale recommended director responsibilities include global strategy, leadership, budgets, requirements, and benefits.", 30);
+  const activeText = [
+    "About the role",
+    "You will analyse customer usage, prepare weekly reports, and communicate findings to product stakeholders.",
+    "Responsibilities include dashboard maintenance, customer research, data-quality checks, and experiment reporting.",
+    "Requirements include analytical thinking, clear written communication, Excel, teamwork, and willingness to learn SQL.",
+    "Benefits include mentoring, hybrid working, pension, and a graduate development programme."
+  ].join("\n");
+  const activeRoot = el("section", {
+    class: "job-detail active-job-detail",
+    "aria-selected": "true",
+    "data-job-id": "active-222"
+  }, [
+    el("h1", {}, [], "Graduate Product Analyst"),
+    el("div", { class: "company-name" }, [], "Active Analytics"),
+    el("div", { class: "job-location" }, [], "Bristol, hybrid"),
+    el("article", { class: "job-description" }, [], activeText)
+  ]);
+  const document = fakeDocument({
+    url: "https://www.targetjobs.co.uk/jobs/product-analyst-active-222",
+    title: "Graduate jobs | targetjobs",
+    body: el("body", {}, [
+      el("section", { class: "job-detail stale-recommended" }, [
+        el("h1", {}, [], "Recommended Strategy Director"),
+        el("div", { class: "company-name" }, [], "Stale Holdings"),
+        el("article", { class: "job-description" }, [], staleText)
+      ]),
+      activeRoot,
+      el("aside", { class: "recommended-jobs" }, [], repeated("More recommended jobs", 20))
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [genericJobBoardsSource, universalSource]);
+  const resolved = sandbox.RoleSiftExtractors.resolveCurrentJobSelection(document, document.location.href);
+  assert.equal(resolved.ambiguous, false);
+  assert.equal(resolved.providerJobId, "active-222");
+  assert.equal(resolved.root, activeRoot);
+
+  const generic = sandbox.RoleSiftExtractors.extractGenericJobBoard({ resolvedSelection: resolved });
+  assert.equal(generic?.title, "Graduate Product Analyst");
+  assert.equal(generic?.company, "Active Analytics");
+  assert.equal(generic?.providerJobId, "active-222");
+  assert.match(generic?.description || "", /dashboard maintenance/i);
+  assert.doesNotMatch(generic?.description || "", /recommended director|global strategy/i);
+
+  const universal = sandbox.RoleSiftExtractors.extractUniversalDomJob({ resolvedSelection: resolved });
+  assert.equal(universal?.title, "Graduate Product Analyst");
+  assert.equal(universal?.company, "Active Analytics");
+  assert.equal(universal?.providerJobId, "active-222");
+  assert.match(universal?.description || "", /dashboard maintenance/i);
+  assert.doesNotMatch(universal?.description || "", /recommended director|global strategy/i);
+}
+
+function assertAmbiguousActiveDetailRootsFailClosed() {
+  const roleText = validLinkedInDescription();
+  const document = fakeDocument({
+    url: "https://example.com/jobs/search",
+    title: "Jobs",
+    body: el("body", {}, [
+      el("section", { class: "job-detail active-job-detail", "aria-selected": "true", "data-job-id": "job-a" }, [
+        el("h1", {}, [], "Graduate Analyst"),
+        el("div", { class: "company-name" }, [], "Alpha Ltd"),
+        el("article", { class: "job-description" }, [], roleText)
+      ]),
+      el("section", { class: "job-detail active-job-detail", "aria-selected": "true", "data-job-id": "job-b" }, [
+        el("h1", {}, [], "Graduate Engineer"),
+        el("div", { class: "company-name" }, [], "Beta Ltd"),
+        el("article", { class: "job-description" }, [], roleText)
+      ])
+    ])
+  });
+  const sandbox = loadExtractorSandbox(document, document.location.href, [genericJobBoardsSource, universalSource]);
+  const resolved = sandbox.RoleSiftExtractors.resolveCurrentJobSelection(document, document.location.href);
+  assert.equal(resolved.ambiguous, true);
+  assert.equal(sandbox.RoleSiftExtractors.extractUniversalDomJob({ resolvedSelection: resolved }), null);
+  assert.equal(sandbox.RoleSiftExtractors.getUniversalJobPostingRejection()?.code, "WEAK_EXTRACTION");
+}
+
+function assertLegacyRetryCandidatesAreIdentityBound() {
+  assert.match(contentIndexSource, /const expectedContext = state\.activeScanContext[\s\S]*RoleSiftScanContext\.resultPageMatches\(expectedContext, candidateContext\)/, "legacy scan retries must remain bound to the initially selected job identity");
+  assert.match(contentIndexSource, /code:\s*"ACTIVE_JOB_CHANGED"[\s\S]*selected job changed while RoleSift was reading it/i, "an identity-changing retry must fail clearly instead of choosing the longest candidate");
+  const retrySource = contentIndexSource.slice(
+    contentIndexSource.indexOf("async function prepareCurrentJobForScan"),
+    contentIndexSource.indexOf("function prepareJobObjectForScan")
+  );
+  assert.ok(
+    retrySource.indexOf("resultPageMatches(expectedContext, candidateContext)") < retrySource.indexOf("if (candidateLength > bestLength)"),
+    "retry identity validation must precede content-length comparison"
+  );
+}
+
 function assertListingPageRejected() {
   const cards = Array.from({ length: 12 }, (_, index) =>
     el("article", { class: "job-card" }, [
@@ -576,6 +670,20 @@ function matchesSimple(node, selector) {
   }
   if (clean.startsWith(".")) return className.split(/\s+/).includes(clean.slice(1).toLowerCase());
   if (clean.startsWith("#")) return id === clean.slice(1).toLowerCase();
+  const attributeClauses = [...clean.matchAll(/\[([\w-]+)(?:([*]?=)['"]?([^'"\]]+)['"]?)?\s*(?:i)?\]/gi)];
+  if (attributeClauses.length) {
+    const tagPrefix = clean.match(/^([a-z][\w-]*)/i)?.[1]?.toLowerCase() || "";
+    if (tagPrefix && tag !== tagPrefix) return false;
+    return attributeClauses.every((match) => {
+      const name = match[1];
+      const operator = match[2] || "";
+      const expected = String(match[3] || "").trim().toLowerCase();
+      const actual = String(node.attrs[name] || "").toLowerCase();
+      if (!operator) return Object.prototype.hasOwnProperty.call(node.attrs, name);
+      if (operator === "*=") return actual.includes(expected);
+      return actual === expected;
+    });
+  }
   if (clean.includes("[class*='")) {
     const needle = clean.match(/\[class\*='([^']+)'/i)?.[1]?.toLowerCase() || "";
     return Boolean(needle && className.includes(needle));

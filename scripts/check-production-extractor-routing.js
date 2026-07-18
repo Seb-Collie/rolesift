@@ -19,6 +19,9 @@ const {
 
 const root = path.resolve(__dirname, "..");
 const fixtureDir = path.join(root, "scripts", "fixtures", "production-extractor-routing");
+const genericJobBoardsSource = fs.readFileSync(path.join(root, "src", "content", "extractors", "genericJobBoards.js"), "utf8");
+const universalJobPostingSource = fs.readFileSync(path.join(root, "src", "content", "extractors", "universalJobPosting.js"), "utf8");
+const contentIndexSource = fs.readFileSync(path.join(root, "src", "content", "index.js"), "utf8");
 const requiredFixtures = [
   "linkedin-search-right-pane.html",
   "linkedin-hidden-stale-pane.html",
@@ -55,6 +58,7 @@ async function main() {
   assert.equal(popup.SAFE_CURRENT_JOB_SCRIPT_FILES.some((file) => popup.FULL_CONTENT_SCRIPT_FILES.includes(file) && /extractors\//.test(file)), false);
 
   assertDeterministicRouting();
+  assertLegacyExtractorIdentityAlignment();
   assertLegacyLinkedInFence();
   assertUxWiring(popup);
   await assertSafeProductionInjection(popup);
@@ -70,6 +74,42 @@ async function main() {
     await runFixture(popup, fixture, filename);
   }
   console.log(`PASS production extractor routing (${requiredFixtures.length} fixtures)`);
+}
+
+function assertLegacyExtractorIdentityAlignment() {
+  assert.match(
+    genericJobBoardsSource,
+    /RoleSiftCurrentJobScan[\s\S]*extractActiveJobPosting[\s\S]*resolveCurrentJobSelection/,
+    "legacy generic extraction must consume the safe current-job resolver when it is available"
+  );
+  assert.match(
+    genericJobBoardsSource,
+    /RoleSiftExtractors\.resolveCurrentJobSelection\s*=\s*resolveCurrentJobSelection/,
+    "legacy extractors must expose one shared selected-job resolver"
+  );
+  assert.match(
+    universalJobPostingSource,
+    /RoleSiftExtractors\?\.resolveCurrentJobSelection/,
+    "universal extraction must consume the shared selected-job resolver"
+  );
+  assert.match(
+    contentIndexSource,
+    /extractGenericJobBoard\(\{ resolvedSelection \}\)[\s\S]*extractJsonLdJobPosting\(\{ resolvedSelection \}\)[\s\S]*extractUniversalDomJob\(\{ resolvedSelection \}\)/,
+    "the approved-direct overlay must pass one resolved selection to every legacy fallback extractor"
+  );
+  assert.match(
+    contentIndexSource,
+    /resolvedSelection\.ambiguous[\s\S]*code:\s*"JOB_IDENTITY_AMBIGUOUS"/,
+    "the approved-direct overlay must fail closed when selected-job identity is ambiguous"
+  );
+  const retrySource = contentIndexSource.slice(
+    contentIndexSource.indexOf("async function prepareCurrentJobForScan"),
+    contentIndexSource.indexOf("function prepareJobObjectForScan")
+  );
+  assert.ok(
+    retrySource.indexOf("resultPageMatches(expectedContext, candidateContext)") < retrySource.indexOf("if (candidateLength > bestLength)"),
+    "legacy retry identity validation must run before content-length comparison"
+  );
 }
 
 async function assertAllFrameFallbackKeepsValidFrameWhenSiblingHasNoResponse(popup) {
@@ -227,7 +267,9 @@ async function assertEmbeddedAtsSuppressesTopFrameFastPath(popup) {
     selectorMap: { "iframe[src]": [iframe], "iframe": [iframe] }
   });
   const topFrameResult = await executeProductionFrame(popup, doc, url, 0, true, url);
-  assert.equal(topFrameResult?.result?.ok, true, "fixture must reproduce a plausible generic top-frame false positive");
+  assert.equal(topFrameResult?.result?.ok, false, "the shared resolver must reject the employer-marketing top frame before embedded ATS fallback");
+  assert.equal(topFrameResult?.result?.code, "JOB_SELECTION_UNCONFIRMED");
+  assert.equal(topFrameResult?.result?.backendCallAttempted, false);
   let allFramesStarted = false;
   global.chrome = {
     permissions: {
@@ -597,6 +639,7 @@ function buildLinkedInDocument(model, description, collapsed = false, html = "")
 }
 
 function buildGenericDocument(model, description, jsonLdPostings = [], html = "") {
+  const titleNode = fakeElement({ text: model.title, attrs: { tag: "h1" } });
   const companyNode = fakeElement({ text: model.company });
   const locationNode = fakeElement({ text: model.location });
   const organizationNameNode = fakeElement({ attrs: { tag: "meta", content: model.company } });
@@ -624,6 +667,37 @@ function buildGenericDocument(model, description, jsonLdPostings = [], html = ""
   const advertOnly = model.kind === "job-advert";
   const microdataOnly = model.kind === "smartrecruiters-microdata";
   const descriptionNode = fakeElement({ text: description, innerText: description, attrs: { class: advertOnly ? "job-advert" : "job-description" } });
+  const activeJobId = model.kind === "mixed" ? String(model.activeJobId || "active-job") : "";
+  const selectedCard = model.kind === "mixed" ? fakeElement({
+    text: `${model.title}\n${model.company}`,
+    attrs: {
+      id: "selected-customer-analyst",
+      class: "job-card is-selected",
+      "data-job-id": activeJobId,
+      "aria-selected": "true",
+      "aria-controls": "active-customer-analyst-detail"
+    },
+    children: [titleNode, companyNode],
+    selectorMap: { "h3": [titleNode], ".company-name": [companyNode] }
+  }) : null;
+  const activeDetail = model.kind === "mixed" ? fakeElement({
+    text: `${model.title}\n${model.company}\n${model.location}\n${description}`,
+    attrs: {
+      id: "active-customer-analyst-detail",
+      class: "job-detail active",
+      "data-job-id": activeJobId,
+      "aria-labelledby": "selected-customer-analyst"
+    },
+    children: [titleNode, companyNode, locationNode, descriptionNode],
+    selectorMap: {
+      "h1": [titleNode],
+      ".company-name": [companyNode],
+      ".job-location": [locationNode],
+      "[class*='location' i]": [locationNode],
+      ".job-description": [descriptionNode],
+      "article": [descriptionNode]
+    }
+  }) : null;
   const detailSelectorMap = advertOnly ? { ".job-advert": [descriptionNode] } : { ".job-description": [descriptionNode] };
   const listingCards = model.kind === "mixed" ? Math.max(2, (tagText(html, "aside").match(/Apply/gi) || []).length) : 0;
   return makeDocument({
@@ -634,14 +708,21 @@ function buildGenericDocument(model, description, jsonLdPostings = [], html = ""
     documentTitle: model.title,
     jsonLdPostings,
     selectorMap: {
+      "h1": [titleNode],
       ".company-name": microdataOnly ? [] : [companyNode],
       "[itemprop='hiringOrganization']": microdataOnly ? [hiringOrganizationNode] : [],
       ".job-location": microdataOnly ? [] : [locationNode],
       "[class*='location' i]": microdataOnly ? [] : [locationNode],
       "[itemprop='jobLocation']": microdataOnly ? [microdataLocationNode] : [],
       ...detailSelectorMap,
-      "article": [descriptionNode],
-      "main": [descriptionNode]
+      "article": activeDetail ? [selectedCard, descriptionNode] : [descriptionNode],
+      "main": activeDetail ? [activeDetail] : [descriptionNode],
+      "#active-customer-analyst-detail": activeDetail ? [activeDetail] : [],
+      "[aria-selected='true'][data-job-id]": selectedCard ? [selectedCard] : [],
+      "[class*='selected' i][data-job-id]": selectedCard ? [selectedCard] : [],
+      "[data-job-id][class*='detail' i]": activeDetail ? [activeDetail] : [],
+      "[class*='job-detail' i]": activeDetail ? [activeDetail] : [],
+      ".job-detail": activeDetail ? [activeDetail] : []
     },
     jobCards: listingCards,
     bodyText: `${tagText(html, "aside")}\n${model.title}\n${model.company}\n${model.location}\n${description}`

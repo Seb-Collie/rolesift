@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>RoleSift Fixture - LinkedIn Dynamic Collection</title>
+    <link rel="stylesheet" href="fixture-styles.css">
+    <style>
+      .scaffold-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 18px; }
+      .job-card-container, .jobs-search__job-details--container { padding: 18px; border: 2px solid #cfd7e3; border-radius: 12px; background: #fff; }
+      .job-card-container[aria-current="true"] { border-color: #155eef; background: #eef4ff; }
+      .detail-stack { display: grid; gap: 12px; }
+      .jobs-search__job-details--container:not(.is-active) { opacity: .62; }
+      .jobs-search__job-details--container.is-active { border-color: #155eef; }
+    </style>
+    <script>
+      window.__ROLESIFT_FIXTURE_CONFIG = {
+        id: "linkedin-dynamic-collection",
+        sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=22222222",
+        expected: {
+          ok: true,
+          title: "Graduate Product Analyst",
+          company: "New Analytics",
+          providerJobId: "22222222",
+          mustContain: "analyse product adoption",
+          mustNotContain: "maintain outbound sales sequences"
+        }
+      };
+    </script>
+    <script src="../../../src/lib/shared.js"></script>
+    <script src="../../../src/lib/domainPolicy.js"></script>
+    <script src="../../../src/lib/jobMetadata.js"></script>
+    <script src="../../../src/lib/scanContext.js"></script>
+    <script src="../../../src/content/currentJobScan.js"></script>
+    <script src="scanner-fixture-harness.js"></script>
+  </head>
+  <body>
+    <header class="fixture-header">
+      <h1>LinkedIn-style logged-in collection transition</h1>
+      <p>Old and new detail panels remain rendered during a synthetic SPA selection change.</p>
+    </header>
+    <div class="fixture-controls">
+      <button type="button" data-select-job="11111111">Select old listing</button>
+      <button type="button" data-select-job="22222222">Select new listing</button>
+      <button type="button" data-run-scanner-fixture>Run scanner extraction</button>
+    </div>
+    <main class="scaffold-layout">
+      <aside class="jobs-search-results-list" aria-label="Job collection">
+        <article class="job-card-container" data-job-id="11111111" aria-current="false">
+          <h2>Graduate Sales Analyst</h2>
+          <p>Old Commercial</p>
+        </article>
+        <article class="job-card-container is-selected" data-job-id="22222222" aria-current="true">
+          <h2>Graduate Product Analyst</h2>
+          <p>New Analytics</p>
+        </article>
+      </aside>
+      <section class="detail-stack scaffold-layout__detail">
+        <article class="jobs-search__job-details--container jobs-details" data-job-id="11111111">
+          <div class="job-details-jobs-unified-top-card">
+            <h1>Graduate Sales Analyst</h1>
+            <a class="jobs-unified-top-card__company-name" href="https://www.linkedin.com/company/old-commercial/">Old Commercial</a>
+            <p class="jobs-unified-top-card__bullet">London, United Kingdom</p>
+          </div>
+          <section class="jobs-description-content__text">
+            <h2>About the job</h2>
+            <p>The old listing asks candidates to maintain outbound sales sequences, update CRM records, qualify leads, and prepare pipeline reports.</p>
+            <p>Responsibilities include prospect research, weekly forecasting, stakeholder updates, and commercial administration.</p>
+            <p>Requirements include communication, organisation, spreadsheet confidence, and interest in business development.</p>
+            <p>This stale but complete panel remains mounted while the next collection item is selected.</p>
+          </section>
+        </article>
+        <article class="jobs-search__job-details--container jobs-details is-active" data-job-id="22222222">
+          <div class="job-details-jobs-unified-top-card">
+            <h1>Graduate Product Analyst</h1>
+            <a class="jobs-unified-top-card__company-name" href="https://www.linkedin.com/company/new-analytics/">New Analytics</a>
+            <p class="jobs-unified-top-card__bullet">Bristol, United Kingdom</p>
+          </div>
+          <section id="job-details" class="jobs-description-content__text jobs-description">
+            <h2>About the job</h2>
+            <p>The selected listing asks candidates to analyse product adoption, maintain dashboards, and explain customer behaviour to product teams.</p>
+            <p>Responsibilities include SQL analysis, experiment reporting, instrumentation checks, stakeholder workshops, and concise written recommendations.</p>
+            <p>Requirements include analytical thinking, spreadsheet or SQL experience, communication, curiosity, and careful attention to data quality.</p>
+            <p>This graduate role offers hybrid working, mentoring, structured training, and progression within the product analytics team.</p>
+          </section>
+        </article>
+      </section>
+    </main>
+    <pre class="fixture-output" data-fixture-output>Choose a listing and run extraction.</pre>
+    <script>
+      const jobs = {
+        11111111: {
+          title: "Graduate Sales Analyst",
+          company: "Old Commercial",
+          mustContain: "maintain outbound sales sequences",
+          mustNotContain: "analyse product adoption"
+        },
+        22222222: {
+          title: "Graduate Product Analyst",
+          company: "New Analytics",
+          mustContain: "analyse product adoption",
+          mustNotContain: "maintain outbound sales sequences"
+        }
+      };
+      document.querySelectorAll("[data-select-job]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset.selectJob;
+          document.querySelectorAll("[data-job-id]").forEach((node) => {
+            const selected = node.dataset.jobId === id;
+            if (node.classList.contains("job-card-container")) {
+              node.setAttribute("aria-current", selected ? "true" : "false");
+              node.classList.toggle("is-selected", selected);
+            } else {
+              node.classList.toggle("is-active", selected);
+            }
+          });
+          window.__ROLESIFT_FIXTURE_CONFIG.sourceUrl = `https://www.linkedin.com/jobs/collections/recommended/?currentJobId=${id}`;
+          window.__ROLESIFT_FIXTURE_CONFIG.expected = { ok: true, providerJobId: id, ...jobs[id] };
+          document.querySelector("[data-fixture-output]").textContent = `Selected ${id}; run extraction.`;
+        });
+      });
+    </script>
+  </body>
+</html>

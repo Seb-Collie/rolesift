@@ -13,6 +13,7 @@ const {
   validJobText
 } = require("./smoke-api");
 const { scoreStructuredScanEvidence } = require("../api/scan-scoring");
+const ScanContext = require("../src/lib/scanContext");
 const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
 function quickStructured(overrides = {}) {
@@ -100,22 +101,24 @@ async function assertValidUncertainCacheResultDoesNotRepair() {
     process.env.OPENAI_MODEL_QUICK = "gpt-test";
     setSmokeSupabasePersistenceEnv();
 
+    const body = scanBody("https://example.com/jobs/valid-uncertain-cache");
+    const cachedRow = attachMatchingCachedIdentity({
+      id: "valid-uncertain-scan-result",
+      user_id: "cache-repair-user",
+      result_json: cachedResultJson({
+        summary: "This valid scan has normal uncertainty: no salary, contract type, or start date is visible.",
+        missingInformation: ["No salary, contract type, or start date is visible"],
+        structuredScanAnalysis: quickStructured({
+          uncertainty_flags: ["No salary, contract type, or start date is visible"]
+        })
+      }),
+      credits_charged: 2,
+      created_at: "2026-06-19T12:00:00.000Z",
+      expires_at: "2099-01-01T00:00:00.000Z"
+    }, body);
     const persistenceFetch = createScanPersistenceFetchMock({
       ignoreQueryFilters: true,
-      cachedRows: [{
-        id: "valid-uncertain-scan-result",
-        user_id: "cache-repair-user",
-        result_json: cachedResultJson({
-          summary: "This valid scan has normal uncertainty: no salary, contract type, or start date is visible.",
-          missingInformation: ["No salary, contract type, or start date is visible"],
-          structuredScanAnalysis: quickStructured({
-            uncertainty_flags: ["No salary, contract type, or start date is visible"]
-          })
-        }),
-        credits_charged: 2,
-        created_at: "2026-06-19T12:00:00.000Z",
-        expires_at: "2099-01-01T00:00:00.000Z"
-      }]
+      cachedRows: [cachedRow]
     });
 
     global.fetch = async (url, options = {}) => {
@@ -128,7 +131,6 @@ async function assertValidUncertainCacheResultDoesNotRepair() {
       throw new Error(`Unexpected valid-cache fetch: ${String(url)}`);
     };
 
-    const body = scanBody("https://example.com/jobs/valid-uncertain-cache");
     const response = await harness.postAnalyze({ ...body, request_id: "valid-uncertain-cache" });
     assert.equal(response.status, 200);
     assert.equal(response.json.ok, true);
@@ -183,7 +185,8 @@ async function assertConcurrentRepairFixtureConverges() {
     process.env.OPENAI_MODEL_QUICK = "gpt-test";
     setSmokeSupabasePersistenceEnv();
 
-    const fixture = readCacheFixture("concurrent-repair-result.json");
+    const body = scanBody("https://example.com/jobs/cache-repair");
+    const fixture = attachMatchingCachedIdentity(readCacheFixture("concurrent-repair-result.json"), body);
     const persistenceFetch = createScanPersistenceFetchMock({
       idPrefix: "repair-result",
       ignoreQueryFilters: true,
@@ -209,8 +212,6 @@ async function assertConcurrentRepairFixtureConverges() {
       if (persistenceResponse) return persistenceResponse;
       throw new Error(`Unexpected cache repair fetch: ${String(url)}`);
     };
-
-    const body = scanBody("https://example.com/jobs/cache-repair");
 
     const [firstRequestId, concurrentRequestId] = fixture.requests;
     const firstPromise = harness.postAnalyze({ ...body, request_id: firstRequestId });
@@ -289,6 +290,8 @@ async function runCacheFixture(fixture, requestId, options = {}) {
     process.env.OPENAI_MODEL = "gpt-test";
     process.env.OPENAI_MODEL_QUICK = "gpt-test";
     setSmokeSupabasePersistenceEnv();
+    const body = scanBody(`https://example.com/jobs/${requestId}`);
+    attachMatchingCachedIdentity(fixture, body);
     const persistenceFetch = createScanPersistenceFetchMock({
       idPrefix: `${requestId}-replacement`,
       ignoreQueryFilters: true,
@@ -313,7 +316,7 @@ async function runCacheFixture(fixture, requestId, options = {}) {
     };
 
     const response = await harness.postAnalyze({
-      ...scanBody(`https://example.com/jobs/${requestId}`),
+      ...body,
       request_id: requestId
     });
     return { harness, modelCalls, response };
@@ -447,15 +450,60 @@ function assertRepairAccountingAndWorkIdentity() {
 }
 
 function scanBody(sourceUrl) {
-  return {
+  const body = {
     scan_type: "quick",
     job_text: validJobText(),
     jobMetadata: {
       title: "Graduate Analyst",
       company: "Example Group",
-      sourceUrl
+      sourceUrl,
+      provider: "generic"
     }
   };
+  body.job_identity = buildMatchingJobIdentity(body);
+  return body;
+}
+
+function buildMatchingJobIdentity(body = {}) {
+  const sourceUrl = body.jobMetadata?.sourceUrl || "";
+  const identity = {
+    version: 1,
+    provider: String(body.jobMetadata?.provider || "").toLowerCase(),
+    providerJobId: "",
+    canonicalUrl: ScanContext.canonicalizeUrl(sourceUrl),
+    title: body.jobMetadata?.title || "",
+    company: body.jobMetadata?.company || "",
+    contentHash: ScanContext.contentHash(body.job_text || ""),
+    evidence: []
+  };
+  identity.fingerprint = testIdentityHash([
+    identity.version,
+    identity.provider,
+    identity.providerJobId,
+    identity.canonicalUrl,
+    identity.title.toLowerCase(),
+    identity.company.toLowerCase(),
+    identity.contentHash
+  ].join("|"));
+  return identity;
+}
+
+function attachMatchingCachedIdentity(row = {}, body = {}) {
+  if (!row.result_json || typeof row.result_json !== "object") return row;
+  row.result_json.roleSiftMeta = {
+    ...(row.result_json.roleSiftMeta || {}),
+    jobIdentity: { ...(body.job_identity || buildMatchingJobIdentity(body)) }
+  };
+  return row;
+}
+
+function testIdentityHash(value = "") {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 function cachedResultJson(overrides = {}) {

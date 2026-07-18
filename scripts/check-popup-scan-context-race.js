@@ -28,6 +28,10 @@ assertNavigationBeforeSubmissionStopsCurrentJobRequest();
 assertSettledNavigationAndClosedTabUseSavedResultHandoff();
 assertManualPasteSubmissionIsTabIndependent();
 assertDuplicateRetriesAndOverlapsRemainIsolated();
+assertRapidSelectionSequenceInvalidatesEveryEarlierJob();
+assertSameRouteProviderIdChangeCannotReuseIdentity();
+assertSameTitleAndCompanyVariantsRemainDistinct();
+assertStaleCachedIdentityCannotRenderOnNewSelection();
 assertScannerDebugLifecycleFieldsRemainAccurate();
 assertHiddenPopupPaintWaitIsBounded();
 
@@ -282,7 +286,8 @@ function assertNavigationBeforeSubmissionStopsCurrentJobRequest() {
 function assertSettledNavigationAndClosedTabUseSavedResultHandoff() {
   const result = settledResult("scan-a", "request-a", 5);
   const minimalHandoff = ScanLifecycle.createSavedResultHandoff({ scanResultId: "scan-a", requestId: "request-a", userId: "user-1", scanType: "full", creditsCharged: 5, completedAt: Date.now(), title: "must not persist", result });
-  assert.deepEqual(Object.keys(minimalHandoff).sort(), ["completedAt", "creditsCharged", "requestId", "scanResultId", "scanType", "userId"], "closed-tab recovery may persist identifiers and cost metadata, never the personalised result or job text");
+  assert.deepEqual(Object.keys(minimalHandoff).sort(), ["completedAt", "creditsCharged", "jobIdentityFingerprint", "requestId", "scanResultId", "scanType", "userId"], "closed-tab recovery may persist identifiers, a one-way identity fingerprint, and cost metadata, never the personalised result or job text");
+  assert.equal(minimalHandoff.jobIdentityFingerprint, "", "the handoff must never derive identity from the supplied result or title; only an explicit bounded fingerprint may be retained");
   assert.equal(ScanLifecycle.resultDeliveryState(false, result), ScanLifecycle.SAVED_RESULT_HANDOFF_STATE, "a settled response after navigation must be a saved-result handoff, not a failure");
   assert.match(background, /deliveryState === ScanLifecycle\.STALE_RESULT_STATE[\s\S]*staleScanContextResponse/, "only unsettled stale responses may use the zero-cost stale failure path");
   assert.match(background, /rememberSavedScanHandoff\([\s\S]*deliveryState === ScanLifecycle\.CURRENT_RESULT_STATE \? result : undefined/, "settled results must be remembered while stale results are withheld from the current page");
@@ -318,6 +323,74 @@ function assertDuplicateRetriesAndOverlapsRemainIsolated() {
   const overlappingQueue = ScanLifecycle.mergeSavedResultHandoffs(queue, overlap, { now: now + 2 });
   assert.deepEqual(overlappingQueue.map((item) => item.scanResultId), ["scan-b", "scan-a"], "overlapping jobs must retain separate saved-result identities");
   assert.equal(ScanContext.matches(context("https://jobs.example/a", { title: "A", description: "A".repeat(200) }, "request-a"), context("https://jobs.example/b", { title: "B", description: "B".repeat(200) }, "request-b")), false, "Job A can never validate as overlapping Job B");
+}
+
+function assertRapidSelectionSequenceInvalidatesEveryEarlierJob() {
+  const route = "https://uk.indeed.com/jobs?q=graduate&l=London";
+  const jobs = ["first111", "second222", "later999"].map((providerJobId, index) => context(`${route}&vjk=${providerJobId}`, {
+    providerJobId,
+    title: `Graduate Role ${index + 1}`,
+    company: `Employer ${index + 1}`,
+    description: `Responsibilities and requirements for selected listing ${index + 1}. `.repeat(18)
+  }, "rapid-selection"));
+
+  for (let current = 1; current < jobs.length; current += 1) {
+    for (let stale = 0; stale < current; stale += 1) {
+      assert.equal(ScanContext.matches(jobs[stale], jobs[current]), false, `selection ${stale + 1} must be stale after selection ${current + 1}`);
+      assert.equal(ScanContext.resultPageMatches(jobs[stale], jobs[current]), false, `an earlier result must not render after rapid selection ${current + 1}`);
+    }
+  }
+  assert.equal(ScanContext.matches(jobs[2], jobs[2]), true, "only the final rapidly selected job may remain current");
+}
+
+function assertSameRouteProviderIdChangeCannotReuseIdentity() {
+  const route = "https://www.linkedin.com/jobs/search/?keywords=graduate";
+  const sharedJob = {
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    description: "Analyse customer usage, maintain dashboards, and communicate findings. ".repeat(16)
+  };
+  const first = context(`${route}&currentJobId=111`, { ...sharedJob, providerJobId: "111" }, "same-route-id");
+  const second = context(`${route}&currentJobId=222`, { ...sharedJob, providerJobId: "222" }, "same-route-id");
+  assert.equal(ScanContext.matches(first, second), false, "a provider job ID change must invalidate an otherwise identical listing");
+  assert.equal(ScanContext.resultPageMatches(first, second), false, "a result cannot cross a same-route provider job ID change");
+}
+
+function assertSameTitleAndCompanyVariantsRemainDistinct() {
+  const base = {
+    tabId: 7,
+    url: "https://jobs.example.test/search?selected=role",
+    sourceRoute: "popup_current_job",
+    requestId: "identity-variants"
+  };
+  const description = "Responsibilities include reporting, stakeholder updates, analysis, and documentation. ".repeat(14);
+  const baseline = ScanContext.create({ ...base, job: { providerJobId: "role-a", title: "Graduate Analyst", company: "Alpha Ltd", description } });
+  const sameTitleDifferentCompany = ScanContext.create({ ...base, job: { providerJobId: "role-b", title: "Graduate Analyst", company: "Beta Ltd", description } });
+  const sameCompanyDifferentTitle = ScanContext.create({ ...base, job: { providerJobId: "role-c", title: "Graduate Engineer", company: "Alpha Ltd", description } });
+  const repost = ScanContext.create({ ...base, job: { providerJobId: "role-a-repost", title: "Graduate Analyst", company: "Alpha Ltd", description } });
+  for (const variant of [sameTitleDifferentCompany, sameCompanyDifferentTitle, repost]) {
+    assert.equal(ScanContext.matches(baseline, variant), false, "identity variants must not validate as the baseline job");
+    assert.equal(ScanContext.resultPageMatches(baseline, variant), false, "identity variants must not receive the baseline rendered result");
+  }
+}
+
+function assertStaleCachedIdentityCannotRenderOnNewSelection() {
+  const cachedA = context("https://careers.example.test/jobs/analyst-a", {
+    providerJobId: "analyst-a",
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    description: "Job A responsibilities and requirements. ".repeat(18)
+  }, "cached-a");
+  const selectedB = context("https://careers.example.test/jobs/analyst-b", {
+    providerJobId: "analyst-b",
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    description: "Job B responsibilities and requirements. ".repeat(18)
+  }, "cached-b");
+  const cachedEnvelope = { scanContext: cachedA, result: settledResult("stored-a", "cached-a", 0) };
+  assert.equal(ScanContext.matches(selectedB, cachedEnvelope.scanContext), false, "a stale cache envelope must fail strict selected-job validation");
+  assert.equal(ScanContext.resultPageMatches(cachedEnvelope.scanContext, selectedB), false, "a stale cache envelope must be withheld from the newly selected job");
+  assert.equal(ScanLifecycle.resultDeliveryState(false, cachedEnvelope.result), ScanLifecycle.SAVED_RESULT_HANDOFF_STATE, "a settled stale cache response may only become a saved-result handoff");
 }
 
 function assertScannerDebugLifecycleFieldsRemainAccurate() {

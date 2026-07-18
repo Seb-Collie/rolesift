@@ -89,14 +89,18 @@
 
   let lastRejection = null;
 
-  function extractJsonLdJobPosting() {
+  function extractJsonLdJobPosting(options = {}) {
     lastRejection = null;
+    const selection = options.resolvedSelection || resolveCurrentJobSelection();
+    if (selection.ambiguous) {
+      return reject("WEAK_EXTRACTION", { source: "jsonld", reason: selection.reason || "selected-job-identity-ambiguous" });
+    }
     const postings = readJsonLdJobPostings();
     if (!postings.length) return null;
 
     const listingSignals = detectListingPageSignals();
     const candidates = postings
-      .map(jobFromJsonLd)
+      .map((posting) => jobFromJsonLd(posting, selection))
       .filter(Boolean)
       .filter((candidate) => !candidate.identityConflict)
       .sort((a, b) => b.identityScore - a.identityScore || b.confidence - a.confidence);
@@ -121,10 +125,36 @@
     return best.job;
   }
 
-  function extractUniversalDomJob() {
+  function extractUniversalDomJob(options = {}) {
     lastRejection = null;
+    const selection = options.resolvedSelection || resolveCurrentJobSelection();
+    if (selection.ambiguous) {
+      return reject("WEAK_EXTRACTION", { source: "universal-dom", reason: selection.reason || "selected-job-identity-ambiguous" });
+    }
+    if (selection.available && selection.text) {
+      if (selection.text.length < MIN_DESCRIPTION_CHARS) {
+        return reject("WEAK_EXTRACTION", { source: "resolved-current-job", reason: "resolved-description-too-short" });
+      }
+      const resolvedJob = makeJob({
+        source: "resolved-current-job",
+        title: cleanTitle(selection.title),
+        company: cleanCompany(selection.company),
+        location: cleanText(selection.location),
+        descriptionText: selection.text,
+        confidence: selection.confirmed ? 0.92 : 0.78,
+        providerJobId: selection.providerJobId,
+        selectedIdentityFingerprint: selection.fingerprint,
+        warnings: selection.confirmed ? [] : ["Selected job identity has limited provider signals."],
+        detectedFields: { selectedIdentitySource: selection.source || "" },
+        extractorId: "resolved-current-job"
+      });
+      if (!resolvedJob.title || !JOB_KEYWORD_PATTERN.test(selection.text)) {
+        return reject("WEAK_EXTRACTION", { source: "resolved-current-job", reason: "resolved-job-fields-weak" });
+      }
+      return resolvedJob;
+    }
     const listingSignals = detectListingPageSignals();
-    const candidates = collectDomCandidates()
+    const candidates = collectDomCandidates(selection.root || document)
       .map((candidate) => scoreDomCandidate(candidate, listingSignals))
       .filter((candidate) => candidate.text.length >= MIN_DESCRIPTION_CHARS)
       .sort((a, b) => b.score - a.score);
@@ -134,9 +164,9 @@
       return reject(listingSignals.strong ? "LISTING_PAGE" : "NON_JOB_PAGE", { source: "universal-dom", listingSignals });
     }
 
-    const title = cleanTitle(readJobTitle(best.node));
-    const company = cleanCompany(readJobCompany(best.node, best.text, title));
-    const locationText = readJobLocation(best.node, best.text);
+    const title = cleanTitle(selection.title || readJobTitle(best.node, Boolean(selection.root)));
+    const company = cleanCompany(selection.company || readJobCompany(best.node, best.text, title, Boolean(selection.root)));
+    const locationText = selection.location || readJobLocation(best.node, best.text, Boolean(selection.root));
     const salary = window.RoleSiftShared.extractSalary(best.text);
     const confidence = confidenceForDomCandidate({
       text: best.text,
@@ -176,8 +206,11 @@
       warnings,
       detectedFields: {
         containerSelector: best.selector,
-        listingSignals: listingSignals.strong ? "possible-listing-signals" : ""
+        listingSignals: listingSignals.strong ? "possible-listing-signals" : "",
+        selectedIdentitySource: selection.source || ""
       },
+      providerJobId: selection.providerJobId,
+      selectedIdentityFingerprint: selection.fingerprint,
       extractorId: "universal-dom-job"
     });
   }
@@ -245,7 +278,7 @@
     return types.some((item) => String(item || "").toLowerCase() === "jobposting");
   }
 
-  function jobFromJsonLd(posting) {
+  function jobFromJsonLd(posting, selection = {}) {
     const title = cleanTitle(readSchemaText(posting.title || posting.name));
     let company = cleanCompany(readSchemaText(posting.hiringOrganization?.name || posting.organization?.name || posting.employerOverview?.name));
     const locationText = cleanText(locationFromSchema(posting.jobLocation || posting.applicantLocationRequirements));
@@ -278,6 +311,7 @@
     if (!title || descriptionText.length < MIN_DESCRIPTION_CHARS) return null;
 
     const declaredSourceUrl = cleanText(posting.url || posting.sameAs || "");
+    const providerJobId = window.RoleSiftScanContext?.providerJobId?.({}, declaredSourceUrl || window.location.href) || "";
     const job = makeJob({
       source: "jsonld",
       title,
@@ -290,6 +324,8 @@
       jobType: employmentType,
       applicationUrl: declaredSourceUrl || window.location.href,
       sourceUrl: window.location.href,
+      providerJobId,
+      selectedIdentityFingerprint: selection.fingerprint || "",
       warnings: confidence < 0.78 ? ["Structured job data was present, but some common fields were missing."] : [],
       detectedFields: {
         jsonLdType: "JobPosting",
@@ -303,7 +339,7 @@
       ...job,
       applicationUrl: declaredSourceUrl,
       sourceUrl: declaredSourceUrl
-    });
+    }, selection);
     return {
       job,
       confidence,
@@ -322,11 +358,12 @@
       .find((value) => description.includes(value.toLowerCase())) || "";
   }
 
-  function jsonLdIdentityAffinity(job = {}) {
+  function jsonLdIdentityAffinity(job = {}, selection = {}) {
     const active = {
       url: window.location.href,
-      title: readDocumentTitle(),
-      company: "",
+      providerJobId: selection.providerJobId || "",
+      title: selection.title || readDocumentTitle(),
+      company: selection.company || "",
       contentHash: ""
     };
     if (window.RoleSiftScanContext?.candidateAffinity) {
@@ -367,11 +404,11 @@
     return clampConfidence(score);
   }
 
-  function collectDomCandidates() {
+  function collectDomCandidates(scope = document) {
     const candidates = [];
     const seen = new Set();
     CANDIDATE_SELECTORS.forEach((selector, index) => {
-      safeQueryAll(selector).forEach((node) => {
+      safeQueryAll(selector, scope).forEach((node) => {
         if (candidates.length >= MAX_CANDIDATES) return;
         if (!node || seen.has(node) || isRoleSiftNode(node) || isHiddenNode(node)) return;
         seen.add(node);
@@ -541,12 +578,16 @@
     });
     job.extractionSource = fields.source;
     job.detectedFields = fields.detectedFields || {};
+    job.providerJobId = cleanText(fields.providerJobId || "");
+    job.selectedIdentityFingerprint = cleanText(fields.selectedIdentityFingerprint || "");
+    job.selectedIdentityConfirmed = Boolean(fields.providerJobId || fields.selectedIdentityFingerprint);
     return job;
   }
 
-  function readJobTitle(root) {
+  function readJobTitle(root, scopedOnly = false) {
     const heading = cleanTitle(headingForNode(root));
     if (heading && !isGenericTitle(heading)) return heading;
+    if (scopedOnly) return "";
     const pageHeading = cleanTitle(document.querySelector("h1")?.innerText || document.querySelector("h1")?.textContent || "");
     if (pageHeading && !isGenericTitle(pageHeading)) return pageHeading;
     return readDocumentTitle();
@@ -561,8 +602,8 @@
     return cleanTitle(metaContent("og:title") || metaContent("twitter:title") || document.title || "");
   }
 
-  function readJobCompany(root, text, title) {
-    const microdata = readJobMicrodataCompany(root) || readJobMicrodataCompany(document);
+  function readJobCompany(root, text, title, scopedOnly = false) {
+    const microdata = readJobMicrodataCompany(root) || (scopedOnly ? "" : readJobMicrodataCompany(document));
     if (microdata) return microdata;
     const selectors = [
       "[data-testid*='company' i]",
@@ -578,7 +619,7 @@
       "a[href*='/organizations/']"
     ];
     for (const selector of selectors) {
-      const value = cleanCompany(root?.querySelector?.(selector)?.innerText || root?.querySelector?.(selector)?.textContent || document.querySelector(selector)?.innerText || document.querySelector(selector)?.textContent || "");
+      const value = cleanCompany(root?.querySelector?.(selector)?.innerText || root?.querySelector?.(selector)?.textContent || (scopedOnly ? "" : document.querySelector(selector)?.innerText) || (scopedOnly ? "" : document.querySelector(selector)?.textContent) || "");
       if (value && value !== title) return value;
     }
     const lines = linesFromText(text);
@@ -603,8 +644,8 @@
     );
   }
 
-  function readJobLocation(root, text) {
-    const microdata = readJobMicrodataLocation(root) || readJobMicrodataLocation(document);
+  function readJobLocation(root, text, scopedOnly = false) {
+    const microdata = readJobMicrodataLocation(root) || (scopedOnly ? "" : readJobMicrodataLocation(document));
     if (microdata) return microdata;
     const selectors = [
       "[data-testid*='location' i]",
@@ -613,10 +654,10 @@
       "[class*='workplace' i]"
     ];
     for (const selector of selectors) {
-      const value = cleanText(root?.querySelector?.(selector)?.innerText || root?.querySelector?.(selector)?.textContent || document.querySelector(selector)?.innerText || document.querySelector(selector)?.textContent || "");
+      const value = cleanText(root?.querySelector?.(selector)?.innerText || root?.querySelector?.(selector)?.textContent || (scopedOnly ? "" : document.querySelector(selector)?.innerText) || (scopedOnly ? "" : document.querySelector(selector)?.textContent) || "");
       if (isLocationLine(value)) return value.slice(0, 180);
     }
-    const providerHeader = greenhouseHeaderLocation();
+    const providerHeader = scopedOnly ? "" : greenhouseHeaderLocation();
     if (providerHeader) return providerHeader;
     return (linesFromText(text).find(isLocationLine) || "").slice(0, 180);
   }
@@ -772,9 +813,9 @@
     return (String(text || "").match(pattern) || []).length;
   }
 
-  function safeQueryAll(selector) {
+  function safeQueryAll(selector, scope = document) {
     try {
-      return Array.from(document.querySelectorAll(selector));
+      return Array.from(scope?.querySelectorAll?.(selector) || []);
     } catch {
       return [];
     }
@@ -818,6 +859,12 @@
     const number = Number(value);
     if (!Number.isFinite(number)) return 0;
     return Math.max(0, Math.min(0.98, Number(number.toFixed(2))));
+  }
+
+  function resolveCurrentJobSelection() {
+    const resolver = window.RoleSiftExtractors?.resolveCurrentJobSelection;
+    if (typeof resolver !== "function") return { available: false, ambiguous: false, root: null, text: "" };
+    return resolver(document, window.location.href) || { available: false, ambiguous: false, root: null, text: "" };
   }
 
   window.RoleSiftExtractors = window.RoleSiftExtractors || {};

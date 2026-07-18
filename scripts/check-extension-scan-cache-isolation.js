@@ -16,6 +16,8 @@ assertLegacyResultCachesArePurgedAtPrivacyBoundaries();
 assertBackendCacheIsUserAndTrustedProfileScoped();
 assertImmutableContextSeparatesJobContent();
 assertRecommendationMetadataSeparatesIdentity();
+assertProviderJobIdSeparatesOtherwiseIdenticalListings();
+assertSameTitleAndCompanyVariantsSeparateCacheIdentity();
 assertSensitiveUrlParametersAreNotPersisted();
 
 console.log("PASS extension scan cache isolation checks");
@@ -96,6 +98,34 @@ function assertRecommendationMetadataSeparatesIdentity() {
     jobMetadata: { ...cacheInput.jobMetadata, location: "New York", salary: "$70,000", workplaceType: "On-site" }
   });
   assert.notEqual(londonKey.jobFingerprint, changedMetadataKey.jobFingerprint, "recommendation-affecting metadata must invalidate backend cache identity");
+}
+
+function assertProviderJobIdSeparatesOtherwiseIdenticalListings() {
+  const shared = {
+    scanType: "quick",
+    sourceUrl: "https://uk.indeed.com/jobs?q=graduate&l=London",
+    jobDescription: "Analyse customer data, maintain dashboards, and communicate findings. ".repeat(12),
+    jobMetadata: { title: "Graduate Analyst", company: "Example Analytics", location: "London" }
+  };
+  const first = buildScanCacheKey("user-1", { ...shared, jobMetadata: { ...shared.jobMetadata, providerJobId: "first111" } });
+  const second = buildScanCacheKey("user-1", { ...shared, jobMetadata: { ...shared.jobMetadata, providerJobId: "second222" } });
+  const later = buildScanCacheKey("user-1", { ...shared, jobMetadata: { ...shared.jobMetadata, providerJobId: "later999" } });
+  assert.equal(new Set([first.jobFingerprint, second.jobFingerprint, later.jobFingerprint]).size, 3, "provider job IDs must separate first, second, and later listings even when visible text and route are otherwise identical");
+}
+
+function assertSameTitleAndCompanyVariantsSeparateCacheIdentity() {
+  const base = {
+    scanType: "quick",
+    sourceUrl: "https://jobs.example.test/search?selected=role",
+    jobDescription: "Responsibilities include analysis, reporting, documentation, and stakeholder communication. ".repeat(12)
+  };
+  const variants = [
+    { providerJobId: "role-a", title: "Graduate Analyst", company: "Alpha Ltd" },
+    { providerJobId: "role-b", title: "Graduate Analyst", company: "Beta Ltd" },
+    { providerJobId: "role-c", title: "Graduate Engineer", company: "Alpha Ltd" },
+    { providerJobId: "role-a-repost", title: "Graduate Analyst", company: "Alpha Ltd" }
+  ].map((jobMetadata) => buildScanCacheKey("user-1", { ...base, jobMetadata }));
+  assert.equal(new Set(variants.map((key) => key.jobFingerprint)).size, variants.length, "same-title, same-company, and repost variants must all receive distinct cache identities");
 }
 
 function assertSensitiveUrlParametersAreNotPersisted() {

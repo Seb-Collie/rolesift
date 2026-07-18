@@ -978,6 +978,7 @@ function createSharedStub() {
 }
 
 function createApiClientStub(options = {}) {
+  const analyzeJob = options.analyzeJob || (async () => ({ verdict: "ok" }));
   return {
     getAccountStatus: options.accountStatus || (async () => ({
       ok: true,
@@ -985,11 +986,57 @@ function createApiClientStub(options = {}) {
       plan: "free"
     })),
     getScanAllowance: async () => null,
-    analyzeJob: options.analyzeJob || (async () => ({ verdict: "ok" })),
+    buildJobIdentity(job = {}, overrides = {}) {
+      const clean = (value) => String(value || "").replace(/\s+/g, " ").trim();
+      const identity = {
+        version: 1,
+        provider: clean(job.provider || job.sourceSite || "").toLowerCase(),
+        providerJobId: clean(job.providerJobId || job.jobIdentity?.providerJobId || ""),
+        canonicalUrl: clean(overrides.sourceUrl || job.sourceUrl || job.applicationUrl || ""),
+        title: clean(overrides.title || job.title || job.jobTitle || ""),
+        company: clean(overrides.company || job.company || job.companyName || ""),
+        contentHash: scanIdentityTestHash(clean(overrides.description || job.description || job.rawText || job.scanText || "")),
+        evidence: []
+      };
+      return {
+        ...identity,
+        fingerprint: scanIdentityTestHash([
+          identity.version,
+          identity.provider,
+          identity.providerJobId,
+          identity.canonicalUrl,
+          identity.title.toLowerCase(),
+          identity.company.toLowerCase(),
+          identity.contentHash
+        ].join("|"), "identity_v1")
+      };
+    },
+    async analyzeJob(...args) {
+      const result = await analyzeJob(...args);
+      if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+      const jobIdentity = args[0]?.jobIdentity;
+      return {
+        ...result,
+        roleSiftMeta: {
+          ...(result.roleSiftMeta || {}),
+          ...(jobIdentity ? { jobIdentity } : {})
+        }
+      };
+    },
     getJobFitProfile: async () => null,
     submitScanFeedback: async () => ({ ok: true }),
     recordScannerFailure: async () => ({ ok: true })
   };
+}
+
+function scanIdentityTestHash(value = "", prefix = "fnv1a") {
+  const text = String(value || "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${prefix}_${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
 function createStorageArea() {

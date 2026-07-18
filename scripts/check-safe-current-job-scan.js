@@ -36,6 +36,8 @@ async function main() {
   assertRuntimeInjectionPermissionWiring();
   assertTargetJobsRegressionExtraction();
   assertIndeedSelectedJobPaneExtraction();
+  assertIndeedSecondSelectedJobBeatsFirstListingSchema();
+  assertIndeedFirstAndLaterSelectionsUseMatchingVisiblePane();
   assertUnknownCareersPageExtraction();
   assertLeverPostingPageExtraction();
   await assertNonLinkedInSpaWaitsForExpandedContent();
@@ -58,6 +60,13 @@ async function main() {
   await assertLinkedInReadinessWaitCompanyPromoOnlyUnavailable();
   await assertLinkedInDirectDelayedDescriptionInsertion();
   await assertLinkedInDirectNavigationCancelsReadiness();
+  assertLinkedInDirectSpaUrlCannotRelabelStaleDom();
+  assertLinkedInDirectPartialIdUpdateCannotRelabelStaleDescription();
+  assertLinkedInDirectMixedHeaderAndNewDescriptionFailsClosed();
+  assertLinkedInDirectMinorDescriptionMutationFailsClosed();
+  assertLinkedInDirectOneFieldStaleHeaderNeverSettles();
+  await assertLinkedInDirectTransitionRequiresStableAtomicSnapshot();
+  await assertLinkedInDirectSharedHeaderFieldTransitionsSettleSafely();
   assertLinkedInAnchorOnlyNodeWalksToBoundedParent();
   assertChristianDiorAuthenticatedDirectLayoutScans();
   assertLinkedInDirectSingleColumnMainWorkspaceScans();
@@ -87,6 +96,12 @@ async function main() {
   assertLinkedInHashedVisibleDetailPanelScans();
   assertLinkedInHeaderCandidateUsesGenericSiblingBody();
   assertLinkedInHiddenStalePanelIgnored();
+  assertLinkedInSimultaneousOldAndNewVisiblePanelsUseUrlIdentity();
+  assertLinkedInReverseTransitionKeepsShortActivePanelAtomic();
+  assertLinkedInUrlAndVisiblePanelIdConflictFailsClosed();
+  assertIndeedUrlCardPaneConflictFailsClosed();
+  assertIndeedUrlCannotBindIdlessStalePane();
+  assertGenericUrlCannotBindSoleIdlessStalePane();
   assertLinkedInHeaderWithoutDescriptionFailsSpecifically();
   assertLinkedInDiagnosticsAvailable();
   assertRuntimeScannerDebugPanelAvailable();
@@ -287,6 +302,276 @@ async function assertLinkedInDirectNavigationCancelsReadiness() {
   assert.equal(result.directJobOpenRequired, false);
 }
 
+function assertLinkedInDirectSpaUrlCannotRelabelStaleDom() {
+  const initialUrl = "https://www.linkedin.com/jobs/view/4433337420/";
+  const helper = loadHelper(makeLinkedInDirectSingleColumnDocument({
+    title: "Sales Internship, London UK (Full-time, Summer Seasonal)",
+    company: "Christian Dior Couture",
+    location: "London, England, United Kingdom (On-site)",
+    description: christianDiorDescription()
+  }), initialUrl);
+  const initial = helper.extractCurrentJobForScan();
+  assert.equal(initial.ok, true, initial.error || "the initial full-navigation direct job should scan");
+
+  helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+  helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  helper.__testWindow.location.search = "";
+  assert.equal(helper.__testWindow.performance.getEntriesByType("navigation")[0].name, initialUrl);
+  assert.equal(helper.resolveLinkedInJobRoute(initialUrl).currentJobId, "4433337420");
+  const staleDirect = helper.extractLinkedInDirectJobFastPath();
+  assert.equal(staleDirect.selectedIdentityConfirmed, false, JSON.stringify({
+    currentJobIdFromUrl: staleDirect.currentJobIdFromUrl,
+    activeDomJobId: staleDirect.activeDomJobId,
+    navigationJobId: staleDirect.directIdentityNavigationJobId,
+    artifactJobIds: staleDirect.directIdentityArtifactJobIds,
+    candidateJobIds: staleDirect.directIdentityCandidateJobIds,
+    conflictReason: staleDirect.selectedIdentityConflictReason
+  }));
+  assert.equal(staleDirect.selectedIdentityConflict, true);
+  assert.match(staleDirect.selectedIdentityConflictReason, /direct-spa-header-still-stale|direct-spa-description-still-stale|direct-spa-navigation-not-yet-bound|direct-job-identity-unconfirmed/);
+  const stale = helper.extractCurrentJobForScan();
+  assert.equal(stale.ok, false, "a new direct URL must not relabel the still-mounted previous job DOM");
+  assert.equal(stale.code, "JOB_SELECTION_UNCONFIRMED");
+  assert.notEqual(stale.backendCallAttempted, true);
+  assert.notEqual(stale.creditReservationReached, true);
+}
+
+function assertLinkedInDirectPartialIdUpdateCannotRelabelStaleDescription() {
+  const common = {
+    title: "Graduate Platform Engineer",
+    company: "Example Systems",
+    location: "London, United Kingdom",
+    description: validDescription()
+  };
+  const oldDocument = makeLinkedInDirectSingleColumnDocument({ ...common, jobId: "4433337420" });
+  const partialNewDocument = makeLinkedInDirectSingleColumnDocument({ ...common, jobId: "4433337421" });
+  const mutable = makeMutableDocument([oldDocument, partialNewDocument]);
+  const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+  const initial = helper.extractCurrentJobForScan();
+  assert.equal(initial.ok, true, initial.error || "the initial direct job should establish transition identity");
+
+  mutable.__showState(1);
+  helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+  helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  helper.__testWindow.location.search = "";
+  const partial = helper.extractLinkedInDirectJobFastPath();
+  assert.equal(partial.activeDomJobId, "4433337421", "the partial SPA fixture should expose the new DOM job ID");
+  assert.equal(partial.selectedIdentityConfirmed, false, "a new DOM ID must not validate the unchanged previous description");
+  assert.equal(partial.selectedIdentityConflict, true);
+  assert.equal(partial.selectedIdentityConflictReason, "direct-spa-header-still-stale");
+  assert.equal(partial.directIdentityStalePriorDescription, true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.code, "JOB_SELECTION_UNCONFIRMED");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+}
+
+function assertLinkedInDirectMixedHeaderAndNewDescriptionFailsClosed() {
+  const oldDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Graduate Platform Engineer",
+    company: "Old Systems",
+    location: "London, United Kingdom",
+    description: validDescription(),
+    jobId: "4433337420"
+  });
+  const mixedDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Graduate Platform Engineer",
+    company: "Old Systems",
+    location: "London, United Kingdom",
+    description: christianDiorDescription(),
+    jobId: "4433337421"
+  });
+  const mutable = makeMutableDocument([oldDocument, mixedDocument]);
+  const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+  assert.equal(helper.extractCurrentJobForScan().ok, true);
+
+  mutable.__showState(1);
+  helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+  helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  const mixed = helper.extractLinkedInDirectJobFastPath();
+  assert.equal(mixed.selectedIdentityConfirmed, false, "a new description must not be paired with the previous job header");
+  assert.equal(mixed.selectedIdentityConflictReason, "direct-spa-header-still-stale");
+  assert.equal(mixed.directIdentityStalePriorHeader, true);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false);
+  assert.equal(extracted.code, "JOB_SELECTION_UNCONFIRMED");
+}
+
+function assertLinkedInDirectMinorDescriptionMutationFailsClosed() {
+  const oldDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Graduate Platform Engineer",
+    company: "Old Systems",
+    location: "London, United Kingdom",
+    description: validDescription(),
+    jobId: "4433337420"
+  });
+  const partialDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Graduate Product Engineer",
+    company: "New Product Labs",
+    location: "Bristol, United Kingdom",
+    description: `${validDescription()}\nMinor live-region update.`,
+    jobId: "4433337421"
+  });
+  const mutable = makeMutableDocument([oldDocument, partialDocument]);
+  const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+  assert.equal(helper.extractCurrentJobForScan().ok, true);
+
+  mutable.__showState(1);
+  helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+  helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  const partial = helper.extractLinkedInDirectJobFastPath();
+  assert.equal(partial.selectedIdentityConfirmed, false, "a trivial mutation must not make the previous description belong to the new job");
+  assert.equal(partial.selectedIdentityConflictReason, "direct-spa-description-still-stale");
+  assert.ok(partial.directIdentityDescriptionSimilarity >= 0.82);
+}
+
+function assertLinkedInDirectOneFieldStaleHeaderNeverSettles() {
+  const cases = [
+    {
+      label: "stale company",
+      oldTitle: "Graduate Platform Engineer",
+      oldCompany: "Old Systems",
+      domTitle: "Graduate Product Engineer",
+      domCompany: "Old Systems",
+      actualTitle: "Graduate Product Engineer",
+      actualCompany: "New Product Labs"
+    },
+    {
+      label: "stale title",
+      oldTitle: "Graduate Analyst",
+      oldCompany: "Old Analytics",
+      domTitle: "Graduate Analyst",
+      domCompany: "New Analytics",
+      actualTitle: "Product Operations Associate",
+      actualCompany: "New Analytics"
+    }
+  ];
+  for (const testCase of cases) {
+    const oldDocument = makeLinkedInDirectSingleColumnDocument({
+      title: testCase.oldTitle,
+      company: testCase.oldCompany,
+      location: "London, United Kingdom",
+      description: validDescription(),
+      jobId: "4433337420"
+    });
+    const actualDescription = christianDiorDescription().replace(
+      "About the job",
+      `About the job\n${testCase.actualCompany} is hiring a ${testCase.actualTitle}.`
+    );
+    const partialDocument = makeLinkedInDirectSingleColumnDocument({
+      title: testCase.domTitle,
+      company: testCase.domCompany,
+      location: "Bristol, United Kingdom",
+      description: actualDescription,
+      jobId: "4433337421",
+      documentTitle: `${testCase.actualTitle} | ${testCase.actualCompany} | LinkedIn`
+    });
+    const mutable = makeMutableDocument([oldDocument, partialDocument]);
+    const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+    assert.equal(helper.extractCurrentJobForScan().ok, true);
+    mutable.__showState(1);
+    helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+    helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+
+    const partial = helper.extractLinkedInDirectJobFastPath();
+    assert.equal(partial.selectedIdentityConfirmed, false, `${testCase.label} must remain unconfirmed`);
+    assert.equal(partial.selectedIdentityConflictReason, "direct-spa-header-still-stale");
+    assert.equal(partial.directIdentityStalePriorHeader, true);
+    assert.equal(helper.__testWindow.__ROLESIFT_LINKEDIN_DIRECT_PENDING_IDENTITY_STATE__ || null, null, `${testCase.label} must not enter the timed acceptance path`);
+  }
+}
+
+async function assertLinkedInDirectTransitionRequiresStableAtomicSnapshot() {
+  const oldDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Graduate Platform Engineer",
+    company: "Old Systems",
+    location: "London, United Kingdom",
+    description: validDescription(),
+    jobId: "4433337420"
+  });
+  const newDocument = makeLinkedInDirectSingleColumnDocument({
+    title: "Retail Operations Internship",
+    company: "New Luxury House",
+    location: "Bristol, United Kingdom",
+    description: christianDiorDescription(),
+    jobId: "4433337421"
+  });
+  const mutable = makeMutableDocument([oldDocument, newDocument]);
+  const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+  assert.equal(helper.extractCurrentJobForScan().ok, true);
+
+  mutable.__showState(1);
+  helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+  helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+  const immediate = helper.extractCurrentJobForScan();
+  assert.equal(immediate.ok, false, "the first complete-looking SPA snapshot must wait for an identity quiet period");
+  assert.equal(immediate.code, "JOB_SELECTION_UNCONFIRMED");
+
+  const settled = await helper.extractCurrentJobForScanWithReadinessWait({ readinessWaitMaxMs: 1200, readinessWaitPollMs: 60 });
+  assert.equal(settled.ok, true, settled.error || "an unchanged atomic identity snapshot should pass after the quiet period");
+  assert.equal(settled.job.title, "Retail Operations Internship");
+  assert.equal(settled.job.company, "New Luxury House");
+  assert.equal(settled.job.providerJobId, "4433337421");
+  assert.match(settled.job.description, /Christian Dior Couture offers/);
+  assert.equal(settled.readiness.readinessWaitAttempted, true);
+  assert.equal(settled.readiness.readinessResolved, true);
+}
+
+async function assertLinkedInDirectSharedHeaderFieldTransitionsSettleSafely() {
+  const cases = [
+    {
+      label: "same employer",
+      oldTitle: "Graduate Platform Engineer",
+      oldCompany: "Shared Systems",
+      newTitle: "Graduate Product Engineer",
+      newCompany: "Shared Systems"
+    },
+    {
+      label: "same title",
+      oldTitle: "Graduate Analyst",
+      oldCompany: "Old Analytics",
+      newTitle: "Graduate Analyst",
+      newCompany: "New Analytics"
+    }
+  ];
+  for (const testCase of cases) {
+    const mutable = makeMutableDocument([
+      makeLinkedInDirectSingleColumnDocument({
+        title: testCase.oldTitle,
+        company: testCase.oldCompany,
+        location: "London, United Kingdom",
+        description: validDescription(),
+        jobId: "4433337420"
+      }),
+      makeLinkedInDirectSingleColumnDocument({
+        title: testCase.newTitle,
+        company: testCase.newCompany,
+        location: "Bristol, United Kingdom",
+        description: christianDiorDescription().replace(
+          "About the job",
+          `About the job\n${testCase.newCompany} is hiring a ${testCase.newTitle}.`
+        ),
+        jobId: "4433337421",
+        documentTitle: `${testCase.newTitle} | ${testCase.newCompany} | LinkedIn`
+      })
+    ]);
+    const helper = loadHelper(mutable, "https://www.linkedin.com/jobs/view/4433337420/");
+    assert.equal(helper.extractCurrentJobForScan().ok, true);
+    mutable.__showState(1);
+    helper.__testWindow.location.href = "https://www.linkedin.com/jobs/view/4433337421/";
+    helper.__testWindow.location.pathname = "/jobs/view/4433337421/";
+
+    const immediate = helper.extractCurrentJobForScan();
+    assert.equal(immediate.ok, false, `${testCase.label} transition must not bypass the stability interval`);
+    const settled = await helper.extractCurrentJobForScanWithReadinessWait({ readinessWaitMaxMs: 1500, readinessWaitPollMs: 60 });
+    assert.equal(settled.ok, true, `${testCase.label} transition should settle after the longer partial-header quiet interval: ${JSON.stringify(settled.readiness || settled)}`);
+    assert.equal(settled.job.title, testCase.newTitle);
+    assert.equal(settled.job.company, testCase.newCompany);
+    assert.equal(settled.job.providerJobId, "4433337421");
+  }
+}
+
 function assertSidePanelTabContextCanBeResolved() {
   for (const manifest of [publicManifest, privateManifest]) {
     assert.equal((manifest.permissions || []).includes("tabs"), true, "side panel build needs tabs metadata permission to classify the active tab URL");
@@ -482,7 +767,10 @@ function assertIndeedSelectedJobPaneExtraction() {
     attrs: { id: "jobDescriptionText", class: "jobsearch-JobComponent-description" },
     selectorMap: { "[data-testid='company-name']": [] }
   });
-  const paneNode = fakeElement({ text: `${title}\n${company}\n${description}` });
+  const paneNode = fakeElement({
+    text: `${title}\n${company}\n${description}`,
+    attrs: { class: "jobsearch-JobComponent", "data-jk": "c72281f576b52058" }
+  });
   const document = makeDocument({
     title: "graduate software engineer jobs in London",
     company: "Wrong search-card employer",
@@ -517,6 +805,260 @@ function assertIndeedSelectedJobPaneExtraction() {
   assert.equal(extracted.job.company, company);
   assert.equal(extracted.job.location, "Hybrid work in London EC1Y 1AA");
   assert.match(extracted.job.description, /TypeScript services/);
+}
+
+function assertIndeedSecondSelectedJobBeatsFirstListingSchema() {
+  const firstTitle = "Graduate Data Analyst";
+  const firstCompany = "First Listing Analytics";
+  const firstDescription = [
+    "The first search result is a data analyst role that must never be scanned when another listing is selected.",
+    "Responsibilities include building dashboards, preparing monthly reports, and maintaining reporting datasets.",
+    "Requirements include Python, Excel, statistics, stakeholder communication, and prior analytics experience.",
+    "Benefits include mentoring, hybrid work, and structured learning support for the analytics team."
+  ].join("\n\n");
+  const selectedTitle = "Graduate Platform Engineer";
+  const selectedCompany = "Second Listing Systems";
+  const selectedJobId = "second222";
+  const selectedDescription = [
+    "The visibly selected second search result is a graduate platform engineering role.",
+    "You will build TypeScript services, improve deployment tooling, review code, and support production systems.",
+    "Requirements include JavaScript, TypeScript, Git, testing, communication, and an interest in cloud infrastructure.",
+    "Benefits include engineering mentoring, hybrid work in London, and a funded technical learning programme."
+  ].join("\n\n");
+  const firstHeading = fakeElement({ text: firstTitle, attrs: { tag: "h1" } });
+  const selectedTitleNode = fakeElement({ text: `${selectedTitle}\n- job post` });
+  const selectedCompanyNode = fakeElement({ text: selectedCompany });
+  const selectedDescriptionNode = fakeElement({
+    text: selectedDescription,
+    innerText: selectedDescription,
+    attrs: { id: "jobDescriptionText", class: "jobsearch-JobComponent-description" }
+  });
+  const selectedPane = fakeElement({
+    text: `${selectedTitle}\n${selectedCompany}\n${selectedDescription}`,
+    attrs: { id: "jobsearch-ViewjobPaneWrapper", "data-jk": selectedJobId },
+    children: [selectedTitleNode, selectedCompanyNode, selectedDescriptionNode],
+    selectorMap: {
+      "[data-testid='jobsearch-JobInfoHeader-title']": [selectedTitleNode],
+      "[data-testid='company-name']": [selectedCompanyNode],
+      "#jobDescriptionText": [selectedDescriptionNode]
+    }
+  });
+  const selectedCard = fakeElement({
+    text: `${selectedTitle}\n${selectedCompany}`,
+    attrs: { class: "job_seen_beacon is-selected", "data-jk": selectedJobId, "aria-selected": "true" }
+  });
+  const document = makeDocument({
+    title: firstTitle,
+    company: firstCompany,
+    description: selectedDescription,
+    documentTitle: "graduate technology jobs in London | Indeed United Kingdom",
+    descriptionSelector: "#jobDescriptionText",
+    jsonLdPostings: [{
+      "@context": "https://schema.org",
+      "@type": "JobPosting",
+      title: firstTitle,
+      hiringOrganization: { "@type": "Organization", name: firstCompany },
+      description: firstDescription
+    }],
+    selectorMap: {
+      "h1": [firstHeading],
+      "#jobDescriptionText": [selectedDescriptionNode],
+      "#jobsearch-ViewjobPaneWrapper": [selectedPane],
+      ".jobsearch-JobComponent": [selectedPane],
+      "#jobsearch-ViewjobPaneWrapper [data-testid='jobsearch-JobInfoHeader-title']": [selectedTitleNode],
+      ".jobsearch-JobComponent [data-testid='jobsearch-JobInfoHeader-title']": [selectedTitleNode],
+      "[data-testid='jobsearch-JobInfoHeader-title']": [selectedTitleNode],
+      "#jobsearch-ViewjobPaneWrapper [data-testid='company-name']": [selectedCompanyNode],
+      ".jobsearch-JobComponent [data-testid='company-name']": [selectedCompanyNode],
+      "[data-testid='company-name']": [selectedCompanyNode],
+      "[aria-selected='true']": [selectedCard],
+      "[data-jk]": [selectedCard, selectedPane]
+    },
+    jobCards: 3,
+    bodyText: `3 jobs found\n${firstTitle}\n${firstCompany}\n${selectedTitle}\n${selectedCompany}\n${selectedDescription}`
+  });
+  const url = `https://uk.indeed.com/jobs?q=graduate+technology&l=London&vjk=${selectedJobId}`;
+  const helper = loadHelper(document, url);
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "Indeed selected second listing should scan");
+  assert.equal(extracted.job.title, selectedTitle, "the selected pane title must beat first-listing schema");
+  assert.equal(extracted.job.company, selectedCompany, "the selected pane company must beat first-listing schema");
+  assert.equal(extracted.job.providerJobId, selectedJobId, "the selected Indeed job key must survive extraction");
+  assert.match(extracted.job.description, /visibly selected second search result/);
+  assert.doesNotMatch(extracted.job.description, /first search result is a data analyst role/);
+}
+
+function assertIndeedFirstAndLaterSelectionsUseMatchingVisiblePane() {
+  const panes = [
+    indeedPaneFixture("first111", "Graduate Data Analyst", "First Listing Analytics", "The first visibly selected job focuses on dashboards, reporting, SQL, stakeholder communication, data quality, and analytical problem solving."),
+    indeedPaneFixture("second222", "Graduate Platform Engineer", "Second Listing Systems", "The second job focuses on TypeScript services, deployment tooling, testing, cloud systems, code review, and production support."),
+    indeedPaneFixture("later999", "Graduate Customer Engineer", "Later Listing Cloud", "The later visibly selected job focuses on customer troubleshooting, APIs, technical documentation, product demonstrations, and implementation support.")
+  ];
+
+  for (const selectedIndex of [0, 2]) {
+    const selected = panes[selectedIndex];
+    const document = makeIndeedSplitViewDocument(panes, selected);
+    const url = `https://uk.indeed.com/jobs?q=graduate&l=London&vjk=${selected.jobId}`;
+    const extracted = loadHelper(document, url).extractCurrentJobForScan();
+    assert.equal(extracted.ok, true, extracted.error || `Indeed selection ${selectedIndex + 1} should scan`);
+    assert.equal(extracted.job.title, selected.title);
+    assert.equal(extracted.job.company, selected.company);
+    assert.equal(extracted.job.providerJobId, selected.jobId);
+    assert.match(extracted.job.description, new RegExp(selected.marker));
+    for (const other of panes.filter((_, index) => index !== selectedIndex)) {
+      assert.doesNotMatch(extracted.job.description, new RegExp(other.marker), "a non-selected visible pane must not contaminate the description");
+    }
+  }
+}
+
+function assertIndeedUrlCardPaneConflictFailsClosed() {
+  const panes = [
+    indeedPaneFixture("first111", "Graduate Data Analyst", "First Listing Analytics", "The first pane contains dashboard reporting and SQL requirements for a different listing."),
+    indeedPaneFixture("second222", "Graduate Platform Engineer", "Second Listing Systems", "The URL-bound pane contains TypeScript services, deployment tooling, testing, and cloud requirements."),
+    indeedPaneFixture("later999", "Graduate Customer Engineer", "Later Listing Cloud", "The selected-card pane contains customer troubleshooting, APIs, demonstrations, and documentation requirements.")
+  ];
+  const document = makeIndeedSplitViewDocument(panes, panes[2]);
+  const extracted = loadHelper(document, "https://uk.indeed.com/jobs?q=graduate&l=London&vjk=second222").extractCurrentJobForScan();
+  assert.equal(extracted.ok, false, "URL Job B, selected card Job C, and visible panes A/B/C must fail closed");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+}
+
+function assertIndeedUrlCannotBindIdlessStalePane() {
+  const stale = indeedPaneFixture(
+    "old111",
+    "Graduate Data Analyst",
+    "Old Listing Analytics",
+    "The still-mounted old pane contains dashboard reporting, SQL requirements, stakeholder updates, and data quality work."
+  );
+  const idlessPane = fakeElement({
+    text: stale.paneNode.textContent,
+    attrs: { id: "stale-idless-pane", class: "jobsearch-JobComponent" },
+    children: [stale.titleNode, stale.companyNode, stale.descriptionNode],
+    selectorMap: {
+      "[data-testid='jobsearch-JobInfoHeader-title']": [stale.titleNode],
+      "[data-testid='company-name']": [stale.companyNode],
+      "#jobDescriptionText": [stale.descriptionNode]
+    }
+  });
+  const document = makeDocument({
+    title: stale.title,
+    company: stale.company,
+    description: stale.description,
+    documentTitle: "graduate jobs in London | Indeed United Kingdom",
+    descriptionSelector: "#jobDescriptionText",
+    selectorMap: {
+      "#jobsearch-ViewjobPaneWrapper": [idlessPane],
+      ".jobsearch-JobComponent": [idlessPane],
+      "#jobDescriptionText": [stale.descriptionNode],
+      "[data-testid='jobsearch-JobInfoHeader-title']": [stale.titleNode],
+      "[data-testid='company-name']": [stale.companyNode]
+    },
+    bodyText: idlessPane.textContent
+  });
+  const extracted = loadHelper(document, "https://uk.indeed.com/jobs?q=graduate&l=London&vjk=new222").extractCurrentJobForScan();
+  assert.equal(extracted.ok, false, "Indeed URL Job B plus an ID-less stale pane for Job A must fail closed");
+  assert.equal(extracted.code, "JOB_SELECTION_UNCONFIRMED");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+}
+
+function assertGenericUrlCannotBindSoleIdlessStalePane() {
+  const titleNode = fakeElement({ text: "Graduate Operations Analyst", attrs: { tag: "h1" } });
+  const companyNode = fakeElement({ text: "Old Listing Operations", attrs: { class: "company-name" } });
+  const description = [
+    "This still-mounted old listing focuses on operations reporting, data quality, and stakeholder coordination.",
+    "Responsibilities include preparing dashboards, documenting decisions, checking records, and following up on missing inputs.",
+    "Requirements include Excel, clear communication, organisation, teamwork, analytical thinking, and attention to detail.",
+    "Benefits include mentoring, hybrid work, structured onboarding, pension, and regular feedback from an experienced manager."
+  ].join("\n\n");
+  const descriptionNode = fakeElement({ text: description, innerText: description, attrs: { class: "job-description" } });
+  const pane = fakeElement({
+    text: `${titleNode.textContent}\n${companyNode.textContent}\n${description}`,
+    attrs: { class: "job-detail active", role: "tabpanel" },
+    children: [titleNode, companyNode, descriptionNode],
+    selectorMap: {
+      "h1": [titleNode],
+      "[class*='company' i]": [companyNode],
+      ".job-description": [descriptionNode],
+      "[class*='job-description' i]": [descriptionNode]
+    }
+  });
+  const selectorMap = {
+    "[role='tabpanel']": [pane],
+    "[class*='job-detail' i]": [pane],
+    ".job-detail": [pane],
+    ".job-description": [descriptionNode],
+    "[class*='job-description' i]": [descriptionNode],
+    "h1": [titleNode],
+    "[class*='company' i]": [companyNode]
+  };
+  const document = {
+    title: "Graduate Operations Analyst | Old Listing Operations",
+    readyState: "complete",
+    body: pane,
+    querySelector(selector) { return firstSelected(selector, selectorMap) || null; },
+    querySelectorAll(selector) { return selectedNodes(selector, selectorMap); }
+  };
+  const url = "https://careers.example/jobs?jobId=new222";
+  const identity = loadHelper(document, url).resolveSelectedJobIdentity(document, url, "generic");
+  assert.equal(identity.confirmed, false, "a sole ID-less generic pane must not be bound to a new URL job ID");
+  assert.equal(identity.conflict, true);
+  assert.equal(identity.conflictReason, "selected-detail-job-id-unconfirmed");
+}
+
+function indeedPaneFixture(jobId, title, company, marker) {
+  const description = [
+    marker,
+    "Responsibilities include completing role-specific work, coordinating stakeholders, documenting decisions, and checking quality before delivery.",
+    "Requirements include clear communication, organisation, attention to detail, teamwork, and willingness to learn relevant systems.",
+    "Benefits include mentoring, hybrid work, structured development, pension, and regular feedback from an experienced manager."
+  ].join("\n\n");
+  const titleNode = fakeElement({ text: `${title} - job post` });
+  const companyNode = fakeElement({ text: company });
+  const descriptionNode = fakeElement({ text: description, innerText: description, attrs: { id: "jobDescriptionText" } });
+  const paneNode = fakeElement({
+    text: `${title}\n${company}\n${description}`,
+    attrs: { id: `pane-${jobId}`, class: "jobsearch-JobComponent", "data-jk": jobId },
+    children: [titleNode, companyNode, descriptionNode],
+    selectorMap: {
+      "[data-testid='jobsearch-JobInfoHeader-title']": [titleNode],
+      "[data-testid='company-name']": [companyNode],
+      "#jobDescriptionText": [descriptionNode]
+    }
+  });
+  return { jobId, title, company, description, marker: marker.split(" ").slice(0, 5).join(" "), titleNode, companyNode, descriptionNode, paneNode };
+}
+
+function makeIndeedSplitViewDocument(panes, selected) {
+  const selectedCard = fakeElement({
+    text: `${selected.title}\n${selected.company}`,
+    attrs: { class: "job_seen_beacon is-selected", "data-jk": selected.jobId, "aria-selected": "true" },
+    children: [selected.titleNode, selected.companyNode],
+    selectorMap: {
+      "[data-testid='jobsearch-JobInfoHeader-title']": [selected.titleNode],
+      "[data-testid='company-name']": [selected.companyNode]
+    }
+  });
+  return makeDocument({
+    title: "graduate jobs",
+    company: "",
+    description: selected.description,
+    documentTitle: "graduate jobs in London | Indeed United Kingdom",
+    descriptionSelector: "#jobDescriptionText",
+    selectorMap: {
+      "[aria-selected='true'][data-jk]": [selectedCard],
+      "[data-jk][class*='selected' i]": [selectedCard],
+      "#jobsearch-ViewjobPaneWrapper": panes.map((pane) => pane.paneNode),
+      ".jobsearch-JobComponent": panes.map((pane) => pane.paneNode),
+      "#jobDescriptionText": panes.map((pane) => pane.descriptionNode),
+      "[data-testid='jobsearch-JobInfoHeader-title']": panes.map((pane) => pane.titleNode),
+      "[data-testid='company-name']": panes.map((pane) => pane.companyNode),
+      "[data-jk]": [selectedCard, ...panes.map((pane) => pane.paneNode)]
+    },
+    jobCards: panes.length,
+    bodyText: panes.map((pane) => `${pane.title}\n${pane.company}\n${pane.description}`).join("\n")
+  });
 }
 
 function assertUnknownCareersPageExtraction() {
@@ -2242,6 +2784,80 @@ function assertLinkedInHiddenStalePanelIgnored() {
   assert.equal(extracted.job.description.includes("Stale Sales Representative"), false);
 }
 
+function assertLinkedInUrlAndVisiblePanelIdConflictFailsClosed() {
+  const helper = loadHelper(makeLinkedInHashedDetailDocument({
+    leftText: linkedInLeftListText(),
+    title: "Old Graduate Analyst",
+    company: "Old Analytics",
+    location: "London, United Kingdom",
+    description: readableLinkedInCurrentJobWithoutHeadingsText(),
+    activeJobId: "1111111111"
+  }), "https://www.linkedin.com/jobs/search/?currentJobId=2222222222");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, false, "URL Job B with only visible DOM Job A must fail closed");
+  assert.equal(extracted.backendCallAttempted, false);
+  assert.equal(extracted.creditReservationReached, false);
+  assert.notEqual(extracted.job?.providerJobId, "1111111111", "the stale panel ID must never replace the URL-selected ID");
+}
+
+function assertLinkedInSimultaneousOldAndNewVisiblePanelsUseUrlIdentity() {
+  const helper = loadHelper(makeLinkedInHashedDetailDocument({
+    leftText: linkedInLeftListText(),
+    title: "New Product Analyst",
+    company: "New Analytics",
+    location: "Bristol, United Kingdom",
+    description: readableLinkedInCurrentJobWithoutHeadingsText(),
+    activeJobId: "2222222222",
+    hiddenStalePanel: {
+      title: "Old Sales Analyst",
+      company: "Old Commercial",
+      location: "London, United Kingdom",
+      description: decagonSdrDescription(),
+      activeJobId: "1111111111"
+    },
+    stalePanelVisible: true
+  }), "https://www.linkedin.com/jobs/search/?currentJobId=2222222222");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "the URL-bound new panel should win while the old panel remains mounted");
+  assert.equal(extracted.job.title, "New Product Analyst");
+  assert.equal(extracted.job.company, "New Analytics");
+  assert.equal(extracted.job.providerJobId, "2222222222");
+  assert.doesNotMatch(extracted.job.description, /Old Sales Analyst|Old Commercial|About Decagon/);
+}
+
+function assertLinkedInReverseTransitionKeepsShortActivePanelAtomic() {
+  const activeDescription = [
+    "About the job",
+    "The reopened listing asks candidates to maintain outbound sales sequences, update CRM records, qualify leads, and prepare pipeline reports.",
+    "Responsibilities include prospect research, weekly forecasting, stakeholder updates, and commercial administration.",
+    "Requirements include communication, organisation, spreadsheet confidence, and interest in business development.",
+    "This complete active panel is deliberately shorter than the legacy expanded-description threshold."
+  ].join("\n");
+  const helper = loadHelper(makeLinkedInHashedDetailDocument({
+    leftText: linkedInLeftListText(),
+    title: "Graduate Sales Analyst",
+    company: "Old Commercial",
+    location: "London, United Kingdom",
+    description: activeDescription,
+    activeJobId: "1111111111",
+    hiddenStalePanel: {
+      title: "Graduate Product Analyst",
+      company: "New Analytics",
+      location: "Bristol, United Kingdom",
+      description: readableLinkedInCurrentJobWithoutHeadingsText(),
+      activeJobId: "2222222222"
+    },
+    stalePanelVisible: true
+  }), "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=1111111111");
+  const extracted = helper.extractCurrentJobForScan();
+  assert.equal(extracted.ok, true, extracted.error || "the reopened URL-bound panel should remain an atomic extraction root");
+  assert.equal(extracted.job.title, "Graduate Sales Analyst");
+  assert.equal(extracted.job.company, "Old Commercial");
+  assert.equal(extracted.job.providerJobId, "1111111111");
+  assert.match(extracted.job.description, /maintain outbound sales sequences/);
+  assert.doesNotMatch(extracted.job.description, /Graduate Product Analyst|New Analytics|support daily client operations/);
+}
+
 function assertLinkedInHeaderWithoutDescriptionFailsSpecifically() {
   const helper = loadHelper(makeLinkedInTwoPaneDocument({
     leftText: linkedInLeftListText(),
@@ -3204,8 +3820,10 @@ function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
   const parsedUrl = new URL(url);
   const context = {
     console,
+    URL,
     window: {
       document,
+      URL,
       location: {
         href: url,
         pathname: parsedUrl.pathname,
@@ -3232,7 +3850,9 @@ function loadHelper(document, url = "https://www.linkedin.com/jobs/view/123") {
     }
   };
   context.globalThis = context.window;
-  vm.runInNewContext(source, context, { filename: sourcePath });
+  vm.createContext(context);
+  vm.runInContext(`window.performance = { getEntriesByType(type) { return type === "navigation" ? [{ name: ${JSON.stringify(url)}, type: "navigate" }] : []; } };`, context);
+  vm.runInContext(source, context, { filename: sourcePath });
   assert.equal(listeners.length, 1, "safe helper should register one message listener");
   const helper = context.window.RoleSiftCurrentJobScan;
   Object.defineProperty(helper, "__testMessageListener", { value: listeners[0], enumerable: false });
@@ -3718,6 +4338,7 @@ function makeLinkedInDirectSingleColumnDocument({
   company,
   location,
   description,
+  jobId = "",
   documentTitle = `${title} | LinkedIn`,
   anchorOnlyAboutNode = false
 }) {
@@ -3768,7 +4389,7 @@ function makeLinkedInDirectSingleColumnDocument({
     innerText: mainText,
     cloneText: mainText,
     cloneInnerText: mainText,
-    attrs: { id: "workspace", class: "workspace jobs-details job-view-layout jobs-details__main-content", tag: "main", role: "main" },
+    attrs: { id: "workspace", class: "workspace jobs-details job-view-layout jobs-details__main-content", tag: "main", role: "main", "data-job-id": jobId },
     children: [headerNode, descriptionNode],
     selectorMap: mainSelectorMap,
     rect: { left: 0, top: 0, width: 1280, height: 1600 }
@@ -4659,14 +5280,25 @@ function makeLinkedInHashedDetailDocument({
   location,
   description,
   activeJobId = "",
-  hiddenStalePanel = null
+  hiddenStalePanel = null,
+  stalePanelVisible = false
 }) {
   const titleNode = fakeElement({ text: title, attrs: { tag: "h1" } });
+  const companyNode = fakeElement({ text: company });
+  const locationNode = fakeElement({ text: location });
   const headerText = [title, company, location, "Apply", "Save"].filter(Boolean).join("\n");
   const headerNode = fakeElement({
     text: headerText,
     attrs: { class: "_2ab1c _9ef03", tag: "section", "data-job-id": activeJobId },
-    selectorMap: { "h1": [titleNode], "[role='heading']": [titleNode] },
+    selectorMap: {
+      "h1": [titleNode],
+      "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      "[class*='location' i]": [locationNode]
+    },
     rect: { left: 650, top: 20, width: 700, height: 220 }
   });
   const descriptionNode = fakeElement({
@@ -4682,6 +5314,11 @@ function makeLinkedInHashedDetailDocument({
     selectorMap: {
       "h1": [titleNode],
       "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      "[class*='location' i]": [locationNode],
       "section": [headerNode],
       "div": [headerNode, descriptionNode]
     },
@@ -4697,7 +5334,7 @@ function makeLinkedInHashedDetailDocument({
     attrs: {
       class: "jobs-details__main-content jobs-search__job-details--container",
       tag: "section",
-      style: "display: none",
+      ...(stalePanelVisible ? {} : { style: "display: none", hidden: true, "aria-hidden": "true" }),
       "data-job-id": hiddenStalePanel.activeJobId || ""
     },
     rect: { left: 650, top: 0, width: 700, height: 1200 }
@@ -4726,7 +5363,12 @@ function makeLinkedInHashedDetailDocument({
       "section": [headerNode, rightPanel, ...(hiddenPanel ? [hiddenPanel] : [])],
       "div": [leftPanel, rightPanel, headerNode, descriptionNode],
       "h1": [titleNode],
-      "[role='heading']": [titleNode]
+      "[role='heading']": [titleNode],
+      ".jobs-unified-top-card__company-name a": [companyNode],
+      ".job-details-jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__company-name": [companyNode],
+      ".jobs-unified-top-card__bullet": [locationNode],
+      "[class*='location' i]": [locationNode]
     },
     jobCards: 6,
     rect: { left: 0, top: 0, width: 1350, height: 1200 }
@@ -4749,7 +5391,12 @@ function makeLinkedInHashedDetailDocument({
     "section": [headerNode, rightPanel, ...(hiddenPanel ? [hiddenPanel] : [])],
     "div": [leftPanel, rightPanel, headerNode, descriptionNode],
     "h1": [titleNode],
-    "[role='heading']": [titleNode]
+    "[role='heading']": [titleNode],
+    ".jobs-unified-top-card__company-name a": [companyNode],
+    ".job-details-jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-unified-top-card__company-name": [companyNode],
+    ".jobs-unified-top-card__bullet": [locationNode],
+    "[class*='location' i]": [locationNode]
   };
   return {
     title: "LinkedIn Jobs",

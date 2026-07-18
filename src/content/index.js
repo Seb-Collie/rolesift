@@ -410,29 +410,37 @@
     if (state.previewMode && window.RoleSiftPreview?.getCurrentJob) {
       job = window.RoleSiftPreview.getCurrentJob();
     }
+    const resolvedSelection = resolveLegacyCurrentJobSelection();
+    if (resolvedSelection.ambiguous) {
+      state.extractionRejection = {
+        code: "JOB_IDENTITY_AMBIGUOUS",
+        message: "RoleSift could not confirm which job is selected. Select the job again and retry.",
+        helpText: "Select the intended job again and wait for its details to finish loading."
+      };
+    }
     const provider = window.RoleSiftDomainPolicy?.scannerProviderForUrl?.(window.location.href) || "generic";
-    if (provider === "linkedin" && window.RoleSiftExtractors?.extractLinkedInJob) {
+    if (!resolvedSelection.ambiguous && provider === "linkedin" && window.RoleSiftExtractors?.extractLinkedInJob) {
       job = window.RoleSiftExtractors.extractLinkedInJob();
     }
-    if (!job && provider !== "linkedin" && /(^|\.)google\./i.test(window.location.hostname || "") && window.RoleSiftExtractors?.extractGoogleJob) {
+    if (!resolvedSelection.ambiguous && !job && provider !== "linkedin" && /(^|\.)google\./i.test(window.location.hostname || "") && window.RoleSiftExtractors?.extractGoogleJob) {
       job = window.RoleSiftExtractors.extractGoogleJob();
     }
-    if (!job && window.RoleSiftExtractors?.extractGenericJobBoard) {
-      const genericJob = window.RoleSiftExtractors.extractGenericJobBoard();
+    if (!resolvedSelection.ambiguous && !job && window.RoleSiftExtractors?.extractGenericJobBoard) {
+      const genericJob = window.RoleSiftExtractors.extractGenericJobBoard({ resolvedSelection });
       const listingRejection = genericJob && window.RoleSiftExtractors.detectListingPageRejection
         ? window.RoleSiftExtractors.detectListingPageRejection()
         : null;
       if (listingRejection) state.extractionRejection = listingRejection;
       else job = genericJob;
     }
-    if (!job && window.RoleSiftExtractors?.extractJsonLdJobPosting) {
-      job = window.RoleSiftExtractors.extractJsonLdJobPosting();
+    if (!resolvedSelection.ambiguous && !job && window.RoleSiftExtractors?.extractJsonLdJobPosting) {
+      job = window.RoleSiftExtractors.extractJsonLdJobPosting({ resolvedSelection });
       if (!job && window.RoleSiftExtractors.getUniversalJobPostingRejection) {
         state.extractionRejection = window.RoleSiftExtractors.getUniversalJobPostingRejection();
       }
     }
-    if (!job && window.RoleSiftExtractors?.extractUniversalDomJob) {
-      job = window.RoleSiftExtractors.extractUniversalDomJob();
+    if (!resolvedSelection.ambiguous && !job && window.RoleSiftExtractors?.extractUniversalDomJob) {
+      job = window.RoleSiftExtractors.extractUniversalDomJob({ resolvedSelection });
       if (!job && window.RoleSiftExtractors.getUniversalJobPostingRejection) {
         state.extractionRejection = window.RoleSiftExtractors.getUniversalJobPostingRejection();
       }
@@ -457,6 +465,12 @@
     const attempts = [0, 350, 900];
     let bestJob = prepareJobObjectForScan(state.currentJob);
     let bestLength = jobTextLength(bestJob);
+    const expectedContext = state.activeScanContext || window.RoleSiftScanContext.create({
+      url: window.location.href,
+      sourceRoute: "content_overlay",
+      requestId: state.activeScanRequestId || "legacy-preflight",
+      job: bestJob || {}
+    });
 
     for (const delay of attempts) {
       if (isContentScriptInactive()) return { ok: false, job: null, length: 0 };
@@ -464,6 +478,21 @@
       const detected = withContentTiming(extensionTiming, "detectJobMs", () => detectJob({ preserveResultJob: false }));
       const candidate = prepareJobObjectForScan(enrichJobWithPageFallback(detected || state.currentJob));
       const candidateLength = jobTextLength(candidate);
+      const candidateContext = candidate ? window.RoleSiftScanContext.create({
+        url: window.location.href,
+        sourceRoute: "content_overlay",
+        requestId: expectedContext.requestId,
+        job: candidate
+      }) : null;
+      if (candidateContext && !window.RoleSiftScanContext.resultPageMatches(expectedContext, candidateContext)) {
+        return {
+          ok: false,
+          code: "ACTIVE_JOB_CHANGED",
+          error: "The selected job changed while RoleSift was reading it. Start the scan again on the current job.",
+          job: null,
+          length: 0
+        };
+      }
       if (candidateLength > bestLength) {
         bestJob = candidate;
         bestLength = candidateLength;
@@ -578,31 +607,44 @@
 
   function enrichJobWithPageFallback(job) {
     if (!job && !isSupportedJobPageForFallback()) return null;
-    if (/^(?:jsonld-job-posting|universal-dom-job)$/i.test(String(job?.extractorId || ""))) return job;
-    const fallbackText = readBestPageJobText();
+    if (/^(?:jsonld-job-posting|universal-dom-job|resolved-current-job)$/i.test(String(job?.extractorId || ""))) return job;
+    const resolvedSelection = resolveLegacyCurrentJobSelection();
+    if (resolvedSelection.ambiguous) return null;
+    const fallbackText = resolvedSelection.text || readBestPageJobText(resolvedSelection.root || document);
     if (!job && fallbackText.length < 80) return null;
     const current = job || {};
-    const bestDescription = [current.description, current.descriptionText, current.rawText, current.rawExtractedText, fallbackText]
-      .map(Shared.cleanText)
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length)[0] || "";
+    const bestDescription = resolvedSelection.available
+      ? Shared.cleanText(resolvedSelection.text || current.description || current.descriptionText || current.rawText || current.rawExtractedText || fallbackText)
+      : [current.description, current.descriptionText, current.rawText, current.rawExtractedText, fallbackText]
+          .map(Shared.cleanText)
+          .filter(Boolean)
+          .sort((a, b) => b.length - a.length)[0] || "";
     if (!bestDescription) return job || null;
-    return Shared.makeExtractedJob({
+    const enrichedJob = Shared.makeExtractedJob({
       ...current,
-      title: usefulJobTitle([current.title, current.jobTitle, readPageTitleFallback()]),
-      company: usefulCompanyName([current.company, current.companyName, readPageCompanyFallback()]),
-      location: current.location || "",
+      title: usefulJobTitle([resolvedSelection.title, current.title, current.jobTitle, resolvedSelection.available ? "" : readPageTitleFallback()]),
+      company: usefulCompanyName([resolvedSelection.company, current.company, current.companyName, resolvedSelection.available ? "" : readPageCompanyFallback()]),
+      location: resolvedSelection.location || current.location || "",
       description: bestDescription,
-      rawText: Shared.prepareJobAdvertBody
-        ? Shared.prepareJobAdvertBody([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")).text
-        : Shared.cleanText([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")),
+      rawText: resolvedSelection.available
+        ? bestDescription
+        : Shared.prepareJobAdvertBody
+          ? Shared.prepareJobAdvertBody([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")).text
+          : Shared.cleanText([current.rawText || current.rawExtractedText || "", fallbackText].filter(Boolean).join("\n\n")),
       sourceUrl: current.sourceUrl || window.location.href,
       applicationUrl: current.applicationUrl || window.location.href,
+      providerJobId: resolvedSelection.providerJobId || current.providerJobId || "",
+      selectedIdentityFingerprint: resolvedSelection.fingerprint || current.selectedIdentityFingerprint || "",
+      selectedIdentityConfirmed: Boolean(resolvedSelection.confirmed || current.selectedIdentityConfirmed),
       extractorId: current.extractorId || "page-fallback"
     });
+    enrichedJob.providerJobId = Shared.cleanText(resolvedSelection.providerJobId || current.providerJobId || "");
+    enrichedJob.selectedIdentityFingerprint = Shared.cleanText(resolvedSelection.fingerprint || current.selectedIdentityFingerprint || "");
+    enrichedJob.selectedIdentityConfirmed = Boolean(resolvedSelection.confirmed || current.selectedIdentityConfirmed);
+    return enrichedJob;
   }
 
-  function readBestPageJobText() {
+  function readBestPageJobText(scope = document) {
     const selectors = [
       ".jobs-search__job-details--container",
       ".jobs-search__job-details",
@@ -621,7 +663,7 @@
     ];
     const candidates = [];
     selectors.forEach((selector, index) => {
-      document.querySelectorAll(selector).forEach((node) => {
+      scope?.querySelectorAll?.(selector)?.forEach((node) => {
         if (isRoleSiftNode(node)) return;
         if (isFallbackHiddenNode(node)) return;
         const text = readCleanPageFallbackText(node);
@@ -647,6 +689,16 @@
       .filter((candidate) => /apply|responsibilities|requirements|about the job|job description|graduate|intern|role|qualifications|benefits/i.test(candidate.prepared.text))
       .sort((a, b) => b.score - a.score);
     return preparedCandidates[0]?.prepared.text || "";
+  }
+
+  function resolveLegacyCurrentJobSelection() {
+    const resolver = window.RoleSiftExtractors?.resolveCurrentJobSelection;
+    if (typeof resolver !== "function") return { available: false, ambiguous: false, root: null, text: "" };
+    try {
+      return resolver(document, window.location.href) || { available: false, ambiguous: false, root: null, text: "" };
+    } catch {
+      return { available: true, ambiguous: true, reason: "selected-job-resolver-failed", root: null, text: "" };
+    }
   }
 
   function pageJobTextCandidateScore(text = "", candidate = {}) {
@@ -1098,12 +1150,14 @@
       return;
     }
     if (!preparedJob.ok) {
-      state.error = jobTextReadFailureMessage();
-      state.errorCode = "NO_JOB_TEXT";
+      state.error = preparedJob.error || jobTextReadFailureMessage();
+      state.errorCode = preparedJob.code || "NO_JOB_TEXT";
       state.errorDetails = {
-        code: "NO_JOB_TEXT",
+        code: state.errorCode,
         jobChars: preparedJob.length,
-        helpText: NO_USABLE_JOB_TEXT_HELP_TEXT
+        helpText: preparedJob.code === "ACTIVE_JOB_CHANGED"
+          ? "Keep the intended job selected, then start the scan again."
+          : NO_USABLE_JOB_TEXT_HELP_TEXT
       };
       state.overlayState = "error";
       state.panelOpen = true;
@@ -1118,7 +1172,7 @@
       clearActiveScanRequest(requestId);
       trackRoleSiftEvent("scan_failed", {
         scanType: normalizedScanType,
-        code: "NO_JOB_TEXT",
+        code: state.errorCode,
         stage: "validation",
         jobChars: preparedJob.length
       });

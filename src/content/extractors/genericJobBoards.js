@@ -49,34 +49,51 @@
   ];
 
   const JOB_TERMS = /graduate|internship|placement|entry.level|scheme|vacancy|job|apply|role|requirements|responsibilities/i;
+  const ACTIVE_DETAIL_ROOT_SELECTORS = [
+    "[data-rolesift-active-job='true']",
+    "[aria-current='true'][class*='detail' i]",
+    "[aria-selected='true'][class*='detail' i]",
+    "[data-selected='true'][class*='detail' i]",
+    "[class*='active' i][class*='job-detail' i]",
+    "[class*='selected' i][class*='job-detail' i]"
+  ];
 
-  function extractGenericJobBoard() {
+  function extractGenericJobBoard(options = {}) {
     const config = siteConfigFor(location.hostname);
     if (!config) return null;
+
+    const selection = options.resolvedSelection || resolveCurrentJobSelection(document, location.href);
+    if (selection.ambiguous) return null;
+    const scope = selection.root || document;
 
     const visibleText = window.RoleSiftShared.getVisibleText(document.body);
     if (!looksLikeJobPage(visibleText, location.pathname)) return null;
 
-    const rawText = mergeText(
-      metaContent("description"),
-      metaContent("og:description"),
-      readRichestText(config.selectors.description)
-    );
+    const rawText = selection.text || (selection.root
+      ? readRichestText(config.selectors.description, scope)
+      : mergeText(
+          metaContent("description"),
+          metaContent("og:description"),
+          readRichestText(config.selectors.description, scope)
+        ));
     if (rawText.length < 220) return null;
 
     const title = cleanTitle([
-      Metadata.extractJsonLdJobMetadata?.(document)?.title,
-      readFirstText(config.selectors.title),
-      metaContent("og:title"),
-      document.title
+      selection.title,
+      selection.root ? "" : Metadata.extractJsonLdJobMetadata?.(document)?.title,
+      readFirstText(config.selectors.title, scope),
+      selection.root ? "" : metaContent("og:title"),
+      selection.root ? "" : document.title
     ]);
     const company = cleanCompany([
-      Metadata.extractJsonLdJobMetadata?.(document)?.company,
-      readFirstText(config.selectors.company),
+      selection.company,
+      selection.root ? "" : Metadata.extractJsonLdJobMetadata?.(document)?.company,
+      readFirstText(config.selectors.company, scope),
       parseCompanyFromLines(rawText, title)
     ]);
     const locationText =
-      readFirstText(config.selectors.location) ||
+      selection.location ||
+      readFirstText(config.selectors.location, scope) ||
       parseLocation(rawText);
 
     const requirementsText = extractSection(rawText, [
@@ -99,7 +116,7 @@
     const confidence = extractionConfidence({ title, company, description: rawText, requirementsText, applicationProcessText });
     const jobType = inferJobType(rawText);
 
-    return window.RoleSiftShared.makeExtractedJob({
+    const job = window.RoleSiftShared.makeExtractedJob({
       title,
       company,
       location: locationText,
@@ -114,12 +131,19 @@
       jobType,
       applicationUrl: location.href,
       sourceUrl: location.href,
+      providerJobId: selection.providerJobId || "",
+      selectedIdentityFingerprint: selection.fingerprint || "",
+      selectedIdentityConfirmed: Boolean(selection.confirmed),
       sourceSite: config.sourceSite,
       sourceLabel: config.sourceLabel,
       extractionConfidence: confidence,
       extractionWarnings: warnings,
       extractorId: `${config.sourceSite}-generic`
     });
+    job.providerJobId = window.RoleSiftShared.cleanText(selection.providerJobId || "");
+    job.selectedIdentityFingerprint = window.RoleSiftShared.cleanText(selection.fingerprint || "");
+    job.selectedIdentityConfirmed = Boolean(selection.confirmed);
+    return job;
   }
 
   function siteConfigFor(hostname) {
@@ -132,19 +156,19 @@
     return pathLooksRelevant || JOB_TERMS.test(text);
   }
 
-  function readFirstText(selectors) {
+  function readFirstText(selectors, scope = document) {
     for (const selector of selectors || []) {
-      const node = document.querySelector(selector);
+      const node = scope?.querySelector?.(selector);
       const text = node ? window.RoleSiftShared.cleanText(node.innerText || node.textContent || "") : "";
       if (text) return text;
     }
     return "";
   }
 
-  function readRichestText(selectors) {
+  function readRichestText(selectors, scope = document) {
     const candidates = [];
     (selectors || []).forEach((selector) => {
-      document.querySelectorAll(selector).forEach((node) => {
+      scope?.querySelectorAll?.(selector)?.forEach((node) => {
         candidates.push(node.innerText || node.textContent || "");
       });
     });
@@ -254,6 +278,129 @@
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
+  function resolveCurrentJobSelection(doc = document, url = location.href) {
+    const helper = window.RoleSiftCurrentJobScan;
+    if (typeof helper?.extractActiveJobPosting === "function") {
+      try {
+        const extracted = helper.extractActiveJobPosting(doc, url) || null;
+        if (extracted?.selectedIdentityConflict) {
+          return selectionRejection(extracted.selectedIdentityConflictReason || "selected-job-identity-conflict");
+        }
+        const text = window.RoleSiftShared.cleanText(extracted?.jobDescription || "");
+        if (extracted && text) {
+          const roots = extracted.containerSelector
+            ? visibleNodes(doc, [extracted.containerSelector])
+            : [];
+          return makeResolvedSelection({
+            root: roots.length === 1 ? roots[0] : null,
+            title: extracted.jobTitle,
+            company: extracted.companyName,
+            location: extracted.location,
+            providerJobId: extracted.providerJobId,
+            text,
+            confirmed: extracted.selectedIdentityConfirmed !== false || Boolean(extracted.providerJobId),
+            source: "current-job-scan"
+          }, url);
+        }
+      } catch {
+        return selectionRejection("current-job-resolver-failed");
+      }
+    }
+
+    const roots = visibleNodes(doc, ACTIVE_DETAIL_ROOT_SELECTORS);
+    if (!roots.length) return { available: false, ambiguous: false, root: null, text: "" };
+    const candidates = roots.map((root) => selectionFromRoot(root, url));
+    const urlJobId = window.RoleSiftScanContext?.providerJobId?.({}, url) || "";
+    const matching = urlJobId ? candidates.filter((candidate) => candidate.providerJobId === urlJobId) : [];
+    const viable = matching.length ? matching : candidates;
+    if (viable.length !== 1) return selectionRejection("multiple-active-detail-roots");
+    if (urlJobId && viable[0].providerJobId && viable[0].providerJobId !== urlJobId) {
+      return selectionRejection("active-detail-url-identity-mismatch");
+    }
+    return makeResolvedSelection({ ...viable[0], confirmed: true, source: "active-detail-root" }, url);
+  }
+
+  function selectionFromRoot(root, url) {
+    const providerJobId = providerJobIdFromRoot(root, url);
+    const title = readFirstText(["h1", "h2", "[role='heading']", "[data-testid*='title' i]", "[class*='title' i]"], root);
+    const company = readFirstText(["[data-testid*='company' i]", "[class*='company' i]", "[class*='employer' i]", "[class*='organisation' i]"], root);
+    const locationText = readFirstText(["[data-testid*='location' i]", "[class*='location' i]"], root);
+    const text = window.RoleSiftShared.cleanText(root?.innerText || root?.textContent || "");
+    return { root, providerJobId, title, company, location: locationText, text };
+  }
+
+  function providerJobIdFromRoot(root, url) {
+    const direct = ["data-jk", "data-job-id", "data-jobid", "data-requisition-id", "data-requisitionid", "data-external-job-id"]
+      .map((name) => window.RoleSiftShared.cleanText(root?.getAttribute?.(name) || ""))
+      .find(Boolean);
+    if (direct) return direct;
+    const links = Array.from(root?.querySelectorAll?.("a[href], form[action]") || []);
+    for (const link of links) {
+      const value = link?.href || link?.action || link?.getAttribute?.("href") || link?.getAttribute?.("action") || "";
+      const id = window.RoleSiftScanContext?.providerJobId?.({}, value);
+      if (id) return id;
+    }
+    return window.RoleSiftScanContext?.providerJobId?.({}, url) || "";
+  }
+
+  function makeResolvedSelection(input = {}, url = location.href) {
+    const providerJobId = window.RoleSiftShared.cleanText(input.providerJobId || "");
+    const title = window.RoleSiftShared.cleanText(input.title || "");
+    const company = window.RoleSiftShared.cleanText(input.company || "");
+    const text = window.RoleSiftShared.cleanText(input.text || "");
+    const context = window.RoleSiftScanContext?.create?.({
+      url,
+      sourceRoute: "legacy-approved-direct",
+      job: { providerJobId, title, company, description: text }
+    });
+    return {
+      available: true,
+      ambiguous: false,
+      root: input.root || null,
+      title,
+      company,
+      location: window.RoleSiftShared.cleanText(input.location || ""),
+      providerJobId,
+      text,
+      confirmed: Boolean(input.confirmed),
+      source: input.source || "",
+      fingerprint: context ? [context.providerJobId, context.canonicalUrl, context.title, context.company, context.contentHash].join("|") : ""
+    };
+  }
+
+  function selectionRejection(reason) {
+    return { available: true, ambiguous: true, reason, root: null, text: "", confirmed: false, fingerprint: "" };
+  }
+
+  function visibleNodes(doc, selectors) {
+    const nodes = [];
+    const seen = new Set();
+    for (const selector of selectors || []) {
+      let matches = [];
+      try { matches = Array.from(doc?.querySelectorAll?.(selector) || []); } catch {}
+      for (const node of matches) {
+        if (!node || seen.has(node) || isHidden(node)) continue;
+        seen.add(node);
+        nodes.push(node);
+      }
+    }
+    return nodes;
+  }
+
+  function isHidden(node) {
+    if (!node) return true;
+    if (node.hidden || node.getAttribute?.("aria-hidden") === "true") return true;
+    const style = node.getAttribute?.("style") || "";
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style)) return true;
+    try {
+      const computed = window.getComputedStyle?.(node);
+      return computed?.display === "none" || computed?.visibility === "hidden";
+    } catch {
+      return false;
+    }
+  }
+
   window.RoleSiftExtractors = window.RoleSiftExtractors || {};
+  window.RoleSiftExtractors.resolveCurrentJobSelection = resolveCurrentJobSelection;
   window.RoleSiftExtractors.extractGenericJobBoard = extractGenericJobBoard;
 })();

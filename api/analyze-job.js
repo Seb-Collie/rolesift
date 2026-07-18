@@ -549,6 +549,7 @@ async function handleAnalyzeJob(req, res) {
       settlement_state: settlementState,
       repair: repairContext ? { applied: true, invalid_scan_result_id: repairContext.invalidScanResultId } : { applied: false },
       scan_result_id: storedScan?.id || null,
+      job_identity: input.jobIdentity,
       result,
       usage: responseUsage
     }, { cacheHit: false, cacheStored: Boolean(storedScan), scanType: input.scanType, statusCode: 200 }));
@@ -677,7 +678,7 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
   const cachedResult = timedSyncStage(timing, "resultNormalizeMs", () => {
     const integrity = inspectCachedScanResult(cachedScan?.result_json, input);
     if (!integrity.valid) throw createCachedScanIntegrityError(integrity);
-    return integrity.result;
+    return attachJobIdentityMetadata(integrity.result, input);
   });
   recordScannerDebugStage(req, timing, "backend", {
     cacheHit: true,
@@ -693,6 +694,7 @@ async function sendCachedScanResult(req, res, timing, user, input, cachedScan, r
     settlement_state: "saved",
     reservation_idempotency_state: reservation?.idempotencyState || null,
     scan_result_id: cachedScan.id,
+    job_identity: input.jobIdentity,
     result: cachedResult,
     usage: usageSnapshot(allowance, input.scanType)
   }, { cacheHit: true, cacheStored: null, scanType: input.scanType, statusCode: 200 }));
@@ -2177,6 +2179,138 @@ function readCanonicalJobDescriptionFromPayload(body = {}) {
   return candidates.sort((a, b) => b.length - a.length)[0] || "";
 }
 
+function validateJobIdentityEnvelope(value = {}, context = {}) {
+  const submitted = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const submittedFingerprint = cleanCacheText(submitted.fingerprint || "");
+  const hasSubmittedIdentity = Boolean(submittedFingerprint);
+  const providerJobId = cleanCacheText(
+    submitted.providerJobId || context.providerJobId || providerJobIdFromIdentityUrl(submitted.canonicalUrl || context.sourceUrl || "")
+  ).slice(0, 160);
+  const canonicalUrl = canonicalizeIdentityUrl(submitted.canonicalUrl || context.sourceUrl || "", providerJobId);
+  const contentHash = scanContextContentHash(context.jobDescription || "");
+  const identity = {
+    version: 1,
+    provider: cleanCacheText(hasSubmittedIdentity ? submitted.provider : (submitted.provider || context.provider || "")).toLowerCase().slice(0, 80),
+    providerJobId,
+    canonicalUrl,
+    title: cleanCacheText(context.title || submitted.title || "").slice(0, 300),
+    company: cleanCacheText(context.company || submitted.company || "").slice(0, 300),
+    contentHash,
+    evidence: [...new Set((Array.isArray(submitted.evidence) ? submitted.evidence : [])
+      .map((item) => cleanCacheText(item).toLowerCase().replace(/[^a-z0-9_.:-]/g, "_").slice(0, 80))
+      .filter(Boolean))].slice(0, 12)
+  };
+  const fingerprint = fnvIdentityHash([
+    identity.version,
+    identity.provider,
+    identity.providerJobId,
+    identity.canonicalUrl,
+    identity.title.toLowerCase(),
+    identity.company.toLowerCase(),
+    identity.contentHash
+  ].join("|"));
+  if (submittedFingerprint && submittedFingerprint !== fingerprint) {
+    const error = new Error("The submitted job identity does not match the job content.");
+    error.statusCode = 400;
+    error.code = "JOB_IDENTITY_MISMATCH";
+    throw error;
+  }
+  return { ...identity, fingerprint };
+}
+
+function canonicalizeIdentityUrl(value = "", acceptedProviderJobId = "") {
+  const source = cleanText(value);
+  if (!source) return "";
+  try {
+    const url = new URL(source);
+    if (!/^https?:$/.test(url.protocol)) return "";
+    url.username = "";
+    url.password = "";
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase();
+    if ((url.protocol === "https:" && url.port === "443") || (url.protocol === "http:" && url.port === "80")) url.port = "";
+    for (const [key, item] of [...url.searchParams.entries()]) {
+      if (!identityQueryParamAllowed(url.hostname, url.pathname, key, item, acceptedProviderJobId)) url.searchParams.delete(key);
+    }
+    url.searchParams.sort();
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+    return url.toString().slice(0, 2048);
+  } catch {
+    return "";
+  }
+}
+
+function identityQueryParamAllowed(hostname = "", pathname = "", key = "", value = "", acceptedProviderJobId = "") {
+  const host = String(hostname || "").toLowerCase().replace(/:\d+$/, "");
+  const name = String(key || "").toLowerCase();
+  const item = cleanText(value || "");
+  const accepted = cleanText(acceptedProviderJobId || "");
+  if (!item || !accepted || item !== accepted) return false;
+  if (host === "linkedin.com" || host.endsWith(".linkedin.com")) return new Set(["currentjobid", "jobid"]).has(name);
+  if (host === "indeed.com" || host.endsWith(".indeed.com")) return new Set(["jk", "vjk", "fromjk"]).has(name);
+  if (host === "greenhouse.io" || host.endsWith(".greenhouse.io")) {
+    return name === "gh_jid" || (name === "token" && /^\/embed\/job_app\/?$/i.test(pathname));
+  }
+  if (host === "workday.com" || host.endsWith(".workday.com") || host === "myworkdayjobs.com" || host.endsWith(".myworkdayjobs.com")) {
+    return new Set(["requisitionid", "requisition_id", "reqid", "jobreqid"]).has(name);
+  }
+  return new Set(["currentjobid", "jobid", "job_id"]).has(name);
+}
+
+function providerJobIdFromIdentityUrl(value = "") {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    const names = new Set();
+    if (hostname === "linkedin.com" || hostname.endsWith(".linkedin.com")) {
+      names.add("currentjobid");
+      names.add("jobid");
+    }
+    if (hostname === "indeed.com" || hostname.endsWith(".indeed.com")) {
+      names.add("jk");
+      names.add("vjk");
+      names.add("fromjk");
+    }
+    if (hostname === "greenhouse.io" || hostname.endsWith(".greenhouse.io")) names.add("gh_jid");
+    if (hostname === "workday.com" || hostname.endsWith(".workday.com") || hostname === "myworkdayjobs.com" || hostname.endsWith(".myworkdayjobs.com")) {
+      ["requisitionid", "requisition_id", "reqid", "jobreqid"].forEach((name) => names.add(name));
+    }
+    for (const [key, item] of url.searchParams) {
+      if (names.has(String(key || "").toLowerCase()) && cleanText(item)) return item;
+    }
+    if (hostname === "linkedin.com" || hostname.endsWith(".linkedin.com")) {
+      return url.pathname.match(/\/jobs\/view\/(\d+)/i)?.[1] || "";
+    }
+    if (hostname === "greenhouse.io" || hostname.endsWith(".greenhouse.io")) {
+      return (/^\/embed\/job_app\/?$/i.test(url.pathname) ? cleanText(url.searchParams.get("token") || "") : "") ||
+        url.pathname.match(/\/jobs\/(\d+)(?:\/|$)/i)?.[1] || "";
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+
+function scanContextContentHash(value = "") {
+  const text = cleanText(value).toLowerCase();
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv1a_${(hash >>> 0).toString(16).padStart(8, "0")}_${text.length}`;
+}
+
+function fnvIdentityHash(value = "") {
+  const text = String(value || "");
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
 function validateAnalysisPayload(payload) {
   const body = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {};
   const rawScanType = cleanText(body.scan_type || body.scanType || "full").toLowerCase();
@@ -2194,6 +2328,17 @@ function validateAnalysisPayload(payload) {
     title: body.job_title || body.jobTitle || rawJobMetadata.title || "",
     company: body.company || body.companyName || rawJobMetadata.company || ""
   });
+  const jobIdentity = validateJobIdentityEnvelope(
+    body.job_identity || body.jobIdentity || rawJobMetadata.jobIdentity || {},
+    {
+      sourceUrl: sourceMetadata.sourceUrl,
+      provider: rawJobMetadata.provider || rawJobMetadata.sourceSite || sourceMetadata.sourceDomain || "",
+      providerJobId: body.provider_job_id || body.providerJobId || rawJobMetadata.providerJobId || rawJobMetadata.currentJobIdFromUrl || "",
+      title: trustedJobMetadata.title || "",
+      company: trustedJobMetadata.company || "",
+      jobDescription
+    }
+  );
   const activePanelFoundRaw = body.active_panel_found !== undefined
     ? body.active_panel_found
     : body.activePanelFound !== undefined
@@ -2358,6 +2503,7 @@ function validateAnalysisPayload(payload) {
     descriptionState: sourceMetadata.descriptionState,
     scanQuality: sourceMetadata.scanQuality,
     extractionMethod: sourceMetadata.extractionMethod,
+    jobIdentity,
     jobMetadata: {
       ...rawJobMetadata,
       title: cleanCacheText(trustedJobMetadata.title || ""),
@@ -2372,6 +2518,9 @@ function validateAnalysisPayload(payload) {
       descriptionState: sourceMetadata.descriptionState,
       scanQuality: sourceMetadata.scanQuality,
       extractionMethod: sourceMetadata.extractionMethod,
+      providerJobId: jobIdentity.providerJobId,
+      jobIdentityFingerprint: jobIdentity.fingerprint,
+      jobIdentity,
       selectedExtractionPath: linkedInJobMetadata.selectedExtractionPath,
       fallbackExtractorUsed: linkedInJobMetadata.fallbackExtractorUsed,
       fallbackSourceType: linkedInJobMetadata.fallbackSourceType,
@@ -3280,7 +3429,8 @@ function buildScanCacheKey(userId, input) {
   const jobTitle = normalizeFingerprintText(input.jobMetadata?.title || "");
   const company = normalizeFingerprintText(input.jobMetadata?.company || "");
   const analysisMetadataFingerprint = normalizeFingerprintText([
-    input.jobMetadata?.providerJobId || input.jobMetadata?.jobId || input.jobMetadata?.requisitionId,
+    input.jobIdentity?.fingerprint,
+    input.jobIdentity?.providerJobId || input.jobMetadata?.providerJobId || input.jobMetadata?.jobId || input.jobMetadata?.requisitionId,
     input.jobMetadata?.location,
     input.jobMetadata?.salary || input.jobMetadata?.salaryRange || input.jobMetadata?.compensation,
     input.jobMetadata?.contractType || input.jobMetadata?.employmentType,
@@ -3328,7 +3478,8 @@ function buildScanCacheKey(userId, input) {
     eligibleForSharedJobInventory: Boolean(input.eligibleForSharedJobInventory),
     descriptionState: sanitizeDescriptionState(input.descriptionState || input.jobMetadata?.descriptionState || ""),
     scanQuality: sanitizeScanQuality(input.scanQuality || input.jobMetadata?.scanQuality || ""),
-    extractionMethod: sanitizeExtractionMethod(input.extractionMethod || input.jobMetadata?.extractionMethod || "")
+    extractionMethod: sanitizeExtractionMethod(input.extractionMethod || input.jobMetadata?.extractionMethod || ""),
+    jobIdentity: input.jobIdentity
   };
 }
 
@@ -3440,6 +3591,15 @@ function validatedCachedScanRow(row, input) {
 function inspectCachedScanResult(result, input = {}) {
   if (!cachedResultUsesCurrentPipeline(result)) {
     return { valid: false, reason: "CACHE_PIPELINE_VERSION_MISMATCH", result: null };
+  }
+  const cachedIdentity = result?.roleSiftMeta?.jobIdentity || result?.["role" + "CheckMeta"]?.jobIdentity || {};
+  if (input.jobIdentity?.fingerprint) {
+    if (!cachedIdentity.fingerprint) {
+      return { valid: false, reason: "CACHE_JOB_IDENTITY_MISSING", result: null };
+    }
+    if (cachedIdentity.fingerprint !== input.jobIdentity.fingerprint) {
+      return { valid: false, reason: "CACHE_JOB_IDENTITY_MISMATCH", result: null };
+    }
   }
   if (cachedScanLooksLikeMissingJobDetails(result)) {
     return { valid: false, reason: "CACHE_RESULT_INCOMPLETE", result: null };
@@ -3651,12 +3811,30 @@ function attachScanBillingMetadata(result, input, upgradeContext) {
       descriptionState: sanitizeDescriptionState(input.descriptionState),
       scanQuality: sanitizeScanQuality(input.scanQuality),
       extractionMethod: sanitizeExtractionMethod(input.extractionMethod),
+      jobIdentity: input.jobIdentity,
+      jobIdentityFingerprint: input.jobIdentity?.fingerprint || "",
+      providerJobId: input.jobIdentity?.providerJobId || "",
       creditsCharged: upgradeContext.creditsCharged,
       nominalCredits: upgradeContext.targetTierCost,
       upgradeApplied: upgradeContext.applied,
       upgradeFromScanType: upgradeContext.fromScanType,
       upgradeFromScanResultId: upgradeContext.fromScanResultId,
       upgradeCreditDiscount: upgradeContext.upgradeCreditDiscount
+    }
+  };
+}
+
+function attachJobIdentityMetadata(result, input = {}) {
+  const safeResult = result && typeof result === "object" && !Array.isArray(result) ? result : {};
+  const legacyMeta = safeResult["role" + "CheckMeta"];
+  return {
+    ...safeResult,
+    roleSiftMeta: {
+      ...(legacyMeta && typeof legacyMeta === "object" ? legacyMeta : {}),
+      ...(safeResult.roleSiftMeta && typeof safeResult.roleSiftMeta === "object" ? safeResult.roleSiftMeta : {}),
+      jobIdentity: input.jobIdentity,
+      jobIdentityFingerprint: input.jobIdentity?.fingerprint || "",
+      providerJobId: input.jobIdentity?.providerJobId || ""
     }
   };
 }
@@ -3968,13 +4146,16 @@ function sanitizeSourceUrlForStorage(value) {
     url.password = "";
     url.hash = "";
     const allowedJobIdParams = new Set([
-      "currentjobid", "jobid", "job_id", "gh_jid", "jk", "rid",
+      "currentjobid", "jobid", "job_id", "gh_jid", "jk", "vjk", "fromjk", "rid",
       "requisitionid", "requisition_id", "postingid", "jobreqid"
     ]);
+    if (url.hostname === "indeed.com" || url.hostname.endsWith(".indeed.com")) {
+      allowedJobIdParams.add("q");
+      allowedJobIdParams.add("l");
+    }
     for (const key of Array.from(url.searchParams.keys())) {
       if (!allowedJobIdParams.has(key.toLowerCase())) url.searchParams.delete(key);
     }
-    url.searchParams.sort();
     return url.toString();
   } catch {
     return "";

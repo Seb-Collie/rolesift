@@ -57,7 +57,8 @@
     return {
       scanResultId,
       requestId: cleanId(meta.requestId || meta.request_id || ""),
-      settlementState
+      settlementState,
+      jobIdentityFingerprint: cleanId(meta.jobIdentity?.fingerprint || meta.jobIdentityFingerprint || "")
     };
   }
 
@@ -75,7 +76,8 @@
       userId: cleanId(input.userId),
       scanType: cleanScanType(input.scanType),
       creditsCharged: Math.max(0, Number(input.creditsCharged || 0)),
-      completedAt
+      completedAt,
+      jobIdentityFingerprint: cleanId(input.jobIdentityFingerprint || input.jobIdentity?.fingerprint || "")
     });
   }
 

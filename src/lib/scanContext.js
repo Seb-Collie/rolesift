@@ -36,14 +36,41 @@
       const greenhouseEmbedToken = /(^|\.)greenhouse\.io$/i.test(parsed.hostname) && /^\/embed\/job_app\/?$/i.test(parsed.pathname)
         ? parsed.searchParams.get("token")
         : "";
-      const queryId = parsed.searchParams.get("currentJobId") || parsed.searchParams.get("jobId") || parsed.searchParams.get("gh_jid") || greenhouseEmbedToken;
+      const genericQueryId = firstJobIdentityParam(parsed, [
+        "currentJobId",
+        "jobId",
+        "gh_jid"
+      ]);
+      const indeedQueryId = /(^|\.)indeed\.(?:com|co\.uk)$/i.test(parsed.hostname)
+        ? firstJobIdentityParam(parsed, ["jk", "vjk", "fromjk"])
+        : "";
+      const workdayQueryId = /(^|\.)(?:myworkdayjobs|workday)\.com$/i.test(parsed.hostname)
+        ? firstJobIdentityParam(parsed, ["requisitionId", "requisition_id", "reqId"])
+        : "";
+      const queryId = genericQueryId || indeedQueryId || workdayQueryId || greenhouseEmbedToken;
       if (queryId) return cleanText(queryId).slice(0, 160);
       const linkedIn = parsed.pathname.match(/\/jobs\/view\/(\d+)/i);
       if (linkedIn) return linkedIn[1];
       const greenhouse = parsed.pathname.match(/\/jobs\/(\d+)(?:\/|$)/i);
       if (greenhouse) return greenhouse[1];
+      const lever = /(^|\.)lever\.co$/i.test(parsed.hostname)
+        ? parsed.pathname.match(/\/([0-9a-f]{8}-[0-9a-f-]{27,})(?:\/|$)/i)
+        : null;
+      if (lever) return lever[1];
+      const workday = /(^|\.)(?:myworkdayjobs|workday)\.com$/i.test(parsed.hostname)
+        ? parsed.pathname.match(/\/(?:job|jobs)\/[^/?#]*[_/-]([A-Z]{1,8}\d{3,})(?:\/|$)/i)
+        : null;
+      if (workday) return workday[1];
     } catch {
       return "";
+    }
+    return "";
+  }
+
+  function firstJobIdentityParam(url, names = []) {
+    const expected = new Set(names.map((name) => String(name || "").toLowerCase()));
+    for (const [name, value] of url?.searchParams || []) {
+      if (expected.has(String(name || "").toLowerCase()) && cleanText(value)) return value;
     }
     return "";
   }

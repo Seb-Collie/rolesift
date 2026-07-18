@@ -41,11 +41,21 @@
   const LINKEDIN_DETAIL_READINESS_POLL_MS = 200;
   const LINKEDIN_DIRECT_FAST_READINESS_WAIT_MAX_MS = 1800;
   const LINKEDIN_DIRECT_FAST_READINESS_POLL_MS = 120;
+  const LINKEDIN_DIRECT_IDENTITY_QUIET_MS = 300;
+  const LINKEDIN_DIRECT_PARTIAL_HEADER_QUIET_MS = 600;
+  const LINKEDIN_DIRECT_STALE_DESCRIPTION_SIMILARITY = 0.82;
   const NON_LINKEDIN_READINESS_WAIT_MAX_MS = 1200;
   const NON_LINKEDIN_READINESS_POLL_MS = 100;
   const NON_LINKEDIN_READINESS_QUIET_MS = 300;
   const LINKEDIN_DIRECT_FAST_MAX_HEADINGS = 240;
   const LINKEDIN_DIRECT_FAST_MAX_TEXT_NODES = 2400;
+  const INITIAL_BROWSER_NAVIGATION_URL = (() => {
+    try {
+      return cleanText(root.performance?.getEntriesByType?.("navigation")?.[0]?.name || "");
+    } catch {
+      return "";
+    }
+  })();
   const READ_MORE_QUALITY_HINT = "If the job posting is not fully opened, press Read more first for a higher-quality scan.";
   const EXPANSION_LABEL_PATTERN = /\b(?:read more|show more|see more|show full description|view full description|more details|show more details|show job details)\b/i;
   const JOB_KEYWORD_PATTERN = /responsibilit|requirement|qualification|skills?|experience|salary|benefit|about (?:the )?(?:role|job)|job description|what you(?:'|\u2019)?ll do|what you will do|deadline|location|hybrid|remote|on-site|onsite|graduate|internship|placement|application/i;
@@ -352,6 +362,12 @@
       company: extracted.companyName || "",
       location: extracted.location || "",
       provider: extracted.provider || detectProvider(url, doc),
+      providerJobId: extracted.providerJobId || extracted.currentJobIdFromUrl || "",
+      selectedIdentityConfirmed: Boolean(extracted.selectedIdentityConfirmed),
+      selectedIdentitySignalCount: Number(extracted.selectedIdentitySignalCount || 0),
+      selectedIdentityConflict: Boolean(extracted.selectedIdentityConflict),
+      selectedIdentityConflictReason: extracted.selectedIdentityConflictReason || "",
+      extractionIdentitySnapshot: currentJobIdentitySnapshot(extracted),
       confidence: extracted.confidence,
       confidenceReasons: extracted.confidenceReasons,
       warnings: extracted.warnings,
@@ -476,6 +492,15 @@
       selectedCandidateWhy: extracted.selectedCandidateWhy || ""
     };
 
+    if (extracted.selectedIdentityConflict) {
+      return readinessResult(
+        source,
+        "unknown",
+        false,
+        "RoleSift could not confirm which job is currently selected. Wait for the opened job panel to finish updating, then try again."
+      );
+    }
+
     if (!extracted.jobDescription) {
       return readinessResult(
         source,
@@ -521,6 +546,18 @@
     const doc = options.document || root.document;
     const readiness = getCurrentJobReadiness({ ...options, document: doc });
     if (!readiness.canScanCurrentJob) {
+      if (readiness.selectedIdentityConflict) {
+        return {
+          ok: false,
+          code: "JOB_SELECTION_UNCONFIRMED",
+          actionRequiredCode: "JOB_SELECTION_UNCONFIRMED",
+          error: readiness.warning || "RoleSift could not confirm which job is currently selected. Wait for the opened job panel to finish updating, then try again.",
+          backendCallAttempted: false,
+          creditReservationReached: false,
+          cost: 0,
+          readiness
+        };
+      }
       if (readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_REQUIRED_CODE || readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE) {
         const optional = readiness.actionRequiredCode === LINKEDIN_OPEN_DIRECT_JOB_OPTIONAL_CODE;
         return {
@@ -534,6 +571,7 @@
           directJobOpenReason: readiness.directJobOpenReason || "",
           userActionLabel: readiness.userActionLabel || "Open full job page",
           backendCallAttempted: false,
+          creditReservationReached: false,
           cost: 0,
           readiness
         };
@@ -556,6 +594,29 @@
 
     const sourceUrl = readiness.sourceUrl || currentUrl(options);
     const extracted = extractActiveJobPosting(doc, sourceUrl);
+    const beforeIdentity = cleanText(readiness.extractionIdentitySnapshot || "");
+    const afterIdentity = currentJobIdentitySnapshot(extracted);
+    if (beforeIdentity && afterIdentity && beforeIdentity !== afterIdentity) {
+      const error = "The active job changed while RoleSift was reading the page. Start the scan again for the currently visible job.";
+      return {
+        ok: false,
+        code: "ACTIVE_JOB_CHANGED",
+        actionRequiredCode: "ACTIVE_JOB_CHANGED",
+        error,
+        backendCallAttempted: false,
+        creditReservationReached: false,
+        cost: 0,
+        readiness: {
+          ...readiness,
+          warning: error,
+          canScanCurrentJob: false,
+          scanCurrentJobAvailable: false,
+          backendCallAttempted: false,
+          creditReservationReached: false,
+          cost: 0
+        }
+      };
+    }
     const validation = validateExtractedJob(extracted);
     if (!validation.ok) {
       return {
@@ -581,7 +642,7 @@
           description,
           rawText: description,
           sourceUrl,
-          applicationUrl: sourceUrl,
+          applicationUrl: extracted.applicationUrl || sourceUrl,
           sourceSite: extracted.provider || sourceSiteFromDomain(sourceDomain),
           sourceLabel: sourceDomain,
           extractorId: "current-expanded-job",
@@ -597,7 +658,7 @@
           description,
           rawText: description,
           sourceUrl,
-          applicationUrl: sourceUrl,
+          applicationUrl: extracted.applicationUrl || sourceUrl,
           extractorId: "current-expanded-job",
           helperVersion: HELPER_VERSION,
           extractionVersion: HELPER_VERSION
@@ -610,7 +671,7 @@
       job: {
         ...baseJob,
         sourceUrl,
-        applicationUrl: sourceUrl,
+        applicationUrl: extracted.applicationUrl || sourceUrl,
         sourceDomain,
         sourceMode: "user_initiated_expanded_current_job_scan",
         restrictedSource: true,
@@ -620,6 +681,11 @@
         extractionMethod: readiness.extractionMethod || "user_initiated_expanded_dom",
         extractorId: "current-expanded-job",
         provider: extracted.provider,
+        providerJobId: extracted.providerJobId || extracted.currentJobIdFromUrl || "",
+        selectedIdentityConfirmed: Boolean(extracted.selectedIdentityConfirmed),
+        selectedIdentitySignalCount: Number(extracted.selectedIdentitySignalCount || 0),
+        selectedIdentityConflict: Boolean(extracted.selectedIdentityConflict),
+        selectedIdentityConflictReason: extracted.selectedIdentityConflictReason || "",
         confidence: extracted.confidence,
         confidenceReasons: extracted.confidenceReasons,
         warnings: extracted.warnings,
@@ -944,11 +1010,42 @@
     }
     return [
       result?.ok === true ? "ok" : cleanText(result?.code || "pending"),
+      cleanText(job.providerJobId || readiness.providerJobId || ""),
       cleanText(job.title || readiness.title || "").toLowerCase(),
       cleanText(job.company || readiness.company || "").toLowerCase(),
       text.length,
       (hash >>> 0).toString(36)
     ].join("|");
+  }
+
+  function currentJobIdentitySnapshot(extracted = {}) {
+    const provider = cleanText(extracted.provider || "").toLowerCase();
+    const providerJobId = cleanText(extracted.providerJobId || extracted.currentJobIdFromUrl || "");
+    if (providerJobId) return `provider:${provider}:${providerJobId}`;
+    const normalize = root.RoleSiftScanContext?.normalizeIdentityText;
+    const title = typeof normalize === "function"
+      ? normalize(extracted.jobTitle || extracted.title || "")
+      : cleanText(extracted.jobTitle || extracted.title || "").toLowerCase();
+    const company = typeof normalize === "function"
+      ? normalize(extracted.companyName || extracted.company || "")
+      : cleanText(extracted.companyName || extracted.company || "").toLowerCase();
+    const description = cleanText(extracted.jobDescription || extracted.description || "");
+    const contentHash = root.RoleSiftScanContext?.contentHash;
+    const hash = typeof contentHash === "function"
+      ? contentHash(description)
+      : simpleIdentityContentHash(description);
+    if (!title && !company && !description) return "";
+    return `content:${provider}:${title}:${company}:${hash}`;
+  }
+
+  function simpleIdentityContentHash(value = "") {
+    const text = cleanText(value).toLowerCase();
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `fnv1a_${(hash >>> 0).toString(16)}_${text.length}`;
   }
 
   function buildNonLinkedInReadinessWaitFields(initial = {}, retried = {}, waitResult = {}) {
@@ -1088,7 +1185,7 @@
         return { resolved: false, resolvedReason: "navigation-changed", cancelledByNavigation: true };
       }
       const extracted = extractLinkedInDirectJobFastPath(doc, url);
-      return extracted?.jobDescription
+      return extracted?.jobDescription && extracted?.selectedIdentityConfirmed
         ? { resolved: true, resolvedReason: "direct-job-semantic-content-ready", cancelledByNavigation: false }
         : { resolved: false, resolvedReason: "", cancelledByNavigation: false };
     };
@@ -1415,7 +1512,7 @@
 	    if (fn && timer) fn(timer);
 	  }
 
-	  function detectProvider(url = currentUrl(), doc = root.document) {
+  function detectProvider(url = currentUrl(), doc = root.document) {
     const routedProvider = DomainPolicy.scannerProviderForUrl?.(url) || "";
     if (routedProvider && routedProvider !== "generic" && routedProvider !== "unknown") return routedProvider;
     const host = hostnameFromUrl(url);
@@ -1423,10 +1520,609 @@
     return host ? "generic" : "unknown";
   }
 
+  function resolveSelectedJobIdentity(doc = root.document, url = currentUrl(), provider = detectProvider(url, doc)) {
+    const cleanProvider = cleanText(provider || "").toLowerCase();
+    if (cleanProvider === "indeed") return resolveIndeedSelectedJobIdentity(doc, url);
+    if (cleanProvider === "linkedin") {
+      const route = resolveLinkedInJobRoute(url);
+      const selectedCard = extractLinkedInSelectedCardIdentity(doc, url) || {};
+      const providerJobId = cleanText(route.currentJobId || selectedCard.selectedCardJobId || "");
+      const conflict = Boolean(
+        route.currentJobId &&
+        selectedCard.selectedCardJobId &&
+        route.currentJobId !== selectedCard.selectedCardJobId
+      );
+      return {
+        provider: "linkedin",
+        providerJobId,
+        title: cleanText(selectedCard.selectedCardTitle || ""),
+        company: cleanText(selectedCard.selectedCardCompany || ""),
+        location: cleanText(selectedCard.selectedCardLocation || ""),
+        selectedCardNode: null,
+        detailNode: null,
+        descriptionNode: null,
+        applicationUrl: route.directJobUrl || url,
+        signalCount: [providerJobId, selectedCard.selectedCardTitle, selectedCard.selectedCardCompany].filter(Boolean).length,
+        confirmed: Boolean(providerJobId && !conflict),
+        conflict,
+        conflictReason: conflict ? "selected-card-job-id-mismatch" : ""
+      };
+    }
+    return resolveGenericSelectedJobIdentity(doc, url, cleanProvider || "generic");
+  }
+
+  function resolveIndeedSelectedJobIdentity(doc = root.document, url = currentUrl()) {
+    const urlJobId = providerJobIdFromUrl(url, "indeed");
+    const selectedCards = visibleNodesForSelectors(doc, [
+      "[aria-selected='true'][data-jk]",
+      "[aria-current='true'][data-jk]",
+      "[data-jk][class*='selected' i]",
+      "[data-jk][class*='active' i]",
+      "[data-jk][data-selected='true']"
+    ])
+      .filter(isExplicitlySelectedJobNode)
+      .map((node) => selectedIdentityFromNode(node, "indeed"));
+    const selectedCard = selectedCards
+      .slice()
+      .sort((a, b) => identityCandidateScore(b, urlJobId) - identityCandidateScore(a, urlJobId))[0] || null;
+    const selectedCardJobId = cleanText(selectedCard?.providerJobId || "");
+    const authoritativeJobId = cleanText(urlJobId || selectedCardJobId || "");
+    const cardUrlConflict = Boolean(urlJobId && selectedCardJobId && urlJobId !== selectedCardJobId);
+    const panes = visibleNodesForSelectors(doc, [
+      "#jobsearch-ViewjobPaneWrapper",
+      ".jobsearch-JobComponent",
+      "[data-testid='jobsearch-ViewjobPane']",
+      "[data-testid='jobsearch-JobInfoHeader']"
+    ]).map((node) => {
+      const descriptionNode = firstVisibleNode(node, [
+        "#jobDescriptionText",
+        ".jobsearch-jobDescriptionText",
+        "[data-testid='jobDescriptionText']",
+        "[data-testid*='job-description' i]"
+      ]);
+      const title = indeedTitleInScope(node);
+      const company = indeedCompanyInScope(node);
+      const providerJobId = providerJobIdFromNode(node, "indeed");
+      let score = 0;
+      if (descriptionNode) score += 120;
+      if (title) score += 35;
+      if (company) score += 15;
+      if (authoritativeJobId && providerJobId === authoritativeJobId) score += 220;
+      if (authoritativeJobId && providerJobId && providerJobId !== authoritativeJobId) score -= 400;
+      if (selectedCard?.title && sameJobIdentityText(title, selectedCard.title)) score += 140;
+      if (selectedCard?.company && sameJobIdentityText(company, selectedCard.company)) score += 45;
+      if (selectedCardJobId && providerJobId === selectedCardJobId) score += 180;
+      const rect = safeClientRect(node);
+      if (rect && rect.width > 0 && rect.height > 0) score += 20;
+      return { node, descriptionNode, title, company, providerJobId, score };
+    });
+    const matchingPanes = authoritativeJobId
+      ? panes.filter((candidate) => candidate.providerJobId === authoritativeJobId)
+      : [];
+    const pane = (matchingPanes.length ? matchingPanes : panes).slice().sort((a, b) => b.score - a.score)[0] || null;
+    const fallbackDescriptionNode = firstVisibleNode(doc, [
+      "#jobDescriptionText",
+      ".jobsearch-jobDescriptionText",
+      "[data-testid='jobDescriptionText']",
+      "[data-testid*='job-description' i]"
+    ]);
+    const providerJobId = cleanText(authoritativeJobId || pane?.providerJobId || "");
+    const mismatches = [pane?.providerJobId]
+      .filter(Boolean)
+      .filter((value) => providerJobId && value !== providerJobId);
+    const paneCardTitleConflict = Boolean(
+      pane?.title && selectedCard?.title && !sameJobIdentityText(pane.title, selectedCard.title)
+    );
+    const paneCardCompanyConflict = Boolean(
+      pane?.company && selectedCard?.company && !sameJobIdentityText(pane.company, selectedCard.company)
+    );
+    const ambiguousPanels = panes.length > 1 && !authoritativeJobId && !selectedCard?.title;
+    const missingAuthoritativePane = Boolean(authoritativeJobId && panes.length && !matchingPanes.length && panes.some((candidate) => candidate.providerJobId));
+    const paneBoundByProviderId = Boolean(authoritativeJobId && pane?.providerJobId === authoritativeJobId);
+    const cardPaneTextBinding = Boolean(
+      selectedCard?.node &&
+      selectedCard?.title &&
+      pane?.title &&
+      sameJobIdentityText(selectedCard.title, pane.title) &&
+      (!selectedCard?.company || !pane?.company || sameJobIdentityText(selectedCard.company, pane.company))
+    );
+    const paneBoundBySelectedCard = Boolean(
+      authoritativeJobId &&
+      selectedCardJobId === authoritativeJobId &&
+      cardPaneTextBinding
+    );
+    const identityBindingConfirmed = Boolean(paneBoundByProviderId || paneBoundBySelectedCard);
+    const missingIdentityBinding = Boolean(authoritativeJobId && pane?.node && !identityBindingConfirmed);
+    const conflict = Boolean(
+      cardUrlConflict ||
+      mismatches.length ||
+      missingAuthoritativePane ||
+      missingIdentityBinding ||
+      paneCardTitleConflict ||
+      paneCardCompanyConflict ||
+      ambiguousPanels
+    );
+    // Keep the selected detail root atomic. Once a visible pane is selected,
+    // title, company and description must all come from that pane (with the
+    // explicitly selected card used only as identity corroboration).
+    const title = cleanText(pane?.title || (!pane ? selectedCard?.title || indeedCurrentJobTitle(doc) : ""));
+    const company = cleanText(pane?.company || (!pane ? selectedCard?.company || indeedCurrentJobCompany(doc, fallbackDescriptionNode) : ""));
+    const descriptionNode = pane?.descriptionNode || (!panes.length ? fallbackDescriptionNode : null);
+    const descriptionLength = cleanText(descriptionNode?.innerText || descriptionNode?.textContent || "").length;
+    const signalCount = [
+      providerJobId,
+      pane?.node,
+      title,
+      company,
+      descriptionLength >= MIN_EXTRACTED_JOB_CHARS,
+      identityBindingConfirmed,
+      selectedCard?.providerJobId && selectedCard.providerJobId === providerJobId,
+      selectedCard?.title && sameJobIdentityText(selectedCard.title, title)
+    ].filter(Boolean).length;
+    return {
+      provider: "indeed",
+      providerJobId,
+      title,
+      company,
+      location: "",
+      selectedCardNode: selectedCard?.node || null,
+      detailNode: pane?.node || null,
+      descriptionNode,
+      applicationUrl: selectedIdentityApplicationUrl(pane?.node || selectedCard?.node, url, providerJobId),
+      signalCount,
+      confirmed: Boolean(!conflict && identityBindingConfirmed && pane?.node && title && descriptionLength >= MIN_EXTRACTED_JOB_CHARS && signalCount >= 4),
+      conflict,
+      conflictReason: cardUrlConflict
+        ? "selected-card-job-id-mismatch"
+        : mismatches.length || missingAuthoritativePane
+          ? "provider-job-id-mismatch"
+          : missingIdentityBinding
+            ? "selected-detail-job-id-unconfirmed"
+          : paneCardTitleConflict || paneCardCompanyConflict
+            ? "selected-card-pane-identity-mismatch"
+            : ambiguousPanels ? "multiple-visible-detail-panels" : ""
+    };
+  }
+
+  function resolveGenericSelectedJobIdentity(doc = root.document, url = currentUrl(), provider = "generic") {
+    const urlJobId = providerJobIdFromUrl(url, provider);
+    const selected = visibleNodesForSelectors(doc, [
+      "[aria-selected='true'][data-job-id]",
+      "[aria-current='true'][data-job-id]",
+      "[data-selected='true'][data-job-id]",
+      "[class*='selected' i][data-job-id]",
+      "[class*='active' i][data-job-id]",
+      "[aria-selected='true'][data-requisition-id]",
+      "[aria-current='true'][data-requisition-id]",
+      "[aria-selected='true'][aria-controls]",
+      "[aria-current][aria-controls]",
+      "[data-selected='true'][aria-controls]",
+      "[class*='selected' i][aria-controls]",
+      "[class*='active' i][aria-controls]"
+    ])
+      .filter(isExplicitlySelectedJobNode)
+      .map((node) => selectedIdentityFromNode(node, provider));
+    const selectedCard = selected
+      .slice()
+      .sort((a, b) => identityCandidateScore(b, urlJobId) - identityCandidateScore(a, urlJobId))[0] || null;
+    const selectedCardJobId = cleanText(selectedCard?.providerJobId || "");
+    const providerJobId = cleanText(urlJobId || selectedCardJobId || "");
+    const cardUrlConflict = Boolean(urlJobId && selectedCardJobId && urlJobId !== selectedCardJobId);
+    const controlledNodes = genericControlledDetailNodes(doc, selectedCard?.node);
+    const paneCandidates = genericVisibleDetailCandidates(doc, provider, providerJobId, selectedCard, controlledNodes);
+    const splitOrListingRoute = genericSelectionConfirmationRequired(doc, url, selectedCard, paneCandidates);
+    if (!splitOrListingRoute) {
+      return {
+        provider,
+        providerJobId,
+        title: "",
+        company: "",
+        location: "",
+        selectedCardNode: null,
+        detailNode: null,
+        descriptionNode: null,
+        applicationUrl: url,
+        signalCount: providerJobId ? 1 : 0,
+        requiresConfirmation: false,
+        confirmed: false,
+        conflict: false,
+        conflictReason: ""
+      };
+    }
+    const explicitSelectedPanes = paneCandidates.filter((candidate) => candidate.explicitlySelected || candidate.controlledByCard);
+    const explicitPaneConflict = explicitSelectedPanes.some((candidate) =>
+      providerJobId && candidate.providerJobId && candidate.providerJobId !== providerJobId
+    );
+    const exactPanes = providerJobId
+      ? paneCandidates.filter((candidate) => candidate.providerJobId === providerJobId)
+      : [];
+    const controlledPanes = paneCandidates.filter((candidate) => candidate.controlledByCard);
+    const titleMatchedPanes = selectedCard?.title
+      ? paneCandidates.filter((candidate) => sameJobIdentityText(candidate.title, selectedCard.title))
+      : [];
+    const preferred = controlledPanes.length
+      ? controlledPanes
+      : exactPanes.length
+        ? exactPanes
+        : titleMatchedPanes.length === 1
+          ? titleMatchedPanes
+          : paneCandidates;
+    const pane = preferred.slice().sort((a, b) => b.score - a.score)[0] || null;
+    const ambiguousPane = Boolean(
+      splitOrListingRoute &&
+      paneCandidates.length > 1 &&
+      !controlledPanes.length &&
+      !exactPanes.length &&
+      titleMatchedPanes.length !== 1 &&
+      paneCandidates.length !== 1
+    );
+    const missingPane = Boolean(splitOrListingRoute && !pane);
+    const paneIdConflict = Boolean(providerJobId && pane?.providerJobId && pane.providerJobId !== providerJobId);
+    const paneCardTitleConflict = Boolean(
+      pane?.title && selectedCard?.title && !sameJobIdentityText(pane.title, selectedCard.title)
+    );
+    const paneCardCompanyConflict = Boolean(
+      pane?.company && selectedCard?.company && !sameJobIdentityText(pane.company, selectedCard.company)
+    );
+    const cardPaneTextBinding = Boolean(
+      selectedCard?.node &&
+      selectedCard?.title &&
+      pane?.title &&
+      sameJobIdentityText(selectedCard.title, pane.title) &&
+      (!selectedCard?.company || !pane?.company || sameJobIdentityText(selectedCard.company, pane.company))
+    );
+    const identityBindingConfirmed = Boolean(
+      pane?.controlledByCard ||
+      providerJobId && pane?.providerJobId === providerJobId ||
+      providerJobId && selectedCardJobId === providerJobId && cardPaneTextBinding
+    );
+    const missingIdentityBinding = Boolean(splitOrListingRoute && pane && !identityBindingConfirmed);
+    const conflict = Boolean(
+      cardUrlConflict ||
+      explicitPaneConflict ||
+      paneIdConflict ||
+      missingIdentityBinding ||
+      paneCardTitleConflict ||
+      paneCardCompanyConflict ||
+      ambiguousPane
+    );
+    const descriptionLength = cleanText(pane?.descriptionText || "").length;
+    const signalCount = [
+      providerJobId,
+      selectedCard?.node,
+      pane?.node,
+      pane?.controlledByCard,
+      identityBindingConfirmed,
+      pane?.providerJobId && pane.providerJobId === providerJobId,
+      pane?.title,
+      pane?.company,
+      descriptionLength >= MIN_EXTRACTED_JOB_CHARS
+    ].filter(Boolean).length;
+    return {
+      provider,
+      providerJobId,
+      title: cleanText(pane?.title || (!pane ? selectedCard?.title || "" : "")),
+      company: cleanText(pane?.company || (!pane ? selectedCard?.company || "" : "")),
+      location: cleanText(pane?.location || ""),
+      selectedCardNode: selectedCard?.node || null,
+      detailNode: pane?.node || null,
+      descriptionNode: pane?.descriptionNode || null,
+      applicationUrl: pane?.applicationUrl || selectedIdentityApplicationUrl(selectedCard?.node, url, providerJobId),
+      signalCount,
+      requiresConfirmation: splitOrListingRoute,
+      confirmed: Boolean(!conflict && !missingPane && pane && identityBindingConfirmed && descriptionLength >= MIN_EXTRACTED_JOB_CHARS),
+      conflict: Boolean(conflict),
+      conflictReason: cardUrlConflict
+        ? "selected-card-job-id-mismatch"
+        : explicitPaneConflict || paneIdConflict
+          ? "selected-detail-job-id-mismatch"
+          : missingIdentityBinding
+            ? "selected-detail-job-id-unconfirmed"
+          : paneCardTitleConflict || paneCardCompanyConflict
+            ? "selected-card-pane-identity-mismatch"
+            : ambiguousPane ? "multiple-visible-detail-panels" : missingPane ? "selected-detail-panel-missing" : ""
+    };
+  }
+
+  function genericControlledDetailNodes(doc, selectedCardNode) {
+    if (!selectedCardNode) return [];
+    const ids = cleanText(selectedCardNode.getAttribute?.("aria-controls") || "")
+      .split(/\s+/)
+      .filter(Boolean);
+    return ids.map((id) => genericNodeById(doc, id)).filter(Boolean);
+  }
+
+  function genericNodeById(doc, id = "") {
+    const cleanId = cleanText(id);
+    if (!cleanId) return null;
+    try {
+      const direct = doc?.getElementById?.(cleanId);
+      if (direct) return direct;
+    } catch {}
+    const escaped = String(cleanId).replace(/([\\"'#.:\[\],>+~*^$|=()])/g, "\\$1");
+    return safeQuery(doc, `#${escaped}`);
+  }
+
+  function genericVisibleDetailCandidates(doc, provider, authoritativeJobId, selectedCard, controlledNodes = []) {
+    const nodes = visibleNodesForSelectors(doc, [
+      "[role='tabpanel']",
+      "[aria-labelledby][class*='job' i]",
+      "[aria-labelledby][class*='detail' i]",
+      "[data-job-id][class*='detail' i]",
+      "[data-job-id][class*='description' i]",
+      "[data-requisition-id][class*='detail' i]",
+      "[data-requisition-id][class*='description' i]",
+      "[data-selected='true'][class*='detail' i]",
+      "[aria-current][class*='detail' i]",
+      "[class*='selected' i][class*='detail' i]",
+      "[class*='active' i][class*='detail' i]",
+      "[class*='job-detail' i]",
+      "[id*='job-detail' i]",
+      ".job-detail",
+      "#job-details",
+      "[class*='job-description' i]",
+      "[id*='job-description' i]",
+      ".job-description",
+      "[class*='vacancy-detail' i]",
+      "[id*='vacancy-detail' i]",
+      ".vacancy-description",
+      ".job-advert",
+      "[data-job-id]",
+      "[data-requisition-id]"
+    ]);
+    const seen = new Set();
+    const candidates = [...controlledNodes, ...nodes]
+      .filter((node) => node && !seen.has(node) && !isHidden(node) && !hasZeroSizeClientRect(node))
+      .map((node) => {
+        seen.add(node);
+        return genericDetailCandidate(node, provider, authoritativeJobId, selectedCard, controlledNodes.includes(node));
+      })
+      .filter(Boolean)
+      .filter((candidate) => !genericLooksLikeJobCardOrList(candidate.node, candidate.descriptionText));
+    return collapseGenericDetailCandidates(candidates);
+  }
+
+  function collapseGenericDetailCandidates(candidates = []) {
+    const groups = [];
+    for (const candidate of candidates) {
+      const normalizedTitle = root.RoleSiftScanContext?.normalizeIdentityText?.(candidate.title || "") || cleanText(candidate.title || "").toLowerCase();
+      const normalizedCompany = root.RoleSiftScanContext?.normalizeIdentityText?.(candidate.company || "") || cleanText(candidate.company || "").toLowerCase();
+      const descriptionHash = root.RoleSiftScanContext?.contentHash?.(candidate.descriptionText || "") || simpleIdentityContentHash(candidate.descriptionText || "");
+      const matching = groups.find((group) => {
+        const first = group[0];
+        if (candidate.providerJobId && first.providerJobId && candidate.providerJobId !== first.providerJobId) return false;
+        if (candidate.descriptionNode && candidate.descriptionNode === first.descriptionNode) return true;
+        const firstTitle = root.RoleSiftScanContext?.normalizeIdentityText?.(first.title || "") || cleanText(first.title || "").toLowerCase();
+        const firstCompany = root.RoleSiftScanContext?.normalizeIdentityText?.(first.company || "") || cleanText(first.company || "").toLowerCase();
+        const firstHash = root.RoleSiftScanContext?.contentHash?.(first.descriptionText || "") || simpleIdentityContentHash(first.descriptionText || "");
+        return descriptionHash === firstHash &&
+          (!normalizedTitle || !firstTitle || normalizedTitle === firstTitle) &&
+          (!normalizedCompany || !firstCompany || normalizedCompany === firstCompany);
+      });
+      if (matching) matching.push(candidate);
+      else groups.push([candidate]);
+    }
+    return groups.map((group) => group.slice().sort((a, b) =>
+      Number(Boolean(b.controlledByCard)) - Number(Boolean(a.controlledByCard)) ||
+      Number(Boolean(b.providerJobId)) - Number(Boolean(a.providerJobId)) ||
+      Number(Boolean(b.title && b.company)) - Number(Boolean(a.title && a.company)) ||
+      b.score - a.score
+    )[0]);
+  }
+
+  function genericDetailCandidate(node, provider, authoritativeJobId, selectedCard, controlledByCard = false) {
+    const description = genericDescriptionInScope(node);
+    if (!description.node || description.text.length < MIN_EXTRACTED_JOB_CHARS) return null;
+    const providerJobId = providerJobIdFromNode(node, provider);
+    const title = usefulJobTitle(TITLE_SELECTORS.map((selector) => readFirstText(node, [selector])));
+    const company = usefulCompanyName([
+      ...COMPANY_SELECTORS,
+      ".company",
+      "[class~='company']"
+    ].map((selector) => readFirstText(node, [selector])));
+    const location = cleanLocation([
+      readFirstText(node, ["[data-testid*='location' i]"]),
+      readFirstText(node, ["[class*='location' i]"]),
+      readFirstText(node, ["[id*='location' i]"]),
+      readFirstText(node, ["[class*='workplace' i]"])
+    ]);
+    const applicationUrl = selectedIdentityApplicationUrl(node, currentUrl(), authoritativeJobId || providerJobId);
+    const explicitlySelected = isExplicitlySelectedJobNode(node);
+    const labelledByCard = genericPaneLabelledByCard(node, selectedCard?.node);
+    let score = scoreDescriptionCandidate(description.text, description.selector, DESCRIPTION_SELECTORS.indexOf(description.selector));
+    if (controlledByCard) score += 300;
+    if (labelledByCard) score += 220;
+    if (explicitlySelected) score += 160;
+    if (authoritativeJobId && providerJobId === authoritativeJobId) score += 280;
+    if (authoritativeJobId && providerJobId && providerJobId !== authoritativeJobId) score -= 500;
+    if (selectedCard?.title && sameJobIdentityText(title, selectedCard.title)) score += 140;
+    if (selectedCard?.company && sameJobIdentityText(company, selectedCard.company)) score += 45;
+    if (title) score += 35;
+    if (company) score += 15;
+    if (applicationUrl && applicationUrl !== currentUrl()) score += 20;
+    return {
+      node,
+      descriptionNode: description.node,
+      descriptionText: description.text,
+      descriptionSelector: description.selector,
+      providerJobId,
+      title,
+      company,
+      location,
+      applicationUrl,
+      controlledByCard: Boolean(controlledByCard || labelledByCard),
+      explicitlySelected,
+      score
+    };
+  }
+
+  function genericDescriptionInScope(scope) {
+    const candidates = [];
+    DESCRIPTION_SELECTORS.forEach((selector, index) => {
+      safeQueryAll(scope, selector).forEach((node) => {
+        if (!node || isHidden(node) || hasZeroSizeClientRect(node)) return;
+        const text = readNodeVisibleText(node);
+        if (text.length < MIN_EXTRACTED_JOB_CHARS) return;
+        candidates.push({ node, selector, text, score: scoreDescriptionCandidate(text, selector, index) });
+      });
+    });
+    const rootText = readNodeVisibleText(scope);
+    if (rootText.length >= MIN_EXTRACTED_JOB_CHARS) {
+      candidates.push({ node: scope, selector: "selected-detail-root", text: rootText, score: scoreDescriptionCandidate(rootText, "selected-detail-root", DESCRIPTION_SELECTORS.length) });
+    }
+    return candidates.sort((a, b) => b.score - a.score || a.text.length - b.text.length)[0] || { node: null, selector: "", text: "", score: 0 };
+  }
+
+  function genericPaneLabelledByCard(pane, card) {
+    const cardId = cleanText(card?.id || card?.getAttribute?.("id") || "");
+    if (!pane || !cardId) return false;
+    const labelledBy = cleanText(pane.getAttribute?.("aria-labelledby") || "").split(/\s+/);
+    return labelledBy.includes(cardId);
+  }
+
+  function genericLooksLikeJobCardOrList(node, text = "") {
+    const identity = cleanText([
+      node?.id || node?.getAttribute?.("id") || "",
+      node?.className || node?.getAttribute?.("class") || "",
+      node?.getAttribute?.("role") || ""
+    ].join(" "));
+    if (/\b(?:job[-_ ]?card|job[-_ ]?list|results[-_ ]?list|search[-_ ]?results)\b/i.test(identity)) return true;
+    const nestedCards = safeQueryAll(node, "[data-testid*='job-card' i], [class*='job-card' i], [class*='jobCard' i]").length;
+    const applyCount = (cleanText(text).match(/\bapply(?: now)?\b/gi) || []).length;
+    return nestedCards >= 2 || applyCount >= 4;
+  }
+
+  function genericSelectionConfirmationRequired(doc, url, selectedCard, paneCandidates = []) {
+    if (selectedCard?.node) return true;
+    const cardCount = safeQueryAll(doc, [
+      "[data-testid*='job-card' i]",
+      "[class*='job-card' i]",
+      "[class*='jobCard' i]",
+      "[class*='job-list' i] li",
+      "[class*='results' i] article"
+    ].join(", ")).filter((node) => !isHidden(node)).length;
+    if (cardCount >= 2) return true;
+    let path = "";
+    let search = "";
+    try {
+      const parsed = new URL(url);
+      path = parsed.pathname;
+      search = parsed.search;
+    } catch {}
+    const listingRoute = /(?:^|\/)(?:search|results|browse|job-search|jobs|vacancies|careers|opportunities|open-positions)\/?$/i.test(path) ||
+      /[?&](?:q|query|keyword|keywords|search|location|page|department|category|filter)=/i.test(search);
+    return Boolean(listingRoute && paneCandidates.length);
+  }
+
+  function selectedIdentityFromNode(node, provider = "generic") {
+    const rawText = String(node?.innerText || node?.textContent || "");
+    const lines = rawText.split(/\n+/).map(cleanText).filter(Boolean);
+    const title = usefulJobTitle([
+      readFirstText(node, ["h1", "h2", "h3", "[data-testid*='title' i]", "[class*='title' i]"]),
+      lines[0]
+    ]);
+    const company = usefulCompanyName([
+      readFirstText(node, ["[data-testid*='company' i]", "[class*='company' i]", "[class*='employer' i]"]),
+      lines.find((line) => line !== title)
+    ]);
+    return { node, providerJobId: providerJobIdFromNode(node, provider), title, company };
+  }
+
+  function isExplicitlySelectedJobNode(node) {
+    if (!node) return false;
+    const ariaSelected = cleanText(node.getAttribute?.("aria-selected") || "").toLowerCase();
+    const ariaCurrent = cleanText(node.getAttribute?.("aria-current") || "").toLowerCase();
+    const dataSelected = cleanText(node.getAttribute?.("data-selected") || "").toLowerCase();
+    const className = cleanText(node.getAttribute?.("class") || node.className || "");
+    return ariaSelected === "true" ||
+      (ariaCurrent && ariaCurrent !== "false") ||
+      dataSelected === "true" ||
+      /(?:^|[\s_-])(?:is-)?selected(?:[\s_-]|$)/i.test(className) ||
+      /(?:^|[\s_-])active(?:[\s_-]|$)/i.test(className);
+  }
+
+  function identityCandidateScore(candidate = {}, urlJobId = "") {
+    let score = 0;
+    if (candidate.providerJobId) score += 40;
+    if (urlJobId && candidate.providerJobId === urlJobId) score += 200;
+    if (urlJobId && candidate.providerJobId && candidate.providerJobId !== urlJobId) score -= 300;
+    if (candidate.title) score += 20;
+    if (candidate.company) score += 10;
+    return score;
+  }
+
+  function visibleNodesForSelectors(scope, selectors = []) {
+    const seen = new Set();
+    return selectors.flatMap((selector) => safeQueryAll(scope, selector)).filter((node) => {
+      if (!node || seen.has(node) || isHidden(node) || hasZeroSizeClientRect(node)) return false;
+      seen.add(node);
+      return true;
+    });
+  }
+
+  function firstVisibleNode(scope, selectors = []) {
+    return visibleNodesForSelectors(scope, selectors)[0] || null;
+  }
+
+  function providerJobIdFromUrl(url = currentUrl(), provider = "") {
+    const fromShared = root.RoleSiftScanContext?.providerJobId?.({ provider }, url);
+    return cleanText(fromShared || genericJobIdFromUrl(url));
+  }
+
+  function providerJobIdFromNode(node, provider = "generic") {
+    if (!node) return "";
+    const direct = [
+      "data-job-id",
+      "data-jk",
+      "data-occludable-job-id",
+      "data-requisition-id",
+      "data-requisitionid",
+      "data-external-job-id"
+    ].map((name) => cleanText(node.getAttribute?.(name) || "")).find(Boolean);
+    if (direct) return direct;
+    const urlNodes = [node, ...safeQueryAll(node, "a[href], form[action]")].slice(0, 40);
+    for (const candidate of urlNodes) {
+      const href = cleanText(candidate?.href || candidate?.action || candidate?.getAttribute?.("href") || candidate?.getAttribute?.("action") || "");
+      if (!href) continue;
+      let absolute = href;
+      try { absolute = new URL(href, currentUrl()).toString(); } catch {}
+      const jobId = providerJobIdFromUrl(absolute, provider);
+      if (jobId) return jobId;
+    }
+    return "";
+  }
+
+  function selectedIdentityApplicationUrl(node, fallbackUrl = currentUrl(), providerJobId = "") {
+    const links = node ? safeQueryAll(node, "a[href]") : [];
+    const matching = links.find((link) => {
+      const href = cleanText(link?.href || link?.getAttribute?.("href") || "");
+      return href && (!providerJobId || providerJobIdFromUrl(href) === providerJobId);
+    });
+    const href = cleanText(matching?.href || matching?.getAttribute?.("href") || "");
+    try { return href ? new URL(href, fallbackUrl).toString() : fallbackUrl; } catch { return fallbackUrl; }
+  }
+
+  function indeedTitleInScope(scope) {
+    return usefulJobTitle([
+      readFirstText(scope, ["[data-testid='jobsearch-JobInfoHeader-title']"]),
+      readFirstText(scope, [".jobsearch-JobInfoHeader-title"]),
+      readFirstText(scope, ["h1"])
+    ].map((title) => cleanText(title).replace(/\s*[-–—]\s*job post\s*$/i, "")));
+  }
+
+  function indeedCompanyInScope(scope) {
+    return usefulCompanyName([
+      readFirstText(scope, ["[data-testid='company-name']"]),
+      readFirstText(scope, ["[class*='company' i]"])
+    ]);
+  }
+
   function extractActiveJobPosting(doc = root.document, url = currentUrl()) {
     const provider = detectProvider(url, doc);
     if (provider === "linkedin") return extractLinkedInActiveJobPosting(doc, url);
-    const structured = provider === "linkedin" ? null : extractStructuredJobPosting(doc, url);
+    const selectedIdentity = resolveSelectedJobIdentity(doc, url, provider);
+    if (selectedIdentity.conflict) return selectedIdentityRejectionResult(provider, url, selectedIdentity);
+    const structured = extractStructuredJobPosting(doc, url, { activeIdentity: selectedIdentity });
     const embedded = structured ? null : extractEmbeddedStructuredJobPosting(doc, url);
     if (embedded) {
       const scored = scoreExtractionConfidence({
@@ -1444,6 +2140,8 @@
       return {
         provider: embedded.provider,
         sourceUrl: url,
+        applicationUrl: embedded.sourceUrl || embedded.frameUrl || url,
+        providerJobId: embedded.providerJobId || selectedIdentity.providerJobId || "",
         jobTitle: embedded.jobTitle || null,
         companyName: embedded.companyName || null,
         location: embedded.location || null,
@@ -1457,15 +2155,26 @@
         embeddedFrameUsed: true,
         embeddedFrameUrl: embedded.frameUrl,
         embeddedFrameIdentityScore: embedded.frameIdentityScore,
-        embeddedOuterIdentityScore: embedded.outerIdentityScore
+        embeddedOuterIdentityScore: embedded.outerIdentityScore,
+        selectedIdentityConfirmed: true,
+        selectedIdentitySignalCount: Number(selectedIdentity.signalCount || 0) + 1,
+        selectedIdentityConflict: false,
+        selectedIdentityConflictReason: ""
       };
     }
-    const earlyTitle = usefulJobTitle([structured?.jobTitle, extractJobTitle(doc, provider)]);
-    const descriptionResult = extractJobDescription(doc, provider, { title: earlyTitle, structured });
+    if (selectedIdentity.requiresConfirmation && !selectedIdentity.confirmed) {
+      return selectedIdentityRejectionResult(provider, url, {
+        ...selectedIdentity,
+        conflictReason: selectedIdentity.conflictReason || "selected-job-identity-unconfirmed"
+      });
+    }
+    const earlyTitle = usefulJobTitle([selectedIdentity.title, structured?.jobTitle, extractJobTitle(doc, provider)]);
+    const descriptionResult = extractJobDescription(doc, provider, { title: earlyTitle, structured, selectedIdentity });
     const jobDescription = cleanJobText(descriptionResult.text || "");
     const scopedTitle = extractJobTitleNearDescription(descriptionResult.node, provider, jobDescription);
     const providerTitle = provider === "indeed" ? indeedCurrentJobTitle(doc) : "";
     const jobTitle = usefulJobTitle([
+      selectedIdentity.title,
       structured?.jobTitle,
       providerTitle,
       scopedTitle,
@@ -1474,6 +2183,7 @@
     ]);
     const providerCompany = provider === "indeed" ? indeedCurrentJobCompany(doc, descriptionResult.node) : "";
     const companyName = usefulCompanyName([
+      selectedIdentity.company,
       structured?.companyName,
       providerCompany,
       companyFromDocumentTitle(doc, jobTitle),
@@ -1502,6 +2212,8 @@
     return {
       provider,
       sourceUrl: url,
+      applicationUrl: selectedIdentity.applicationUrl || structured?.sourceUrl || url,
+      providerJobId: selectedIdentity.providerJobId || structured?.providerJobId || providerJobIdFromUrl(url, provider),
       jobTitle: jobTitle || null,
       companyName: companyName || null,
       location: location || null,
@@ -1511,7 +2223,34 @@
       warnings: scored.warnings,
       collapsedControlDetected,
       containerSelector: descriptionResult.selector || "",
-      extractionStrategy: descriptionResult.strategy || "dom"
+      extractionStrategy: descriptionResult.strategy || "dom",
+      selectedIdentityConfirmed: Boolean(selectedIdentity.confirmed),
+      selectedIdentitySignalCount: Number(selectedIdentity.signalCount || 0),
+      selectedIdentityConflict: false,
+      selectedIdentityConflictReason: ""
+    };
+  }
+
+  function selectedIdentityRejectionResult(provider, url, selectedIdentity = {}) {
+    return {
+      provider,
+      sourceUrl: url,
+      applicationUrl: selectedIdentity.applicationUrl || url,
+      providerJobId: selectedIdentity.providerJobId || "",
+      jobTitle: selectedIdentity.title || null,
+      companyName: selectedIdentity.company || null,
+      location: selectedIdentity.location || null,
+      jobDescription: "",
+      confidence: "low",
+      confidenceReasons: ["selected-job-identity-conflict", selectedIdentity.conflictReason].filter(Boolean),
+      warnings: ["selected-job-identity-conflict"],
+      collapsedControlDetected: false,
+      containerSelector: "",
+      extractionStrategy: "identity-rejected",
+      selectedIdentityConfirmed: false,
+      selectedIdentitySignalCount: Number(selectedIdentity.signalCount || 0),
+      selectedIdentityConflict: true,
+      selectedIdentityConflictReason: selectedIdentity.conflictReason || "selected-job-identity-conflict"
     };
   }
 
@@ -1648,9 +2387,31 @@
     const selectedPath = selected?.aboutTheJobFound
       ? LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH
       : LINKEDIN_ACTIVE_DETAIL_PANEL_SELECTED_PATH;
+    const directIdentity = linkedInDirectIdentityBinding(doc, route, selected?.node || null, {
+      title: header.jobTitle,
+      company: header.companyName,
+      description
+    });
     const result = {
       provider: "linkedin",
       sourceUrl: url,
+      providerJobId: route.currentJobId || "",
+      activeDomJobId: directIdentity.activeDomJobId || "",
+      activeJobIdFromDom: directIdentity.activeDomJobId || "",
+      selectedIdentityConfirmed: Boolean(selected && directIdentity.confirmed),
+      selectedIdentitySignalCount: [
+        route.currentJobId,
+        directIdentity.activeDomJobId,
+        directIdentity.navigationJobId === route.currentJobId,
+        directIdentity.artifactJobIds.includes(route.currentJobId),
+        header.jobTitle,
+        header.companyName,
+        selected
+      ].filter(Boolean).length,
+      selectedIdentityConflict: Boolean(selected && !directIdentity.confirmed),
+      selectedIdentityConflictReason: selected && !directIdentity.confirmed
+        ? directIdentity.reason || "direct-job-identity-unconfirmed"
+        : "",
       routeType: route.routeType,
       currentJobIdFromUrl: route.currentJobId,
       directJobUrl: route.directJobUrl,
@@ -1728,7 +2489,18 @@
       directFastPathAttempted: true,
       directFastPathDurationMs: Math.max(0, Date.now() - startedAt),
       directFastPathHeadingCount: Number(anchor.headingCount || 0),
-      directFastPathTextNodesScanned: Number(anchor.textNodesScanned || 0)
+      directFastPathTextNodesScanned: Number(anchor.textNodesScanned || 0),
+      directIdentityNavigationJobId: directIdentity.navigationJobId || "",
+      directIdentityArtifactJobIds: directIdentity.artifactJobIds,
+      directIdentityCandidateJobIds: directIdentity.candidateJobIds,
+      directIdentityPriorJobId: directIdentity.priorJobId || "",
+      directIdentityDescriptionFingerprint: directIdentity.descriptionFingerprint || "",
+      directIdentityStalePriorDescription: Boolean(directIdentity.stalePriorDescription),
+      directIdentityStalePriorHeader: Boolean(directIdentity.stalePriorHeader),
+      directIdentityDescriptionSimilarity: Number(directIdentity.descriptionSimilarity || 0),
+      directIdentityTransitionStable: Boolean(directIdentity.transitionStable),
+      directIdentityPartialHeaderTransition: Boolean(directIdentity.partialHeaderTransition),
+      directIdentityPartialHeaderConfirmed: Boolean(directIdentity.partialHeaderConfirmed)
     };
     const validation = validateLinkedInExtraction(result);
     result.confidence = validation.ok ? "high" : "low";
@@ -1746,6 +2518,9 @@
     result.fallbackSecondaryAction = "";
     result.jobDescriptionUnavailableReason = validation.ok ? "" : result.finalValidationReason;
     result.manualPasteCtaShown = !validation.ok;
+    if (validation.ok && result.selectedIdentityConfirmed) {
+      rememberLinkedInDirectIdentity(result);
+    }
     return result;
   }
 
@@ -2051,6 +2826,11 @@
     const missingContainerFallback = {
       provider: "linkedin",
       sourceUrl: url,
+      providerJobId: currentJobId || "",
+      selectedIdentityConfirmed: false,
+      selectedIdentitySignalCount: [currentJobId, containerResult.activeDomJobId].filter(Boolean).length,
+      selectedIdentityConflict: Boolean(containerResult.activeJobIdMismatch),
+      selectedIdentityConflictReason: containerResult.activeJobIdMismatch ? "active-job-id-mismatch" : "",
       jobTitle: null,
       companyName: null,
       location: null,
@@ -2165,6 +2945,7 @@
       isDirectJobView: route.isDirectJobView,
       isCollectionOrSearchRoute: route.isCollectionOrSearchRoute,
       currentJobIdFromUrl: currentJobId,
+      activeDomJobId: containerResult.activeDomJobId || "",
       directJobUrl: route.directJobUrl
     };
     if (shouldRequireLinkedInDirectJobOpen(route, containerResult, extractedForValidation)) {
@@ -2459,6 +3240,13 @@
 
     return buildScanPayloadFromSelectedContainer({
       ...selectedExtraction,
+      providerJobId: currentJobId || "",
+      activeDomJobId: containerResult.activeDomJobId || "",
+      activeJobIdMismatch: Boolean(containerResult.activeJobIdMismatch),
+      selectedIdentityConfirmed: Boolean(currentJobId && !containerResult.activeJobIdMismatch),
+      selectedIdentitySignalCount: [currentJobId, containerResult.activeDomJobId, selectedExtraction.jobTitle, selectedExtraction.companyName].filter(Boolean).length,
+      selectedIdentityConflict: Boolean(containerResult.activeJobIdMismatch),
+      selectedIdentityConflictReason: containerResult.activeJobIdMismatch ? "active-job-id-mismatch" : "",
       containerSelector: containerResult.path || containerResult.selector || "",
       extractionStrategy: selectedExtraction.extractionStrategy,
       rejectedCandidateCount: containerResult.rejectedCandidateCount || 0,
@@ -2508,6 +3296,11 @@
     return {
       provider: "linkedin",
       sourceUrl: url,
+      providerJobId: route.currentJobId || "",
+      selectedIdentityConfirmed: false,
+      selectedIdentitySignalCount: [route.currentJobId, containerResult.activeDomJobId].filter(Boolean).length,
+      selectedIdentityConflict: Boolean(containerResult.activeJobIdMismatch),
+      selectedIdentityConflictReason: containerResult.activeJobIdMismatch ? "active-job-id-mismatch" : "",
       jobTitle: extracted?.jobTitle || null,
       companyName: extracted?.companyName || null,
       location: extracted?.location || null,
@@ -2743,11 +3536,20 @@
     const roleSpecSignalScore = Number(result.roleSpecSignalScore || linkedInRoleSpecSignalScore(description));
     const boundedBodyEvidence = Boolean(result.aboutTheJobFound || result.aboutSectionFound);
     const strongActiveDetailBody = isStrongLinkedInActiveDetailBody(result, description, roleSpecSignalScore);
+    const identityBoundedAboutBody = Boolean(
+      boundedBodyEvidence &&
+      result.currentJobIdFromUrl &&
+      result.activeDomJobId === result.currentJobIdFromUrl &&
+      titlePresent &&
+      companyPresent &&
+      /(?:about_anchor_bounded_container|collection_detail_bounded_from_anchor|collection_right_detail_column)/i.test(result.activeContainerType || "") &&
+      description.length >= MIN_MEDIUM_DESCRIPTION_CHARS &&
+      roleSpecSignalScore >= 3
+    );
     const strongAnchorBody = (/^(?:jobs-view|direct_job)$/i.test(result.routeType || "") || result.isCollectionOrSearchRoute === true || /jobs-(?:collections|search)/i.test(result.routeType || "")) &&
       result.selectedExtractionPath === LINKEDIN_ABOUT_ANCHOR_BOUNDED_SELECTED_PATH &&
       boundedBodyEvidence &&
-      description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS &&
-      roleSpecSignalScore >= 5;
+      ((description.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS && roleSpecSignalScore >= 5) || identityBoundedAboutBody);
     const contamination = validateNoLeftListContamination(result);
     if (contamination.contaminated) {
       reasons.push(...contamination.reasons);
@@ -2774,7 +3576,7 @@
     if (description.length < MIN_EXPANDED_DESCRIPTION_CHARS && result.collapsedControlDetected) {
       reasons.push("collapsed-description");
       warnings.push("read-more-for-quality");
-    } else if (description.length < LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS && !strongActiveDetailBody) {
+    } else if (description.length < LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS && !strongActiveDetailBody && !identityBoundedAboutBody) {
       reasons.push("description-below-backend-minimum");
       warnings.push("open-full-description");
     }
@@ -3124,6 +3926,11 @@
     return {
       provider: "linkedin",
       sourceUrl: result.sourceUrl || currentUrl(),
+      providerJobId: result.providerJobId || result.currentJobIdFromUrl || "",
+      selectedIdentityConfirmed: Boolean(result.selectedIdentityConfirmed),
+      selectedIdentitySignalCount: Number(result.selectedIdentitySignalCount || 0),
+      selectedIdentityConflict: Boolean(result.selectedIdentityConflict || result.activeJobIdMismatch),
+      selectedIdentityConflictReason: result.selectedIdentityConflictReason || (result.activeJobIdMismatch ? "active-job-id-mismatch" : ""),
       jobTitle: result.jobTitle || null,
       companyName: result.companyName || null,
       location: result.location || null,
@@ -3177,6 +3984,8 @@
       actionRequiredCode: result.actionRequiredCode || "",
       userActionLabel: result.userActionLabel || "",
       activePanelFound: Boolean(result.activePanelFound || result.activeColumnFound),
+      activeDomJobId: result.activeDomJobId || "",
+      activeJobIdMismatch: Boolean(result.activeJobIdMismatch),
       activeColumnFound: Boolean(result.activeColumnFound),
       activeColumnReason: result.activeColumnReason || "",
       activeColumnDomPathPreview: result.activeColumnDomPathPreview || "",
@@ -4948,7 +5757,7 @@
         topCandidateTypes: topLinkedInCandidateTypes(candidates)
       };
     }
-    const activeDomJobId = activeLinkedInJobIdFromNode(best.node);
+    const activeDomJobId = best.activeDomJobId || associatedLinkedInJobIdFromNode(best.node);
     return {
       container: {
         __rolesiftLinkedInRegion: true,
@@ -5058,6 +5867,12 @@
     if (!descriptionMatch) return empty("public-guest-description-not-validated");
 
     const text = preparedDirectText(descriptionMatch.node);
+    const directIdentity = linkedInDirectIdentityBinding(doc, route, descriptionMatch.node, {
+      title,
+      company,
+      description: text
+    });
+    if (!directIdentity.confirmed) return empty(directIdentity.reason || "direct-job-identity-unconfirmed");
     const path = describeLinkedInNodePath(descriptionMatch.node, descriptionMatch.selector);
     const selectedCandidate = {
       path,
@@ -5067,7 +5882,7 @@
       sourceType: "active-detail-description",
       activeContainerType: "direct_job_main_container",
       visible: true,
-      activeDomJobId: route.currentJobId,
+      activeDomJobId: directIdentity.activeDomJobId,
       score: 220,
       textLength: text.length,
       preview: text.slice(0, 150),
@@ -5087,7 +5902,7 @@
       score: 220,
       textLength: text.length,
       candidateSourceType: "active-detail-description",
-      activeDomJobId: route.currentJobId,
+      activeDomJobId: directIdentity.activeDomJobId,
       activeJobIdMismatch: false,
       directJobLayoutMode: linkedInLayoutMode(route),
       activeContainerType: "direct_job_main_container",
@@ -5312,7 +6127,36 @@
       (anchorTextLength <= 80 && text.length <= Math.max(24, anchorTextLength + 24));
     const reasons = ["about-anchor-bounded-parent"];
     const rejectionReasons = [];
+    const activeDomJobId = associatedLinkedInJobIdFromNode(node);
+    const activeJobIdMismatch = Boolean(route.currentJobId && activeDomJobId && route.currentJobId !== activeDomJobId);
+    const explicitJobIds = linkedInExplicitJobIdsWithinNode(node);
+    const detailPanelCount = safeQueryAll(node, ".jobs-search__job-details--container, .jobs-search__job-details, .jobs-details[data-job-id], [class*='jobs-search__job-details' i][data-job-id]")
+      .filter((candidate) => !isHidden(candidate)).length;
+    const multipleJobIdentities = explicitJobIds.length > 1 || (route.isCollectionOrSearchRoute && detailPanelCount > 1);
+    const currentJobIdMatch = Boolean(route.currentJobId && activeDomJobId === route.currentJobId);
+    const minimumBoundedDescriptionChars = currentJobIdMatch
+      ? MIN_MEDIUM_DESCRIPTION_CHARS
+      : LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS;
+    const broadCollectionRoot = Boolean(
+      route.isCollectionOrSearchRoute &&
+      isLinkedInBroadStructuralContainer(node, path, text)
+    );
     let score = Math.min(bodyText.length, 9_000) / 90 + roleSpecSignalScore * 18;
+
+    if (activeJobIdMismatch) {
+      score -= 500;
+      rejectionReasons.push("active-job-id-mismatch");
+    }
+
+    if (multipleJobIdentities) {
+      score -= 700;
+      rejectionReasons.push("multiple-job-identities-in-container");
+    }
+
+    if (broadCollectionRoot) {
+      score -= 500;
+      rejectionReasons.push("page-shell-container");
+    }
 
     if (anchorOnlyNode) {
       score -= 160;
@@ -5325,9 +6169,9 @@
       score -= 100;
       rejectionReasons.push("about-the-job-anchor-missing-in-container");
     }
-    if (bodyText.length >= LINKEDIN_BACKEND_MIN_DESCRIPTION_CHARS) {
+    if (bodyText.length >= minimumBoundedDescriptionChars) {
       score += 35;
-      reasons.push("bounded-about-job-body");
+      reasons.push(currentJobIdMatch ? "identity-bound-about-job-body" : "bounded-about-job-body");
     } else {
       score -= 70;
       rejectionReasons.push("description-below-backend-minimum");
@@ -5410,7 +6254,11 @@
       roleSpecSignals: roleSignals,
       positiveReasons: [...new Set(reasons)],
       negativeReasons: [],
-      aboutJobStopBoundary: prepared.stopBoundary || ""
+      aboutJobStopBoundary: prepared.stopBoundary || "",
+      activeDomJobId,
+      activeJobIdMismatch,
+      explicitJobIds,
+      multipleJobIdentities
     };
   }
 
@@ -5527,6 +6375,8 @@
     const rightGeometry = hasLinkedInRightPanelGeometry(node);
     const detailSelector = LINKEDIN_DETAIL_SELECTOR_PATTERN.test(identity) || /scaffold-layout__detail|right-rail|selected-posting|activeLinkedInDetail|currentJob/i.test(identity);
     const currentJobIdMatch = candidate.currentJobId && linkedInCandidateMatchesCurrentJobId(node, text, candidate.currentJobId);
+    const activeDomJobId = associatedLinkedInJobIdFromNode(node);
+    const activeJobIdMismatch = Boolean(candidate.currentJobId && activeDomJobId && candidate.currentJobId !== activeDomJobId);
     const directUrlJobIdEvidence = Boolean(route.isDirectJobView && candidate.currentJobId);
     const roleSpecSignalScore = linkedInRoleSpecSignalScore(text);
     const directJobMainCandidate = isLinkedInDirectJobMainCandidate({
@@ -5547,6 +6397,11 @@
     const zeroSize = hasZeroSizeClientRect(node);
     const rect = safeClientRect(node);
     let score = Math.min(text.length, 10_000) / 120;
+
+    if (activeJobIdMismatch) {
+      score -= 500;
+      rejectionReasons.push("active-job-id-mismatch");
+    }
 
     if (rightGeometry) {
       score += 55;
@@ -5628,7 +6483,7 @@
       score -= 120;
       rejectionReasons.push("company_promo_or_recommended_content", ...promo.reasons);
     }
-    const rejected = score < 80 || rejectionReasons.some((reason) => /left-list|recommended|similar|page-shell|not-active-right-column|zero-size/i.test(reason));
+    const rejected = score < 80 || rejectionReasons.some((reason) => /left-list|recommended|similar|page-shell|not-active-right-column|zero-size|active-job-id-mismatch/i.test(reason));
     return {
       score,
       reasons: [...new Set(reasons)],
@@ -5637,6 +6492,8 @@
       aboutTheJobFound: aboutAnchor.found,
       aboutAnchorNode: aboutAnchor.node,
       headerNode,
+      activeDomJobId,
+      activeJobIdMismatch,
       activeContainerType: directJobMainCandidate ? "direct_job_main_container" : (rightGeometry || detailSelector || currentJobIdMatch ? "collection_right_detail_column" : "rejected"),
       rightColumnRequired,
       rightColumnSkippedReason: linkedInRightColumnSkippedReason(route)
@@ -7299,6 +8156,321 @@
     return (href.match(/(?:currentJobId=|\/jobs\/view\/)(\d{4,})/i) || [])[1] || "";
   }
 
+  function associatedLinkedInJobIdFromNode(node) {
+    if (!node) return "";
+    const own = activeLinkedInJobIdFromNode(node);
+    if (own) return own;
+    let current = node.parentElement || node.parentNode || null;
+    let depth = 0;
+    while (current && depth < 8) {
+      const direct = cleanText(
+        current.getAttribute?.("data-job-id") ||
+        current.getAttribute?.("data-occludable-job-id") ||
+        ""
+      );
+      if (/^\d{4,}$/.test(direct)) return direct;
+      current = current.parentElement || current.parentNode || null;
+      depth += 1;
+    }
+    return "";
+  }
+
+  function linkedInExplicitJobIdsWithinNode(node) {
+    if (!node) return [];
+    const ids = new Set();
+    const add = (value) => {
+      const cleanValue = cleanText(value || "");
+      if (/^\d{4,}$/.test(cleanValue)) ids.add(cleanValue);
+    };
+    add(node.getAttribute?.("data-job-id"));
+    add(node.getAttribute?.("data-occludable-job-id"));
+    for (const candidate of safeQueryAll(node, "[data-job-id], [data-occludable-job-id]")) {
+      add(candidate.getAttribute?.("data-job-id"));
+      add(candidate.getAttribute?.("data-occludable-job-id"));
+    }
+    return [...ids];
+  }
+
+  function linkedInDirectIdentityBinding(doc = root.document, route = resolveLinkedInJobRoute(currentUrl()), candidateNode = null, evidence = {}) {
+    const currentJobId = cleanText(route.currentJobId || "");
+    if (!route.isDirectJobView || !currentJobId) {
+      return {
+        confirmed: false,
+        reason: "direct-job-id-missing",
+        activeDomJobId: "",
+        navigationJobId: "",
+        artifactJobIds: [],
+        candidateJobIds: []
+      };
+    }
+
+    const candidateIds = new Set(linkedInExplicitJobIdsWithinNode(candidateNode));
+    const associatedId = associatedLinkedInJobIdFromNode(candidateNode);
+    if (associatedId) candidateIds.add(associatedId);
+
+    const artifactIds = new Set();
+    for (const node of safeQueryAll(doc, [
+      "link[rel='canonical']",
+      "meta[property='og:url']",
+      "meta[name='twitter:url']",
+      "meta[property='al:android:url']",
+      "meta[property='al:ios:url']"
+    ].join(", "))) {
+      const value = cleanText(node?.href || node?.content || node?.getAttribute?.("href") || node?.getAttribute?.("content") || "");
+      if (!value) continue;
+      const id = resolveLinkedInJobRoute(value).currentJobId || providerJobIdFromUrl(value, "linkedin");
+      if (id) artifactIds.add(id);
+    }
+
+    let navigationJobId = "";
+    try {
+      const navigationUrl = INITIAL_BROWSER_NAVIGATION_URL;
+      navigationJobId = navigationUrl
+        ? resolveLinkedInJobRoute(navigationUrl).currentJobId || providerJobIdFromUrl(navigationUrl, "linkedin")
+        : "";
+    } catch {
+      navigationJobId = "";
+    }
+
+    const candidateJobIds = [...candidateIds];
+    const artifactJobIds = [...artifactIds];
+    const descriptionFingerprint = directJobDescriptionFingerprint(evidence.description || "");
+    const descriptionSignature = directJobDescriptionSimilaritySignature(evidence.description || "");
+    const normalizeIdentity = root.RoleSiftScanContext?.normalizeIdentityText;
+    const currentTitle = typeof normalizeIdentity === "function"
+      ? cleanText(normalizeIdentity(evidence.title || ""))
+      : cleanText(evidence.title || "").toLowerCase();
+    const currentCompany = typeof normalizeIdentity === "function"
+      ? cleanText(normalizeIdentity(evidence.company || ""))
+      : cleanText(evidence.company || "").toLowerCase();
+    const prior = root.__ROLESIFT_LINKEDIN_DIRECT_IDENTITY_STATE__ && typeof root.__ROLESIFT_LINKEDIN_DIRECT_IDENTITY_STATE__ === "object"
+      ? root.__ROLESIFT_LINKEDIN_DIRECT_IDENTITY_STATE__
+      : null;
+    const priorJobId = cleanText(prior?.jobId || "");
+    const priorTitle = cleanText(prior?.normalizedTitle || prior?.title || "").toLowerCase();
+    const priorCompany = cleanText(prior?.normalizedCompany || prior?.company || "").toLowerCase();
+    const priorDescriptionFingerprint = cleanText(prior?.descriptionFingerprint || "");
+    const descriptionSimilarity = directJobDescriptionSignatureSimilarity(prior?.descriptionSignature, descriptionSignature);
+    const priorSameCurrentJob = Boolean(priorJobId && priorJobId === currentJobId);
+    const transitionFromPriorJob = Boolean(priorJobId && priorJobId !== currentJobId);
+    const titleMatchesPrior = Boolean(currentTitle && priorTitle && currentTitle === priorTitle);
+    const companyMatchesPrior = Boolean(currentCompany && priorCompany && currentCompany === priorCompany);
+    const partialHeaderTransition = Boolean(
+      transitionFromPriorJob &&
+      currentTitle && currentCompany && priorTitle && priorCompany &&
+      titleMatchesPrior !== companyMatchesPrior
+    );
+    const sharedHeaderValue = titleMatchesPrior ? currentTitle : companyMatchesPrior ? currentCompany : "";
+    const headerArtifactEvidence = linkedInDirectHeaderArtifactEvidence(doc, currentTitle, currentCompany);
+    const descriptionConfirmsSharedHeader = Boolean(
+      sharedHeaderValue && normalizedIdentityPhrasePresent(evidence.description || "", sharedHeaderValue)
+    );
+    const partialHeaderConfirmed = Boolean(
+      partialHeaderTransition &&
+      headerArtifactEvidence.fullIdentityConfirmed &&
+      descriptionConfirmsSharedHeader
+    );
+    const stalePriorHeader = Boolean(
+      transitionFromPriorJob &&
+      (
+        !currentTitle || !currentCompany || !priorTitle || !priorCompany ||
+        titleMatchesPrior && companyMatchesPrior ||
+        partialHeaderTransition && !partialHeaderConfirmed
+      )
+    );
+    const stalePriorDescription = Boolean(
+      transitionFromPriorJob &&
+      (
+        !priorDescriptionFingerprint ||
+        !descriptionFingerprint ||
+        priorDescriptionFingerprint === descriptionFingerprint ||
+        descriptionSimilarity >= LINKEDIN_DIRECT_STALE_DESCRIPTION_SIMILARITY
+      )
+    );
+    const candidateConflict = candidateJobIds.some((id) => id !== currentJobId);
+    const artifactConflict = artifactJobIds.some((id) => id !== currentJobId);
+    const candidateMatch = candidateJobIds.includes(currentJobId);
+    const artifactMatch = artifactJobIds.includes(currentJobId);
+    const fullNavigationMatch = navigationJobId === currentJobId;
+    const spaNavigation = Boolean(navigationJobId && navigationJobId !== currentJobId);
+    const transitionSnapshotKey = [currentJobId, currentTitle, currentCompany, descriptionFingerprint].join("|");
+    const transitionQuietMs = partialHeaderTransition
+      ? LINKEDIN_DIRECT_PARTIAL_HEADER_QUIET_MS
+      : LINKEDIN_DIRECT_IDENTITY_QUIET_MS;
+    let transitionStable = false;
+    if (spaNavigation && transitionFromPriorJob && !stalePriorHeader && !stalePriorDescription && (candidateMatch || artifactMatch)) {
+      const now = Date.now();
+      const pending = root.__ROLESIFT_LINKEDIN_DIRECT_PENDING_IDENTITY_STATE__;
+      if (pending?.snapshotKey === transitionSnapshotKey && Number(pending.firstSeenAt || 0) > 0) {
+        transitionStable = now - Number(pending.firstSeenAt) >= transitionQuietMs;
+      } else {
+        try {
+          root.__ROLESIFT_LINKEDIN_DIRECT_PENDING_IDENTITY_STATE__ = {
+            snapshotKey: transitionSnapshotKey,
+            firstSeenAt: now,
+            requiredQuietMs: transitionQuietMs
+          };
+        } catch {
+          // If transition stability cannot be remembered, remain fail-closed.
+        }
+      }
+    } else if (!spaNavigation || priorSameCurrentJob) {
+      try { root.__ROLESIFT_LINKEDIN_DIRECT_PENDING_IDENTITY_STATE__ = null; } catch {}
+    }
+    const spaTransitionBound = Boolean(
+      spaNavigation &&
+      (candidateMatch || artifactMatch) &&
+      (priorSameCurrentJob || (transitionFromPriorJob && !stalePriorHeader && !stalePriorDescription && transitionStable))
+    );
+    const nonNavigationArtifactBound = Boolean(!navigationJobId && (candidateMatch || artifactMatch));
+    const confirmed = Boolean(
+      !candidateConflict &&
+      !artifactConflict &&
+      !stalePriorHeader &&
+      !stalePriorDescription &&
+      (
+        fullNavigationMatch && (!artifactJobIds.length || artifactMatch) ||
+        spaTransitionBound ||
+        nonNavigationArtifactBound
+      )
+    );
+    const activeDomJobId = candidateMatch
+      ? currentJobId
+      : confirmed && fullNavigationMatch
+        ? currentJobId
+        : candidateJobIds[0] || artifactJobIds[0] || navigationJobId || "";
+    const reason = confirmed
+      ? ""
+      : candidateConflict
+        ? "direct-description-job-id-mismatch"
+        : artifactConflict
+          ? "direct-document-job-id-mismatch"
+          : stalePriorHeader
+            ? "direct-spa-header-still-stale"
+          : stalePriorDescription
+            ? "direct-spa-description-still-stale"
+          : spaNavigation && transitionFromPriorJob && !transitionStable
+            ? "direct-spa-identity-not-stable"
+          : navigationJobId && navigationJobId !== currentJobId
+            ? "direct-spa-navigation-not-yet-bound"
+            : "direct-job-identity-unconfirmed";
+    return {
+      confirmed,
+      reason,
+      activeDomJobId,
+      navigationJobId,
+      artifactJobIds,
+      candidateJobIds,
+      priorJobId,
+      descriptionFingerprint,
+      descriptionSimilarity,
+      stalePriorDescription,
+      stalePriorHeader,
+      partialHeaderTransition,
+      partialHeaderConfirmed,
+      transitionStable
+    };
+  }
+
+  function linkedInDirectHeaderArtifactEvidence(doc, normalizedTitle = "", normalizedCompany = "") {
+    const texts = [cleanText(doc?.title || "")];
+    for (const node of safeQueryAll(doc, [
+      "meta[property='og:title']",
+      "meta[name='twitter:title']",
+      "meta[property='og:description']",
+      "meta[name='description']"
+    ].join(", "))) {
+      texts.push(cleanText(node?.content || node?.getAttribute?.("content") || ""));
+    }
+    return {
+      fullIdentityConfirmed: texts.some((text) =>
+        normalizedIdentityPhrasePresent(text, normalizedTitle) &&
+        normalizedIdentityPhrasePresent(text, normalizedCompany)
+      )
+    };
+  }
+
+  function normalizedIdentityPhrasePresent(text = "", normalizedPhrase = "") {
+    const normalizeIdentity = root.RoleSiftScanContext?.normalizeIdentityText;
+    const normalizedText = typeof normalizeIdentity === "function"
+      ? cleanText(normalizeIdentity(text))
+      : cleanText(text).toLowerCase();
+    const phrase = typeof normalizeIdentity === "function"
+      ? cleanText(normalizeIdentity(normalizedPhrase))
+      : cleanText(normalizedPhrase).toLowerCase();
+    return Boolean(phrase && normalizedText && (` ${normalizedText} `).includes(` ${phrase} `));
+  }
+
+  function directJobDescriptionFingerprint(description = "") {
+    const text = cleanText(description || "");
+    if (!text) return "";
+    const sharedHash = root.RoleSiftScanContext?.contentHash;
+    if (typeof sharedHash === "function") return cleanText(sharedHash(text));
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
+    }
+    return `fnv1a_${(hash >>> 0).toString(16).padStart(8, "0")}_${text.length}`;
+  }
+
+  function directJobDescriptionSimilaritySignature(description = "") {
+    const words = cleanText(description || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(" ")
+      .filter((word) => word.length > 1);
+    if (!words.length) return [];
+    const hashes = new Set();
+    const width = words.length >= 3 ? 3 : 1;
+    for (let index = 0; index <= words.length - width; index += 1) {
+      const shingle = words.slice(index, index + width).join(" ");
+      let hash = 2166136261;
+      for (let offset = 0; offset < shingle.length; offset += 1) {
+        hash ^= shingle.charCodeAt(offset);
+        hash = Math.imul(hash, 16777619);
+      }
+      hashes.add((hash >>> 0).toString(36));
+    }
+    return [...hashes].sort().slice(0, 1024);
+  }
+
+  function directJobDescriptionSignatureSimilarity(left = [], right = []) {
+    if (!Array.isArray(left) || !Array.isArray(right) || !left.length || !right.length) return 0;
+    const leftSet = new Set(left);
+    const rightSet = new Set(right);
+    let intersection = 0;
+    for (const value of leftSet) {
+      if (rightSet.has(value)) intersection += 1;
+    }
+    const union = leftSet.size + rightSet.size - intersection;
+    return union > 0 ? intersection / union : 0;
+  }
+
+  function rememberLinkedInDirectIdentity(result = {}) {
+    const jobId = cleanText(result.currentJobIdFromUrl || result.providerJobId || result.activeDomJobId || "");
+    const descriptionFingerprint = directJobDescriptionFingerprint(result.jobDescription || "");
+    if (!jobId || !descriptionFingerprint) return;
+    try {
+      const normalizeIdentity = root.RoleSiftScanContext?.normalizeIdentityText;
+      const title = cleanText(result.jobTitle || "");
+      const company = cleanText(result.companyName || "");
+      root.__ROLESIFT_LINKEDIN_DIRECT_IDENTITY_STATE__ = {
+        jobId,
+        title,
+        company,
+        normalizedTitle: typeof normalizeIdentity === "function" ? cleanText(normalizeIdentity(title)) : title.toLowerCase(),
+        normalizedCompany: typeof normalizeIdentity === "function" ? cleanText(normalizeIdentity(company)) : company.toLowerCase(),
+        descriptionFingerprint,
+        descriptionSignature: directJobDescriptionSimilaritySignature(result.jobDescription || ""),
+        rememberedAt: Date.now()
+      };
+      root.__ROLESIFT_LINKEDIN_DIRECT_PENDING_IDENTITY_STATE__ = null;
+    } catch {
+      // Identity transition memory is a fail-closed enhancement; DOM IDs still bind the active job.
+    }
+  }
+
   function extractLinkedInSelectedCardIdentity(doc = root.document, url = currentUrl()) {
     const route = resolveLinkedInJobRoute(url);
     const currentJobId = route.currentJobId || currentJobIdFromUrl(url);
@@ -8327,6 +9499,19 @@
 
   function extractJobDescription(doc = root.document, provider = detectProvider(), options = {}) {
     const structured = options.structured || null;
+    const selectedIdentity = options.selectedIdentity || null;
+    if (selectedIdentity?.descriptionNode && !selectedIdentity.conflict) {
+      const selectedText = readNodeVisibleText(selectedIdentity.descriptionNode);
+      if (selectedText.length >= MIN_EXTRACTED_JOB_CHARS) {
+        return {
+          text: selectedText,
+          node: selectedIdentity.descriptionNode,
+          selector: provider === "indeed" ? "#jobsearch-ViewjobPaneWrapper #jobDescriptionText" : "selected-job-detail-description",
+          strategy: "selected-identity-dom",
+          listingPage: false
+        };
+      }
+    }
     if (structured?.jobDescription && structured.jobDescription.length >= MIN_MEDIUM_DESCRIPTION_CHARS) {
       return {
         text: structured.jobDescription,
@@ -8570,6 +9755,13 @@
   }
 
   function validateExtractedJob(extracted = {}) {
+    if (extracted.selectedIdentityConflict) {
+      return {
+        ok: false,
+        code: "JOB_SELECTION_UNCONFIRMED",
+        message: "RoleSift could not confirm which job is currently selected. Wait for the opened job panel to finish updating, then try again."
+      };
+    }
     if (extracted.confidenceReasons?.includes("listing-page-signals")) {
       return {
         ok: false,
@@ -8646,13 +9838,13 @@
     return extracted.collapsedControlDetected ? OPEN_ACTIVE_JOB_MESSAGE : LOW_CONFIDENCE_FALLBACK_MESSAGE;
   }
 
-  function extractStructuredJobPosting(doc = root.document, url = currentUrl()) {
+  function extractStructuredJobPosting(doc = root.document, url = currentUrl(), options = {}) {
     const postings = readJsonLdJobPostings(doc);
     if (!postings.length) return null;
     const bodyText = cleanText(doc?.body?.innerText || doc?.body?.textContent || "");
     const listingPage = looksLikeSearchResultsPage(doc, bodyText, { url });
     const candidates = postings
-      .map((posting) => structuredJobFromJsonLd(posting, url, doc))
+      .map((posting) => structuredJobFromJsonLd(posting, url, doc, options))
       .filter(Boolean)
       .filter((candidate) => !candidate.identityConflict)
       .sort((a, b) => b.identityScore - a.identityScore || b.score - a.score);
@@ -8669,7 +9861,7 @@
       .filter(isJobPostingSchema);
   }
 
-  function structuredJobFromJsonLd(posting, url = currentUrl(), doc = root.document) {
+  function structuredJobFromJsonLd(posting, url = currentUrl(), doc = root.document, options = {}) {
     const jobTitle = usefulJobTitle([readSchemaText(posting.title || posting.name)]);
     let companyName = usefulCompanyName([
       readSchemaText(posting.hiringOrganization?.name),
@@ -8703,10 +9895,15 @@
     if (JOB_KEYWORD_PATTERN.test(jobDescription)) score += 2;
     const declaredSourceUrl = cleanText(posting.url || posting.sameAs || "");
     const sourceUrl = declaredSourceUrl || cleanText(url);
-    const identity = structuredJobIdentityAffinity({ sourceUrl: declaredSourceUrl, jobTitle, companyName }, doc, url);
+    const providerJobId = cleanText(
+      readSchemaText(posting.identifier?.value || posting.identifier || posting.jobId || posting.requisitionId || "") ||
+      providerJobIdFromUrl(declaredSourceUrl, detectProvider(url, doc))
+    );
+    const identity = structuredJobIdentityAffinity({ sourceUrl: declaredSourceUrl, providerJobId, jobTitle, companyName }, doc, url, options.activeIdentity || null);
     return {
       provider: detectProvider(url),
       sourceUrl,
+      providerJobId,
       jobTitle,
       companyName,
       location,
@@ -8728,13 +9925,19 @@
     );
   }
 
-  function structuredJobIdentityAffinity(candidate = {}, doc = root.document, activeUrl = currentUrl()) {
+  function structuredJobIdentityAffinity(candidate = {}, doc = root.document, activeUrl = currentUrl(), activeIdentity = null) {
     if (root.RoleSiftScanContext?.candidateAffinity) {
       const title = usefulJobTitle([
         ...safeQueryAll(doc, "h1").map((node) => node?.innerText || node?.textContent || ""),
         doc?.title || ""
       ]);
-      return root.RoleSiftScanContext.candidateAffinity(candidate, { url: activeUrl, title, contentHash: "" });
+      return root.RoleSiftScanContext.candidateAffinity(candidate, {
+        url: activeIdentity?.applicationUrl || activeUrl,
+        providerJobId: activeIdentity?.providerJobId || providerJobIdFromUrl(activeUrl, detectProvider(activeUrl, doc)),
+        title: activeIdentity?.title || title,
+        company: activeIdentity?.company || "",
+        contentHash: ""
+      });
     }
     const cleanUrl = (value) => {
       try {
@@ -8759,7 +9962,7 @@
   function genericJobIdFromUrl(value = "") {
     try {
       const parsed = new URL(value);
-      return cleanText(parsed.searchParams.get("currentJobId") || parsed.searchParams.get("jobId") || parsed.searchParams.get("gh_jid") || parsed.pathname.match(/\/(\d{5,})(?:\/|$)/)?.[1] || "");
+      return cleanText(root.RoleSiftScanContext?.providerJobId?.({}, value) || parsed.pathname.match(/\/(\d{5,})(?:\/|$)/)?.[1] || "");
     } catch {
       return "";
     }
@@ -9589,6 +10792,7 @@
     looksLikeSearchResultsPage,
     rejectLinkedInListContainer,
     replayLinkedInExtractionSnapshot,
+    resolveSelectedJobIdentity,
     resolveLinkedInJobRoute,
     scoreLinkedInContainer,
     scoreLinkedInExtractionConfidence,
