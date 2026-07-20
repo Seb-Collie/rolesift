@@ -43,20 +43,6 @@ function rewritePackagedOptionsLinks() {
 }
 
 function stripReleaseDiagnostics() {
-  const popupHtmlPath = path.join(outputDir, "src", "popup", "popup.html");
-  let popupHtml = fs.readFileSync(popupHtmlPath, "utf8");
-  popupHtml = replaceRequiredText(
-    popupHtml,
-    '        <section id="scannerDebugPanel" class="scanner-debug-panel" aria-live="polite" hidden></section>\n',
-    ""
-  );
-  popupHtml = replaceRequiredText(
-    popupHtml,
-    '      <button id="scannerDebugToggle" class="scanner-debug-toggle" type="button" aria-pressed="false">Scanner debug: off</button>\n',
-    ""
-  );
-  fs.writeFileSync(popupHtmlPath, popupHtml);
-
   const popupPath = path.join(outputDir, "src", "popup", "popup.js");
   let popup = fs.readFileSync(popupPath, "utf8");
   popup = replaceRequiredText(popup, 'const POPUP_BUNDLE_VERSION = "popup-debug-v27";', 'const POPUP_BUNDLE_VERSION = "popup-v27";');

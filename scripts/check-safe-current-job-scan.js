@@ -2916,28 +2916,15 @@ function assertLinkedInDiagnosticsAvailable() {
 
 function assertRuntimeScannerDebugPanelAvailable() {
   const popupSource = `${popupHtml}\n${popupJs}`;
-  assert.match(popupSource, /id="scannerDebugPanel"/, "popup should include a dev-only scanner debug panel");
-  assert.match(popupSource, /id="scannerDebugToggle"/, "Chrome sidebar popup should include a visible scanner debug flag button");
-  assert.match(popupSource, /toggleScannerDebugMode/, "debug flag button should toggle localStorage from the sidebar popup");
-  assert.match(popupSource, /Scanner debug: on/, "debug flag button should show enabled state");
-  assert.match(popupSource, /Scanner debug: off/, "debug flag button should show disabled state");
+  assert.doesNotMatch(popupHtml, /scannerDebugPanel|scannerDebugToggle|Scanner debug:/i, "scanner diagnostics must not appear in the user-facing sidebar UI");
   assert.match(popupSource, /localStorage\.getItem\("rolesift_debug_scanner"\) === "1"/, "scanner debug panel should be gated by the localStorage debug flag");
   assert.match(popupSource, /__ROLESIFT_SCANNER_DEBUG_STATE__/, "popup should publish central scanner debug state for runtime inspection");
-  assert.match(popupSource, /RoleSift scanner debug/, "debug panel and logs should use the expected label");
   assert.match(popupSource, /scannerBuildMarker/, "debug panel should expose a build marker");
   assert.match(popupSource, /descriptionPreview[\s\S]*slice\(0, 120\)/, "frontend payload debug previews should be capped");
-  assert.match(popupSource, /Body source/, "debug panel should expose the selected LinkedIn body source");
-  assert.match(popupSource, /Body positive/, "debug panel should expose LinkedIn body scoring reasons");
-  assert.match(popupSource, /Copy debug JSON/, "debug panel should provide copyable JSON for failed live scans");
-  assert.match(popupSource, /Copy LinkedIn extraction snapshot/, "debug panel should provide copyable safe LinkedIn extraction snapshots");
   assert.match(source, /ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1/, "content helper should support the snapshot debug message");
   assert.match(source, /createLinkedInExtractionSnapshot/, "content helper should build safe LinkedIn extraction snapshots");
   assert.match(source, /replayLinkedInExtractionSnapshot/, "content helper should expose snapshot replay logic");
-  assert.match(popupSource, /scanner-debug-json/, "debug panel should render the full debug JSON payload");
   assert.match(popupSource, /finalFailureCode/, "debug panel should expose the exact final failure code");
-  assert.match(popupSource, /\["Route type",\s*content\.routeType/, "debug panel should expose the LinkedIn route type");
-  assert.match(popupSource, /\["Candidate type",\s*content\.selectedCandidateType/, "debug panel should expose the winning LinkedIn candidate type");
-  assert.equal(popupHtml.includes("scannerDebugPanel\" class=\"scanner-debug-panel\""), true, "debug panel should be hidden by default in HTML");
   assert.match(source, /__ROLESIFT_SCANNER_DEBUG_STATE__/, "content helper should publish scanner debug state when debug mode is enabled");
 }
 

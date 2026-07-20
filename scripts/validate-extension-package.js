@@ -229,17 +229,8 @@ function validateSafeScanPackageGuards() {
 
   const popupHtmlPath = path.join(extensionDir, "src", "popup", "popup.html");
   const popupHtml = readTextIfExists(popupHtmlPath);
-  if (releaseMode) {
-    if (popupHtml && /scannerDebugPanel|scannerDebugToggle|Scanner debug:/i.test(popupHtml)) {
-      fail("src/popup/popup.html", "Public-channel sidebar must not contain scanner diagnostic UI");
-    }
-  } else {
-    if (popupHtml && !popupHtml.includes("scannerDebugPanel")) {
-      fail("src/popup/popup.html", "Packaged sidebar is missing the dev-only scanner debug panel");
-    }
-    if (popupHtml && !popupHtml.includes("scannerDebugToggle")) {
-      fail("src/popup/popup.html", "Packaged sidebar is missing the scanner debug flag button");
-    }
+  if (popupHtml && /scannerDebugPanel|scannerDebugToggle|Scanner debug:/i.test(popupHtml)) {
+    fail("src/popup/popup.html", "Packaged sidebar must not contain scanner diagnostic UI");
   }
 
   const buildInfoPath = path.join(extensionDir, "src", "lib", "buildInfo.js");
