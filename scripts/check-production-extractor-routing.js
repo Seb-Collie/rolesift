@@ -518,6 +518,13 @@ function assertUxWiring(popupHooks) {
   assert.match(popup, /GET_PENDING_MANUAL_SELECTION[\s\S]*Selected job text is ready to review/);
   assert.match(content, /catch \(error\) \{[\s\S]*RUNTIME_MESSAGE_FAILED[\s\S]*render\(\{ reason: "runtime_message_failed"/);
   assert.doesNotMatch(content, /dispatchEvent\(new CustomEvent\("rolesift:analytics"/);
+  assert.match(content, /window\.RoleSiftPreview\) return `\/\$\{String\(path/, "preview assets must resolve from the site root");
+  const resultBody = content.match(/return `\n\s*\$\{renderVerdict\(\)\}[\s\S]*?<p class="rc-meta">/)?.[0] || "";
+  assert.ok(resultBody.indexOf("renderTabContent") < resultBody.indexOf("renderValidationFeedback"), "decision content must render before optional feedback");
+  assert.match(content, /\["quick", "Quick Check", "Fast triage"[\s\S]*\["full", "Profile Match"[\s\S]*\["deep", "Application Strategy"/, "overlay scan controls must use the public scan names");
+  assert.match(content, /\.rc-panel-body \{ min-height: 0; flex: 1 1 auto; overflow-y: auto;/, "long overlay results must retain a usable flex scroll range");
+  assert.match(content, /rc-choice-row" role="radiogroup"[\s\S]*role="radio" aria-checked=/, "pre-scan decision controls must expose radio selection semantics");
+  assert.match(content, /rc-scan-types" role="radiogroup"[\s\S]*role="radio" aria-checked=/, "overlay scan tiers must expose radio selection semantics");
   const exhausted = popupHooks.scanBlockInfo("quick", {
     ok: true,
     plan: "free",

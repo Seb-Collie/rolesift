@@ -8,6 +8,7 @@ const ScanLifecycle = require("../src/lib/scanLifecycle");
 
 const root = path.resolve(__dirname, "..");
 const popup = fs.readFileSync(path.join(root, "src/popup/popup.js"), "utf8");
+const popupHtml = fs.readFileSync(path.join(root, "src/popup/popup.html"), "utf8");
 const background = fs.readFileSync(path.join(root, "src/background/index.js"), "utf8");
 const content = fs.readFileSync(path.join(root, "src/content/index.js"), "utf8");
 const currentJobScan = fs.readFileSync(path.join(root, "src/content/currentJobScan.js"), "utf8");
@@ -34,8 +35,22 @@ assertSameTitleAndCompanyVariantsRemainDistinct();
 assertStaleCachedIdentityCannotRenderOnNewSelection();
 assertScannerDebugLifecycleFieldsRemainAccurate();
 assertHiddenPopupPaintWaitIsBounded();
+assertResultUxContracts();
 
 console.log("PASS popup scan context race checks");
+
+function assertResultUxContracts() {
+  assert.match(popup, /Cached replay · 0 credits used/, "cached popup results must explicitly state that no credits were used");
+  assert.match(popup, /role="tab"[\s\S]*aria-selected=[\s\S]*aria-controls="manual-result-tabpanel"/, "result sections must expose tab semantics");
+  assert.match(popup, /\["ArrowLeft", "ArrowRight", "Home", "End"\]/, "result tabs must support keyboard navigation");
+  assert.match(popup, /button\.tabIndex = isSelected \? 0 : -1/, "scan depth radios must use roving tabindex");
+  assert.match(popup, /\["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"\]/, "scan depth radios must support arrow, Home, and End keys");
+  assert.match(popup, /function scanDisplayLabel[\s\S]*Quick Check[\s\S]*Profile Match[\s\S]*Application Strategy/, "result tiers must use the public scan names");
+  assert.match(popupHtml, /<strong>Quick Check<\/strong>[\s\S]*<strong>Profile Match<\/strong>[\s\S]*<strong>Application Strategy<\/strong>/, "scan controls must use consistent public tier names");
+  const bodyIndex = popup.indexOf('id="manual-result-tabpanel"');
+  const actionsIndex = popup.indexOf('class="manual-result-actions" aria-label="Scan actions"');
+  assert.ok(bodyIndex >= 0 && actionsIndex > bodyIndex, "scan-management actions must follow the decision content");
+}
 
 function context(url, job, requestId = "scan-1") {
   return ScanContext.create({ tabId: 7, url, sourceRoute: "popup_current_job", requestId, job });

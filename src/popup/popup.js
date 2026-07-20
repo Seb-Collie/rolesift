@@ -1233,6 +1233,21 @@ function bindPopupControls() {
 
   document.querySelectorAll("[data-scan]").forEach((button) => {
     button.addEventListener("click", () => selectScanType(button.dataset.scan));
+    button.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      const choices = Array.from(document.querySelectorAll("[data-scan]")).filter((choice) => !choice.disabled);
+      if (!choices.length) return;
+      event.preventDefault();
+      const currentIndex = Math.max(0, choices.indexOf(button));
+      const nextIndex = event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? choices.length - 1
+          : (currentIndex + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + choices.length) % choices.length;
+      const nextChoice = choices[nextIndex];
+      selectScanType(nextChoice.dataset.scan);
+      nextChoice.focus();
+    });
   });
   manualJobText?.addEventListener("input", () => {
     pendingManualSelectionActive = false;
@@ -1266,6 +1281,25 @@ function bindPopupControls() {
     const actionButton = event.target.closest("[data-manual-result-action]");
     if (!actionButton) return;
     handleManualResultAction(actionButton.dataset.manualResultAction || "");
+  });
+  manualResultPanel?.addEventListener("keydown", (event) => {
+    const tabButton = event.target.closest("[data-manual-result-tab]");
+    if (!tabButton || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    const tabs = Array.from(manualResultPanel.querySelectorAll("[data-manual-result-tab]"));
+    if (!tabs.length) return;
+    event.preventDefault();
+    const currentIndex = Math.max(0, tabs.indexOf(tabButton));
+    const nextIndex = event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? tabs.length - 1
+        : (currentIndex + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+    const nextTab = tabs[nextIndex];
+    manualResultActiveTab = nextTab?.dataset?.manualResultTab || "decision";
+    if (manualResultState) {
+      renderManualScanResult(manualResultState.result, manualResultState.response, { preserveFocus: true });
+      focusManualResultTab(manualResultActiveTab);
+    }
   });
 }
 
@@ -1935,6 +1969,7 @@ function renderScanSelection() {
     const isSelected = normalizeScanType(button.dataset.scan) === selectedScanType;
     button.classList.toggle("primary", isSelected);
     button.setAttribute("aria-checked", isSelected ? "true" : "false");
+    button.tabIndex = isSelected ? 0 : -1;
   });
   const safeCurrentJobMode = Boolean(currentTabContext?.safeCurrentJobMode);
   const manualMode = shouldUseManualScanMode(currentTabContext);
@@ -5058,6 +5093,7 @@ function renderManualScanResult(result = {}, response = {}, options = {}) {
         <h2 id="manualResultHeading">${escapeHtml(decisionLabel)}</h2>
         ${fitBand ? `<p class="manual-result-fit-band">${escapeHtml(fitBand)}</p>` : ""}
         ${jobContext ? `<p class="manual-result-job-context">${escapeHtml(jobContext)}</p>` : ""}
+        ${response.cached ? `<p class="manual-result-cache-status">Cached replay · 0 credits used</p>` : ""}
         <div class="manual-result-meta-row" aria-label="Scan summary">
           <span>${escapeHtml(confidence)}</span>
           <span>${escapeHtml(verdictSummaryLabel(verdict))}</span>
@@ -5072,25 +5108,29 @@ function renderManualScanResult(result = {}, response = {}, options = {}) {
       ` : ""}
     </section>
 
-    <div class="manual-result-actions" aria-label="Scan actions">
-      <button type="button" class="manual-primary-action" data-manual-result-action="scan-another">Scan another job</button>
-      <button type="button" data-manual-result-action="edit-paste">${manualResultState?.mode === "current_job" ? "Paste instead" : "Edit pasted text"}</button>
-      <button type="button" data-manual-result-action="rescan">Re-scan</button>
-    </div>
-
-    <div class="manual-result-tabs" aria-label="Report sections">
+    <div class="manual-result-tabs" role="tablist" aria-label="Report sections">
       ${tabs.map((tab) => `
         <button
           type="button"
+          id="manual-result-tab-${escapeHtml(tab.id)}"
           class="${manualResultActiveTab === tab.id ? "active" : ""}"
           data-manual-result-tab="${escapeHtml(tab.id)}"
-          aria-pressed="${manualResultActiveTab === tab.id ? "true" : "false"}"
+          role="tab"
+          aria-selected="${manualResultActiveTab === tab.id ? "true" : "false"}"
+          aria-controls="manual-result-tabpanel"
+          tabindex="${manualResultActiveTab === tab.id ? "0" : "-1"}"
         >${escapeHtml(tab.label)}</button>
       `).join("")}
     </div>
 
-    <div class="manual-result-body" aria-labelledby="manualResultHeading">
+    <div id="manual-result-tabpanel" class="manual-result-body" role="tabpanel" aria-labelledby="manual-result-tab-${escapeHtml(manualResultActiveTab)}">
       ${renderManualResultTabContent(enrichedResult, response, scanType)}
+    </div>
+
+    <div class="manual-result-actions" aria-label="Scan actions">
+      <button type="button" class="manual-primary-action" data-manual-result-action="scan-another">Scan another job</button>
+      <button type="button" data-manual-result-action="edit-paste">${manualResultState?.mode === "current_job" ? "Paste instead" : "Edit pasted text"}</button>
+      <button type="button" data-manual-result-action="rescan">Re-scan</button>
     </div>
 
     <div class="manual-result-footer-actions">
@@ -5267,17 +5307,17 @@ function renderManualDecisionTab(result = {}, response = {}) {
 
   return `
     <section class="manual-result-section">
-      <div class="manual-value-grid">
+      ${renderManualTextCard("Suggested next step", result.recommendedNextStep || RoleSiftShared.getRecommendedNextStep?.(result, verdict) || "Review the strongest signal before deciding.", "manual-next-step-card")}
+      ${blocker ? renderManualTextCard("Biggest blocker", blocker, "manual-warning-card", "Check before applying") : ""}
+      ${topReasons.length ? renderManualListCard("Key reasons", topReasons) : ""}
+      ${summary ? renderManualTextCard("Why this verdict", summary) : ""}
+      ${cautions.length ? renderManualListCard("Red flags / missing requirements", cautions, "manual-warning-card") : ""}
+      ${improvements.length ? renderManualListCard("What to tailor", improvements) : ""}
+      <div class="manual-value-grid manual-supporting-metrics">
         ${renderManualValue("Time-worthiness", result.timeWorthiness || RoleSiftShared.getTimeWorthiness?.(verdict) || "Worth checking")}
         ${renderManualValue("Estimated time saved", timeSaved.range || "Depends", timeSaved.copy || "")}
         ${renderManualValue("Confidence", result.confidenceLevel || RoleSiftShared.getConfidenceLevel?.(result, manualResultState?.job || {}) || result.confidence || "Medium")}
       </div>
-      ${renderManualTextCard("Suggested next step", result.recommendedNextStep || RoleSiftShared.getRecommendedNextStep?.(result, verdict) || "Review the strongest signal before deciding.", "manual-next-step-card")}
-      ${blocker ? renderManualTextCard("Biggest blocker", blocker, "manual-warning-card", "Check before applying") : ""}
-      ${summary ? renderManualTextCard("Why this verdict", summary) : ""}
-      ${topReasons.length ? renderManualListCard("Key reasons", topReasons) : ""}
-      ${cautions.length ? renderManualListCard("Red flags / missing requirements", cautions, "manual-warning-card") : ""}
-      ${improvements.length ? renderManualListCard("What to tailor", improvements) : ""}
       ${scanQuality && scanQuality !== "expanded_current_job" && scanQuality !== "manual_paste" ? `<p class="manual-result-note manual-result-note-warning">Scan quality warning: this active job posting text may be incomplete. Paste the opened job description text if the result looks thin.</p>` : ""}
       ${historySaved ? `<p class="manual-result-note manual-result-note-success">Saved to your private scan history.</p>` : ""}
       ${response.cached ? `<p class="manual-result-note">This result came from a matching cached scan.</p>` : ""}
@@ -5631,12 +5671,13 @@ function manualDecisionVerdict(result = {}) {
 }
 
 function manualDecisionLabel(result = {}) {
+  const verdict = manualDecisionVerdict(result);
   return cleanDisplayName(
+    (RoleSiftShared.getDecisionLabel ? RoleSiftShared.getDecisionLabel(verdict) : "") ||
     result.decisionLabel ||
     result.final_decision?.decision ||
     result.shouldApply?.decision ||
     result.decision ||
-    (RoleSiftShared.getDecisionLabel ? RoleSiftShared.getDecisionLabel(manualDecisionVerdict(result)) : "") ||
     "Scan result ready"
   );
 }
@@ -5660,10 +5701,10 @@ function manualScoreRows(scores = {}) {
 
 function scanDisplayLabel(scanType = "full") {
   return {
-    quick: "Starter · Quick Fit Check",
-    full: "Plus · Fit + Risk Analysis",
-    deep: "Pro · Full Application Strategy"
-  }[normalizeScanType(scanType)] || "Plus · Fit + Risk Analysis";
+    quick: "Quick Check",
+    full: "Profile Match",
+    deep: "Application Strategy"
+  }[normalizeScanType(scanType)] || "Profile Match";
 }
 
 function manualConfidenceLabel(result = {}, job = {}) {

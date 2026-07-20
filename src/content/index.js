@@ -1548,7 +1548,8 @@
       scrollTop: panelBody ? panelBody.scrollTop : null,
       focusedAction: activeElement?.dataset?.action || "",
       focusedTab: activeElement?.dataset?.tab || "",
-      focusedScanType: activeElement?.dataset?.scanType || ""
+      focusedScanType: activeElement?.dataset?.scanType || "",
+      focusedValidationBefore: activeElement?.dataset?.validationBefore || ""
     };
   }
 
@@ -1574,6 +1575,7 @@
   function focusRestoreSelector(snapshot = {}) {
     if (snapshot.focusedTab) return `[data-tab="${cssEscape(snapshot.focusedTab)}"]`;
     if (snapshot.focusedScanType) return `[data-scan-type="${cssEscape(snapshot.focusedScanType)}"]`;
+    if (snapshot.focusedValidationBefore) return `[data-validation-before="${cssEscape(snapshot.focusedValidationBefore)}"]`;
     if (snapshot.focusedAction) return `[data-action="${cssEscape(snapshot.focusedAction)}"]`;
     return "";
   }
@@ -1892,11 +1894,11 @@
     return `
       ${renderVerdict()}
       ${renderResultNotice()}
-      ${renderValidationFeedback()}
-      ${renderTabs()}
-      ${renderTabContent()}
+      ${isQuickScanResult() ? renderTabContent() : renderTabs()}
+      ${isQuickScanResult() ? renderTabs() : renderTabContent()}
       ${isQuickScanResult() ? renderLockedPreviewCards() : ""}
       ${renderResultUpsell()}
+      ${renderValidationFeedback()}
       <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
     `;
   }
@@ -2096,11 +2098,7 @@
 
   function tierSummaryKicker() {
     const scanType = normalizeScanType(state.resultScanType || state.scanType);
-    return {
-      quick: `Starter · ${scanPlanBadge("quick")}`,
-      full: `Plus · ${scanPlanBadge("full")}`,
-      deep: `Pro · ${scanPlanBadge("deep")}`
-    }[scanType] || scanPlanBadge(scanType);
+    return scanDisplayLabel(scanType);
   }
 
   function renderResultUpsell() {
@@ -2327,6 +2325,27 @@
     const cautions = summaryCautionsForResult(result, blocker);
     return `
       <section class="rc-section rc-decision-section">
+        <div class="rc-next-step">
+          ${renderSectionHeading("Recommended next step", "overallRead")}
+          <p>${escapeHtml(recommendedNextStep(result))}</p>
+        </div>
+        ${cautions.length ? `
+          <div class="rc-mini-card rc-blocker-card">
+            ${renderSectionHeading("Blockers & gaps", "cautions")}
+            <ul>${cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+          </div>
+        ` : ""}
+        ${renderTopReasons()}
+        ${summary ? `
+          <div class="rc-mini-card">
+            ${renderSectionHeading("Overall read", "overallRead")}
+            <p>${escapeHtml(summary)}</p>
+          </div>
+        ` : ""}
+        <div class="rc-mini-card">
+          ${renderSectionHeading("What to improve or emphasise", "improvements")}
+          <ul>${improvements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        </div>
         <div class="rc-value-grid">
           <article>
             <span>Time-worthiness</span>
@@ -2341,27 +2360,6 @@
             <span>Confidence</span>
             <strong>${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</strong>
           </article>
-        </div>
-        ${summary ? `
-          <div class="rc-mini-card">
-            ${renderSectionHeading("Overall read", "overallRead")}
-            <p>${escapeHtml(summary)}</p>
-          </div>
-        ` : ""}
-        <div class="rc-next-step">
-          ${renderSectionHeading("Recommended next step", "overallRead")}
-          <p>${escapeHtml(recommendedNextStep(result))}</p>
-        </div>
-        ${renderTopReasons()}
-        ${cautions.length ? `
-          <div class="rc-mini-card rc-blocker-card">
-            ${renderSectionHeading("Key cautions", "cautions")}
-            <ul>${cautions.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
-          </div>
-        ` : ""}
-        <div class="rc-mini-card">
-          ${renderSectionHeading("What to improve or emphasise", "improvements")}
-          <ul>${improvements.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>
         </div>
       </section>
     `;
@@ -2941,9 +2939,9 @@
     return `
       <div class="rc-validation-card ${state.validation.decisionBefore ? "is-complete" : ""}">
         <strong>Before seeing the result, would you apply to this job?</strong>
-        <div class="rc-choice-row">
+        <div class="rc-choice-row" role="radiogroup" aria-label="Would you apply before seeing the result?">
           ${choices.map(([value, label]) => `
-            <button type="button" class="rc-choice ${state.validation.decisionBefore === value ? "active" : ""}" data-validation-before="${value}">
+            <button type="button" role="radio" aria-checked="${state.validation.decisionBefore === value ? "true" : "false"}" tabindex="${state.validation.decisionBefore === value || (!state.validation.decisionBefore && value === "yes") ? "0" : "-1"}" class="rc-choice ${state.validation.decisionBefore === value ? "active" : ""}" data-validation-before="${value}">
               ${escapeHtml(label)}
             </button>
           `).join("")}
@@ -3054,9 +3052,9 @@
 
   function renderScanControls() {
     const options = [
-      ["quick", "Starter", "Quick Fit Check", "Verdict, blocker, next action"],
-      ["full", "Plus", "Fit + Risk Analysis", "Red flags, ROI, emphasis"],
-      ["deep", "Pro", "Full Application Strategy", "Strategy, heatmap, final decision"]
+      ["quick", "Quick Check", "Fast triage", "Verdict, blocker, next action"],
+      ["full", "Profile Match", "Fit + risk", "Red flags, ROI, emphasis"],
+      ["deep", "Application Strategy", "Full strategy", "Strategy, heatmap, final decision"]
     ];
     const usesBackend = Boolean(!state.previewMode && state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
@@ -3082,13 +3080,13 @@
             <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>
           </div>
         ` : ""}
-        <div class="rc-scan-types">
+        <div class="rc-scan-types" role="radiogroup" aria-label="Scan depth">
           ${options.map(([type, label, hint, promise]) => {
             const typeCost = scanCostForType(type);
             const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost.cost) : null;
             const disabled = Boolean(typeBlock);
             return `
-            <button class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" title="${escapeHtml(`${hint}: ${promise}`)}" ${disabled ? "disabled" : ""}>
+            <button role="radio" aria-checked="${state.scanType === type ? "true" : "false"}" tabindex="${state.scanType === type ? "0" : "-1"}" class="${state.scanType === type ? "active" : ""}" data-scan-type="${type}" title="${escapeHtml(`${hint}: ${promise}`)}" ${disabled ? "disabled" : ""}>
               <span>${label}</span>
               <em>${escapeHtml(hint)}</em>
               <small>${scanCostLabel(typeCost.cost, usesBackend, typeCost.isUpgrade)}</small>
@@ -3237,6 +3235,39 @@
       state.lockedTabNotice = "";
       renderKeepingPanelPosition("result_tab_selected");
     }
+  });
+
+  addTrackedEventListener(app, "keydown", (event) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const current = event.target.closest('[role="radio"][data-validation-before], [role="radio"][data-scan-type]');
+    if (!current) return;
+    const attribute = current.dataset.validationBefore ? "data-validation-before" : "data-scan-type";
+    const choices = Array.from(app.querySelectorAll(`[role="radio"][${attribute}]`)).filter((choice) => !choice.disabled);
+    if (!choices.length) return;
+    event.preventDefault();
+    const currentIndex = Math.max(0, choices.indexOf(current));
+    const nextIndex = event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? choices.length - 1
+        : (currentIndex + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + choices.length) % choices.length;
+    const nextChoice = choices[nextIndex];
+    if (nextChoice.dataset.validationBefore) {
+      state.validation.decisionBefore = nextChoice.dataset.validationBefore;
+      state.validation.feedbackStatus = `Choose or confirm ${scanDisplayLabel(state.scanType)} to start.`;
+      trackRoleSiftEvent("decision_before_submitted", { decisionBefore: state.validation.decisionBefore, scanType: state.scanType });
+      trackRoleSiftEvent("scan_decision_before_submitted", { decisionBefore: state.validation.decisionBefore, scanType: state.scanType });
+      renderKeepingPanelPosition("decision_before_keyboard");
+      safeRequestAnimationFrame(() => {
+        app.querySelector(`[data-validation-before="${cssEscape(state.validation.decisionBefore)}"]`)?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    state.scanType = nextChoice.dataset.scanType;
+    renderKeepingPanelPosition("scan_type_keyboard");
+    safeRequestAnimationFrame(() => {
+      app.querySelector(`[data-scan-type="${cssEscape(state.scanType)}"]`)?.focus({ preventScroll: true });
+    });
   });
 
   function startScanWithChecks(scanType, source = "primary") {
@@ -3700,7 +3731,7 @@
   }
 
   function extensionAssetUrl(path) {
-    if (state.previewMode || window.RoleSiftPreview) return path;
+    if (state.previewMode || window.RoleSiftPreview) return `/${String(path || "").replace(/^\/+/, "")}`;
     if (!isExtensionContextValid()) return path;
     try {
       return chrome.runtime.getURL(path);
@@ -4143,7 +4174,7 @@
       .rc-size-btn:hover { border-color: rgba(255,255,255,.6); background: rgba(255,255,255,.16); color: #fff; }
       .rc-size-btn:active, .rc-icon-btn:active, .rc-primary:active, .rc-secondary-action:active { transform: translateY(1px) scale(.99); }
       .rc-icon-btn { width: 28px; height: 28px; border: 0; border-radius: 999px; background: rgba(255,255,255,.08); color: #cbd5e1; cursor: pointer; font-size: 18px; }
-      .rc-panel-body { flex: 1 1 auto; overflow-y: auto; padding: 18px 16px 20px; scrollbar-gutter: stable; background: radial-gradient(circle at 12% -8%, rgba(52,101,232,.11), transparent 32%), linear-gradient(180deg, #fff 0, #f5f7fb 100%); }
+      .rc-panel-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding: 18px 16px 20px; scrollbar-gutter: stable; background: radial-gradient(circle at 12% -8%, rgba(52,101,232,.11), transparent 32%), linear-gradient(180deg, #fff 0, #f5f7fb 100%); }
       .rc-empty { min-height: 248px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #75839a; gap: 10px; animation: rc-fade-up .22s ease both; }
       .rc-empty h2 { margin: 0; font-size: 15px; color: #172033; }
       .rc-empty p { margin: 0; max-width: 260px; font-size: 12px; line-height: 1.55; }

@@ -162,11 +162,13 @@ async function handleScanHistory(req, res) {
       return;
     }
 
-    const history = await readScanHistory(context.accessToken, context.user.id, request.limit);
+    const history = await readScanHistory(context.accessToken, context.user.id, request.limit, { offset: request.offset });
     sendJson(res, 200, {
       ok: true,
       history_available: history.available,
       scans: history.scans,
+      has_more: history.scans.length === request.limit,
+      next_offset: request.offset + history.scans.length,
       insights: buildScanHistoryInsights(history.scans)
     });
   } catch (error) {
@@ -413,7 +415,8 @@ function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS, options = {}) {
     : options.includeScoreFallbackJson
       ? SCAN_HISTORY_SCORE_SELECT
       : SCAN_HISTORY_BASE_SELECT;
-  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${clampLimit(limit)}`;
+  const offset = clampOffset(options.offset);
+  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${clampLimit(limit)}${offset ? `&offset=${offset}` : ""}`;
 }
 
 function scanHistoryDetailPath(userId, scanId) {
@@ -1015,10 +1018,11 @@ function parseScanHistoryRequest(urlValue) {
     return {
       hasId: url.searchParams.has("id"),
       id: cleanUuidLike(rawId),
-      limit: clampLimit(url.searchParams.get("limit"))
+      limit: clampLimit(url.searchParams.get("limit")),
+      offset: clampOffset(url.searchParams.get("offset"))
     };
   } catch {
-    return { hasId: false, id: "", limit: MAX_HISTORY_ROWS };
+    return { hasId: false, id: "", limit: MAX_HISTORY_ROWS, offset: 0 };
   }
 }
 
@@ -1035,6 +1039,12 @@ function clampLimit(value) {
   const limit = Number(value || MAX_HISTORY_ROWS);
   if (!Number.isFinite(limit)) return MAX_HISTORY_ROWS;
   return Math.max(1, Math.min(MAX_HISTORY_ROWS, Math.round(limit)));
+}
+
+function clampOffset(value) {
+  const offset = Number(value || 0);
+  if (!Number.isFinite(offset)) return 0;
+  return Math.max(0, Math.min(5000, Math.round(offset)));
 }
 
 function parseJson(text) {

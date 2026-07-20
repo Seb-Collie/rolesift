@@ -602,8 +602,9 @@ function assertPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /Chrome may grant temporary active-tab access or ask for site permission/, "permission rationale should accurately describe activeTab and optional site permission scanning");
   assert.equal(popupSource.includes("temporary access to this job page"), false, "static permission copy should not imply only temporary page access when optional site permission can be requested");
   assert.match(popupSource, /manual-result-meta-row/, "scan result header should expose confidence and verdict context near the score");
-  assert.match(popupSource, /aria-pressed/, "scan result section switches should use native button semantics instead of incomplete ARIA tabs");
-  assert.doesNotMatch(popupSource, /role="tablist"/, "scan result section switches should not use an incomplete custom tab pattern");
+  assert.match(popupSource, /role="tablist"/, "scan result section switches should expose a semantic tablist");
+  assert.match(popupSource, /role="tab"[\s\S]*aria-selected=[\s\S]*aria-controls="manual-result-tabpanel"/, "scan result tabs should expose complete selection and panel relationships");
+  assert.match(popupSource, /role="tabpanel"/, "scan result content should expose a semantic tab panel");
   assert.match(popupSource, /manual-result-note-success/, "scan history save confirmation should have a distinct status treatment");
   assert.match(popupSource, /focusManualResultPanel/, "dynamic scan result states should manage focus after rendering");
   assert.match(popupSource, /permissionsApi\.request\(\{\s*origins:\s*descriptor\.requestPatterns\s*\}\)/, "safe current-job scan should request bounded optional host access only after explicit user approval");

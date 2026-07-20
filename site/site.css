@@ -25,6 +25,303 @@
   --shadow-brand: 0 24px 70px rgba(21, 42, 102, .14);
 }
 
+.skip-link {
+  position: fixed;
+  z-index: 10000;
+  top: 8px;
+  left: 8px;
+  transform: translateY(-150%);
+  border-radius: 8px;
+  background: #111827;
+  color: #fff;
+  padding: 10px 14px;
+  font-weight: 850;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Scan history decision-product refinement */
+.scan-history-patterns {
+  margin: 0 0 18px;
+  border: 1px solid #dce6f1;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .82);
+  padding: 0 14px;
+}
+
+.scan-history-patterns summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: #183277;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.scan-history-patterns .metric-grid {
+  padding: 0 0 14px;
+}
+
+.scan-history-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.scan-history-mini-badge.tier,
+.scan-history-mini-badge.charge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #d9e4f2;
+  border-radius: 999px;
+  background: #f6f9fd;
+  color: #52647b;
+  padding: 3px 6px;
+  font-size: 9px;
+  font-weight: 850;
+  line-height: 1.2;
+}
+
+.scan-history-mini-badge.charge {
+  border-color: #b9efd1;
+  background: #effdf5;
+  color: #12633b;
+}
+
+.scan-history-view-button {
+  display: inline-flex;
+  margin-top: 7px;
+  min-height: 30px;
+  align-items: center;
+  border: 0;
+  background: transparent;
+  color: #2452cb;
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.scan-decision-product {
+  display: grid;
+  gap: 12px;
+}
+
+.scan-decision-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1px solid #dce6f1;
+  border-radius: 16px;
+  background: #f7faff;
+  padding: 16px;
+}
+
+.scan-decision-hero.tone-positive { border-color: #b9efd1; background: #effdf5; }
+.scan-decision-hero.tone-warning { border-color: #f4dc8a; background: #fff9e8; }
+.scan-decision-hero.tone-negative { border-color: #f5b4b4; background: #fff1f1; }
+
+.scan-decision-hero > div > span {
+  color: #66758b;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.scan-decision-hero h3 {
+  margin: 4px 0 0;
+  color: #111827;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.scan-decision-hero p { margin: 5px 0 0; color: #52647b; }
+
+.scan-decision-hero > strong {
+  min-width: 82px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .78);
+  padding: 10px;
+  text-align: center;
+}
+
+.scan-decision-hero > strong span { color: #111827; font-size: 28px; font-weight: 950; font-variant-numeric: tabular-nums; }
+.scan-decision-hero > strong small { color: #7b8799; font-size: 11px; }
+
+.scan-decision-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scan-decision-card {
+  min-width: 0;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #fff;
+  padding: 13px;
+}
+
+.scan-decision-card.tone-action { grid-column: 1 / -1; border-color: #bfdbfe; background: #f4f8ff; }
+.scan-decision-card.tone-warning { border-color: #f4dc8a; background: #fffaf0; }
+.scan-decision-card.tone-positive { border-color: #b9efd1; background: #f3fcf7; }
+.scan-decision-card h4 { margin: 0; color: #172033; font-size: 13px; }
+.scan-decision-card p,
+.scan-decision-card ul { margin: 7px 0 0; color: #52647b; font-size: 13px; line-height: 1.5; }
+.scan-decision-card ul { padding-left: 18px; }
+
+.scan-result-details {
+  border-top: 1px solid #e2e8f0;
+  padding-top: 4px;
+}
+
+.scan-result-details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: #52647b;
+  font-weight: 850;
+  cursor: pointer;
+}
+
+.scan-history-detail-error p { margin: 0 0 10px; }
+
+.scan-history-load-more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 2px;
+}
+
+.scan-history-load-more .button {
+  min-height: 44px;
+}
+
+@media (max-width: 900px) {
+  body.dashboard-app-page .scan-history-shell .scan-history-insights {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table-wrap {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table thead {
+    display: none !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody {
+    display: grid !important;
+    gap: 10px !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-areas:
+      "date company"
+      "title title"
+      "score recommendation"
+      "status delete" !important;
+    gap: 8px 12px !important;
+    width: 100% !important;
+    border: 1px solid #dce6f1 !important;
+    border-radius: 14px !important;
+    background: #fff !important;
+    padding: 13px !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, .05) !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td {
+    display: flex !important;
+    min-width: 0 !important;
+    width: auto !important;
+    border: 0 !important;
+    padding: 0 !important;
+    white-space: normal !important;
+    font-size: 13.5px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td > * {
+    max-width: 100% !important;
+    min-width: 0 !important;
+    text-align: left !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td::before {
+    content: attr(data-label) !important;
+    display: block !important;
+    margin: 0 0 3px !important;
+    color: #7b8799 !important;
+    font-size: 9px !important;
+    font-weight: 900 !important;
+    letter-spacing: .04em !important;
+    text-transform: uppercase !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Date"] { grid-area: date !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Company"] { grid-area: company !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Job title"] { grid-area: title !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Score"] { grid-area: score !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Recommendation"] { grid-area: recommendation !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Source"] { display: none !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:not(.scan-history-expanded-row) td[data-label="Status"] { grid-area: status !important; }
+  body.dashboard-app-page .scan-history-shell .scan-history-delete-cell { grid-area: delete; align-items: end !important; justify-content: end !important; }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Date"],
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Company"],
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Job title"],
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Score"],
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Recommendation"],
+  body.dashboard-app-page .scan-history-shell .scan-history-table td[data-label="Status"] {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    text-align: left !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr.scan-history-expanded-row {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  body.dashboard-app-page .scan-history-shell .scan-history-expanded-panel {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .scan-history-view-button,
+  body.dashboard-app-page .scan-history-shell .scan-history-action {
+    min-height: 44px !important;
+  }
+
+  .scan-decision-sections { grid-template-columns: 1fr; }
+  .scan-decision-hero h3 { font-size: 20px !important; }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -20704,121 +21001,6 @@ body.dashboard-app-page .dashboard-card-actions .button {
     line-height: 1.2 !important;
   }
 
-  /* 3. Scanned jobs table: real horizontal-scroll table (override the
-     stacked-card layout that applies to other dashboard pages). */
-  body.dashboard-app-page .scan-history-shell .scan-history-table-wrap {
-    overflow-x: auto !important;
-    -webkit-overflow-scrolling: touch !important;
-    border-radius: 12px !important;
-    border: 1px solid #e5e7eb !important;
-    background: #ffffff !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table {
-    display: table !important;
-    width: 980px !important;
-    min-width: 980px !important;
-    border-collapse: separate !important;
-    border-spacing: 0 !important;
-    /* Fixed layout so the expanded row (display:block, width:295px) can't
-       stretch the Date column. */
-    table-layout: fixed !important;
-  }
-  /* Explicit widths so fixed layout has a complete column map (sum ≈ 980). */
-  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(1),
-  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(1) {
-    width: 80px !important;
-    min-width: 80px !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(4),
-  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(4) {
-    width: 70px !important;
-    min-width: 70px !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(8),
-  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(8) {
-    width: 60px !important;
-    min-width: 60px !important;
-  }
-  /* Job title column (3) — give it real room so it doesn't squish. */
-  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(3),
-  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(3) {
-    width: 180px !important;
-    min-width: 180px !important;
-    white-space: nowrap !important;
-  }
-  /* Company column (2) — also keep on one line. */
-  body.dashboard-app-page .scan-history-shell .scan-history-table th:nth-child(2),
-  body.dashboard-app-page .scan-history-shell .scan-history-table td:nth-child(2) {
-    min-width: 140px !important;
-    white-space: nowrap !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table thead {
-    display: table-header-group !important;
-    background: linear-gradient(135deg, #111c55 0%, #1a2e7a 60%, #1e3a99 100%) !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table thead tr {
-    display: table-row !important;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table thead th {
-    display: table-cell !important;
-    background: transparent !important;
-    color: #ffffff !important;
-    font-size: 10.5px !important;
-    font-weight: 800 !important;
-    letter-spacing: 0.4px !important;
-    text-transform: uppercase !important;
-    padding: 8px 6px !important;
-    text-align: left !important;
-    border: none !important;
-    white-space: nowrap !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody {
-    display: table-row-group !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr {
-    display: table-row !important;
-    background: transparent !important;
-    border: none !important;
-    border-radius: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    grid-template-columns: none !important;
-    grid-column-gap: 0 !important;
-    grid-row-gap: 0 !important;
-    width: auto !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td {
-    display: table-cell !important;
-    padding: 8px 6px !important;
-    vertical-align: middle !important;
-    border: none !important;
-    border-bottom: 1px solid #f0f2f5 !important;
-    font-size: 13px !important;
-    color: #2b3a52 !important;
-    background: transparent !important;
-    grid-column: auto !important;
-    grid-row: auto !important;
-    text-align: left !important;
-    white-space: nowrap !important;
-    font-weight: 400 !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td[data-label="Job title"] {
-    font-size: 13px !important;
-    font-weight: 700 !important;
-    color: #0b1020 !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody td::before {
-    content: none !important;
-  }
-  body.dashboard-app-page .scan-history-shell .scan-history-table tbody tr:last-child td {
-    border-bottom: none !important;
-  }
-
   /* 4. Top gradient strip: round it with the card so it doesn't overshoot
      the rounded corners on mobile. */
   body.dashboard-app-page .scan-history-shell .dashboard-card.scan-history-list-card::before {
@@ -21363,3 +21545,5 @@ body.dashboard-app-page .dashboard-card-actions .button {
     max-width: calc(50% - 4px) !important;
   }
 }
+
+.scan-history-table tbody tr[data-scan-row] { cursor: default; }

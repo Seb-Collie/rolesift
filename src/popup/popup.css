@@ -1040,6 +1040,19 @@ button:focus-visible {
   text-transform: none;
 }
 
+.manual-result-cache-status {
+  display: inline-flex;
+  width: fit-content;
+  margin: 9px 0 0;
+  border: 1px solid #9ee2c0;
+  border-radius: 999px;
+  background: #effdf5;
+  color: #12633b;
+  padding: 5px 8px;
+  font-size: 10px;
+  font-weight: 900;
+}
+
 .manual-result-apply {
   border-color: #b9efd1;
   background: linear-gradient(135deg, #effdf5 0, #f8fffb 100%);
@@ -1096,6 +1109,10 @@ button:focus-visible {
   margin-bottom: 9px;
 }
 
+.manual-result-body + .manual-result-actions {
+  margin-top: 10px;
+}
+
 .manual-result-actions button,
 .manual-result-footer-actions button {
   min-height: 42px;
@@ -1136,10 +1153,14 @@ button:focus-visible {
 }
 
 .manual-result-tabs button.active,
-.manual-result-tabs button[aria-pressed="true"] {
+.manual-result-tabs button[aria-selected="true"] {
   background: #fff;
   color: #111827;
   box-shadow: 0 6px 14px rgba(15, 23, 42, .08);
+}
+
+.manual-supporting-metrics {
+  margin-top: 2px;
 }
 
 .manual-result-body {

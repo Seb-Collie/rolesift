@@ -184,6 +184,9 @@ function testOwnerScopedPaths() {
   assert.match(listPathWithFullDetail, /result_json/);
   assert.match(listPathWithFullDetail, /tailoring_suggestions/);
 
+  const pagedListPath = __test.scanHistoryListPath("user-123", 50, { offset: 100 });
+  assert.match(pagedListPath, /limit=50&offset=100/, "scan history should support bounded pagination offsets");
+
   const detailPath = __test.scanHistoryDetailPath("user-123", "scan_12345678");
   assert.match(detailPath, /user_id=eq\.user-123/);
   assert.match(detailPath, /id=eq\.scan_12345678/);
@@ -205,6 +208,7 @@ function testDashboardAssets() {
   const vercel = read("vercel.json");
 
   assert.match(html, /id="scanHistoryDashboard"/);
+  assert.match(html, /class="skip-link" href="#scanHistoryDashboard"/);
   assert.match(app, /function renderScanHistoryDashboard/);
   assert.match(app, /function initDashboardShell/);
   assert.match(app, /dashboard-sidebar-link/);
@@ -224,7 +228,20 @@ function testDashboardAssets() {
   assert.match(app, /data-scan-row/);
   assert.match(app, /data-scan-add-application/);
   assert.match(app, /function handleScanHistoryAddApplication/);
-  assert.match(app, /Full scan output/);
+  assert.match(app, /Saved scan decision/);
+  assert.match(app, /function scanHistoryResultView/);
+  assert.match(app, /Blockers & gaps/);
+  assert.match(app, /View complete saved analysis/);
+  assert.match(app, /scanHistoryTierLabel/);
+  assert.match(app, /label: "Quick Check"[\s\S]*label: "Profile Match"[\s\S]*label: "Application Strategy"/, "paste-job scan tiers should use the public product names");
+  assert.match(app, /Cached · 0 credits/);
+  assert.match(app, /data-scan-view/);
+  assert.match(app, /data-scan-load-more/);
+  assert.match(app, /function loadMoreScanHistory/);
+  assert.match(app, /params\.set\("offset"/);
+  assert.match(app, /Date\.parse\(a\.created_at[\s\S]*Date\.parse\(b\.created_at/, "default history order should sort newest scans first");
+  assert.match(app, /aria-controls="scanHistoryFilterPanel"[\s\S]*aria-controls="scanHistorySortPanel"/, "filter and sort toggles should identify their popup panels");
+  assert.doesNotMatch(app, /result_summary\.replace\(\/\^\[\^\.\]\+\\\.\\s\*\//);
   assert.match(app, /This scan is private to your account/);
   assert.match(app, /This scan may be based on an incomplete job description/);
   assert.match(app, /Scan history storage is being prepared/);
@@ -233,6 +250,10 @@ function testDashboardAssets() {
   assert.match(css, /scan-history-expanded-panel[\s\S]*max-height: min\(760px, 72vh\)/);
   assert.match(css, /scan-history-expanded-panel[\s\S]*border-left: 3px solid #3465e8/);
   assert.match(css, /scan-history-table tbody \.scan-history-expanded-row[\s\S]*cursor: default/);
+  assert.match(css, /scan-decision-product/);
+  assert.match(css, /scan-history-view-button/);
+  assert.match(css, /grid-template-areas:[\s\S]*"title title"[\s\S]*"score recommendation"/);
+  assert.doesNotMatch(css, /\.scan-history-table \{[\s\S]{0,180}min-width: 980px !important/, "mobile scan history must not restore the legacy wide table");
   assert.match(css, /body\.dashboard-app-page \.pricing-grid \.featured/);
   assert.doesNotMatch(css, /scan-history-modal/);
   assert.match(server, /\/dashboard\/scans/);
