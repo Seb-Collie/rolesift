@@ -5820,7 +5820,7 @@
       .filter((node) => linkedInSemanticJobIdFromNode(node) === currentJobId)
       .filter((node) => isVisiblyRenderedPublicGuestNode(node));
     const candidates = nodes.map((node) => {
-      const rawText = readLinkedInActiveContainerText(node);
+      const rawText = readLinkedInIdentityBoundSduiText(node);
       const prepared = trimLinkedInAboutTheJobDescriptionText(rawText, {});
       const description = cleanJobText(prepared.text || "");
       const roleSpecSignalScore = linkedInRoleSpecSignalScore(description);
@@ -5936,6 +5936,17 @@
     };
   }
 
+  function readLinkedInIdentityBoundSduiText(node) {
+    if (!node) return "";
+    // Detached-clone textContent collapses the SDUI heading and first paragraph
+    // into `About the jobJoin...`, which makes the exact semantic container miss
+    // its own section boundary and fall through to the expensive generic scan.
+    // This container is already identity-bound and rendered, so prefer its live
+    // layout text and retain the clone-cleaned reader only as a fallback.
+    const renderedText = limitText(cleanText(node.innerText || ""), MAX_DESCRIPTION_CHARS);
+    return renderedText || readLinkedInActiveContainerText(node);
+  }
+
   function extractLinkedInIdentityBoundSduiHeader(doc = root.document, route = resolveLinkedInJobRoute(currentUrl())) {
     const currentJobId = cleanText(route.currentJobId || "");
     if (!currentJobId) return { node: null, jobTitle: "", companyName: "", location: "" };
@@ -5949,7 +5960,7 @@
       let current = titleNode;
       let depth = 0;
       while (current && depth <= 10 && !isLinkedInRootLikeContainer(current, "")) {
-        const text = readLinkedInActiveContainerText(current);
+        const text = readLinkedInIdentityBoundSduiText(current);
         const companyNode = safeQueryAll(current, "a[href*='/company/']")
           .find((node) => usefulCompanyName([node?.innerText, node?.textContent]));
         const companyName = usefulCompanyName([companyNode?.innerText, companyNode?.textContent]);
@@ -9018,7 +9029,14 @@
     const region = normalizeLinkedInSelectedRegion(container);
     const rootNode = region.root || region.descriptionNode || region.candidateNode;
     const anchor = region.aboutAnchor?.found ? region.aboutAnchor : findLinkedInAboutTheJobAnchor(rootNode);
-    const rawText = readLinkedInActiveContainerText(rootNode);
+    const identityBoundSdui = Boolean(
+      region.semanticHeader?.jobTitle &&
+      region.semanticHeader?.companyName &&
+      region.aboutAnchor?.visibility === "identity-bound-sdui-rendered"
+    );
+    const rawText = identityBoundSdui
+      ? readLinkedInIdentityBoundSduiText(rootNode)
+      : readLinkedInActiveContainerText(rootNode);
     const aboutPrepared = trimLinkedInAboutTheJobDescriptionText(rawText, header);
     const activePrepared = aboutPrepared.aboutSectionFound ? aboutPrepared : trimLinkedInActiveDescriptionText(rawText, header);
     const prepared = aboutPrepared.aboutSectionFound ? aboutPrepared : activePrepared;

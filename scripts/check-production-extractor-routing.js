@@ -112,6 +112,15 @@ async function assertLinkedInSduiIdentityBoundDescription(popup) {
     },
     rect: { left: 360, top: 859, width: 700, height: 980 }
   });
+  // LinkedIn's detached SDUI clone collapses structural line breaks in
+  // textContent; the live rendered innerText retains the About-the-job boundary.
+  descriptionNode.textContent = description.replace(/\s+/g, "");
+  descriptionNode.cloneNode = () => {
+    const clone = fakeElement({ text: "" });
+    clone.innerText = "";
+    clone.textContent = description.replace(/\s+/g, "");
+    return clone;
+  };
   const selectorMap = {
     "a[href*='/jobs/view/']": [titleNode],
     "[id^='JobDetails_AboutTheJob_'], [componentkey^='JobDetails_AboutTheJob_']": [descriptionNode],
