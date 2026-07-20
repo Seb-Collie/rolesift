@@ -66,6 +66,7 @@ async function main() {
   await assertEmbeddedAtsSuppressesTopFrameFastPath(popup);
   await assertEmbeddedFrameUsesItsOwnProviderUrl(popup);
   await assertEmbeddedAtsChildWinsAfterPermission(popup);
+  await assertLinkedInSduiIdentityBoundDescription(popup);
   await assertAllFrameFallbackKeepsValidFrameWhenSiblingHasNoResponse(popup);
   await assertZeroFrameResponsesFailExplicitly(popup);
 
@@ -74,6 +75,67 @@ async function main() {
     await runFixture(popup, fixture, filename);
   }
   console.log(`PASS production extractor routing (${requiredFixtures.length} fixtures)`);
+}
+
+async function assertLinkedInSduiIdentityBoundDescription(popup) {
+  const jobId = "4379662791";
+  const url = `https://www.linkedin.com/jobs/search-results/?currentJobId=${jobId}&keywords=software%20engineer`;
+  const title = "Software Engineer, New Grad";
+  const company = "Deliveroo";
+  const location = "London, England, United Kingdom";
+  const description = ensureBackendLength([
+    "About the job",
+    "Join our engineering team to build and operate production services that support customers, riders, and partners.",
+    "Responsibilities include shipping readable code, improving service architecture, owning features, collaborating with engineering teams, and maintaining reliable systems.",
+    "Requirements include a computer science degree, software development experience, relational database knowledge, problem solving, communication, and authorisation to work in the United Kingdom.",
+    "Benefits include mentoring, structured development, hybrid working, and the opportunity to solve meaningful problems at scale."
+  ].join("\n\n"));
+  const titleNode = fakeElement({
+    text: title,
+    attrs: { tag: "a", href: `https://www.linkedin.com/jobs/view/${jobId}/?alternateChannel=search` }
+  });
+  const companyNode = fakeElement({
+    text: company,
+    attrs: { tag: "a", href: "https://www.linkedin.com/company/deliveroo/life/" }
+  });
+  const headerNode = fakeElement({
+    text: `${company}\n${title}\n${location} · Reposted 1 week ago\nFull-time\nApply\nSave`,
+    children: [companyNode, titleNode],
+    selectorMap: { "a[href*='/company/']": [companyNode], "a[href*='/jobs/view/']": [titleNode] },
+    rect: { left: 360, top: 180, width: 700, height: 260 }
+  });
+  const descriptionNode = fakeElement({
+    text: description,
+    attrs: {
+      id: `JobDetails_AboutTheJob_${jobId}`,
+      componentkey: `JobDetails_AboutTheJob_${jobId}`
+    },
+    rect: { left: 360, top: 859, width: 700, height: 980 }
+  });
+  const selectorMap = {
+    "a[href*='/jobs/view/']": [titleNode],
+    "[id^='JobDetails_AboutTheJob_'], [componentkey^='JobDetails_AboutTheJob_']": [descriptionNode],
+    "main": [headerNode],
+    "[role='main']": [headerNode]
+  };
+  const doc = {
+    title: `${title} | ${company} | LinkedIn`,
+    body: fakeElement({ text: `${headerNode.textContent}\n${description}` }),
+    querySelector(selector) { return selectorMap[selector]?.[0] || null; },
+    querySelectorAll(selector) { return selectorMap[selector] || []; }
+  };
+  const response = await executeIntegratedProductionRoute(popup, [
+    { doc, frameId: 0, isTopFrame: true, url }
+  ], url);
+  assert.equal(response?.ok, true, response?.error || JSON.stringify(response));
+  assert.equal(response.job.currentJobIdFromUrl, jobId);
+  assert.equal(response.job.title, title);
+  assert.equal(response.job.company, company);
+  assert.equal(response.job.location, location);
+  assert.match(response.job.description, /Responsibilities include shipping readable code/);
+  assert.equal(response.job.aboutTheJobAnchorVisibility, "identity-bound-sdui-rendered");
+  assert.equal(response.job.backendCallAttempted, false);
+  assert.equal(response.job.creditReservationReached, false);
 }
 
 function assertLegacyExtractorIdentityAlignment() {

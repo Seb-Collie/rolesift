@@ -4,7 +4,11 @@ const net = require("node:net");
 const path = require("node:path");
 const { Readable } = require("node:stream");
 const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
-const { buildLegacyAnalysisFromStructuredScanAnalysis } = require("../api/analyze-job");
+const {
+  SCAN_ANALYSIS_PIPELINE_VERSION,
+  buildLegacyAnalysisFromStructuredScanAnalysis,
+  validateAnalysisPayload
+} = require("../api/analyze-job");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 const DEFAULT_HOST = "127.0.0.1";
@@ -142,6 +146,10 @@ async function run() {
   });
 
   await test("static server blocks backend, repo, and dotfile paths", async () => {
+    const vercelIgnore = fs.readFileSync(path.join(PROJECT_ROOT, ".vercelignore"), "utf8");
+    if (!/^site\/dev-\*\.html$/m.test(vercelIgnore)) {
+      throw new Error(".vercelignore must exclude local-only site/dev-*.html shells from production uploads.");
+    }
     const blockedPaths = [
       "/.env.local",
       "/.git/config",
@@ -466,11 +474,20 @@ async function run() {
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
       const cachedStructured = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
+      const requestBody = {
+        request_id: "smoke-cached-exhausted-credits",
+        scan_type: "quick",
+        job_text: validJobText()
+      };
+      const validatedInput = validateAnalysisPayload(requestBody);
       const cachedAnalysis = buildLegacyAnalysisFromStructuredScanAnalysis(cachedStructured, {
         scanType: "quick",
         jobDescription: validJobText()
       });
-      cachedAnalysis.roleSiftMeta = { pipelineVersion: "rolesift_scan_pipeline_v3" };
+      cachedAnalysis.roleSiftMeta = {
+        pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
+        jobIdentity: validatedInput.jobIdentity
+      };
 
       global.fetch = async (url, options = {}) => {
         const requestUrl = String(url || "");
@@ -494,11 +511,7 @@ async function run() {
         throw new Error(`Unexpected cached scan request: ${requestUrl} ${options.method || "GET"}`);
       };
 
-      const response = await harness.postAnalyze({
-        request_id: "smoke-cached-exhausted-credits",
-        scan_type: "quick",
-        job_text: validJobText()
-      });
+      const response = await harness.postAnalyze(requestBody);
       expectStatus(response, 200);
       if (response.json?.cached !== true || response.json?.credits_charged !== 0) {
         throw new Error(`Expected cached no-charge response, received ${JSON.stringify(response.json)}.`);

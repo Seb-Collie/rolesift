@@ -5672,6 +5672,10 @@
     if (publicGuestDirect.container) {
       return publicGuestDirect;
     }
+    const identityBoundSdui = findLinkedInIdentityBoundSduiContainer(doc, url, route);
+    if (identityBoundSdui.container) {
+      return identityBoundSdui;
+    }
     const anchorBounded = findLinkedInAboutAnchorBoundedContainer(doc, url, route);
     if (anchorBounded.container) {
       return anchorBounded;
@@ -5805,6 +5809,163 @@
       topCandidateScores: topLinkedInCandidateScores(candidates),
       topCandidateTypes: topLinkedInCandidateTypes(candidates)
     };
+  }
+
+  function findLinkedInIdentityBoundSduiContainer(doc = root.document, url = currentUrl(), route = resolveLinkedInJobRoute(url)) {
+    const currentJobId = cleanText(route.currentJobId || "");
+    const empty = (reason) => ({ container: null, reasons: reason ? [reason] : [] });
+    if (!currentJobId || !route.isCollectionOrSearchRoute) return empty("not-identity-bound-sdui-route");
+
+    const nodes = safeQueryAll(doc, "[id^='JobDetails_AboutTheJob_'], [componentkey^='JobDetails_AboutTheJob_']")
+      .filter((node) => linkedInSemanticJobIdFromNode(node) === currentJobId)
+      .filter((node) => isVisiblyRenderedPublicGuestNode(node));
+    const candidates = nodes.map((node) => {
+      const rawText = readLinkedInActiveContainerText(node);
+      const prepared = trimLinkedInAboutTheJobDescriptionText(rawText, {});
+      const description = cleanJobText(prepared.text || "");
+      const roleSpecSignalScore = linkedInRoleSpecSignalScore(description);
+      const contamination = rejectLinkedInListContainer({
+        node,
+        selector: "linkedin-sdui-identity-bound-about-job",
+        text: description
+      });
+      return {
+        node,
+        rawText,
+        description,
+        roleSpecSignalScore,
+        prepared,
+        contamination,
+        rejected: !prepared.aboutSectionFound ||
+          description.length < MIN_MEDIUM_DESCRIPTION_CHARS ||
+          roleSpecSignalScore < 3 ||
+          contamination.rejected ||
+          LINKEDIN_LIST_CONTAMINATION_PATTERN.test(description)
+      };
+    });
+    const selected = candidates
+      .filter((candidate) => !candidate.rejected)
+      .sort((a, b) => b.roleSpecSignalScore - a.roleSpecSignalScore || b.description.length - a.description.length)[0] || null;
+    if (!selected) return empty(nodes.length ? "identity-bound-sdui-description-rejected" : "identity-bound-sdui-description-missing");
+
+    const semanticHeader = extractLinkedInIdentityBoundSduiHeader(doc, route);
+    if (!semanticHeader.jobTitle || !semanticHeader.companyName) {
+      return empty("identity-bound-sdui-header-missing");
+    }
+    const path = describeLinkedInNodePath(selected.node, "linkedin-sdui-identity-bound-about-job");
+    const activeContainerType = linkedInAnchorBoundedContainerType(route);
+    const selectedCandidate = {
+      path,
+      tag: String(selected.node?.tagName || selected.node?.nodeName || "").toLowerCase(),
+      className: cleanText(selected.node?.className || "", 160),
+      id: cleanText(selected.node?.id || "", 80),
+      sourceType: "about-anchor-bounded",
+      activeContainerType,
+      visible: true,
+      activeDomJobId: currentJobId,
+      score: 280,
+      textLength: selected.rawText.length,
+      preview: selected.description.slice(0, 150),
+      positiveReasons: ["identity-bound-sdui-about-job", "semantic-job-id-match"],
+      rejectionReasons: []
+    };
+    return {
+      container: {
+        __rolesiftLinkedInRegion: true,
+        root: selected.node,
+        headerNode: semanticHeader.node,
+        descriptionNode: selected.node,
+        candidateNode: selected.node,
+        semanticHeader,
+        aboutAnchor: {
+          found: true,
+          node: selected.node,
+          path,
+          preview: LINKEDIN_ABOUT_JOB_PHRASE,
+          boundingBox: safeClientRect(selected.node),
+          visibility: "identity-bound-sdui-rendered",
+          anchorSearchMethod: "linkedin-sdui-semantic-id"
+        }
+      },
+      selector: "[id^='JobDetails_AboutTheJob_']",
+      path,
+      score: 280,
+      textLength: selected.rawText.length,
+      candidateSourceType: "about-anchor-bounded",
+      activeDomJobId: currentJobId,
+      activeJobIdMismatch: false,
+      directJobLayoutMode: linkedInLayoutMode(route),
+      activeContainerType,
+      rightColumnRequired: false,
+      rightColumnSkippedReason: "identity_bound_sdui_about_job",
+      aboutTheJobSearchScope: "identity_bound_sdui_about_job",
+      aboutAnchorSearchAttempted: true,
+      aboutTheJobFound: true,
+      aboutTheJobAnchorPath: path,
+      aboutTheJobAnchorPreview: LINKEDIN_ABOUT_JOB_PHRASE,
+      aboutTheJobAnchorBoundingBox: safeClientRect(selected.node),
+      aboutTheJobAnchorVisibility: "identity-bound-sdui-rendered",
+      aboutAnchorOnlyNodeTextLength: LINKEDIN_ABOUT_JOB_PHRASE.length,
+      aboutTheJobSelectedParentPath: path,
+      aboutTheJobSelectedParentTextLength: selected.rawText.length,
+      aboutTheJobParentCandidates: [{
+        path,
+        textLength: selected.rawText.length,
+        extractedAfterAnchorLength: selected.description.length,
+        roleSpecSignalScore: selected.roleSpecSignalScore,
+        accepted: true,
+        reasons: ["identity-bound-sdui-about-job", "semantic-job-id-match"],
+        rejectionReasons: []
+      }],
+      aboutTheJobContainerPath: path,
+      aboutTheJobContainerTag: String(selected.node?.tagName || selected.node?.nodeName || "").toLowerCase(),
+      aboutTheJobContainerTextLength: selected.rawText.length,
+      reasons: ["identity-bound-sdui-about-job", "semantic-job-id-match"],
+      rejectionReasons: [],
+      selectedCandidate,
+      debugCandidates: [selectedCandidate],
+      rejectedCandidateCount: candidates.filter((candidate) => candidate.rejected).length,
+      candidateContainerCount: candidates.length,
+      onlyFooterCandidatesDetected: false,
+      zeroSizeCandidateCount: 0,
+      topRejectedCandidateReasons: [],
+      topRejectedCandidatePreview: "",
+      topCandidatePreviews: [selected.description.slice(0, 150)],
+      topCandidateScores: [280],
+      topCandidateTypes: ["about-anchor-bounded"]
+    };
+  }
+
+  function extractLinkedInIdentityBoundSduiHeader(doc = root.document, route = resolveLinkedInJobRoute(currentUrl())) {
+    const currentJobId = cleanText(route.currentJobId || "");
+    if (!currentJobId) return { node: null, jobTitle: "", companyName: "", location: "" };
+    const titleLinks = safeQueryAll(doc, "a[href*='/jobs/view/']")
+      .filter((node) => resolveLinkedInJobRoute(node?.href || node?.getAttribute?.("href") || "").currentJobId === currentJobId)
+      .filter((node) => !isHidden(node));
+    const candidates = [];
+    for (const titleNode of titleLinks) {
+      const jobTitle = usefulJobTitle([titleNode?.innerText, titleNode?.textContent]);
+      if (!jobTitle) continue;
+      let current = titleNode;
+      let depth = 0;
+      while (current && depth <= 10 && !isLinkedInRootLikeContainer(current, "")) {
+        const text = readLinkedInActiveContainerText(current);
+        const companyNode = safeQueryAll(current, "a[href*='/company/']")
+          .find((node) => usefulCompanyName([node?.innerText, node?.textContent]));
+        const companyName = usefulCompanyName([companyNode?.innerText, companyNode?.textContent]);
+        const location = cleanLocation(locationFromActiveText(text, jobTitle, companyName));
+        const containsAboutJob = LINKEDIN_ABOUT_THE_JOB_TEXT_PATTERN.test(text);
+        const listRejected = rejectLinkedInListContainer({ node: current, selector: "linkedin-sdui-header", text }).rejected;
+        if (companyName && text.length >= 30 && text.length <= 1_800 && !containsAboutJob && !listRejected) {
+          candidates.push({ node: current, jobTitle, companyName, location, textLength: text.length, depth });
+        }
+        current = current.parentElement || current.parentNode || null;
+        depth += 1;
+      }
+    }
+    return candidates
+      .sort((a, b) => Number(Boolean(b.location)) - Number(Boolean(a.location)) || a.textLength - b.textLength || a.depth - b.depth)[0] ||
+      { node: null, jobTitle: "", companyName: "", location: "" };
   }
 
   function findLinkedInPublicGuestDirectJobContainer(doc = root.document, url = currentUrl(), route = resolveLinkedInJobRoute(url)) {
@@ -8147,6 +8308,8 @@
 
   function activeLinkedInJobIdFromNode(node) {
     if (!node) return "";
+    const semantic = linkedInSemanticJobIdFromNode(node);
+    if (semantic) return semantic;
     const direct = cleanText(node.getAttribute?.("data-job-id") || node.getAttribute?.("data-occludable-job-id") || "");
     if (/^\d{4,}$/.test(direct)) return direct;
     const nested = safeQuery(node, "[data-job-id], [data-occludable-job-id]");
@@ -8184,11 +8347,21 @@
     };
     add(node.getAttribute?.("data-job-id"));
     add(node.getAttribute?.("data-occludable-job-id"));
+    add(linkedInSemanticJobIdFromNode(node));
     for (const candidate of safeQueryAll(node, "[data-job-id], [data-occludable-job-id]")) {
       add(candidate.getAttribute?.("data-job-id"));
       add(candidate.getAttribute?.("data-occludable-job-id"));
     }
     return [...ids];
+  }
+
+  function linkedInSemanticJobIdFromNode(node) {
+    if (!node) return "";
+    const identity = cleanText([
+      node.id || node.getAttribute?.("id") || "",
+      node.getAttribute?.("componentkey") || ""
+    ].join(" "));
+    return identity.match(/(?:^|\s)JobDetails_AboutTheJob_(\d{4,})(?:\s|$)/i)?.[1] || "";
   }
 
   function linkedInDirectIdentityBinding(doc = root.document, route = resolveLinkedInJobRoute(currentUrl()), candidateNode = null, evidence = {}) {
@@ -8771,6 +8944,15 @@
 
   function extractLinkedInJobHeader(container) {
     const region = normalizeLinkedInSelectedRegion(container);
+    if (region.semanticHeader?.jobTitle && region.semanticHeader?.companyName) {
+      return {
+        jobTitle: cleanText(region.semanticHeader.jobTitle),
+        companyName: cleanText(region.semanticHeader.companyName),
+        location: cleanLocation(region.semanticHeader.location || ""),
+        titleSource: "linkedin-sdui-semantic-job-link",
+        companySource: "linkedin-sdui-semantic-company-link"
+      };
+    }
     const headerRoot = region.headerNode || region.root || region.descriptionNode;
     const fallbackRoot = region.root || headerRoot;
     const containerText = cleanText(readLinkedInActiveContainerText(headerRoot) || readLinkedInActiveContainerText(fallbackRoot));
