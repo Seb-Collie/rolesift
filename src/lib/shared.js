@@ -62,19 +62,19 @@
   const JOB_TEXT_IMPORTANT_PATTERN = /responsibilit|requirement|qualification|skills?|experience|salary|benefit|about (?:the )?(?:role|job|company)|what you(?:'|’)ll do|what we(?:'|’)re looking for|you will|deadline|location|start date|start|intake|graduate|intern|placement|training|application|selection|visa|right to work|hybrid|remote|on-site|onsite/i;
 
   const DEFAULT_PROFILE = {
-    targetSalary: "70000",
-    salaryCurrency: "GBP",
-    location: "London, UK",
-    maxCommuteMinutes: 45,
-    remotePreference: "hybrid",
-    preferredContractType: "full-time",
-    careerGoals: "Find clear, realistic roles with strong learning value and good long-term progression.",
-    currentSeniority: "senior",
-    dealbreakers: ["commission-only", "unpaid trial", "unclear salary"],
+    targetSalary: "",
+    salaryCurrency: "",
+    location: "",
+    maxCommuteMinutes: 0,
+    remotePreference: "",
+    preferredContractType: "",
+    careerGoals: "",
+    currentSeniority: "",
+    dealbreakers: [],
     cvText: "",
     backendUrl: PRODUCTION_APP_URL,
     backendUrlMode: "production",
-    skills: ["React", "TypeScript", "JavaScript", "Node.js", "CSS", "Testing"]
+    skills: []
   };
 
   const DEFAULT_CREDITS = {

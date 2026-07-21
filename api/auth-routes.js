@@ -1,9 +1,10 @@
 const crypto = require("node:crypto");
-const { fetchSupabaseAuth, getSupabasePublicConfig, extractBearerToken, requireSupabaseUser } = require("./supabase-auth");
+const { fetchSupabaseAuth, getSupabasePublicConfig, extractBearerToken, requireSupabaseUser, verifySupabasePassword } = require("./supabase-auth");
 const { getAppBaseUrl } = require("./base-url");
 const { enforceRateLimit } = require("./rate-limit");
 const { normalizeInviteCode, redeemInviteCodeForUser, verifyInviteCodeAvailable } = require("./invite-codes");
 const { allowedCorsOrigin } = require("./cors");
+const { requireValidAcquisitionConfig } = require("./acquisition-config");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
@@ -41,6 +42,13 @@ async function handleAuthRoute(req, res, action) {
     message: "Too many auth requests. Please wait before trying again."
   }))) return;
 
+  if (action === "signup" && !(await enforceRateLimit(req, res, {
+    namespace: "auth:signup:capacity",
+    windowMs: 60 * 60_000,
+    max: 20,
+    message: "Too many account creation attempts from this network. Please try again later."
+  }))) return;
+
   try {
     const body = await readJsonBody(req);
     const result = await proxyAuthRequest(req, action, body);
@@ -59,6 +67,7 @@ async function proxyAuthRequest(req, action, body) {
   if (action === "extension-code") return createExtensionAuthCode(req, body);
   if (action === "extension-exchange") return exchangeExtensionAuthCode(req, body);
   if (action === "invite-code") return redeemInviteCodeForAuthenticatedUser(req, body);
+  if (action === "update-user") return updateAuthenticatedUser(req, body);
 
   let path = "";
   let requestBody = {};
@@ -66,9 +75,12 @@ async function proxyAuthRequest(req, action, body) {
   const inviteCode = action === "signup" ? normalizeInviteCode(body?.inviteCode || body?.invite_code || body?.betaCode || body?.promoCode) : "";
 
   if (action === "signup") {
+    const acquisition = requireValidAcquisitionConfig();
     const credentials = validateCredentials(body);
-    const codeAvailability = await verifyInviteCodeAvailable(inviteCode);
-    if (!codeAvailability?.ok) throw accessCodeError(codeAvailability);
+    if (acquisition.inviteRequired) {
+      const codeAvailability = await verifyInviteCodeAvailable(inviteCode);
+      if (!codeAvailability?.ok) throw accessCodeError(codeAvailability);
+    }
     path = `/auth/v1/signup?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
     requestBody = { email: credentials.email, password: credentials.password };
   } else if (action === "login") {
@@ -150,11 +162,61 @@ async function proxyAuthRequest(req, action, body) {
       status: "not_applied",
       message: "Access code could not be applied. Try again or request a fresh code."
     });
-    data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);
-    data.inviteRecoveryRequired = !data.inviteCodeStatus?.ok;
+    const acquisition = requireValidAcquisitionConfig();
+    if (acquisition.inviteRequired) {
+      data.inviteCodeStatus = await redeemInviteCodeForUser(data.user, inviteCode);
+      data.inviteRecoveryRequired = !data.inviteCodeStatus?.ok;
+    } else {
+      data.inviteCodeStatus = { ok: true, status: "not_required", message: "Access code not required." };
+      data.inviteRecoveryRequired = false;
+    }
   }
 
   return { ok: true, ...data };
+}
+
+async function updateAuthenticatedUser(req, body = {}) {
+  const user = await requireSupabaseUser(req);
+  const accessToken = extractBearerToken(req);
+  const patch = {};
+  const requestedEmail = body.email === undefined ? "" : validateEmail(body.email);
+  const emailChanged = Boolean(requestedEmail && requestedEmail !== String(user.email || "").trim().toLowerCase());
+  const newPassword = String(body.new_password || body.newPassword || "");
+  if (newPassword && newPassword.length < 8) throw badRequest("New password must be at least 8 characters.");
+  if (emailChanged || newPassword) {
+    await verifySupabasePassword(user, body.current_password || body.currentPassword);
+  }
+  if (emailChanged) patch.email = requestedEmail;
+  if (newPassword) patch.password = newPassword;
+  if (body.full_name !== undefined || body.fullName !== undefined) {
+    const fullName = String(body.full_name ?? body.fullName ?? "").trim();
+    if (fullName.length > 120) throw badRequest("Full name must be 120 characters or fewer.");
+    patch.data = { full_name: fullName };
+  }
+  if (!Object.keys(patch).length) return { ok: true, user };
+
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase auth is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+    method: "PUT",
+    headers: {
+      "apikey": config.anonKey,
+      "Authorization": `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(patch)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(mapHttpAuthError(response.status, data.error || data.error_description || data.msg || data.message || "Could not update account."));
+    error.statusCode = response.status;
+    throw error;
+  }
+  return { ok: true, user: data.user || data };
 }
 
 async function createExtensionAuthCode(req, body) {
@@ -584,9 +646,18 @@ async function createUserProfileIfMissing(config, user, accessToken) {
 
   try {
     const baseUrl = config.url.replace(/\/$/, "");
+    const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+    if (!serviceRoleKey) {
+      return {
+        ok: false,
+        skipped: true,
+        reason: "profile_service_role_missing",
+        minimalFix: "Configure SUPABASE_SERVICE_ROLE_KEY for server-brokered profile creation."
+      };
+    }
     const headers = {
-      "apikey": config.anonKey,
-      "Authorization": `Bearer ${accessToken}`,
+      "apikey": serviceRoleKey,
+      "Authorization": `Bearer ${serviceRoleKey}`,
       "Accept": "application/json",
       "Content-Type": "application/json"
     };

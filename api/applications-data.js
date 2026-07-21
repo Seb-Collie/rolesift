@@ -734,7 +734,9 @@ function sendJson(res, statusCode, payload) {
 }
 
 module.exports = {
+  createApplication,
   handleApplications,
+  updateApplication,
   __test: {
     applicationByIdPath,
     applicationByScanPath,

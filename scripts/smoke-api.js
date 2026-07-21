@@ -2126,6 +2126,25 @@ async function run() {
     }
   });
 
+  await test("POST /api/create-checkout-session blocks purchases after account deletion is accepted", async () => {
+    const harness = loadCheckoutWithMockAuth({ deletionAccepted: true });
+    const env = preserveEnv(stripeBillingEnvKeys());
+    try {
+      process.env.PAID_CHECKOUT_ENABLED = "true";
+      process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
+      const response = await harness.postCheckout({ plan: "starter" });
+      expectStatus(response, 409);
+      expectError(response, "ACCOUNT_DELETION_IN_PROGRESS");
+      if (harness.stripeCalls.keys.length || harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
+        throw new Error("Accepted account deletion must block checkout before loading Stripe or creating resources.");
+      }
+    } finally {
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("POST /api/create-checkout-session missing Stripe config returns STRIPE_NOT_CONFIGURED", async () => {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv([
@@ -3433,10 +3452,14 @@ function markReservationLedgerEntry(reservationLedger, eventId, updates) {
 
 function loadCheckoutWithMockAuth(options = {}) {
   const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
+  const acquisitionPath = require.resolve(path.join("..", "api", "acquisition-config"));
+  const accountDeletionPath = require.resolve(path.join("..", "api", "account-deletion"));
   const checkoutPath = require.resolve(path.join("..", "api", "create-checkout-session"));
   const portalPath = require.resolve(path.join("..", "api", "create-billing-portal-session"));
   const stripePath = require.resolve("stripe");
   const originalScanAccess = require.cache[scanAccessPath];
+  const originalAcquisition = require.cache[acquisitionPath];
+  const originalAccountDeletion = require.cache[accountDeletionPath];
   const originalCheckout = require.cache[checkoutPath];
   const originalPortal = require.cache[portalPath];
   const originalStripe = require.cache[stripePath];
@@ -3587,6 +3610,22 @@ function loadCheckoutWithMockAuth(options = {}) {
       normalizePlan: normalizeCheckoutPlan
     }
   };
+  require.cache[acquisitionPath] = {
+    id: acquisitionPath,
+    filename: acquisitionPath,
+    loaded: true,
+    exports: {
+      getAcquisitionConfig: () => ({ valid: true, paidCheckoutEnabled: true })
+    }
+  };
+  require.cache[accountDeletionPath] = {
+    id: accountDeletionPath,
+    filename: accountDeletionPath,
+    loaded: true,
+    exports: {
+      isAccountDeletionAccepted: async () => options.deletionAccepted === true
+    }
+  };
 
   const { handleCreateCheckoutSession } = require(checkoutPath);
   const { handleCreateBillingPortalSession } = require(portalPath);
@@ -3596,6 +3635,8 @@ function loadCheckoutWithMockAuth(options = {}) {
     postPortal: (body) => invokePostHandler(handleCreateBillingPortalSession, "/api/create-billing-portal-session", body),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);
+      restoreRequireCache(acquisitionPath, originalAcquisition);
+      restoreRequireCache(accountDeletionPath, originalAccountDeletion);
       restoreRequireCache(checkoutPath, originalCheckout);
       restoreRequireCache(portalPath, originalPortal);
       restoreRequireCache(stripePath, originalStripe);

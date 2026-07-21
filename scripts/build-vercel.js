@@ -1,9 +1,12 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { generateSiteFavicons } = require("./generate-site-favicons");
+const { requireValidAcquisitionConfig } = require("../api/acquisition-config");
 
 const rootDir = path.resolve(__dirname, "..");
 const outputDir = path.join(rootDir, "public");
+
+requireValidAcquisitionConfig();
 
 const entries = [
   "index.html",

@@ -12,6 +12,7 @@ const {
   isPaidCheckoutEnabled,
   isPublicPaidCheckoutEnabled
 } = require("../api/paid-checkout-config");
+const { getAcquisitionConfig } = require("../api/acquisition-config");
 
 try {
   require("dotenv").config({ path: ".env.local", override: false });
@@ -90,7 +91,9 @@ const DIRECT_DB_ENV = [
 const PUBLIC_ENV_ALLOWLIST = new Set([
   "NEXT_PUBLIC_SUPABASE_URL",
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "PUBLIC_PAID_CHECKOUT_ENABLED"
+  "PUBLIC_PAID_CHECKOUT_ENABLED",
+  "ROLESIFT_ACQUISITION_MODE",
+  "ROLESIFT_SUPPORT_EMAIL"
 ]);
 
 const SERVER_ONLY_ENV = new Set([
@@ -138,6 +141,7 @@ function main() {
   auditDirectDbEnv();
   auditStripePlanPrices();
   auditPaidCheckoutLaunchSwitch();
+  auditAcquisitionMode();
   const source = scanSource();
   auditFrontendSecretUsage(source);
   auditNextPublicSecretNames(source);
@@ -146,6 +150,42 @@ function main() {
   printResults();
 
   process.exitCode = results.some((result) => result.status === "FAIL") ? 1 : 0;
+}
+
+function auditAcquisitionMode() {
+  const config = getAcquisitionConfig(process.env);
+  const explicit = Boolean(envValue("ROLESIFT_ACQUISITION_MODE"));
+  if (!config.valid) {
+    record(
+      "FAIL",
+      "Acquisition mode configuration",
+      `Launch configuration is inconsistent: ${config.errors.join(" ")}`,
+      "Use private_beta, public_free, or public_paid with the matching fail-closed checkout prerequisites."
+    );
+  } else {
+    record(
+      explicit ? "PASS" : "WARN",
+      "Acquisition mode configuration",
+      explicit
+        ? `${config.mode} is explicitly configured and internally consistent.`
+        : "ROLESIFT_ACQUISITION_MODE is unset and safely defaults to private_beta.",
+      explicit ? "" : "Set the mode explicitly before changing production acquisition."
+    );
+  }
+
+  const supportStatus = config.public
+    ? config.supportEmailProductionReady ? "PASS" : "FAIL"
+    : config.supportEmailValid ? "PASS" : "WARN";
+  record(
+    supportStatus,
+    "Public support address",
+    config.supportEmailProductionReady
+      ? "A validated RoleSift-domain support address is configured."
+      : config.supportEmailValid
+        ? "A syntactically valid support address is configured, but it is not ready for public production."
+        : "No validated support address is configured; private beta can continue but public-production preflight will fail.",
+    config.supportEmailProductionReady ? "" : "Set ROLESIFT_SUPPORT_EMAIL to a monitored RoleSift-domain mailbox before public launch."
+  );
 }
 
 function auditStripePlanPrices() {

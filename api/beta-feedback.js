@@ -1,5 +1,4 @@
 const {
-  extractBearerToken,
   getSupabasePublicConfig,
   requireSupabaseUser
 } = require("./supabase-auth");
@@ -55,10 +54,9 @@ async function handleBetaFeedback(req, res) {
       max: 10
     }))) return;
 
-    const accessToken = extractBearerToken(req);
     const input = parseJsonBody(await readRequestBody(req));
     const row = buildBetaFeedbackRow(input, user);
-    const saved = await insertBetaFeedback(accessToken, row);
+    const saved = await insertBetaFeedback(row);
     sendJson(res, 200, {
       ok: true,
       feedback_id: saved?.id || null,
@@ -96,10 +94,11 @@ function buildBetaFeedbackRow(input, user) {
   };
 }
 
-async function insertBetaFeedback(accessToken, row) {
+async function insertBetaFeedback(row) {
   const config = getSupabasePublicConfig();
-  if (!config.configured) {
-    const error = new Error(config.configError || "Supabase is not configured.");
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!config.configured || !serviceRoleKey) {
+    const error = new Error(config.configError || "Server-side Supabase access is not configured.");
     error.statusCode = 503;
     throw error;
   }
@@ -107,8 +106,8 @@ async function insertBetaFeedback(accessToken, row) {
   const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/beta_feedback`, {
     method: "POST",
     headers: {
-      "apikey": config.anonKey,
-      "Authorization": `Bearer ${accessToken}`,
+      "apikey": serviceRoleKey,
+      "Authorization": `Bearer ${serviceRoleKey}`,
       "Content-Type": "application/json",
       "Accept": "application/json",
       "Prefer": "return=representation"

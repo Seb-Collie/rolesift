@@ -106,7 +106,7 @@
         </details>
       </section>
 
-      <section class="dashboard-card wide" style="margin-top:20px;">
+      <section class="dashboard-card wide dashboard-card-spaced">
         <h2 class="extension-help-title">Frequently Asked Questions (FAQs)</h2>
         <div class="faq-list">
           <details class="extension-steps-panel">
@@ -136,9 +136,9 @@
         </div>
       </section>
 
-      <section class="dashboard-card wide" style="margin-top:20px;">
+      <section class="dashboard-card wide dashboard-card-spaced">
         <h2 class="extension-help-title">Contact us</h2>
-        <p style="color:#64748b;margin-bottom:20px;">Have a question or issue not covered above? Send us a message and we'll get back to you.</p>
+        <p class="support-form-intro">Have a question or issue not covered above? Send us a message and we'll get back to you.</p>
         <form class="plan-editor" id="contactForm" onsubmit="event.preventDefault();">
           <label>Name
             <input type="text" placeholder="Your name" autocomplete="name">
@@ -146,10 +146,10 @@
           <label>Email
             <input type="email" placeholder="you@example.com" autocomplete="email">
           </label>
-          <label style="grid-column:1/-1;">Message
-            <textarea rows="5" placeholder="Describe your question or issue…" style="resize:vertical;"></textarea>
+          <label class="form-field-wide">Message
+            <textarea class="textarea-resizable" rows="5" placeholder="Describe your question or issue…"></textarea>
           </label>
-          <div style="grid-column:1/-1;">
+          <div class="form-field-wide">
             <button type="submit" class="button primary dark">Send message</button>
           </div>
         </form>

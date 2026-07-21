@@ -4486,6 +4486,11 @@ function setDirectScanLaunchBusy(isBusy, scanType) {
 }
 
 function handleManualResultAction(action) {
+  if (action === "add-to-priority-plan") {
+    const scanResultId = manualResultState?.result?.roleSiftMeta?.scanResultId || manualResultState?.response?.scan_result_id || "";
+    openPriorityPlanPage(scanResultId);
+    return;
+  }
   if (action === "view-saved-result") {
     const scanResultId = savedScanHandoffState?.scanResultId || "";
     if (scanResultId) openSavedScanResult(scanResultId);
@@ -5128,6 +5133,10 @@ function renderManualScanResult(result = {}, response = {}, options = {}) {
     </div>
 
     <div class="manual-result-actions" aria-label="Scan actions">
+      ${(() => {
+        const scanResultId = enrichedResult?.roleSiftMeta?.scanResultId || response?.scan_result_id || "";
+        return scanResultId ? `<button type="button" class="manual-primary-action" data-manual-result-action="add-to-priority-plan">Add to Priority Plan</button>` : "";
+      })()}
       <button type="button" class="manual-primary-action" data-manual-result-action="scan-another">Scan another job</button>
       <button type="button" data-manual-result-action="edit-paste">${manualResultState?.mode === "current_job" ? "Paste instead" : "Edit pasted text"}</button>
       <button type="button" data-manual-result-action="rescan">Re-scan</button>
@@ -6104,7 +6113,7 @@ function privateBetaLimitMessage(scanType, accountStatus) {
   if (normalizePlan(accountStatus?.plan || accountStatus?.planKey) !== "beta") return "";
   if (normalizeScanType(scanType) === "full") return "You do not have enough invite-access credits for another Profile Match.";
   if (normalizeScanType(scanType) === "deep") return "You do not have enough invite-access credits for Application Strategy.";
-  return "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access.";
+  return "You do not have enough invite-access credits for this scan. Please submit feedback or contact RoleSift support for more access.";
 }
 
 function creditAllowance(accountStatus) {
@@ -6299,6 +6308,12 @@ function openInviteAccessPage() {
 
 function openDashboardPage() {
   chrome.tabs.create({ url: `${appBaseUrl()}/site/dashboard.html` });
+}
+
+function openPriorityPlanPage(scanResultId = "") {
+  const cleanScanResultId = String(scanResultId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
+  const query = cleanScanResultId ? `?add=${encodeURIComponent(cleanScanResultId)}` : "";
+  chrome.tabs.create({ url: `${appBaseUrl()}/dashboard/priority-plan${query}` });
 }
 
 function openSavedScanResult(scanResultId = "") {

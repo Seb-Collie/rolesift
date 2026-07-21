@@ -7,6 +7,8 @@ const {
 const { getProfileCompletionStatus, getProfileSettings } = require("./supabase-db");
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
+const { subscriptionPresentation } = require("./stripe-subscription-policy");
+const { publicAcquisitionConfig } = require("./acquisition-config");
 
 async function handleAccountStatus(req, res) {
   const startedAt = Date.now();
@@ -53,8 +55,15 @@ async function handleAccountStatus(req, res) {
     ]);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     const planDisplayNameValue = allowance.planLabel || planDisplayNameFromAllowance(allowance);
+    const subscription = subscriptionPresentation(allowance.subscriptionStatus || "none");
+    const acquisition = publicAcquisitionConfig();
     sendJson(res, 200, {
       ok: true,
+      acquisition_mode: acquisition.acquisitionMode,
+      acquisition_configured: acquisition.acquisitionConfigured,
+      signup_enabled: acquisition.signupEnabled,
+      invite_required: acquisition.inviteRequired,
+      paid_checkout_enabled: acquisition.paidCheckoutEnabled,
       user: {
         id: user.id,
         display_name: profileSettings?.display_name || displayNameFromUser(user)
@@ -65,6 +74,11 @@ async function handleAccountStatus(req, res) {
       planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource || "free",
       subscription_status: allowance.subscriptionStatus || "none",
+      billing_plan: allowance.subscriptionPlan || "free",
+      billing_plan_label: planDisplayName(allowance.subscriptionPlan || "free"),
+      subscription_status_label: subscription.label,
+      subscription_access_message: subscription.message,
+      subscription_status_tone: subscription.tone,
       profileComplete: Boolean(profileCompletion.profileComplete),
       setupRequired: Boolean(profileCompletion.setupRequired),
       setupUrl: profileCompletion.setupUrl || "/site/setup.html",

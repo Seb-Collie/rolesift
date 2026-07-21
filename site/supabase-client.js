@@ -17,16 +17,28 @@
         headers: { "Accept": "application/json" }
       })
         .then(async (response) => {
-          if (!response.ok) return { supabaseUrl: "", supabaseAnonKey: "", configured: false };
-          const data = await response.json();
+          const data = await response.json().catch(() => ({}));
           return {
-            supabaseUrl: data.supabaseUrl || "",
-            supabaseAnonKey: data.supabaseAnonKey || "",
+            supabaseUrl: response.ok ? data.supabaseUrl || "" : "",
+            supabaseAnonKey: response.ok ? data.supabaseAnonKey || "" : "",
             paidCheckoutEnabled: Boolean(data.paidCheckoutEnabled),
-            configured: Boolean(data.supabaseUrl && data.supabaseAnonKey)
+            acquisitionMode: data.acquisitionMode || "private_beta",
+            acquisitionConfigured: Boolean(data.acquisitionConfigured),
+            signupEnabled: Boolean(data.signupEnabled),
+            inviteRequired: data.inviteRequired !== false,
+            supportEmail: String(data.supportEmail || ""),
+            configured: Boolean(response.ok && data.supabaseUrl && data.supabaseAnonKey && data.acquisitionConfigured)
           };
         })
-        .catch(() => ({ configured: false, paidCheckoutEnabled: false }));
+        .catch(() => ({
+          configured: false,
+          paidCheckoutEnabled: false,
+          acquisitionMode: "private_beta",
+          acquisitionConfigured: false,
+          signupEnabled: false,
+          inviteRequired: true,
+          supportEmail: ""
+        }));
     }
     return configPromise;
   }
@@ -208,21 +220,16 @@
     if (!user?.id || !accessToken) return { ok: false, skipped: true, reason: "missing_user_session" };
 
     try {
-      const existing = await restFetch(`profiles?user_id=eq.${encodeURIComponent(user.id)}&select=id&limit=1`, {
-        accessToken
-      });
-      if (Array.isArray(existing) && existing.length) return { ok: true, created: false };
-
-      await restFetch("profiles", {
-        method: "POST",
-        accessToken,
-        prefer: "return=minimal",
-        body: {
-          user_id: user.id,
-          email: user.email || ""
+      const response = await fetch("/api/profile-settings", {
+        method: "GET",
+        headers: {
+          "Authorization": `Bearer ${accessToken}`,
+          "Accept": "application/json"
         }
       });
-      return { ok: true, created: true };
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throwAuthError(data, response.status);
+      return { ok: true, created: false };
     } catch (error) {
       if (isMissingProfileTableError(error)) {
         return { ok: false, skipped: true, reason: "profiles_table_missing" };
@@ -377,21 +384,18 @@
   }
 
   async function updateUserProfile({ accessToken, fullName, email, currentPassword, newPassword }) {
-    const config = await getConfig();
-    if (!config.configured) throw new Error("Supabase is not configured for this environment.");
-    const patch = {};
-    if (email) patch.email = email;
-    if (newPassword) patch.password = newPassword;
-    if (fullName !== undefined) patch.data = { full_name: fullName };
-    if (!Object.keys(patch).length) return { ok: true };
-    const response = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
-      method: "PUT",
+    const response = await fetch("/api/auth/update-user", {
+      method: "POST",
       headers: {
-        "apikey": config.supabaseAnonKey,
         "Authorization": `Bearer ${accessToken}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify(patch)
+      body: JSON.stringify({
+        full_name: fullName,
+        email,
+        current_password: currentPassword,
+        new_password: newPassword
+      })
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throwAuthError(data, response.status);

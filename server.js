@@ -18,8 +18,9 @@ const { handleDashboardSummary, handleScanHistory } = require("./api/dashboard-d
 const { handleExtractProfile, handleExtractProfileDiagnostics } = require("./api/extract-profile");
 const { handleGenerateImage } = require("./api/generate-image");
 const { handleJobFitProfile } = require("./api/job-fit-profile");
-const { handleDeleteProfileData, handleDeleteScanHistory, handleExportData } = require("./api/privacy-controls");
+const { handleDeleteAccount, handleDeleteProfileData, handleDeleteScanHistory, handleExportData } = require("./api/privacy-controls");
 const { handleProfileSettings } = require("./api/profile-settings");
+const { handlePriorityPlan } = require("./api/priority-plan");
 const { handleScanAllowance } = require("./api/scan-allowance");
 const { handleScanFeedback } = require("./api/scan-feedback");
 const { handleScannerAlertTest } = require("./api/scanner-alert-test");
@@ -27,7 +28,9 @@ const { handleScannerEvent } = require("./api/scanner-event");
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
 const { recordOperationalError } = require("./api/monitoring");
+const { getAcquisitionConfig, requireValidAcquisitionConfig } = require("./api/acquisition-config");
 
+requireValidAcquisitionConfig();
 logStartupEnvStatus();
 
 const PORT = Number(process.env.PORT || 4173);
@@ -88,7 +91,12 @@ function setBaseSecurityHeaders(res) {
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
-  res.setHeader("Content-Security-Policy", "object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  res.setHeader(
+    "Content-Security-Policy",
+    process.env.NODE_ENV === "production"
+      ? "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:"
+      : "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  );
 }
 
 async function routeRequest(req, res, url) {
@@ -119,6 +127,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/dashboard/playbook" || url.pathname === "/dashboard/playbook/") {
     serveStatic("/site/playbook.html", req, res);
+    return;
+  }
+
+  if (url.pathname === "/dashboard/priority-plan" || url.pathname === "/dashboard/priority-plan/") {
+    serveStatic("/site/priority-plan.html", req, res);
     return;
   }
 
@@ -154,6 +167,11 @@ async function routeRequest(req, res, url) {
 
   if (url.pathname === "/api/applications") {
     await handleApplications(req, res);
+    return;
+  }
+
+  if (url.pathname === "/api/priority-plan") {
+    await handlePriorityPlan(req, res);
     return;
   }
 
@@ -202,6 +220,11 @@ async function routeRequest(req, res, url) {
     return;
   }
 
+  if (url.pathname === "/api/delete-account") {
+    await handleDeleteAccount(req, res);
+    return;
+  }
+
   if (url.pathname === "/api/scan-allowance") {
     await handleScanAllowance(req, res);
     return;
@@ -243,7 +266,7 @@ async function routeRequest(req, res, url) {
     return;
   }
 
-  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh|resend|extension-code|extension-exchange|invite-code)$/);
+  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh|resend|extension-code|extension-exchange|invite-code|update-user)$/);
   if (authMatch) {
     await handleAuthRoute(req, res, authMatch[1]);
     return;
@@ -448,6 +471,7 @@ function unquoteEnvValue(value) {
 
 function logStartupEnvStatus() {
   const supabaseConfig = getSupabasePublicConfig();
+  const acquisition = getAcquisitionConfig();
   const status = {
     envLocalPresent: fs.existsSync(path.join(ROOT_DIR, ".env.local")),
     required: {
@@ -457,6 +481,13 @@ function logStartupEnvStatus() {
     supabasePublicConfigValid: supabaseConfig.configured,
     supabasePublicConfigIssue: supabaseConfig.configured ? "" : supabaseConfig.configError,
     supabasePublicConfigWarning: supabaseConfig.configWarning || "",
+    acquisition: {
+      mode: acquisition.mode,
+      configured: acquisition.valid,
+      inviteRequired: acquisition.inviteRequired,
+      paidCheckoutEnabled: acquisition.paidCheckoutEnabled,
+      supportConfigured: acquisition.supportEmailValid
+    },
     optionalServerOnly: {
       SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
       ROLESIFT_USE_OPENAI: (process.env.ROLESIFT_USE_OPENAI || process.env["ROLE" + "CHECK_USE_OPENAI"]) === "true",

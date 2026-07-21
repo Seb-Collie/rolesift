@@ -95,11 +95,14 @@ async function queryLiveOperationalHealth(options = {}) {
   const ledgerSince = new Date(now.getTime() - ledgerLookbackHours * 60 * 60_000).toISOString();
   const context = { supabaseUrl, serviceRoleKey };
 
-  const [scanEvents, operationalErrors, creditEvents, scanResults] = await Promise.all([
+  const [scanEvents, operationalErrors, creditEvents, scanResults, webhookEvents, reconciliationAudits, deletionRequests] = await Promise.all([
     fetchAll(context, "scan_events", "event_type,provider,source_domain,error_code,metadata,created_at", windowSince),
-    fetchAll(context, "operational_error_events", "source,event_type,severity,error_code,error_category,created_at", windowSince),
-    fetchAll(context, "scan_credit_events", "id,event_type,related_event_id,scan_result_id,created_at", ledgerSince),
-    fetchAll(context, "scan_results", "id,created_at", ledgerSince)
+    fetchAll(context, "operational_error_events", "source,event_type,severity,error_code,error_category,metadata,created_at", windowSince),
+    fetchAll(context, "scan_credit_events", "id,user_id,event_type,related_event_id,scan_result_id,request_id,billing_fingerprint,created_at", ledgerSince),
+    fetchAll(context, "scan_results", "id,created_at", ledgerSince),
+    fetchAll(context, "stripe_webhook_events", "status,last_error_code,received_at,processing_started_at,processed_at", windowSince, "received_at"),
+    fetchAll(context, "stripe_reconciliation_audit", "result,discrepancy_type,error_code,created_at,completed_at", windowSince),
+    fetchAll(context, "account_deletion_requests", "state,attempt_count,next_retry_at,updated_at,created_at", ledgerSince)
   ]);
 
   return {
@@ -113,20 +116,23 @@ async function queryLiveOperationalHealth(options = {}) {
       operationalErrors: operationalErrors.rows,
       creditEvents: creditEvents.rows,
       scanResults: scanResults.rows,
-      truncatedTables: [scanEvents, operationalErrors, creditEvents, scanResults]
+      webhookEvents: webhookEvents.rows,
+      reconciliationAudits: reconciliationAudits.rows,
+      deletionRequests: deletionRequests.rows,
+      truncatedTables: [scanEvents, operationalErrors, creditEvents, scanResults, webhookEvents, reconciliationAudits, deletionRequests]
         .filter((result) => result.truncated)
         .map((result) => result.table)
     })
   };
 }
 
-async function fetchAll(context, table, select, createdAtGte) {
+async function fetchAll(context, table, select, createdAtGte, timestampColumn = "created_at") {
   const rows = [];
   for (let offset = 0; offset < MAX_ROWS_PER_TABLE; offset += PAGE_SIZE) {
     const url = new URL(`${context.supabaseUrl}/rest/v1/${table}`);
     url.searchParams.set("select", select);
-    url.searchParams.set("created_at", `gte.${createdAtGte}`);
-    url.searchParams.set("order", "created_at.asc");
+    url.searchParams.set(timestampColumn, `gte.${createdAtGte}`);
+    url.searchParams.set("order", `${timestampColumn}.asc`);
     url.searchParams.set("limit", String(PAGE_SIZE));
     url.searchParams.set("offset", String(offset));
     const response = await fetch(url, {
@@ -153,6 +159,9 @@ function buildOperationalHealthReport(input = {}) {
   const operationalErrors = array(input.operationalErrors);
   const creditEvents = array(input.creditEvents);
   const scanResults = array(input.scanResults);
+  const webhookEvents = array(input.webhookEvents);
+  const reconciliationAudits = array(input.reconciliationAudits);
+  const deletionRequests = array(input.deletionRequests);
   const alerts = [];
 
   const providers = new Map();
@@ -200,6 +209,10 @@ function buildOperationalHealthReport(input = {}) {
     (String(event.provider || "").toLowerCase() === "openai" || /^OPENAI_/i.test(String(event.error_code || "")))
   );
   if (modelFailures.length >= 3) alerts.push(alert("high", "MODEL_FAILURE_BURST", "openai", modelFailures.length));
+  const modelTimeouts = modelFailures.filter((event) => /TIMEOUT/i.test(String(event.error_code || ""))).length;
+  const modelSchemaRejections = modelFailures.filter((event) => /SCHEMA|SEMANTIC|INVALID_PROVIDER_RESPONSE/i.test(String(event.error_code || ""))).length;
+  if (modelTimeouts >= 3) alerts.push(alert("high", "MODEL_TIMEOUT_BURST", "openai", modelTimeouts));
+  if (modelSchemaRejections >= 3) alerts.push(alert("high", "MODEL_SCHEMA_REJECTION_BURST", "openai", modelSchemaRejections));
 
   const terminalReservationIds = new Set(
     creditEvents
@@ -221,6 +234,29 @@ function buildOperationalHealthReport(input = {}) {
   ).length;
   if (completedWithoutResult) alerts.push(alert("critical", "COMPLETED_WITHOUT_RESULT", "ledger", completedWithoutResult));
 
+  const reservationGroups = new Map();
+  for (const event of creditEvents.filter((item) => RESERVATION_TYPES.has(String(item.event_type || "")))) {
+    const key = [event.user_id, event.request_id, event.billing_fingerprint].map((value) => String(value || "")).join(":");
+    if (!event.user_id || !event.request_id || !event.billing_fingerprint) continue;
+    reservationGroups.set(key, (reservationGroups.get(key) || 0) + 1);
+  }
+  const duplicateCharges = [...reservationGroups.values()]
+    .filter((count) => count > 1)
+    .reduce((sum, count) => sum + count - 1, 0);
+  if (duplicateCharges) alerts.push(alert("critical", "DUPLICATE_CHARGE", "ledger", duplicateCharges));
+
+  const reservationIds = new Set(
+    creditEvents.filter((event) => RESERVATION_TYPES.has(String(event.event_type || ""))).map((event) => String(event.id || ""))
+  );
+  const refundCounts = new Map();
+  for (const event of creditEvents.filter((item) => /refund/i.test(String(item.event_type || "")))) {
+    const related = String(event.related_event_id || "");
+    refundCounts.set(related, (refundCounts.get(related) || 0) + 1);
+  }
+  const unexpectedRefunds = [...refundCounts.entries()]
+    .filter(([related, count]) => !related || !reservationIds.has(related) || count > 1).length;
+  if (unexpectedRefunds) alerts.push(alert("critical", "UNEXPECTED_REFUND", "ledger", unexpectedRefunds));
+
   const creditOperationalErrors = operationalErrors.filter((event) => {
     if (!["error", "critical"].includes(String(event.severity || "").toLowerCase())) return false;
     return /credit|refund|reservation|settle|reconcil/i.test([
@@ -231,6 +267,38 @@ function buildOperationalHealthReport(input = {}) {
     ].filter(Boolean).join(" "));
   }).length;
   if (creditOperationalErrors) alerts.push(alert("critical", "CREDIT_OPERATIONAL_ERROR", "operations", creditOperationalErrors));
+
+  const webhookFailed = webhookEvents.filter((event) => event.status === "failed").length;
+  const webhookStale = webhookEvents.filter((event) =>
+    event.status === "processing" && Date.parse(event.processing_started_at || event.received_at || "") < staleBefore
+  ).length;
+  if (webhookFailed) alerts.push(alert("critical", "STRIPE_WEBHOOK_FAILED", "stripe", webhookFailed));
+  if (webhookStale) alerts.push(alert("high", "STRIPE_WEBHOOK_STALE", "stripe", webhookStale));
+
+  const reconciliationFailures = reconciliationAudits.filter((entry) => entry.result === "failed").length;
+  const reconciliationManualReviews = reconciliationAudits.filter((entry) => /manual_review/.test(String(entry.result || ""))).length;
+  const entitlementDivergence = reconciliationAudits.filter((entry) => ["proposed", "dry_run"].includes(String(entry.result || ""))).length;
+  if (reconciliationFailures) alerts.push(alert("critical", "STRIPE_RECONCILIATION_FAILED", "stripe", reconciliationFailures));
+  if (reconciliationManualReviews) alerts.push(alert("high", "STRIPE_ENTITLEMENT_MANUAL_REVIEW", "stripe", reconciliationManualReviews));
+  if (entitlementDivergence) alerts.push(alert("warning", "STRIPE_DATABASE_DIVERGENCE", "stripe", entitlementDivergence));
+
+  const deletionManualReviews = deletionRequests.filter((entry) => entry.state === "manual_review_required").length;
+  const deletionStuck = deletionRequests.filter((entry) =>
+    entry.state === "retryable_failure" && Date.parse(entry.updated_at || entry.created_at || "") < now.getTime() - 15 * 60_000
+  ).length;
+  if (deletionManualReviews) alerts.push(alert("critical", "ACCOUNT_DELETION_MANUAL_REVIEW", "privacy", deletionManualReviews));
+  if (deletionStuck) alerts.push(alert("high", "ACCOUNT_DELETION_STUCK", "privacy", deletionStuck));
+
+  const httpStatusCounts = Object.fromEntries([401, 403, 429, 503].map((status) => [status, 0]));
+  for (const event of operationalErrors) {
+    const matchedStatus = String(event.error_code || "").match(/(?:HTTP_?|STATUS_?)(\d{3})/i)?.[1];
+    const status = Number(event.metadata?.status || event.metadata?.statusCode || matchedStatus || 0);
+    if (Object.hasOwn(httpStatusCounts, status)) httpStatusCounts[status] += 1;
+  }
+  for (const [status, count] of Object.entries(httpStatusCounts)) {
+    if (count >= 25) alerts.push(alert("high", "HTTP_STATUS_SPIKE", status, count));
+    else if (count >= 10) alerts.push(alert("warning", "HTTP_STATUS_SPIKE", status, count));
+  }
 
   const truncatedTables = array(input.truncatedTables).map(String).filter(Boolean).sort();
   if (truncatedTables.length) alerts.push(alert("warning", "QUERY_TRUNCATED", truncatedTables.join(","), truncatedTables.length));
@@ -250,9 +318,21 @@ function buildOperationalHealthReport(input = {}) {
       creditEvents: creditEvents.length,
       scanResults: scanResults.length,
       modelFailures: modelFailures.length,
+      modelTimeouts,
+      modelSchemaRejections,
       staleReservations,
       completedWithoutResult,
-      creditOperationalErrors
+      duplicateCharges,
+      unexpectedRefunds,
+      creditOperationalErrors,
+      webhookFailed,
+      webhookStale,
+      reconciliationFailures,
+      reconciliationManualReviews,
+      entitlementDivergence,
+      deletionManualReviews,
+      deletionStuck,
+      httpStatusCounts
     },
     providers: providerMetrics,
     truncatedTables,
@@ -330,6 +410,28 @@ async function runSelfTest() {
   assert.equal(ledgerFailure.counts.staleReservations, 1);
   assert.equal(ledgerFailure.counts.completedWithoutResult, 1);
   assert.equal(ledgerFailure.counts.creditOperationalErrors, 1);
+
+  const lifecycleFailure = buildOperationalHealthReport({
+    now,
+    webhookEvents: [
+      { status: "failed", received_at: timestamp(1) },
+      { status: "processing", processing_started_at: timestamp(20), received_at: timestamp(20) }
+    ],
+    reconciliationAudits: [
+      { result: "failed", discrepancy_type: "stale_database_entitlement", created_at: timestamp(2) },
+      { result: "dry_run", discrepancy_type: "missing_database_subscription", created_at: timestamp(2) }
+    ],
+    deletionRequests: [
+      { state: "manual_review_required", updated_at: timestamp(2) },
+      { state: "retryable_failure", updated_at: timestamp(30) }
+    ],
+    operationalErrors: Array.from({ length: 10 }, () => ({ metadata: { status: 429 }, created_at: timestamp(1) }))
+  });
+  assert.equal(lifecycleFailure.severity, "critical");
+  for (const code of [
+    "STRIPE_WEBHOOK_FAILED", "STRIPE_WEBHOOK_STALE", "STRIPE_RECONCILIATION_FAILED",
+    "STRIPE_DATABASE_DIVERGENCE", "ACCOUNT_DELETION_MANUAL_REVIEW", "ACCOUNT_DELETION_STUCK", "HTTP_STATUS_SPIKE"
+  ]) assert.ok(lifecycleFailure.alerts.some((item) => item.code === code), `expected ${code}`);
 
   const slackConfig = readSlackAlertConfig({
     SCANNER_ALERT_SLACK_WEBHOOK_URL: "https://hooks.slack.com/services/T000/B000/secret",

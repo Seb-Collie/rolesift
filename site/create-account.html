@@ -52,7 +52,7 @@
         <div>
           <span class="eyebrow">New account</span>
           <h1>Create your RoleSift account.</h1>
-          <p>Access is currently invite-only. Use an email you can access, create a RoleSift-only password, and enter the access code you were given.</p>
+          <p id="signupAcquisitionIntro">Checking current account availability…</p>
         </div>
         <div class="auth-safety-note" id="rolesiftSignupSafety">
           <strong>Create a unique RoleSift password.</strong>
@@ -65,7 +65,7 @@
           <label>New RoleSift password
             <input id="signupPassword" name="new-password" type="password" autocomplete="new-password" minlength="8" required placeholder="At least 8 characters">
           </label>
-          <label>Access code
+          <label id="signupInviteCodeField">Access code
             <input id="signupInviteCode" name="invite-code" type="text" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACCESS20" required>
           </label>
           <button type="submit" id="createAccountButton">Create account</button>

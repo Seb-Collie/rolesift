@@ -51,6 +51,10 @@ const privateTestManifest = JSON.parse(fs.readFileSync(
   path.join(__dirname, "..", "manifest.private-test.json"),
   "utf8"
 ));
+const releaseManifest = JSON.parse(fs.readFileSync(
+  path.join(__dirname, "..", "manifest.release.json"),
+  "utf8"
+));
 
 const sandbox = {
   self: {
@@ -138,8 +142,11 @@ function assertScanContextTargetBinding() {
 
 function assertRedirectAudienceAllowlist() {
   const privateTestExtensionId = "acbejamelfjgaknicnlfpdnlbffggfgi";
+  const productionExtensionId = "bcfdfkgonaljdogklcbopkpfflbicdol";
   assert.equal(extensionIdFromManifestKey(privateTestManifest.key), privateTestExtensionId, "private-test manifest key should produce the allowlisted extension ID");
+  assert.equal(extensionIdFromManifestKey(releaseManifest.key), productionExtensionId, "public release manifest key should match the Chrome Web Store listing ID");
   assert.match(siteAppSource, new RegExp(`ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "${privateTestExtensionId}"`), "site login redirect should allowlist the private-test extension ID");
+  assert.match(siteAppSource, new RegExp(`ROLESIFT_EXTENSION_ID = "${productionExtensionId}"`), "site login redirect should allowlist the Chrome Web Store extension ID");
   assert.match(siteAppSource, /ROLESIFT_EXTENSION_IDS\.includes\(extensionId\)/, "site login redirect should use an exact extension ID allowlist");
   assert.match(backgroundSource, /redirect_uri: redirectUri/, "extension auth exchange should send the chrome.identity redirect URI to the backend");
 }

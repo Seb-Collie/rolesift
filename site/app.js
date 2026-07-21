@@ -17,7 +17,8 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
-  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+  const PRIVATE_BETA_CHECKOUT_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+  const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = PRIVATE_BETA_CHECKOUT_MESSAGE;
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_PRIVATE_TEST_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
@@ -197,6 +198,13 @@
     account: null
   };
   let publicPaidCheckoutEnabled = false;
+  let publicAcquisitionConfig = {
+    mode: "private_beta",
+    configured: false,
+    signupEnabled: false,
+    inviteRequired: true,
+    supportEmail: ""
+  };
 
   function initCookieSettingsModal() {
     const STORAGE_KEY = "rolesift_cookie_prefs_v1";
@@ -541,6 +549,8 @@
     initScrolledNav();
     renderInitialLoadingStates();
     window.addEventListener("hashchange", syncTopNavigationActiveState);
+    await refreshPublicCheckoutConfig();
+    applyPublicAcquisitionState();
     renderPlanCards();
     renderCostMath();
     initCheckoutButtons();
@@ -556,6 +566,7 @@
     initBillingPortalButton();
     await renderUserDashboard();
     await renderScanHistoryDashboard();
+    await renderPriorityPlanDashboard();
     await renderApplicationsDashboard();
     await renderApplicationRolePathDashboard();
     await renderPlansDashboard();
@@ -590,6 +601,15 @@
         metricCount: 16,
         panelCount: 8,
         widePanels: [0, 7]
+      });
+    }
+
+    const priorityPlan = document.getElementById("priorityPlanDashboard");
+    if (priorityPlan && !priorityPlan.children.length) {
+      renderDashboardLoadingSkeleton(priorityPlan, "Loading your Priority Plan.", {
+        metricCount: 3,
+        panelCount: 5,
+        widePanels: [0, 1]
       });
     }
 
@@ -816,7 +836,20 @@
     }
 
     if (!isPaidCheckoutLive()) {
-      if (key === "free") return disabledPlanAction("Invite-only access", "blocked-plan-card");
+      if (key === "free" && publicAcquisitionConfig.mode === "public_free" && publicAcquisitionConfig.signupEnabled) {
+        if (pricingAccountState.status === "logged_out") {
+          return {
+            type: "link",
+            label: "Create free account",
+            href: routes.createAccount,
+            buttonClass: "primary"
+          };
+        }
+        return disabledPlanAction("Current free plan", "current-plan-card");
+      }
+      if (key === "free") {
+        return disabledPlanAction(publicAcquisitionConfig.inviteRequired ? "Access code required" : "Signup unavailable", "blocked-plan-card");
+      }
       return disabledPlanAction("Checkout opens after testing", "blocked-plan-card");
     }
 
@@ -913,7 +946,7 @@
         plan: "Free account",
         allowance: "Log in to view plan and credits"
       });
-      showCheckoutStatus(isPaidCheckoutLive() ? "Log in or create an account to choose a paid plan." : PAID_CHECKOUT_UNAVAILABLE_MESSAGE);
+      showCheckoutStatus(isPaidCheckoutLive() ? "Log in or create an account to choose a paid plan." : paidCheckoutUnavailableMessage());
       return;
     }
 
@@ -950,14 +983,69 @@
 
   async function refreshPublicCheckoutConfig() {
     publicPaidCheckoutEnabled = false;
+    publicAcquisitionConfig = {
+      mode: "private_beta",
+      configured: false,
+      signupEnabled: false,
+      inviteRequired: true,
+      supportEmail: ""
+    };
     try {
       if (window.RoleSiftAuth?.getConfig) {
         const config = await window.RoleSiftAuth.getConfig();
         publicPaidCheckoutEnabled = Boolean(config?.paidCheckoutEnabled);
+        publicAcquisitionConfig = {
+          mode: String(config?.acquisitionMode || "private_beta"),
+          configured: Boolean(config?.acquisitionConfigured),
+          signupEnabled: Boolean(config?.signupEnabled),
+          inviteRequired: config?.inviteRequired !== false,
+          supportEmail: String(config?.supportEmail || "")
+        };
       }
     } catch {
       publicPaidCheckoutEnabled = false;
     }
+  }
+
+  function applyPublicAcquisitionState() {
+    document.documentElement.dataset.acquisitionMode = publicAcquisitionConfig.mode;
+    document.querySelectorAll("[data-support-email]").forEach((element) => {
+      const email = publicAcquisitionConfig.supportEmail;
+      if (!email) {
+        element.textContent = "Support email is not configured in this environment; public launch remains disabled.";
+        if (element.tagName === "A") element.removeAttribute("href");
+        element.setAttribute("aria-disabled", "true");
+        return;
+      }
+      element.textContent = email;
+      element.removeAttribute("aria-disabled");
+      if (element.tagName === "A") {
+        const subject = element.dataset.supportSubject ? `?subject=${encodeURIComponent(element.dataset.supportSubject)}` : "";
+        element.setAttribute("href", `mailto:${email}${subject}`);
+      }
+    });
+    document.querySelectorAll("[data-support-mailto]").forEach((element) => {
+      const email = publicAcquisitionConfig.supportEmail;
+      if (!email) {
+        element.hidden = true;
+        element.setAttribute("aria-disabled", "true");
+        return;
+      }
+      element.hidden = false;
+      element.removeAttribute("aria-disabled");
+      if (element.tagName !== "A") return;
+      const subject = element.dataset.supportSubject ? `?subject=${encodeURIComponent(element.dataset.supportSubject)}` : "";
+      element.setAttribute("href", `mailto:${email}${subject}`);
+    });
+    document.querySelectorAll("[data-private-beta-only]").forEach((element) => {
+      const supportUnavailable = element.hasAttribute("data-support-mailto") && !publicAcquisitionConfig.supportEmail;
+      element.hidden = !publicAcquisitionConfig.inviteRequired || supportUnavailable;
+    });
+    document.querySelectorAll("[data-public-access-only]").forEach((element) => {
+      element.hidden = publicAcquisitionConfig.inviteRequired;
+    });
+    const loginSignupLink = document.getElementById("signupButton");
+    if (loginSignupLink) loginSignupLink.textContent = publicAcquisitionConfig.inviteRequired ? "Join with an access code." : "Create a free account.";
   }
 
   function initCheckoutButtons() {
@@ -971,7 +1059,7 @@
 
   async function startCheckout(plan, button) {
     if (!isPaidCheckoutLive()) {
-      showCheckoutStatus(PAID_CHECKOUT_UNAVAILABLE_MESSAGE, true);
+      showCheckoutStatus(paidCheckoutUnavailableMessage(), true);
       return;
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
@@ -1032,7 +1120,7 @@
     if (!isPaidCheckoutLive()) {
       return {
         allowed: false,
-        message: PAID_CHECKOUT_UNAVAILABLE_MESSAGE
+        message: paidCheckoutUnavailableMessage()
       };
     }
     if (pricingAccountState.status === "logged_out") {
@@ -1315,6 +1403,7 @@
       "dashboard.html",
       "scan-history.html",
       "applications.html",
+      "priority-plan.html",
       "playbook.html",
       "settings.html",
       "setup.html",
@@ -1323,6 +1412,7 @@
       "dev-dashboard.html",
       "dev-scan-history.html",
       "dev-applications.html",
+      "dev-priority-plan.html",
       "dev-playbook.html",
       "dev-settings.html",
       "dev-plans.html",
@@ -1382,6 +1472,7 @@
     dashboard: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>`,
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
     applications: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="11" height="8.5" rx="1.5"/><path d="M5 4.5V3.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v1"/><line x1="4.5" y1="8" x2="10.5" y2="8"/><line x1="4.5" y1="10.5" x2="7.5" y2="10.5"/></svg>`,
+    priorityPlan: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5h11M2 7.5h8M2 11.5h5"/><circle cx="12" cy="7.5" r="1.5"/><circle cx="9" cy="11.5" r="1.5"/></svg>`,
     playbook: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 2.5h6.5A2.5 2.5 0 0 1 12 5v7.5H4.5A1.5 1.5 0 0 1 3 11V2.5z"/><path d="M3 10.5h7.5"/><path d="M5 5h4"/><path d="M5 7.2h3"/></svg>`,
     profile: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="5" r="2.5"/><path d="M2 13.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/></svg>`,
     pricing: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="3.5" width="13" height="8" rx="1.5" stroke="currentColor"/><rect x="1" y="6" width="13" height="2" fill="currentColor" stroke="none"/><rect x="3" y="9.5" width="3" height="1" rx="0.5" fill="currentColor" stroke="none"/></svg>`,
@@ -1404,6 +1495,7 @@
     return [
       { label: "Dashboard", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
+      { label: "Priority Plan", href: routes.priorityPlan, match: "priority-plan.html", icon: SIDEBAR_ICONS.priorityPlan },
       { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
       { label: "RolePath", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
@@ -1501,7 +1593,7 @@
       target.innerHTML = `
         <div class="dashboard-sidebar-actions">
           <a class="dashboard-sidebar-button primary" href="${routes.login}">Log in</a>
-          <a class="dashboard-sidebar-button" href="${routes.createAccount}">Create account</a>
+          <a class="dashboard-sidebar-button" href="${routes.createAccount}">${publicAcquisitionConfig.inviteRequired ? "Join with access code" : "Create free account"}</a>
         </div>
       `;
       return;
@@ -1554,7 +1646,7 @@
     renderDashboardSidebarAccountState({
       authenticated: Boolean(user),
       email: user?.email || "Signed in",
-      plan: account?.planDisplayName || account?.plan_label || `${formatPlanName(account?.planKey || account?.plan)} plan`,
+      plan: billingAwarePlanName(account),
       allowance: account ? `${dashboardCreditsLabel(account)} ${dashboardCreditWindowLabel(account).toLowerCase()} credits` : "Credits unavailable"
     });
   }
@@ -1577,6 +1669,9 @@
   }
 
   function setMarketingNavAuthState(state) {
+    document.querySelectorAll(".top-nav").forEach((header) => {
+      header.classList.toggle("is-authenticated", Boolean(state?.authenticated));
+    });
     document.querySelectorAll("[data-auth-nav]").forEach((target) => {
       target.innerHTML = navAuthLinksMarkup(state, false);
     });
@@ -2232,7 +2327,7 @@
     }
   }
 
-  async function requestPrivacyControl(token, path, method = "GET") {
+  async function requestPrivacyControl(token, path, method = "GET", body) {
     if (!token) {
       return {
         ok: false,
@@ -2241,12 +2336,15 @@
       };
     }
     try {
+      const headers = {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${token}`
+      };
+      if (body !== undefined) headers["Content-Type"] = "application/json";
       const response = await fetch(path, {
         method,
-        headers: {
-          "Accept": "application/json",
-          "Authorization": `Bearer ${token}`
-        }
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body)
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
@@ -2292,7 +2390,7 @@
     if (!state.authenticated) {
       return `
         <a class="${isCurrentPage("login.html") ? "active-sub" : ""}" href="${routes.login}" role="menuitem">Log in</a>
-        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="${routes.createAccount}" role="menuitem">Create account</a>
+        <a class="${isCurrentPage("create-account.html") ? "active-sub" : ""}" href="${routes.createAccount}" role="menuitem">${publicAcquisitionConfig.inviteRequired ? "Join with access code" : "Create free account"}</a>
       `;
     }
     return `
@@ -2344,6 +2442,16 @@
     return names[normalizeSitePlan(plan)] || "Free";
   }
 
+  function billingAwarePlanName(account) {
+    const effectiveName = account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan);
+    const status = String(account?.subscription_status || "none").trim().toLowerCase();
+    const billingPlan = normalizeSitePlan(account?.billing_plan || "free");
+    if (["past_due", "unpaid", "incomplete", "paused"].includes(status) && PLAN_ORDER[billingPlan] > 0) {
+      return `${account?.billing_plan_label || formatPlanName(billingPlan)} — payment needs attention`;
+    }
+    return effectiveName;
+  }
+
   function normalizeSitePlan(plan) {
     const cleanPlan = String(plan || "free").trim().toLowerCase();
     if (cleanPlan === "sprint") return "pro";
@@ -2359,8 +2467,12 @@
 
   function pricingStatusMessage(account) {
     const currentPlan = normalizeSitePlan(account?.plan);
+    const subscription = subscriptionStatusPresentation(account?.subscription_status, account);
+    if (["past_due", "unpaid", "incomplete", "paused"].includes(subscription.status)) {
+      return subscription.message;
+    }
     if (!isPaidCheckoutLive()) {
-      return PAID_CHECKOUT_UNAVAILABLE_MESSAGE;
+      return paidCheckoutUnavailableMessage();
     }
     if (currentPlan === "beta") {
       return "Invite Access is active. Paid plans are not needed during limited access.";
@@ -2385,6 +2497,12 @@
 
   function isPaidCheckoutLive() {
     return Boolean(publicPaidCheckoutEnabled);
+  }
+
+  function paidCheckoutUnavailableMessage() {
+    if (!publicAcquisitionConfig.configured) return "Purchasing is unavailable while launch configuration is being verified.";
+    if (publicAcquisitionConfig.mode === "public_free") return "Free accounts are open. Paid checkout is disabled for the monitored launch.";
+    return PRIVATE_BETA_CHECKOUT_MESSAGE;
   }
 
   function formatAllowedScanTypes(types = []) {
@@ -2434,6 +2552,7 @@
         download: "../site/download-extension.html",
         dashboard: "../site/dashboard.html",
         scanHistory: "../site/scan-history.html",
+        priorityPlan: "../site/priority-plan.html",
         applications: "../site/applications.html",
         playbook: "../site/playbook.html",
         developer: "../site/developer-dashboard.html",
@@ -2460,6 +2579,7 @@
         download: "../../site/download-extension.html",
         dashboard: "../../site/dashboard.html",
         scanHistory: "../../site/scan-history.html",
+        priorityPlan: "../../site/priority-plan.html",
         applications: "../../site/applications.html",
         playbook: "../../site/playbook.html",
         developer: "../../site/developer-dashboard.html",
@@ -2485,6 +2605,7 @@
       download: "download-extension.html",
       dashboard: "dashboard.html",
       scanHistory: "scan-history.html",
+      priorityPlan: "priority-plan.html",
       applications: "applications.html",
       playbook: "playbook.html",
       developer: "developer-dashboard.html",
@@ -2513,6 +2634,7 @@
       download: "/site/download-extension.html",
       dashboard: dev ? "/site/dev-dashboard.html" : "/site/dashboard.html",
       scanHistory: dev ? "/site/dev-scan-history.html" : "/dashboard/scans",
+      priorityPlan: "/dashboard/priority-plan",
       applications: dev ? "/site/dev-applications.html" : "/dashboard/applications",
       playbook: dev ? "/site/dev-playbook.html" : "/dashboard/playbook",
       developer: "/site/developer-dashboard.html",
@@ -2534,6 +2656,7 @@
       plans: "/site/dev-plans.html",
       dashboard: "/site/dev-dashboard.html",
       scanHistory: "/site/dev-scan-history.html",
+      priorityPlan: "/dashboard/priority-plan",
       applications: "/site/dev-applications.html",
       playbook: "/site/dev-playbook.html",
       settings: "/site/dev-settings.html",
@@ -2553,6 +2676,7 @@
     if (!pathname || pathname === "/") return "index.html";
     if (pathname === "/settings" || pathname === "/account/settings") return "settings.html";
     if (pathname === "/dashboard/scans") return "scan-history.html";
+    if (pathname === "/dashboard/priority-plan") return "priority-plan.html";
     if (pathname === "/dashboard/applications") return "applications.html";
     if (pathname === "/dashboard/playbook") return "playbook.html";
     return pathname.split("/").pop() || "index.html";
@@ -2768,8 +2892,8 @@
     setMarketingNavAuthState({
       label: "Log in",
       email: "Not signed in",
-      plan: "Free account available",
-      allowance: "Create an account to start scanning",
+      plan: publicAcquisitionConfig.inviteRequired ? "Invite-only access" : "Free account available",
+      allowance: publicAcquisitionConfig.inviteRequired ? "Access code required to join" : "Create an account to start scanning",
       authenticated: false
     });
   }
@@ -2781,6 +2905,28 @@
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
     const inviteCodeInput = document.getElementById("signupInviteCode");
+    const inviteCodeField = document.getElementById("signupInviteCodeField");
+    const signupIntro = document.getElementById("signupAcquisitionIntro");
+    if (inviteCodeInput) {
+      inviteCodeInput.required = publicAcquisitionConfig.inviteRequired;
+      inviteCodeInput.disabled = !publicAcquisitionConfig.inviteRequired;
+    }
+    if (inviteCodeField) inviteCodeField.hidden = !publicAcquisitionConfig.inviteRequired;
+    if (signupIntro) {
+      signupIntro.textContent = publicAcquisitionConfig.inviteRequired
+        ? "Access is currently invite-only. Use an email you can access, create a RoleSift-only password, and enter the access code you were given."
+        : "Create a free RoleSift account with an email you can access. Confirm your email before using the free scan allowance.";
+    }
+    if (!publicAcquisitionConfig.configured || !publicAcquisitionConfig.signupEnabled) {
+      [emailInput, passwordInput, inviteCodeInput, document.getElementById("createAccountButton")].forEach((element) => {
+        if (element) element.disabled = true;
+      });
+      const unavailableButton = document.getElementById("createAccountButton");
+      if (unavailableButton) unavailableButton.textContent = "Signup unavailable";
+      const unavailableStatus = document.getElementById("signupStatus");
+      if (unavailableStatus) unavailableStatus.textContent = "Account creation is temporarily unavailable because launch configuration could not be verified.";
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     if (params.get("email") && emailInput) emailInput.value = params.get("email");
     if (params.get("code") && inviteCodeInput) inviteCodeInput.value = params.get("code");
@@ -2804,17 +2950,17 @@
       try {
         setSignupLoading(true);
         const accessCode = String(inviteCodeInput?.value || "").replace(/\s+/g, "").trim();
-        if (!accessCode) {
+        if (publicAcquisitionConfig.inviteRequired && !accessCode) {
           if (status) status.textContent = "Enter your access code to create a RoleSift account.";
           inviteCodeInput?.focus();
           return;
         }
         if (status) status.textContent = "Creating account...";
-        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, accessCode);
+        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, publicAcquisitionConfig.inviteRequired ? accessCode : "");
         const inviteStatus = result?.inviteCodeStatus || null;
         const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
         if (confirmationNeeded) {
-          const inviteParam = inviteStatus?.status ? `&invite=${encodeURIComponent(inviteStatus.status)}` : "";
+          const inviteParam = publicAcquisitionConfig.inviteRequired && inviteStatus?.status ? `&invite=${encodeURIComponent(inviteStatus.status)}` : "";
           window.location.href = `confirm-email.html?email=${encodeURIComponent(emailInput.value.trim())}${inviteParam}`;
           return;
         }
@@ -2843,9 +2989,10 @@
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
     const inviteCodeInput = document.getElementById("signupInviteCode");
-    [button, emailInput, passwordInput, inviteCodeInput].forEach((element) => {
+    [button, emailInput, passwordInput].forEach((element) => {
       if (element) element.disabled = isLoading;
     });
+    if (inviteCodeInput) inviteCodeInput.disabled = isLoading || !publicAcquisitionConfig.inviteRequired;
     if (button) button.textContent = isLoading ? "Creating account..." : "Create account";
   }
 
@@ -4364,9 +4511,14 @@
       const profileStatus = document.getElementById("profileInfoStatus");
       const fullName = document.getElementById("profileFullName")?.value.trim() || "";
       const emailVal = document.getElementById("profileEmail")?.value.trim() || "";
+      const currentPassword = document.getElementById("profileCurrentPassword")?.value || "";
       const newPw = document.getElementById("profileNewPassword")?.value || "";
       if (newPw && newPw.length < 8) {
         renderSettingsStatus("New password must be at least 8 characters.", true);
+        return;
+      }
+      if ((newPw || emailVal !== (user?.email || "")) && !currentPassword) {
+        renderSettingsStatus("Enter your current password to change your email or password.", true);
         return;
       }
       if (window.RoleSiftAuth?.updateUserProfile && token) {
@@ -4375,10 +4527,14 @@
             accessToken: token,
             fullName,
             email: emailVal !== (user?.email || "") ? emailVal : undefined,
+            currentPassword: currentPassword || undefined,
             newPassword: newPw || undefined,
           });
           if (profileStatus) { profileStatus.textContent = ""; }
-          if (newPw) { document.getElementById("profileCurrentPassword").value = ""; document.getElementById("profileNewPassword").value = ""; }
+          if (newPw || emailVal !== (user?.email || "")) {
+            document.getElementById("profileCurrentPassword").value = "";
+            document.getElementById("profileNewPassword").value = "";
+          }
         } catch (err) {
           renderSettingsStatus((err.message || "Profile save failed."), true);
           return;
@@ -4423,7 +4579,8 @@
     const deleteScanButton = document.getElementById("deleteScanHistoryButton");
     const deleteProfileButton = document.getElementById("deleteProfileDataButton");
     const deleteJobFitProfileButton = document.getElementById("deleteJobFitProfileButton");
-    if (!exportButton && !deleteScanButton && !deleteProfileButton && !deleteJobFitProfileButton) return;
+    const deleteAccountButton = document.getElementById("deleteAccountButton");
+    if (!exportButton && !deleteScanButton && !deleteProfileButton && !deleteJobFitProfileButton && !deleteAccountButton) return;
 
     exportButton?.addEventListener("click", async () => {
       const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
@@ -4484,13 +4641,49 @@
       renderSettingsCvProfileState(window.RoleSiftAuth ? await window.RoleSiftAuth.getUser() : null, { ok: true, profile: null });
       renderPrivacyStatus("Saved job-fit profile deleted.");
     });
+
+    deleteAccountButton?.addEventListener("click", async () => {
+      const currentPassword = document.getElementById("deleteAccountCurrentPassword")?.value || "";
+      if (!currentPassword) {
+        renderPrivacyStatus("Enter your current password before deleting your account.", true);
+        return;
+      }
+      const confirmation = window.prompt("This permanently deletes your RoleSift account. Type DELETE to continue.");
+      if (confirmation !== "DELETE") {
+        renderPrivacyStatus("Account deletion cancelled. Type DELETE exactly to confirm.", true);
+        return;
+      }
+      const token = window.RoleSiftAuth ? await window.RoleSiftAuth.getAccessToken() : "";
+      renderPrivacyStatus("Closing billing and deleting your account...");
+      const result = await requestPrivacyControl(token, "/api/delete-account", "DELETE", {
+        confirmation,
+        current_password: currentPassword
+      });
+      if (result?.deletion && result.deletion.completed !== true) {
+        const passwordInput = document.getElementById("deleteAccountCurrentPassword");
+        if (passwordInput) passwordInput.value = "";
+        deleteAccountButton.disabled = true;
+        deleteAccountButton.textContent = result.deletion.manual_review_required
+          ? "Deletion awaiting support review"
+          : "Deletion request accepted";
+        renderPrivacyStatus(result.message || "Your deletion request was accepted and is pending completion.");
+        return;
+      }
+      if (!result?.ok) {
+        renderPrivacyStatus(result?.message || "Could not delete your account.", true);
+        return;
+      }
+      window.RoleSiftAuth?.clearSession?.();
+      Object.values(STORAGE_KEYS).forEach((key) => localStorage.removeItem(key));
+      window.location.href = "/site/index.html?account=deleted";
+    });
   }
 
   function initBillingPortalButton() {
-    const button = document.getElementById("manageBillingButton");
-    if (!button) return;
-
-    button.addEventListener("click", async () => {
+    document.querySelectorAll("[data-manage-billing]").forEach((button) => {
+      if (button.dataset.billingHandlerBound === "true") return;
+      button.dataset.billingHandlerBound = "true";
+      button.addEventListener("click", async () => {
       if (!window.RoleSiftAuth) {
         renderBillingPortalStatus(authHelperMissingMessage(), true);
         return;
@@ -4526,6 +4719,7 @@
         button.disabled = false;
         button.textContent = originalText;
       }
+      });
     });
   }
 
@@ -4584,11 +4778,11 @@
     }
     target.innerHTML = `
       <article title="${escapeHtml(user.email || "Signed in")}"><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
-      <article><span>${escapeHtml(account?.planDisplayName || account?.plan_label || formatPlanName(account?.planKey || account?.plan))}</span><small>Current plan</small></article>
+      <article><span>${escapeHtml(billingAwarePlanName(account))}</span><small>Current plan</small></article>
       <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
-      <article><span>${escapeHtml(account?.subscription_status || "none")}</span><small>Subscription status</small></article>
+      <article><span>${escapeHtml(subscriptionStatusPresentation(account?.subscription_status, account).label)}</span><small>Subscription status</small></article>
     `;
   }
 
@@ -4738,7 +4932,7 @@
 
     const account = summary.account || {};
     const metrics = summary.metrics || {};
-    const planName = account.planDisplayName || account.plan_label || formatPlanName(account.planKey || account.plan);
+    const planName = billingAwarePlanName(account);
     const displayName = summary.user?.display_name || "student";
     const creditWindow = dashboardCreditWindowLabel(account).toLowerCase();
     const allowedScans = formatAllowedScanTypes(account.allowed_scan_types);
@@ -4845,7 +5039,7 @@
             <div><span>Application Strategy</span><b>${escapeHtml(deepStatus)}</b></div>
             ${account.beta_status ? `<div><span>Early access</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
             ${account.beta_active ? `<div><span>Application Strategy</span><b>${escapeHtml(applicationStrategyUsageLabel(account))}</b></div>` : ""}
-            <div><span>Subscription</span><b>${escapeHtml(account.subscription_status || "none")}</b></div>
+            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none")}</b></div>
           </div>
         </article>
       </section>
@@ -6037,9 +6231,36 @@
   }
 
   function renderSubscriptionPill(status) {
-    const cls = status === "active" ? "sub-pill-active" : status === "none" || !status ? "sub-pill-none" : "sub-pill-other";
-    const label = status ? status.charAt(0).toUpperCase() + status.slice(1) : status;
-    return `<span class="subscription-pill ${cls}">${escapeHtml(label)}</span>`;
+    const presentation = subscriptionStatusPresentation(status);
+    const cls = presentation.tone === "active" ? "sub-pill-active" : presentation.tone === "inactive" ? "sub-pill-none" : "sub-pill-other";
+    return `<span class="subscription-pill ${cls}">${escapeHtml(presentation.label)}</span>`;
+  }
+
+  function subscriptionStatusPresentation(statusValue, account = null) {
+    const status = String(statusValue || "none").trim().toLowerCase();
+    const presentations = {
+      active: { label: "Active", tone: "active", message: "Paid access is active." },
+      trialing: { label: "Trial period", tone: "active", message: "Paid access is active during your trial." },
+      past_due: { label: "Payment needs attention", tone: "attention", message: "Paid access is paused until Stripe confirms payment recovery. Use Manage billing to review your payment method." },
+      unpaid: { label: "Payment needs attention", tone: "attention", message: "Paid access is paused. Use Manage billing to resolve the unpaid subscription." },
+      incomplete: { label: "Payment pending", tone: "attention", message: "Paid access has not started because payment setup is incomplete." },
+      incomplete_expired: { label: "Payment setup expired", tone: "inactive", message: "Paid access did not start because payment setup expired." },
+      canceled: { label: "Cancelled", tone: "inactive", message: "Paid access is not active." },
+      paused: { label: "Paused", tone: "attention", message: "Paid access is paused." },
+      not_found: { label: "Billing record needs review", tone: "attention", message: "Paid access is paused while billing records are reviewed." },
+      none: { label: "No paid subscription", tone: "inactive", message: "No paid subscription is active." }
+    };
+    const fallback = presentations[status] || {
+      label: "Billing status needs review",
+      tone: "attention",
+      message: "Paid access is paused while billing status is reviewed."
+    };
+    return {
+      status,
+      label: account?.subscription_status_label || fallback.label,
+      tone: account?.subscription_status_tone || fallback.tone,
+      message: account?.subscription_access_message || fallback.message
+    };
   }
 
   async function renderPlansDashboard() {
@@ -6094,7 +6315,7 @@
       return;
     }
 
-    const planName = account.planDisplayName || account.plan_label || formatPlanName(account.planKey || account.plan);
+    const planName = billingAwarePlanName(account);
     const creditsLabel = typeof account.credits_remaining === "number"
       ? `${account.credits_remaining} remaining`
       : "—";
@@ -6117,6 +6338,7 @@
         <article class="dashboard-card">
           <div class="dashboard-card-header">
             <h2>Current plan</h2>
+            <button class="button secondary light" type="button" data-manage-billing>Manage billing</button>
           </div>
           <div class="stack-list">
             <div><span>Plan</span><b>${renderPlanNamePill(planName)}</b></div>
@@ -6136,6 +6358,7 @@
         </div>
       </section>
     `;
+    initBillingPortalButton();
   }
 
   function renderDashboardPlanCards(currentPlanKey, routes) {
@@ -7554,6 +7777,400 @@
       });
   }
 
+  async function renderPriorityPlanDashboard() {
+    const dashboard = document.getElementById("priorityPlanDashboard");
+    if (!dashboard) return;
+    renderDashboardLoadingSkeleton(dashboard, "Loading your Priority Plan.", {
+      metricCount: 3,
+      panelCount: 5,
+      widePanels: [0, 1]
+    });
+    const session = await getSiteUser();
+    if (!session) {
+      dashboard.innerHTML = `
+        <section class="auth-wall">
+          <span class="eyebrow">Protected account area</span>
+          <h1>Log in to build your Priority Plan.</h1>
+          <p>Your saved roles, verified facts, deadlines, and outcomes stay private to your account.</p>
+          <a class="button primary dark" href="${getNavRoutes().login}?from=${encodeURIComponent("/dashboard/priority-plan")}">Log in</a>
+        </section>`;
+      return;
+    }
+    const token = await window.RoleSiftAuth?.getAccessToken?.();
+    if (!token) {
+      renderPriorityPlanFailure(dashboard, "Your session could not be loaded. Log in again and retry.");
+      return;
+    }
+    const state = {
+      token,
+      payload: null,
+      busy: false,
+      statusMessage: "",
+      statusError: false
+    };
+    window.__rolesiftPriorityPlanState = state;
+    bindPriorityPlanEvents(dashboard, state);
+    const payload = await requestPriorityPlan(token);
+    if (!payload?.ok || !payload.plan) {
+      renderPriorityPlanFailure(dashboard, payload?.message || "Could not load your Priority Plan.", payload?.error === "PRIORITY_PLAN_MIGRATION_REQUIRED");
+      return;
+    }
+    state.payload = payload;
+    const pendingScanId = new URL(window.location.href).searchParams.get("add") || "";
+    if (/^[0-9a-f-]{36}$/i.test(pendingScanId)) {
+      state.busy = true;
+      state.statusMessage = "Adding the completed analysis to your plan…";
+      renderPriorityPlanView(dashboard, state);
+      const added = await requestPriorityPlan(token, "POST", { scan_result_id: pendingScanId });
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete("add");
+      history.replaceState({}, "", `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
+      state.busy = false;
+      if (added?.ok && added.plan) {
+        state.payload = added;
+        state.statusMessage = added.already_exists ? "This role was already in your Priority Plan." : "Role added to your Priority Plan.";
+        state.statusError = false;
+      } else {
+        state.statusMessage = added?.message || "Could not add this completed analysis.";
+        state.statusError = true;
+      }
+    }
+    renderPriorityPlanView(dashboard, state);
+  }
+
+  function renderPriorityPlanFailure(target, message, migrationRequired = false) {
+    target.innerHTML = `
+      <section class="priority-plan-error" role="alert">
+        <span class="priority-plan-state-icon" aria-hidden="true">!</span>
+        <h1>${migrationRequired ? "Priority Plan storage is being prepared" : "Your Priority Plan could not load"}</h1>
+        <p>${escapeHtml(message)}</p>
+        <div class="priority-plan-state-actions">
+          <button class="button primary dark" type="button" data-priority-retry>Retry</button>
+          <a class="button secondary light" href="${getNavRoutes().contact}">Contact support</a>
+        </div>
+      </section>`;
+    target.querySelector("[data-priority-retry]")?.addEventListener("click", () => renderPriorityPlanDashboard());
+  }
+
+  function renderPriorityPlanView(target, state) {
+    const payload = state.payload || {};
+    const plan = payload.plan || {};
+    const settings = payload.settings || {};
+    const activeRoles = Array.isArray(plan.active_roles) ? plan.active_roles : [];
+    const completedRoles = Array.isArray(plan.completed_roles) ? plan.completed_roles : [];
+    const capacity = Number(settings.weekly_capacity_minutes || plan.capacity_minutes || 300);
+    const title = capacity === 300 ? "Your five-hour plan" : `Your ${formatPlanDuration(capacity)} plan`;
+    target.innerHTML = `
+      <section class="priority-plan-hero">
+        <div class="priority-plan-hero-copy">
+          <span class="eyebrow">RoleSift Priority Plan</span>
+          <h1>Know which applications deserve your time.</h1>
+          <p>Turn your saved RoleSift decisions into a ranked week of applications, quick wins, and checks that remove uncertainty.</p>
+        </div>
+        <a class="button secondary light" href="${getNavRoutes().scanHistory}">Add or analyse a job</a>
+      </section>
+
+      <section class="priority-capacity-card" aria-labelledby="priorityCapacityTitle">
+        <div>
+          <span class="priority-section-kicker">Weekly capacity</span>
+          <h2 id="priorityCapacityTitle">How much application time do you have?</h2>
+          <p>Verification tasks use their own shorter effort, so a five-minute check is never counted as a full application.</p>
+        </div>
+        <div class="priority-capacity-controls">
+          <div class="priority-capacity-presets" role="group" aria-label="Weekly application time">
+            ${[120, 300, 600].map((minutes) => `<button type="button" data-priority-capacity="${minutes}" aria-pressed="${capacity === minutes ? "true" : "false"}" class="${capacity === minutes ? "active" : ""}">${formatPlanDuration(minutes)}</button>`).join("")}
+          </div>
+          <form class="priority-custom-capacity" data-priority-capacity-form>
+            <label for="priorityCustomHours">Custom hours</label>
+            <input id="priorityCustomHours" name="hours" type="number" min="0.5" max="40" step="0.5" value="${escapeHtml(formatCapacityHours(capacity))}" inputmode="decimal">
+            <button type="submit">Set</button>
+          </form>
+        </div>
+      </section>
+
+      <div class="priority-plan-status ${state.statusError ? "error" : ""}" role="status" aria-live="polite" ${state.statusMessage ? "" : "hidden"}>${escapeHtml(state.statusMessage || "")}</div>
+
+      ${activeRoles.length ? `
+        <section class="priority-week-card" aria-labelledby="priorityWeekTitle" ${state.busy ? 'aria-busy="true"' : ""}>
+          <div class="priority-week-head">
+            <div>
+              <span class="priority-section-kicker">This week</span>
+              <h2 id="priorityWeekTitle">${escapeHtml(title)}</h2>
+            </div>
+            <div class="priority-time-summary" aria-label="Weekly time summary">
+              <div><strong>${formatPlanDuration(plan.capacity_minutes)}</strong><span>available</span></div>
+              <div><strong>${formatPlanDuration(plan.allocated_minutes)}</strong><span>allocated</span></div>
+              <div><strong>${formatPlanDuration(plan.remaining_minutes)}</strong><span>remaining</span></div>
+            </div>
+          </div>
+          ${renderPriorityOrderedActions(plan.ordered_actions || [])}
+          ${renderPriorityOutsideCapacity(plan.outside_capacity || [])}
+        </section>
+        ${renderPriorityCategoryGrid(plan.categories || {})}
+      ` : renderPriorityEmptyState(completedRoles)}
+
+      ${completedRoles.length ? renderPriorityCompleted(completedRoles) : ""}
+    `;
+  }
+
+  function renderPriorityOrderedActions(actions = []) {
+    if (!actions.length) {
+      return `<div class="priority-week-empty"><strong>No work was allocated.</strong><p>The active roles are currently Drop decisions or need updated inputs.</p></div>`;
+    }
+    return `<ol class="priority-action-list">
+      ${actions.map((role, index) => `
+        <li>
+          <span class="priority-action-number">${index + 1}</span>
+          <div class="priority-action-copy">
+            <strong>${escapeHtml(priorityActionLead(role))}</strong>
+            <span>${escapeHtml(role.job_title)} · ${escapeHtml(role.employer)}</span>
+          </div>
+          <span class="priority-action-time">${formatPlanDuration(role.action_effort_minutes)}</span>
+        </li>`).join("")}
+    </ol>`;
+  }
+
+  function renderPriorityOutsideCapacity(roles = []) {
+    if (!roles.length) return "";
+    return `
+      <details class="priority-outside-capacity">
+        <summary>${roles.length} credible ${roles.length === 1 ? "role falls" : "roles fall"} outside this week’s capacity</summary>
+        <ul>${roles.map((role) => `<li><span>${escapeHtml(role.job_title)} · ${escapeHtml(role.employer)}</span><strong>${formatPlanDuration(role.action_effort_minutes)}</strong></li>`).join("")}</ul>
+      </details>`;
+  }
+
+  function renderPriorityCategoryGrid(categories = {}) {
+    const definitions = [
+      ["apply_next", "Apply next", "Strong opportunities worth meaningful application effort."],
+      ["quick_apply", "Quick apply", "Credible opportunities that should stay lightweight."],
+      ["verify_first", "Verify first", "Resolve a material unknown before committing application time."],
+      ["drop", "Drop", "Currently a poor use of your application time."]
+    ];
+    return `<section class="priority-category-section" aria-labelledby="priorityCategoriesTitle">
+      <div class="priority-section-heading">
+        <span class="priority-section-kicker">Decision groups</span>
+        <h2 id="priorityCategoriesTitle">Why each role sits where it does</h2>
+      </div>
+      <div class="priority-category-grid">
+        ${definitions.map(([key, label, description]) => {
+          const roles = Array.isArray(categories[key]) ? categories[key] : [];
+          return `<section class="priority-category priority-category-${key}" aria-labelledby="priority-${key}-title">
+            <header>
+              <span class="priority-category-mark" aria-hidden="true"></span>
+              <div><h3 id="priority-${key}-title">${label}</h3><p>${description}</p></div>
+              <strong aria-label="${roles.length} roles">${roles.length}</strong>
+            </header>
+            <div class="priority-category-roles">
+              ${roles.length ? roles.map(renderPriorityRoleCard).join("") : `<p class="priority-category-empty">No roles in this group.</p>`}
+            </div>
+          </section>`;
+        }).join("")}
+      </div>
+    </section>`;
+  }
+
+  function renderPriorityRoleCard(role = {}) {
+    const deadline = formatPriorityDeadline(role.deadline);
+    const sourceHref = safeHttpHref(role.source_url);
+    const analysisHref = role.source_scan_result_id ? `${getNavRoutes().scanHistory}#scan=${encodeURIComponent(role.source_scan_result_id)}` : "";
+    return `<article class="priority-role-card" data-priority-role-card="${escapeHtml(role.id || "")}">
+      <div class="priority-role-topline">
+        <span class="priority-category-pill tone-${escapeHtml(role.category)}">${escapeHtml(role.category_label)}</span>
+        <span class="priority-role-effort">${role.action_effort_minutes ? formatPlanDuration(role.action_effort_minutes) : "No time allocated"}</span>
+      </div>
+      <div class="priority-role-heading">
+        <div><h4>${escapeHtml(role.job_title)}</h4><p>${escapeHtml(role.employer)}${role.location ? ` · ${escapeHtml(role.location)}` : ""}</p></div>
+        <span class="priority-deadline tone-${escapeHtml(role.deadline_state || "unknown")}">${escapeHtml(deadline)}</span>
+      </div>
+      <p class="priority-role-action">${escapeHtml(role.recommended_next_action)}</p>
+      <p class="priority-role-reason">${escapeHtml(role.comparison_reason || role.main_reason)}</p>
+      <div class="priority-role-links">
+        ${analysisHref ? `<a href="${analysisHref}">Open analysis</a>` : `<span title="The source analysis is no longer available">Historical analysis unavailable</span>`}
+        ${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Original job</a>` : ""}
+      </div>
+      <details class="priority-role-details">
+        <summary>Evidence, blocker, and controls</summary>
+        <div class="priority-evidence-grid">
+          <div><span>Strongest evidence of fit</span><p>${escapeHtml(role.strongest_fit_evidence || "Not available")}</p></div>
+          <div><span>Most important blocker</span><p>${escapeHtml(role.most_important_blocker || "No material blocker recorded")}</p></div>
+          <div><span>What would change this</span><p>${escapeHtml(role.verdict_changer || "New verified evidence")}</p></div>
+          <div><span>Analysis</span><p>${escapeHtml(priorityAnalysisLabel(role))} · ${escapeHtml(role.source_capture_type === "manual_paste" ? "Manual paste" : "Automatic capture")}</p></div>
+        </div>
+        <form class="priority-role-form" data-priority-role-form="${escapeHtml(role.id || "")}">
+          <label>Deadline<input type="date" name="deadline" value="${escapeHtml(role.deadline || "")}"></label>
+          <label>Application effort (minutes)<input type="number" name="estimated_effort_minutes" min="5" max="480" step="5" value="${escapeHtml(String(role.estimated_effort_minutes || 60))}"></label>
+          <label>Eligibility fact<select name="eligibility_override">
+            ${[["unknown", "Still unknown"], ["eligible", "Confirmed eligible"], ["ineligible", "Confirmed ineligible"]].map(([value, label]) => `<option value="${value}"${role.eligibility_override === value ? " selected" : ""}>${label}</option>`).join("")}
+          </select></label>
+          <label>Application status<select name="application_status">
+            ${priorityStatusOptions().map(([value, label]) => `<option value="${value}"${role.application_status === value ? " selected" : ""}>${label}</option>`).join("")}
+          </select></label>
+          <label class="wide">Confirmed fact or note<textarea name="eligibility_note" rows="2" maxlength="500" placeholder="For example: I confirmed that this employer sponsors my visa route.">${escapeHtml(role.eligibility_note || "")}</textarea></label>
+          <div class="priority-role-form-actions wide">
+            <button class="button primary dark" type="submit">Save and recalculate</button>
+            <button class="button secondary light danger" type="button" data-priority-remove="${escapeHtml(role.id || "")}">Remove from plan</button>
+          </div>
+        </form>
+      </details>
+    </article>`;
+  }
+
+  function renderPriorityEmptyState(completedRoles = []) {
+    const allComplete = completedRoles.length > 0;
+    return `<section class="priority-plan-empty">
+      <span class="priority-plan-state-icon" aria-hidden="true">${allComplete ? "✓" : "+"}</span>
+      <span class="eyebrow">${allComplete ? "Weekly plan complete" : "Build your shortlist"}</span>
+      <h2>${allComplete ? "Every saved role is out of current capacity." : "Add your first analysed role."}</h2>
+      <p>${allComplete ? "Applied, skipped, withdrawn, interview, rejected, and offer outcomes no longer consume this week’s application time." : "Analyse a job from the extension or paste a restricted listing. Then add the completed decision here."}</p>
+      <a class="button primary dark" href="${getNavRoutes().scanHistory}">${allComplete ? "Review scan history" : "Analyse or paste a job"}</a>
+    </section>`;
+  }
+
+  function renderPriorityCompleted(roles = []) {
+    return `<details class="priority-completed">
+      <summary>${roles.length} completed or inactive ${roles.length === 1 ? "role" : "roles"}</summary>
+      <div>${roles.map((role) => `<article><div><strong>${escapeHtml(role.job_title)}</strong><span>${escapeHtml(role.employer)}</span></div><span>${escapeHtml(priorityStatusLabel(role.application_status))}</span></article>`).join("")}</div>
+    </details>`;
+  }
+
+  function bindPriorityPlanEvents(target, state) {
+    target.addEventListener("click", async (event) => {
+      const capacityButton = event.target.closest("[data-priority-capacity]");
+      if (capacityButton) {
+        await savePriorityCapacityFromUi(target, state, Number(capacityButton.dataset.priorityCapacity));
+        return;
+      }
+      const removeButton = event.target.closest("[data-priority-remove]");
+      if (removeButton) {
+        const roleId = removeButton.dataset.priorityRemove || "";
+        if (!roleId || !window.confirm("Remove this role from the active Priority Plan? The saved scan and any RoleTracker history will stay intact.")) return;
+        await mutatePriorityPlan(target, state, "DELETE", null, roleId, "Removing role…", "Role removed from the active plan.");
+      }
+    });
+    target.addEventListener("submit", async (event) => {
+      const capacityForm = event.target.closest("[data-priority-capacity-form]");
+      if (capacityForm) {
+        event.preventDefault();
+        const hours = Number(new FormData(capacityForm).get("hours"));
+        await savePriorityCapacityFromUi(target, state, Math.round(hours * 60));
+        return;
+      }
+      const roleForm = event.target.closest("[data-priority-role-form]");
+      if (!roleForm) return;
+      event.preventDefault();
+      const data = new FormData(roleForm);
+      await mutatePriorityPlan(target, state, "PATCH", {
+        deadline: String(data.get("deadline") || ""),
+        estimated_effort_minutes: Number(data.get("estimated_effort_minutes")),
+        eligibility_override: String(data.get("eligibility_override") || "unknown"),
+        eligibility_note: String(data.get("eligibility_note") || ""),
+        application_status: String(data.get("application_status") || "considering")
+      }, roleForm.dataset.priorityRoleForm || "", "Saving changes and recalculating…", "Role updated and plan recalculated.");
+    });
+  }
+
+  async function savePriorityCapacityFromUi(target, state, minutes) {
+    if (!Number.isInteger(minutes) || minutes < 30 || minutes > 2400) {
+      state.statusMessage = "Choose between 30 minutes and 40 hours.";
+      state.statusError = true;
+      renderPriorityPlanView(target, state);
+      return;
+    }
+    await mutatePriorityPlan(target, state, "PATCH", { weekly_capacity_minutes: minutes }, "", "Updating weekly capacity…", "Weekly capacity updated.");
+  }
+
+  async function mutatePriorityPlan(target, state, method, body, roleId, busyMessage, successMessage) {
+    if (state.busy) return;
+    state.busy = true;
+    state.statusMessage = busyMessage;
+    state.statusError = false;
+    renderPriorityPlanView(target, state);
+    const payload = await requestPriorityPlan(state.token, method, body, roleId);
+    state.busy = false;
+    if (!payload?.ok) {
+      state.statusMessage = payload?.message || "Could not update your Priority Plan.";
+      state.statusError = true;
+      renderPriorityPlanView(target, state);
+      return;
+    }
+    if (payload.plan) state.payload = payload;
+    else {
+      const refreshed = await requestPriorityPlan(state.token);
+      if (refreshed?.ok) state.payload = refreshed;
+    }
+    state.statusMessage = successMessage;
+    state.statusError = false;
+    renderPriorityPlanView(target, state);
+  }
+
+  async function requestPriorityPlan(token, method = "GET", body = null, roleId = "") {
+    try {
+      const response = await fetch(`/api/priority-plan${roleId ? `?id=${encodeURIComponent(roleId)}` : ""}`, {
+        method,
+        headers: {
+          "Accept": "application/json",
+          "Authorization": `Bearer ${token}`,
+          ...(body ? { "Content-Type": "application/json" } : {})
+        },
+        ...(body ? { body: JSON.stringify(body) } : {})
+      });
+      const payload = await response.json().catch(() => null);
+      return payload || { ok: false, message: "Priority Plan returned an unreadable response." };
+    } catch {
+      return { ok: false, message: "Network error. Check your connection and retry." };
+    }
+  }
+
+  function priorityActionLead(role = {}) {
+    if (role.category === "apply_next") return `Apply to ${role.employer}`;
+    if (role.category === "quick_apply") return `Quick-apply to ${role.employer}`;
+    if (role.category === "verify_first") return `Verify ${role.employer}`;
+    return role.recommended_next_action || `Review ${role.employer}`;
+  }
+
+  function priorityAnalysisLabel(role = {}) {
+    const freshness = { fresh: "Fresh", aging: "Aging", stale: "Stale", unknown: "Unknown freshness" }[role.analysis_freshness] || "Unknown freshness";
+    const confidence = `${String(role.analysis_confidence || "medium").replace(/^./, (letter) => letter.toUpperCase())} confidence`;
+    return `${freshness}, ${confidence}`;
+  }
+
+  function priorityStatusOptions() {
+    return [
+      ["considering", "Considering"], ["applied", "Applied"], ["skipped", "Skipped"], ["withdrawn", "Withdrawn"],
+      ["interview", "Interview"], ["rejected", "Rejected"], ["offer", "Offer"]
+    ];
+  }
+
+  function priorityStatusLabel(value) {
+    return Object.fromEntries(priorityStatusOptions())[value] || "Inactive";
+  }
+
+  function formatPlanDuration(value) {
+    const minutes = Math.max(0, Math.round(Number(value) || 0));
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    if (!hours) return `${remainder} min`;
+    if (!remainder) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+    return `${hours}h ${remainder}m`;
+  }
+
+  function formatPriorityDeadline(value) {
+    if (!value) return "No deadline saved";
+    const parsed = new Date(`${value}T12:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return "No deadline saved";
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC"
+    }).format(parsed);
+  }
+
+  function formatCapacityHours(minutes) {
+    const hours = Math.max(0.5, Number(minutes || 300) / 60);
+    return Number.isInteger(hours) ? String(hours) : hours.toFixed(1);
+  }
+
   async function renderScanHistoryDashboard() {
     const dashboard = document.getElementById("scanHistoryDashboard");
     if (!dashboard) return;
@@ -7612,13 +8229,19 @@
     }
 
     const scans = Array.isArray(payload.scans) ? payload.scans : [];
-    const applicationsPayload = await fetchApplications(token, { limit: 100 });
+    const [applicationsPayload, priorityPayload] = await Promise.all([
+      fetchApplications(token, { limit: 100 }),
+      requestPriorityPlan(token)
+    ]);
     const existingApplications = applicationsPayload?.ok && Array.isArray(applicationsPayload.applications)
       ? applicationsPayload.applications
       : [];
     const applicationByScanId = Object.fromEntries(existingApplications
       .filter((application) => application.scan_result_id)
       .map((application) => [application.scan_result_id, application]));
+    const priorityRoles = priorityPayload?.ok && priorityPayload.plan
+      ? [...(priorityPayload.plan.active_roles || []), ...(priorityPayload.plan.completed_roles || [])]
+      : [];
     window.__rolesiftScanHistoryState = {
       token,
       scans,
@@ -7628,6 +8251,10 @@
       applicationsAvailable: applicationsPayload?.ok ? applicationsPayload.applications_available !== false : false,
       applicationByScanId,
       applicationScanIds: new Set(Object.keys(applicationByScanId)),
+      priorityPlanAvailable: Boolean(priorityPayload?.ok),
+      priorityPlanScanIds: new Set(priorityRoles.map((role) => role.source_scan_result_id).filter(Boolean)),
+      priorityPlanLoadingScanId: "",
+      priorityPlanErrorByScanId: {},
       hasMore: Boolean(payload.has_more),
       nextOffset: Number(payload.next_offset) || scans.length,
       pageSize: 50
@@ -7874,6 +8501,11 @@
         await handleScanHistoryAddApplication(addApplicationButton.dataset.scanAddApplication, addApplicationButton);
         return;
       }
+      const addPriorityButton = event.target.closest("[data-scan-add-priority]");
+      if (addPriorityButton) {
+        await handleScanHistoryAddPriority(addPriorityButton.dataset.scanAddPriority, addPriorityButton);
+        return;
+      }
       const removeApplicationButton = event.target.closest("[data-scan-remove-application]");
       if (removeApplicationButton) {
         await handleScanHistoryRemoveApplication(removeApplicationButton.dataset.scanRemoveApplication, removeApplicationButton);
@@ -8066,6 +8698,7 @@
         </td>
         <td data-label="Status">
           <div class="scan-history-table-actions">
+            ${renderScanPriorityAction(scan, state, { compact: true })}
             ${renderScanApplicationAction(scan, state, { compact: true })}
           </div>
         </td>
@@ -8120,6 +8753,23 @@
     const label = isLoading ? "Adding..." : "Add";
     const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
     return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to RoleTracker">${escapeHtml(label)}</button>`;
+  }
+
+  function renderScanPriorityAction(scan = {}, state = {}, options = {}) {
+    const scanId = scan.id || "";
+    if (!scanId) return "";
+    const isInPlan = state.priorityPlanScanIds?.has(scanId);
+    const isLoading = state.priorityPlanLoadingScanId === scanId;
+    const failed = state.priorityPlanErrorByScanId?.[scanId];
+    if (isInPlan) {
+      const href = getNavRoutes().priorityPlan;
+      return options.compact
+        ? `<a class="scan-history-action success" href="${href}" aria-label="View ${escapeHtml(getDisplayJobTitle(scan))} in Priority Plan">In plan</a>`
+        : `<a class="button primary dark" href="${href}">View in Priority Plan</a>`;
+    }
+    const label = isLoading ? "Adding…" : failed ? "Retry plan" : options.compact ? "Plan" : "Add to Priority Plan";
+    const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
+    return `<button class="${classes}" type="button" data-scan-add-priority="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to Priority Plan"${failed ? ` title="${escapeHtml(failed)}"` : ""}>${escapeHtml(label)}</button>`;
   }
 
   function scanHistoryDetailDomId(scanId) {
@@ -8203,12 +8853,19 @@
       state.detailCache = {};
       state.applicationByScanId = {};
       state.applicationScanIds = new Set();
+      state.priorityPlanScanIds = new Set();
+      state.priorityPlanErrorByScanId = {};
     }
     if (window.__rolesiftApplicationsState) {
       window.__rolesiftApplicationsState.token = "";
       window.__rolesiftApplicationsState.applications = [];
       window.__rolesiftApplicationsState.detailScanCache = {};
       window.__rolesiftApplicationsState.selectedApplicationId = "";
+    }
+    if (window.__rolesiftPriorityPlanState) {
+      window.__rolesiftPriorityPlanState.token = "";
+      window.__rolesiftPriorityPlanState.payload = null;
+      window.__rolesiftPriorityPlanState.expandedRoleId = "";
     }
     if (window.__rolesiftRolePathState) {
       window.__rolesiftRolePathState.token = "";
@@ -8268,6 +8925,28 @@
     };
     state.applicationScanIds = new Set([...(state.applicationScanIds || []), scanId]);
     state.applicationsAvailable = true;
+    refreshScanHistoryList();
+  }
+
+  async function handleScanHistoryAddPriority(scanId, button) {
+    const state = window.__rolesiftScanHistoryState;
+    if (!state?.token || !scanId || state.priorityPlanScanIds?.has(scanId)) return;
+    state.priorityPlanLoadingScanId = scanId;
+    if (state.priorityPlanErrorByScanId) delete state.priorityPlanErrorByScanId[scanId];
+    refreshScanHistoryList();
+    const payload = await requestPriorityPlan(state.token, "POST", { scan_result_id: scanId });
+    state.priorityPlanLoadingScanId = "";
+    if (!payload?.ok) {
+      state.priorityPlanErrorByScanId = {
+        ...(state.priorityPlanErrorByScanId || {}),
+        [scanId]: payload?.message || "Could not add this role to the Priority Plan."
+      };
+      refreshScanHistoryList();
+      return;
+    }
+    const roles = [...(payload.plan?.active_roles || []), ...(payload.plan?.completed_roles || [])];
+    state.priorityPlanScanIds = new Set(roles.map((role) => role.source_scan_result_id).filter(Boolean));
+    state.priorityPlanAvailable = true;
     refreshScanHistoryList();
   }
 
@@ -8497,6 +9176,9 @@
         state.insights = fresh.insights || state.insights;
       }
       refreshScanHistoryList();
+      if (payload.scan_result_id && state.scans.some((scan) => scan.id === payload.scan_result_id)) {
+        await toggleScanHistoryDetail(payload.scan_result_id);
+      }
     } catch {
       if (errorEl) { errorEl.textContent = "Network error. Please try again."; errorEl.hidden = false; }
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = originalLabel; }
@@ -8524,6 +9206,7 @@
           <p>${escapeHtml(getDisplayCompany(scan))} · ${escapeHtml(formatDateTime(scan.created_at))}</p>
         </div>
         <div class="scan-history-detail-actions">
+          ${renderScanPriorityAction(scan, state, { compact: false })}
           ${renderScanApplicationAction(scan, state, { compact: false })}
           ${sourceHref
             ? `<a class="button secondary light scan-detail-open-job" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open original job</a>`
@@ -9974,7 +10657,9 @@
       if (element) element.disabled = isLoading;
     });
     if (loginButton) loginButton.textContent = isLoading && action === "login" ? "Logging in..." : "Log in";
-    if (signupButton) signupButton.textContent = isLoading && action === "signup" ? "Creating..." : "Create account";
+    if (signupButton) signupButton.textContent = isLoading && action === "signup"
+      ? "Creating..."
+      : publicAcquisitionConfig.inviteRequired ? "Join with an access code." : "Create a free account.";
   }
 
   function authSuccessMessage(action, result) {

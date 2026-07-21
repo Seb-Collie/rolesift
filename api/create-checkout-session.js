@@ -4,7 +4,7 @@ const { buildSiteUrl, getConfiguredAppBaseUrl, isLocalUrl } = require("./base-ur
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
 const {
-  PAID_CHECKOUT_DISABLED_MESSAGE,
+  paidCheckoutDisabledMessage,
   isPaidCheckoutEnabled
 } = require("./paid-checkout-config");
 const {
@@ -16,6 +16,8 @@ const {
   isStripeLiveModeExpected,
   normalizeStripePlanKey
 } = require("./stripe-plan-prices");
+const { getAcquisitionConfig } = require("./acquisition-config");
+const { isAccountDeletionAccepted } = require("./account-deletion");
 
 const MAX_BODY_BYTES = 10_000;
 const CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS = 30 * 60;
@@ -84,11 +86,12 @@ async function handleCreateCheckoutSession(req, res) {
     rejectClientSuppliedBillingFields(payload);
     const plan = validatePlan(payload.plan);
     if (!isCheckoutEnabled()) {
-      const error = new Error(PAID_CHECKOUT_DISABLED_MESSAGE);
+      const error = new Error(paidCheckoutDisabledMessage());
       error.statusCode = 403;
       error.code = "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS";
       throw error;
     }
+    await assertAccountDeletionAllowsCheckout(user.id);
     const currentPlan = await getUserPlan(user, user.accessToken);
     assertPlanCanCheckout(currentPlan, plan);
     const priceId = getPlanPriceId(plan);
@@ -106,6 +109,7 @@ async function handleCreateCheckoutSession(req, res) {
       priceId
     });
     if (openSession?.url) {
+      await assertAccountDeletionAllowsCheckout(user.id);
       sendJson(res, 200, {
         ok: true,
         url: openSession.url,
@@ -140,12 +144,14 @@ async function handleCreateCheckoutSession(req, res) {
     };
     let customerId = customerIds[0] || "";
     if (!customerId) {
+      await assertAccountDeletionAllowsCheckout(user.id);
       customerId = await createStripeCustomerForCheckout(stripe, user);
     }
     if (customerId) {
       checkoutParams.customer = customerId;
     }
 
+    await assertAccountDeletionAllowsCheckout(user.id);
     const session = await stripe.checkout.sessions.create(checkoutParams, {
       idempotencyKey: buildCheckoutIdempotencyKey(user.id, plan, customerId)
     });
@@ -170,8 +176,17 @@ async function handleCreateCheckoutSession(req, res) {
   }
 }
 
+async function assertAccountDeletionAllowsCheckout(userId) {
+  if (!(await isAccountDeletionAccepted(userId))) return;
+  const error = new Error("Account deletion is in progress, so new purchases are blocked.");
+  error.statusCode = 409;
+  error.code = "ACCOUNT_DELETION_IN_PROGRESS";
+  throw error;
+}
+
 function isCheckoutEnabled() {
-  return isPaidCheckoutEnabled();
+  const acquisition = getAcquisitionConfig();
+  return acquisition.valid && acquisition.paidCheckoutEnabled && isPaidCheckoutEnabled();
 }
 
 function getStripeClient() {

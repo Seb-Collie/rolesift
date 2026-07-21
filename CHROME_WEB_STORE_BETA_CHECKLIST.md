@@ -1,4 +1,6 @@
-# Chrome Web Store Private Release Checklist
+# Chrome Web Store Private Release Checklist (historical)
+
+> Historical private-test checklist. Do not use this as current public-channel acceptance evidence. The current source-controlled submission materials are in `release/chrome-web-store-0.1.38/`; only a Store-delivered package can complete post-publication acceptance.
 
 RoleSift should ship to a private tester group or unlisted selective-access release first. Do not publish publicly until the student access, auth, scan, and credit flows have been observed end to end.
 
@@ -8,7 +10,7 @@ RoleSift should ship to a private tester group or unlisted selective-access rele
 - Short description: `Scan graduate and early-career job listings with Quick Check, Profile Match, and Application Strategy.`
 - Distribution: unlisted selective-access release or private tester group.
 - Privacy policy URL: `https://rolesift.com/site/privacy-policy.html`
-- Support/contact: `https://rolesift.com/site/contact-support.html`; current beta support email placeholder from the public privacy notice is `sebcolliedog@gmail.com`.
+- Support/contact: `https://rolesift.com/site/contact-support.html`; the public address is supplied by validated `ROLESIFT_SUPPORT_EMAIL` configuration.
 - Private install URL: Chrome Web Store private/unlisted link coming soon.
 - Supported browser for this release: desktop Google Chrome.
 - Not claimed for this release: Edge, Brave, Opera, other Chromium-based browsers, Firefox, Safari, or mobile browsers until installation, auth, and scan QA are completed there.
@@ -68,8 +70,8 @@ Provide testers with:
 5. supported page examples;
 6. known limitation: PDF CV upload is best-effort; paste/TXT is most reliable;
 7. known browser scope: install and scan QA must use desktop Google Chrome;
-8. access request route: `/site/contact-support.html#request-access` or `mailto:sebcolliedog@gmail.com` with subject `RoleSift private beta access request`;
-9. issue report route: `/site/contact-support.html` or `mailto:sebcolliedog@gmail.com` with subject `RoleSift beta issue report`, with secrets and private CV details redacted.
+8. access request route: `/site/contact-support.html#request-access` or the configured support address with subject `RoleSift private beta access request`;
+9. issue report route: `/site/contact-support.html` or the configured support address with subject `RoleSift beta issue report`, with secrets and private CV details redacted.
 
 ## Pre-Submission Checks
 

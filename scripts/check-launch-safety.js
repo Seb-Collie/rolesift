@@ -176,8 +176,18 @@ function checkLocalXlsxAndCsp() {
   const scriptDirective = csp.split(";").find((directive) => directive.trim().startsWith("script-src")) || "";
   assert.doesNotMatch(app, /cdn\.sheetjs\.com|window\.XLSX/);
   assert.match(applications, /\/site\/xlsx-export\.js/);
-  assert.match(scriptDirective, /script-src 'self' 'unsafe-inline'/);
+  assert.equal(scriptDirective.trim(), "script-src 'self'");
+  assert.doesNotMatch(csp, /'unsafe-inline'/);
   assert.doesNotMatch(scriptDirective, /https:/);
+
+  const publicHtml = fs.readdirSync(path.join(root, "site"))
+    .filter((name) => name.endsWith(".html") && !name.startsWith("dev-"));
+  for (const name of publicHtml) {
+    const html = read(path.join("site", name));
+    assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)[^>]*>/i, `${name} must not contain inline scripts`);
+    assert.doesNotMatch(html, /<style\b/i, `${name} must not contain inline style blocks`);
+    assert.doesNotMatch(html, /\sstyle\s*=/i, `${name} must not contain inline style attributes`);
+  }
 }
 
 async function checkGeneratedWorkbook() {

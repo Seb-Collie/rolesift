@@ -1,11 +1,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { generateExtensionIcons } = require("./generate-extension-icons");
 
 const rootDir = path.resolve(__dirname, "..");
 const outputDir = path.join(rootDir, "dist", "rolesift-release");
 const productionAppUrl = "https://rolesift.com";
 const packageJson = require(path.join(rootDir, "package.json"));
+const buildMetadata = resolveBuildMetadata();
 
 main().catch((error) => {
   console.error(error);
@@ -23,6 +25,7 @@ async function main() {
   rewritePackagedOptionsLinks();
   stripReleaseDiagnostics();
   writePackagedBuildInfo();
+  normalizePackageTimestamps(outputDir, buildMetadata.timestamp);
 
   console.log(`RoleSift release extension copied to ${path.relative(rootDir, outputDir)}`);
   console.log("This folder is the public-channel packaging candidate; exact-package browser acceptance is still required.");
@@ -89,16 +92,15 @@ function stripReleaseDiagnostics() {
 }
 
 function writePackagedBuildInfo() {
-  const buildTimestamp = new Date().toISOString();
-  const buildId = `release-${buildTimestamp.replace(/[^0-9TZ]/g, "").slice(0, 15)}`;
   const buildInfoPath = path.join(outputDir, "src", "lib", "buildInfo.js");
   const source = `(function (root) {
   root.RoleSiftBuildInfo = ${JSON.stringify({
     packageName: packageJson.name || "rolesift-extension",
     packageVersion: packageJson.version || "",
     buildName: "release",
-    buildId,
-    buildTimestamp,
+    buildId: `release-${packageJson.version}-${buildMetadata.commit.slice(0, 12)}`,
+    buildTimestamp: buildMetadata.timestamp.toISOString(),
+    sourceCommit: buildMetadata.commit,
     popupBundleVersion: "popup-v27",
     debugDiagnosticsEnabled: false
   }, null, 2)};
@@ -109,6 +111,29 @@ function writePackagedBuildInfo() {
 })(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : globalThis);
 `;
   fs.writeFileSync(buildInfoPath, source);
+}
+
+function resolveBuildMetadata() {
+  const sourceDateEpoch = Number.parseInt(process.env.SOURCE_DATE_EPOCH || "", 10);
+  const commitResult = spawnSync("git", ["rev-parse", "HEAD"], { cwd: rootDir, encoding: "utf8" });
+  const timeResult = spawnSync("git", ["show", "-s", "--format=%ct", "HEAD"], { cwd: rootDir, encoding: "utf8" });
+  const commit = commitResult.status === 0 ? commitResult.stdout.trim() : "unknown";
+  const commitEpoch = Number.parseInt(timeResult.status === 0 ? timeResult.stdout.trim() : "", 10);
+  const epoch = Number.isFinite(sourceDateEpoch) && sourceDateEpoch >= 315532800
+    ? sourceDateEpoch
+    : Number.isFinite(commitEpoch) && commitEpoch >= 315532800
+      ? commitEpoch
+      : 315532800;
+  return { commit, timestamp: new Date(epoch * 1000) };
+}
+
+function normalizePackageTimestamps(directory, timestamp) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) normalizePackageTimestamps(entryPath, timestamp);
+    fs.utimesSync(entryPath, timestamp, timestamp);
+  }
+  fs.utimesSync(directory, timestamp, timestamp);
 }
 
 function replaceRequired(filePath, expected, replacement) {
@@ -125,6 +150,9 @@ function replaceRequiredText(source, expected, replacement) {
 
 function copyRecursive(source, destination) {
   if (path.basename(source) === ".DS_Store") return;
+  // Keep editable, full-resolution artwork in source control, not in the
+  // Chrome Web Store bundle. Runtime pages use the generated logo/icon files.
+  if (path.basename(source) === "rolesift-logo-artwork.png") return;
   const stats = fs.statSync(source);
   if (stats.isDirectory()) {
     fs.mkdirSync(destination, { recursive: true });

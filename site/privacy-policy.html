@@ -61,7 +61,7 @@
               <li><a href="#rights">08. Your UK data protection rights</a></li>
               <li><a href="#complaints">09. Complaints</a></li>
           </ol>
-          <div class="legal-doc-toc-meta">Last updated 4 May 2026</div>
+          <div class="legal-doc-toc-meta">Last updated 20 July 2026</div>
         </aside>
         <article class="legal-doc-content">
           <header class="legal-doc-header">
@@ -69,7 +69,7 @@
             <h1>How RoleSift uses your personal information.</h1>
             <p class="legal-doc-lede">RoleSift is a UK-based web app and Chrome extension for student, graduate, and early-career job-fit screening. This notice explains the personal information RoleSift uses to provide accounts, profile setup, job scans, subscriptions, support, export, and deletion controls.</p>
             <div class="legal-doc-meta">
-              <span>Last updated 4 May 2026</span>
+              <span>Last updated 20 July 2026</span>
               <span class="legal-doc-meta-sep">·</span>
               <span>Applies to all RoleSift users</span>
             </div>
@@ -78,7 +78,7 @@
             <span class="legal-doc-section-num">01</span>
             <h2>Overview and contact</h2>
             <div class="legal-doc-items">
-              <div class="legal-doc-item"><span class="legal-doc-item-label">Contact details</span><p>For privacy, account, security, or support requests, contact RoleSift at <a href="mailto:sebcolliedog@gmail.com">sebcolliedog@gmail.com</a> or use the <a href="/site/contact-support.html">Contact/Support</a> page.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Contact details</span><p>For privacy, account, security, or support requests, contact RoleSift at <a href="/site/contact-support.html" data-support-email>the configured support address</a> or use the <a href="/site/contact-support.html">Contact/Support</a> page.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Do not submit secrets</span><p>Do not paste passwords, banking details, National Insurance numbers, passport details, API keys, employer confidential material, medical information, special-category information, or other secrets into RoleSift job scans, CV fields, profile settings, or support messages.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Decision support only</span><p>RoleSift provides job-fit guidance and risk signals for you to consider. It does not make hiring decisions, employment decisions, credit decisions, or other legally significant decisions about you.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Use only what is needed</span><p>A redacted CV or short profile summary is usually enough. RoleSift is designed for job-fit context, not sensitive identity, financial, medical, or employer-confidential information.</p></div>
@@ -129,7 +129,7 @@
               <div class="legal-doc-item"><span class="legal-doc-item-label">What is useful</span><p>For CV extraction, RoleSift needs factual CV details such as education level, degree subject, relevant skills, tools, projects, experience summaries, certifications, and leadership examples. In the preferences step, you can separately add target roles, target industries, target locations, work style, role type preferences, availability, salary expectations, and a short work-authorisation summary where relevant.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">What is not needed</span><p>Passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">What is stored</span><p>If you choose to save the profile, RoleSift stores the reviewed structured JobFitProfile, including reviewed CV facts and user-entered job search preferences, plus scan results, feedback, account data, consent records, and credit/subscription records needed to run the service. The original CV/profile text or uploaded file is not saved to your profile in the current setup flow.</p></div>
-              <div class="legal-doc-item"><span class="legal-doc-item-label">Your controls</span><p>Signed-in users can use Settings to export account-associated data, delete scan history, and delete profile/preferences data where those controls are available. RoleSift is a decision aid, not a guarantee of job success or a replacement for professional careers advice.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Your controls</span><p>Signed-in users can use Settings to export account-associated data, delete scan history or profile/preferences data, and request full account deletion. Full account deletion requires the current password and an explicit confirmation. RoleSift is a decision aid, not a guarantee of job success or a replacement for professional careers advice.</p></div>
             </div>
           </section>
           <section id="sharing" class="legal-doc-section">
@@ -150,8 +150,8 @@
             <h2>Transfers and retention</h2>
             <div class="legal-doc-items">
               <div class="legal-doc-item"><span class="legal-doc-item-label">International transfers</span><p>Supabase, Vercel, Stripe, OpenAI, and Google may process data outside the UK, including in the United States or other locations. Where personal information is transferred internationally, RoleSift relies on applicable provider terms, data processing terms, and lawful transfer safeguards where required.</p></div>
-              <div class="legal-doc-item"><span class="legal-doc-item-label">Retention</span><p>Account and profile data is kept while your account is active. Scan results and profile/preferences data can be deleted through available settings where implemented. Billing, subscription, security, and credit-ledger records may be retained for longer where needed for accounting, fraud prevention, dispute handling, scan allowance integrity, or legal obligations.</p></div>
-              <div class="legal-doc-item"><span class="legal-doc-item-label">Export and deletion controls</span><p>Signed-in users can export RoleSift account-associated data, delete scan history, and delete profile/preferences data where those controls are implemented. These controls do not cancel Stripe subscriptions or delete Stripe records. Some immutable credit/billing records may be retained to prevent credit reset abuse and preserve payment integrity.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Retention</span><p>Account and profile data is kept while your account is active. Scan results and profile/preferences data can be deleted through Settings. Once a full-account request is accepted, RoleSift blocks new purchases, checkpoints billing closure and account-data deletion for safe retry, and removes account-linked application data and the Supabase Auth user when the workflow completes. A minimal deletion audit record containing identifiers, state, timestamps, retry counts, and privacy-safe error codes may remain so interrupted requests can be recovered and completion can be evidenced. Stripe, payment, security, support, dispute, tax, accounting, and legal records may be retained by RoleSift or its providers where reasonably needed or legally required.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">Export and deletion controls</span><p>Signed-in users can export RoleSift account-associated data, delete scan history, delete profile/preferences data, or delete the full RoleSift account through Settings. The full-account control verifies the current password, accepts and checkpoints the request, closes RoleSift billing, removes non-cascading application records, and then deletes the Supabase Auth user and remaining account-linked rows. If a provider or database step is temporarily unavailable, the response says that deletion is pending and the stored checkpoint supports a safe retry. It does not promise deletion of records Stripe or another provider must retain for legal, tax, accounting, dispute, fraud-prevention, or security purposes. Contact support if a deletion request cannot be completed.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Logs and operational records</span><p>Technical, security, support, billing, and credit-ledger records may be kept for as long as needed to operate the service, protect accounts, resolve disputes, comply with legal duties, and prevent allowance or billing abuse.</p></div>
             </div>
           </section>
@@ -167,7 +167,7 @@
               <div class="legal-doc-item"><span class="legal-doc-item-label">Portability</span><p>You can ask for certain information you provided to be transferred to you or another organisation where this right applies.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Withdraw consent</span><p>Where RoleSift relies on consent, you can withdraw it at any time. This does not affect processing that happened before withdrawal.</p></div>
             </div>
-            <p style="margin-top:18px">To make a rights request, use the contact details above. We will respond without undue delay and within one month where required by law.</p>
+            <p class="privacy-rights-note">To make a rights request, use the contact details above. We will respond without undue delay and within one month where required by law.</p>
           </section>
           <section id="complaints" class="legal-doc-section">
             <span class="legal-doc-section-num">09</span>

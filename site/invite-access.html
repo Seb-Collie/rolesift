@@ -68,21 +68,7 @@
     <script src="supabase-client.js"></script>
     <script src="page-guard.js"></script>
     <script src="app.js"></script>
-    <script>
-      (function () {
-        const params = new URLSearchParams(window.location.search);
-        const reason = params.get("reason");
-        const target = document.getElementById("inviteAccessMessage");
-        if (!target) return;
-        if (reason === "expired") {
-          target.querySelector("h1").textContent = "Your invite access has expired.";
-          target.querySelector("p").textContent = "Apply a fresh access code or request access through Contact/Support if you were expecting continued access.";
-        } else if (reason === "service_unavailable" || reason === "table_missing" || reason === "unavailable") {
-          target.querySelector("h1").textContent = "Invite access could not be verified.";
-          target.querySelector("p").textContent = "Try again shortly, or contact support if this keeps happening.";
-        }
-      })();
-    </script>
+    <script src="access-status.js"></script>
   
     <footer class="site-footer">
           <div class="site-footer-inner">

@@ -62,16 +62,7 @@
     <script src="supabase-client.js"></script>
     <script src="page-guard.js"></script>
     <script src="app.js"></script>
-    <script>
-      (function () {
-        const params = new URLSearchParams(window.location.search);
-        const reason = params.get("reason");
-        const target = document.getElementById("privateBetaMessage");
-        if (!target || reason !== "expired") return;
-        target.querySelector("h1").textContent = "Your invite access has expired.";
-        target.querySelector("p").textContent = "Request a fresh access code through Contact/Support if you were expecting continued access.";
-      })();
-    </script>
+    <script src="access-status.js"></script>
   
     <footer class="site-footer">
           <div class="site-footer-inner">

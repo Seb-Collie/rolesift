@@ -137,6 +137,12 @@ function assertSettingsRouteAndAccountCta() {
   assertScriptOrder(source.settings, ["/site/supabase-client.js", "/site/page-guard.js", "/site/app.js"]);
   assert.match(source.settings, /<h1>Settings<\/h1>/, "settings page should have a distinct Settings heading");
   assert.match(source.settings, /href="\/site\/setup\.html\?updateCv=1"/, "settings should link to CV management with a root-safe URL");
+  assert.match(source.settings, /id="manageBillingButton"[^>]*>Manage billing<\/button>/, "settings should expose the billing portal control even when payment recovery is needed");
+  assert.match(source.app, /querySelectorAll\("\[data-manage-billing\]"\)[\s\S]*create-billing-portal-session/, "visible Manage billing controls should open the authenticated Stripe portal route");
+  assert.match(source.app, /past_due:\s*\{\s*label:\s*"Payment needs attention"[\s\S]*Paid access is paused/, "past-due billing should use a clear human-readable state and truthful access copy");
+  assert.match(source.app, /unpaid:\s*\{\s*label:\s*"Payment needs attention"/, "unpaid billing should never expose a raw underscored status");
+  assert.match(source.app, /billingAwarePlanName[\s\S]*billing_plan[\s\S]*payment needs attention/, "a past-due paid customer should retain a truthful paid-plan label with payment-attention context");
+  assert.match(source.app, /data-manage-billing>Manage billing<\/button>/, "the plan dashboard should offer an accessible billing recovery action");
   assert.match(source.app, /settings:\s*(?:dev\s*\?\s*"\/site\/dev-settings\.html"\s*:\s*)?"\/settings"/, "site navigation should expose the distinct settings route");
   assert.match(source.app, /nav_settings_clicked">Settings<\/a>/, "authenticated top nav should label the settings route distinctly");
   assert.match(source.app, /Account settings/, "dashboard account area should expose a clear Account settings CTA");
@@ -168,6 +174,9 @@ function assertHomeKeepsPublicLandingShell() {
 }
 
 function assertTopNavigationExposureControls() {
+  assert.match(source.app, /header\.classList\.toggle\("is-authenticated", Boolean\(state\?\.authenticated\)\)/, "top navigation should expose its authenticated layout state");
+  assert.match(source.css, /\.top-nav\.is-authenticated \{[\s\S]*grid-template-columns: minmax\(240px, \.7fr\) auto minmax\(550px, 1\.3fr\)/, "wide signed-in navigation should reserve enough space for product links");
+  assert.match(source.css, /max-width: 1180px[\s\S]*\.top-nav\.is-authenticated \.nav-center \{[\s\S]*display: none/, "compact desktop signed-in navigation should hide secondary marketing links instead of overlapping product links");
   assert.match(source.app, /data-mobile-nav-panel hidden inert aria-hidden="true"/, "JS-rendered mobile nav should start hidden and inert");
   assert.match(source.app, /setInactiveElement\(desktopNav, isMobile, \{ useHidden: true \}\)/, "desktop nav should be hidden from mobile accessibility exposure");
   assert.match(source.app, /setInactiveElement\(panel, !nextOpen, \{ useHidden: true \}\)/, "closed mobile nav should be hidden from accessibility exposure");

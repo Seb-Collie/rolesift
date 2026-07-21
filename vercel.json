@@ -34,6 +34,18 @@
     { "src": "site.webmanifest", "use": "@vercel/static" }
   ],
   "routes": [
+    {
+      "src": "/(.*)",
+      "headers": {
+        "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "X-Frame-Options": "DENY",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:"
+      },
+      "continue": true
+    },
     { "src": "/api/(.*)", "dest": "/api/index.js" },
     {
       "src": "/",
@@ -50,6 +62,7 @@
     { "src": "/account/settings/?", "dest": "/site/settings.html" },
     { "src": "/dashboard/scans/?", "dest": "/site/scan-history.html" },
     { "src": "/dashboard/applications/?", "dest": "/site/applications.html" },
+    { "src": "/dashboard/priority-plan/?", "dest": "/site/priority-plan.html" },
     { "src": "/dashboard/playbook/?", "dest": "/site/playbook.html" },
     { "src": "/site/dev-(.*)", "status": 404 },
     {
@@ -97,7 +110,7 @@
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=()" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" }
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; worker-src 'self' blob:" }
       ]
     }
   ]

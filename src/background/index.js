@@ -591,6 +591,11 @@ function contentSafeScanAllowance(allowance = null) {
   if (!allowance || typeof allowance !== "object" || Array.isArray(allowance)) return null;
   return pickSafeFields(allowance, [
     "ok",
+    "acquisition_mode",
+    "acquisition_configured",
+    "signup_enabled",
+    "invite_required",
+    "paid_checkout_enabled",
     "currentPlan",
     "planKey",
     "planDisplayName",
@@ -632,6 +637,11 @@ function contentSafeAccountStatus(accountStatus = null) {
   if (!accountStatus || typeof accountStatus !== "object" || Array.isArray(accountStatus)) return null;
   return pickSafeFields(accountStatus, [
     "ok",
+    "acquisition_mode",
+    "acquisition_configured",
+    "signup_enabled",
+    "invite_required",
+    "paid_checkout_enabled",
     "plan",
     "plan_label",
     "planKey",
@@ -3169,6 +3179,10 @@ function scanAllowanceFromAccountStatus(accountStatus) {
     betaStatus: accountStatus.beta_status || null,
     betaActive: Boolean(accountStatus.beta_active),
     betaExpired: Boolean(accountStatus.beta_expired),
+    acquisitionMode: accountStatus.acquisition_mode || "private_beta",
+    acquisitionConfigured: Boolean(accountStatus.acquisition_configured),
+    inviteRequired: accountStatus.invite_required !== false,
+    paidCheckoutEnabled: Boolean(accountStatus.paid_checkout_enabled),
     privateBetaBlocked: Boolean(accountStatus.private_beta_blocked),
     privateBetaStatus: accountStatus.private_beta_status || null,
     privateBetaMessage: accountStatus.private_beta_message || "",

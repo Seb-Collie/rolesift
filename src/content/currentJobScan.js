@@ -175,6 +175,7 @@
     "[aria-label*='Premium' i]"
   ];
   const LOCATION_LINE_PATTERN = /\b(?:remote|hybrid|on-site|onsite|london|manchester|birmingham|bristol|edinburgh|glasgow|leeds|cardiff|newcastle|uk|united kingdom|united states|new york|san francisco|berlin|paris|amsterdam|dublin|europe|emea)\b/i;
+  const LOCATION_PROSE_PATTERN = /^(?:benefits?|responsibilit(?:y|ies)|requirements?|qualifications?|this\b|the\s+(?:role|job|position)\b|you\b|we\b|our\b)|\b(?:includes?|including|mentoring|onboarding|progression|application deadline)\b/i;
   const US_CITY_STATE_LOCATION_PATTERN = /^[A-Za-z][A-Za-z .'-]+,\s*[A-Z]{2}(?:,\s*(?:United States|USA|US))?$/;
   const GLOBAL_REGION_LOCATION_PATTERN = /^(?:APAC|APJ|EMEA|LATAM|AMER|Americas)$/i;
   const SALARY_LINE_PATTERN = /^(?:salary\s*:?\s*)?(?:GBP|£|\$|€)\s?[\d,]+|(?:[\d,]+\s?k\s?[-–]\s?[\d,]+\s?k)|\b(?:ote|commission|competitive salary)\b/i;
@@ -9755,11 +9756,18 @@
     if (direct) return direct;
     const providerHeader = locationFromProviderHeader(doc, provider, title, company);
     if (providerHeader) return providerHeader;
-    return locationFromActiveText(text, title, company);
+    const activeLocation = locationFromActiveText(text, title, company);
+    if (["generic", "unknown"].includes(String(provider || "").toLowerCase()) && (
+      /[<>]/.test(activeLocation) ||
+      LOCATION_PROSE_PATTERN.test(activeLocation) ||
+      activeLocation.split(/\s+/).length > 12
+    )) return "";
+    return activeLocation;
   }
 
   function locationFromProviderHeader(doc = root.document, provider = "", title = "", company = "") {
-    if (String(provider || "").toLowerCase() !== "greenhouse") return "";
+    const normalizedProvider = String(provider || "").toLowerCase();
+    if (!["greenhouse", "generic", "unknown"].includes(normalizedProvider)) return "";
     const lines = String(doc?.body?.innerText || doc?.body?.textContent || "")
       .split(/\n+/)
       .map((line) => cleanText(line, 180))
@@ -9769,13 +9777,30 @@
       ? lines.findIndex((line) => line.toLowerCase() === cleanTitle)
       : -1;
     if (titleIndex < 0) return "";
-    const cleanCompany = cleanText(company, 180).toLowerCase();
-    const candidate = lines.slice(titleIndex + 1, titleIndex + 6).find((line) => {
-      const lower = line.toLowerCase();
-      if (lower === cleanCompany || /^(?:new|apply|apply now|back to jobs|share)$/i.test(line)) return false;
-      return isLocationLine(line) || isPlausibleCommaSeparatedHeaderLocation(line);
-    });
-    return cleanStructuredLocation(candidate || "");
+    const candidate = lines
+      .slice(titleIndex + 1, titleIndex + 6)
+      .map((line) => locationFromHeaderLine(line, company))
+      .find(Boolean);
+    return candidate || "";
+  }
+
+  function locationFromHeaderLine(line = "", company = "") {
+    const text = cleanText(line, 180);
+    if (!text || /^(?:new|apply|apply now|back to jobs|share)$/i.test(text)) return "";
+    const cleanCompany = cleanText(company, 180);
+    if (cleanCompany && text.toLowerCase() === cleanCompany.toLowerCase()) return "";
+
+    let candidate = text;
+    if (cleanCompany && text.toLowerCase().startsWith(cleanCompany.toLowerCase())) {
+      const remainder = text.slice(cleanCompany.length);
+      const delimitedLocation = remainder.match(/^\s*(?:[-–—|·•,:])\s*(.+)$/);
+      if (!delimitedLocation) return "";
+      candidate = cleanText(delimitedLocation[1], 180);
+    }
+
+    if (/[<>]/.test(candidate) || LOCATION_PROSE_PATTERN.test(candidate) || candidate.split(/\s+/).length > 12) return "";
+    if (!isLocationLine(candidate) && !isPlausibleCommaSeparatedHeaderLocation(candidate)) return "";
+    return cleanStructuredLocation(candidate);
   }
 
   function isPlausibleCommaSeparatedHeaderLocation(value = "") {

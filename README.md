@@ -483,6 +483,8 @@ This repo does not print or require secret values. Local auth still expects thes
 NEXT_PUBLIC_SUPABASE_URL
 NEXT_PUBLIC_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY
+ROLESIFT_ACQUISITION_MODE
+ROLESIFT_SUPPORT_EMAIL
 PAID_CHECKOUT_ENABLED
 PUBLIC_PAID_CHECKOUT_ENABLED
 STRIPE_SECRET_KEY
@@ -577,7 +579,16 @@ STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
 ```
 
-Paid checkout has two launch switches. `PAID_CHECKOUT_ENABLED=true` is the server-side source of truth and is required before `/api/create-checkout-session` can create a Stripe Checkout session. `PUBLIC_PAID_CHECKOUT_ENABLED=true` only controls pricing-page CTA display; if it is true while the backend flag is false, the backend still blocks checkout. For public launch, set both to `true` only after Stripe test-mode QA passes and production uses live Stripe keys/prices.
+`ROLESIFT_ACQUISITION_MODE` is the authoritative server-side launch mode. It accepts `private_beta`, `public_free`, or `public_paid` and safely defaults to `private_beta` when unset. `public_free` with both checkout flags disabled is the recommended monitored-launch configuration. `public_paid` is rejected unless both checkout flags, every Stripe plan price, the webhook secret, billing portal configuration, and `STRIPE_RECONCILIATION_READY=true` are present and consistent. The public `/api/supabase-config` response exposes only the validated mode, invite/signup gates, checkout availability, and configured public support address.
+
+Run the redaction-safe launch checks before changing production configuration:
+
+```bash
+node scripts/check-acquisition-config.js
+node scripts/public-launch-preflight.js --public-production --expect-mode=public_free
+```
+
+See `docs/acquisition-modes-and-support-runbook.md` for the exact mode matrix and support ownership checklist.
 
 Do not set legacy Stripe price variables such as `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. Checkout and webhooks use only `STRIPE_STARTER_PRICE_ID`, `STRIPE_PLUS_PRICE_ID`, and `STRIPE_PRO_PLAN_PRICE_ID`, and each configured Stripe price ID must belong to exactly one RoleSift plan.
 
@@ -599,12 +610,17 @@ https://YOUR_DEPLOYMENT_DOMAIN/api/stripe-webhook
 
 That route verifies `STRIPE_WEBHOOK_SECRET`, handles `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`, then upserts `public.subscriptions` and synchronizes `public.profiles.plan` using server-only Supabase credentials.
 
-`/api/supabase-config` returns only the public browser config fields:
+`/api/supabase-config` returns only public browser config fields:
 
 ```text
 supabaseUrl
 supabaseAnonKey
 paidCheckoutEnabled
+acquisitionMode
+acquisitionConfigured
+signupEnabled
+inviteRequired
+supportEmail
 ```
 
 ### Supabase Auth Dashboard Settings
@@ -729,14 +745,15 @@ The saved structured profile lives in `public.job_fit_profiles` after applying `
 
 ## MVP Privacy Controls
 
-`/site/settings.html` includes four signed-in privacy controls:
+`/site/settings.html` includes five signed-in privacy controls:
 
-- `Export my data` calls `GET /api/export-data` and downloads a JSON file containing only rows visible to the authenticated user through RLS.
+- `Export my data` calls `GET /api/export-data` and downloads account-associated application, operational, and billing metadata after server-side authentication.
 - `Delete scan history` calls `DELETE /api/delete-scan-history` and removes `scan_results`, `usage_events`, and `job_scans` rows where the user's RLS policies allow deletion. It preserves `scan_credit_events`.
 - `Delete profile/preferences` calls `DELETE /api/delete-profile-data`, clears preference fields in `public.profiles`, and deletes `cvs`, `job_fit_profiles`, and `consent_records` rows where allowed.
 - `Delete job-fit profile` calls `DELETE /api/job-fit-profile` and removes only the saved structured profile.
+- `Delete my account` calls `DELETE /api/delete-account`, requires the current password plus exact `DELETE` confirmation, and creates a durable service-only deletion request. The leased, idempotent workflow blocks new checkout, closes the stored Stripe customer, removes non-cascading data, and deletes the Supabase Auth user last. Partial failures are checkpointed for retry or manual review. Stripe or other providers may retain records required for legal, tax, accounting, dispute, fraud-prevention, or security purposes.
 
-These controls do not delete the Supabase Auth user and do not delete Stripe customer or subscription records. Stripe cancellation/portal handling should be implemented separately before public billing launch.
+The narrower scan/profile controls preserve the Supabase Auth user, subscription state, and credit ledger as described above. Full account deletion is separate and irreversible.
 
 ## Extension Setup Page
 
@@ -847,9 +864,10 @@ Expected response shape:
 - OpenAI states that data submitted through its API is not used to train or improve OpenAI models by default unless the API customer opts in. Confirm RoleSift has not opted in to model training for submitted CV/profile text before live student testing.
 - `/api/profile/save` saves the authenticated user's reviewed structured job-fit profile, including reviewed `cv_facts` and user-entered `job_preferences`. The legacy `/api/job-fit-profile` route still loads, saves, and deletes the profile for compatibility. Profile saving rejects raw CV fields and requires explicit storage consent before writing.
 - `/api/dashboard-summary` returns the signed-in user's dashboard metrics from RLS-backed `profiles`, `subscriptions`, `usage_events`, and `scan_results` rows. Credit allowance is enforced from `scan_credit_events` when that migration is applied. It includes current plan, credits, allowance window, recent scan summaries, scan type breakdown, common risk flags, salary realism trend, CV fit average, and suggested next actions.
-- `/api/export-data` exports user-owned rows from `profiles`, `cvs`, `job_scans`, `usage_events`, `subscriptions`, `consent_records`, `scan_results`, `scan_credit_events`, and `job_fit_profiles` using the signed-in user's bearer token.
+- `/api/export-data` authenticates the signed-in user and exports their associated application rows plus service-held operational, extension-auth replay, early-access, and Stripe webhook metadata.
 - `/api/delete-scan-history` deletes user-owned scan history rows where RLS permits it, but preserves `scan_credit_events` so privacy deletion cannot reset billing or allowance history.
 - `/api/delete-profile-data` clears profile preference fields and deletes user-owned CV, structured job-fit profile, and consent rows where RLS permits it. It preserves account, plan, and subscription records.
+- `/api/delete-account` requires a signed-in user's current password and exact confirmation, then advances a service-role-only `account_deletion_requests` state machine. Stripe closure, non-cascading data removal, and Auth deletion are separate idempotent checkpoints; failures remain retryable and checkout stays blocked after acceptance. Inspect safely with `node scripts/account-deletion-operator.js --request-id <uuid>`; retry only with `--apply --confirm <same-uuid>` (live Stripe also requires the exact `--confirm-live` value printed by `--help`).
 - `/api/profile-settings` loads and saves non-sensitive profile preferences in the signed-in user's own `public.profiles` row. It rejects raw CV fields.
 - `/api/scan-history` returns recent sanitized scan summaries from `scan_results.result_json` only. It does not return raw CV text or raw job descriptions.
 - `/api/scan-allowance` returns the authenticated user's current server-side allowance for extension UI display.
@@ -1122,7 +1140,7 @@ Private QA install guide for desktop Google Chrome:
 Access and support during private QA:
 
 - If an invited tester is blocked on `/site/private-beta.html`, send them to `/site/contact-support.html#request-access`.
-- Current beta support contact: `sebcolliedog@gmail.com`, matching the public privacy notice placeholder.
+- Configure the monitored support address with `ROLESIFT_SUPPORT_EMAIL`; public-production preflight requires a RoleSift-domain address.
 - Access requests should include the tester's RoleSift email, whether they already have an invite code, and confirmation they are testing in desktop Google Chrome.
 - Issue reports should include Chrome version, extension version, affected job site URL, expected result, actual result, and redacted screenshots only when helpful.
 
@@ -1159,7 +1177,7 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
 - Single purpose: "RoleSift reviews job listings and helps signed-in users decide whether a role is worth applying to."
 - Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
 - Terms URL: `/site/terms.html`.
-- Contact/support URL: `/site/contact-support.html`; current beta support email: `sebcolliedog@gmail.com`.
+- Contact/support URL: `/site/contact-support.html`; the runtime support address comes from validated `ROLESIFT_SUPPORT_EMAIL` public configuration.
 - Refund/cancellation URL: `/site/cancellation-refund.html`.
 - Security/trust URL: `/site/trust-security.html`.
 - Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.

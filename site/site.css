@@ -25,6 +25,837 @@
   --shadow-brand: 0 24px 70px rgba(21, 42, 102, .14);
 }
 
+/* RoleSift Priority Plan */
+.priority-plan-page {
+  background: #f5f7fb;
+}
+
+.priority-plan-shell {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 28px clamp(18px, 3vw, 48px) 64px;
+  color: #17213a;
+}
+
+.priority-plan-hero,
+.priority-capacity-card,
+.priority-week-card,
+.priority-category,
+.priority-plan-empty,
+.priority-plan-error,
+.priority-completed {
+  border: 1px solid #dfe5f0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 12px 34px rgba(24, 35, 62, 0.055);
+}
+
+.priority-plan-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px;
+  overflow: hidden;
+  padding: clamp(26px, 4vw, 48px);
+  background:
+    radial-gradient(circle at 88% 12%, rgba(73, 88, 220, 0.22), transparent 30%),
+    linear-gradient(135deg, #101a35 0%, #172452 55%, #273774 100%);
+  color: #fff;
+}
+
+.priority-plan-hero::after {
+  content: "";
+  position: absolute;
+  right: -42px;
+  bottom: -74px;
+  width: 230px;
+  height: 230px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 50%;
+  box-shadow: 0 0 0 38px rgba(255, 255, 255, 0.035), 0 0 0 78px rgba(255, 255, 255, 0.025);
+  pointer-events: none;
+}
+
+.priority-plan-hero-copy {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  max-width: 760px;
+}
+
+.priority-plan-hero .eyebrow,
+.priority-section-kicker {
+  display: block;
+  margin-bottom: 8px;
+  color: #65729a;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.priority-plan-hero .eyebrow {
+  color: #91dff3;
+}
+
+.priority-plan-hero h1 {
+  max-width: 690px;
+  margin: 0;
+  color: #fff;
+  font-size: clamp(2rem, 4.5vw, 3.75rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+}
+
+.priority-plan-hero p {
+  max-width: 660px;
+  margin: 18px 0 0;
+  color: #dce4ff;
+  font-size: 1.02rem;
+  line-height: 1.65;
+}
+
+.priority-plan-hero > .button {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  backdrop-filter: blur(8px);
+}
+
+.priority-capacity-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 32px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 24px 26px;
+}
+
+.priority-capacity-card h2,
+.priority-week-head h2,
+.priority-section-heading h2 {
+  margin: 0;
+  color: #17213a;
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  letter-spacing: -0.025em;
+}
+
+.priority-capacity-card p {
+  max-width: 700px;
+  margin: 8px 0 0;
+  color: #64708c;
+  line-height: 1.55;
+}
+
+.priority-capacity-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.priority-capacity-presets {
+  display: flex;
+  gap: 7px;
+  padding: 5px;
+  border: 1px solid #dfe5ef;
+  border-radius: 12px;
+  background: #f4f6fa;
+}
+
+.priority-capacity-presets button,
+.priority-custom-capacity button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #47536e;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.priority-capacity-presets button {
+  padding: 0 13px;
+}
+
+.priority-capacity-presets button.active,
+.priority-capacity-presets button[aria-pressed="true"] {
+  background: #172452;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(23, 36, 82, 0.22);
+}
+
+.priority-custom-capacity {
+  display: grid;
+  grid-template-columns: 70px 42px;
+  gap: 5px;
+}
+
+.priority-custom-capacity label {
+  grid-column: 1 / -1;
+  color: #68738d;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.priority-custom-capacity input {
+  width: 70px;
+  min-height: 40px;
+  border: 1px solid #d7deea;
+  border-radius: 8px;
+  padding: 0 8px;
+  font: inherit;
+}
+
+.priority-custom-capacity button {
+  background: #e9edf7;
+}
+
+.priority-plan-status {
+  margin: 14px 0 0;
+  border: 1px solid #b8d9cb;
+  border-radius: 10px;
+  padding: 11px 14px;
+  background: #effaf5;
+  color: #23664e;
+  font-size: 0.88rem;
+}
+
+.priority-plan-status.error {
+  border-color: #efc5c5;
+  background: #fff5f5;
+  color: #993c3c;
+}
+
+.priority-week-card {
+  margin-top: 18px;
+  padding: clamp(22px, 3vw, 34px);
+}
+
+.priority-week-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #e7ebf2;
+}
+
+.priority-time-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(82px, 1fr));
+  overflow: hidden;
+  border: 1px solid #dfe5ef;
+  border-radius: 12px;
+}
+
+.priority-time-summary div {
+  display: grid;
+  gap: 2px;
+  min-width: 92px;
+  padding: 10px 13px;
+  text-align: center;
+}
+
+.priority-time-summary div + div {
+  border-left: 1px solid #e4e8f0;
+}
+
+.priority-time-summary strong {
+  color: #172452;
+  font-size: 0.96rem;
+}
+
+.priority-time-summary span {
+  color: #78839c;
+  font-size: 0.67rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.priority-action-list {
+  display: grid;
+  gap: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.priority-action-list li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 17px 4px;
+  border-bottom: 1px solid #edf0f5;
+}
+
+.priority-action-number {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: #eef1ff;
+  color: #3d4ab2;
+  font-size: 0.82rem;
+  font-weight: 850;
+}
+
+.priority-action-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.priority-action-copy strong {
+  overflow-wrap: anywhere;
+  color: #17213a;
+}
+
+.priority-action-copy span {
+  overflow: hidden;
+  color: #6b7590;
+  font-size: 0.84rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.priority-action-time,
+.priority-role-effort {
+  color: #26376f;
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.priority-outside-capacity {
+  margin-top: 16px;
+  border: 1px solid #e2e6ef;
+  border-radius: 12px;
+  background: #f8f9fc;
+}
+
+.priority-outside-capacity summary,
+.priority-completed summary,
+.priority-role-details summary {
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.priority-outside-capacity summary {
+  padding: 13px 15px;
+  color: #525e78;
+  font-size: 0.84rem;
+}
+
+.priority-outside-capacity ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 15px 14px 34px;
+}
+
+.priority-outside-capacity li {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  color: #66718a;
+  font-size: 0.82rem;
+}
+
+.priority-category-section {
+  margin-top: 30px;
+}
+
+.priority-section-heading {
+  margin-bottom: 15px;
+}
+
+.priority-category-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.priority-category {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.priority-category > header {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 19px 20px;
+  border-bottom: 1px solid #e8ebf2;
+  background: #fafbfc;
+}
+
+.priority-category-mark {
+  width: 8px;
+  height: 34px;
+  border-radius: 10px;
+  background: #5263d7;
+}
+
+.priority-category-quick_apply .priority-category-mark { background: #2a9c88; }
+.priority-category-verify_first .priority-category-mark { background: #d8992d; }
+.priority-category-drop .priority-category-mark { background: #8b93a5; }
+
+.priority-category h3 {
+  margin: 0;
+  color: #1e2944;
+  font-size: 1rem;
+}
+
+.priority-category header p {
+  margin: 4px 0 0;
+  color: #748099;
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.priority-category header > strong {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: #eef1f6;
+  color: #58637d;
+  font-size: 0.75rem;
+}
+
+.priority-category-roles {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
+.priority-category-empty {
+  margin: 0;
+  padding: 20px;
+  color: #8a93a7;
+  text-align: center;
+  font-size: 0.84rem;
+}
+
+.priority-role-card {
+  min-width: 0;
+  border: 1px solid #e1e6ef;
+  border-radius: 14px;
+  padding: 16px;
+  background: #fff;
+}
+
+.priority-role-topline,
+.priority-role-heading,
+.priority-role-links,
+.priority-role-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.priority-category-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 25px;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: #ecefff;
+  color: #4655bd;
+  font-size: 0.68rem;
+  font-weight: 850;
+}
+
+.priority-category-pill.tone-quick_apply { background: #e7f7f3; color: #187764; }
+.priority-category-pill.tone-verify_first { background: #fff3db; color: #895b0e; }
+.priority-category-pill.tone-drop { background: #eef0f4; color: #5f687b; }
+
+.priority-role-heading {
+  align-items: flex-start;
+  margin-top: 13px;
+}
+
+.priority-role-heading > div {
+  min-width: 0;
+}
+
+.priority-role-heading h4 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #18223b;
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.priority-role-heading p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  color: #6f7991;
+  font-size: 0.8rem;
+}
+
+.priority-deadline {
+  flex: 0 0 auto;
+  border-radius: 7px;
+  padding: 4px 7px;
+  background: #f1f3f7;
+  color: #687287;
+  font-size: 0.67rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.priority-deadline.tone-urgent,
+.priority-deadline.tone-expired { background: #fff0ed; color: #9b4637; }
+.priority-deadline.tone-soon { background: #fff6e5; color: #886120; }
+
+.priority-role-action {
+  margin: 14px 0 0;
+  color: #26376f;
+  font-size: 0.88rem;
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.priority-role-reason {
+  margin: 7px 0 0;
+  color: #65708a;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.priority-role-links {
+  justify-content: flex-start;
+  margin-top: 13px;
+}
+
+.priority-role-links a,
+.priority-role-links span {
+  color: #4658bd;
+  font-size: 0.75rem;
+  font-weight: 750;
+}
+
+.priority-role-details {
+  margin-top: 14px;
+  border-top: 1px solid #e8ebf1;
+  padding-top: 12px;
+}
+
+.priority-role-details > summary {
+  color: #4f5b76;
+  font-size: 0.78rem;
+}
+
+.priority-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 12px;
+}
+
+.priority-evidence-grid > div {
+  min-width: 0;
+  border-radius: 10px;
+  padding: 10px;
+  background: #f7f8fb;
+}
+
+.priority-evidence-grid span {
+  color: #7c869b;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.priority-evidence-grid p {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+  color: #4a5570;
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.priority-role-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+  border-top: 1px solid #e9ecf2;
+  padding-top: 12px;
+}
+
+.priority-role-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #66718b;
+  font-size: 0.7rem;
+  font-weight: 750;
+}
+
+.priority-role-form label.wide,
+.priority-role-form .wide {
+  grid-column: 1 / -1;
+}
+
+.priority-role-form input,
+.priority-role-form select,
+.priority-role-form textarea {
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid #d7deea;
+  border-radius: 9px;
+  padding: 8px 9px;
+  background: #fff;
+  color: #25304b;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+.priority-role-form textarea {
+  resize: vertical;
+}
+
+.priority-role-form-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.priority-role-form-actions .button {
+  min-height: 40px;
+  font-size: 0.75rem;
+}
+
+.priority-plan-empty,
+.priority-plan-error {
+  display: grid;
+  justify-items: center;
+  margin-top: 18px;
+  padding: clamp(42px, 8vw, 86px) 24px;
+  text-align: center;
+}
+
+.priority-plan-state-icon {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  margin-bottom: 15px;
+  border-radius: 15px;
+  background: #edf0ff;
+  color: #4658bd;
+  font-size: 1.3rem;
+  font-weight: 850;
+}
+
+.priority-plan-empty h2,
+.priority-plan-error h1 {
+  max-width: 620px;
+  margin: 0;
+  color: #1a2540;
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+
+.priority-plan-empty p,
+.priority-plan-error p {
+  max-width: 640px;
+  margin: 12px 0 22px;
+  color: #6c7790;
+  line-height: 1.6;
+}
+
+.priority-plan-state-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.priority-completed {
+  margin-top: 18px;
+  padding: 0 18px;
+}
+
+.priority-completed summary {
+  padding: 16px 0;
+  color: #59647d;
+  font-size: 0.85rem;
+}
+
+.priority-completed > div {
+  border-top: 1px solid #e8ebf1;
+  padding: 8px 0 14px;
+}
+
+.priority-completed article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 9px 2px;
+}
+
+.priority-completed article div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.priority-completed article strong {
+  overflow-wrap: anywhere;
+  color: #35405a;
+  font-size: 0.82rem;
+}
+
+.priority-completed article span {
+  color: #7c869b;
+  font-size: 0.74rem;
+}
+
+.priority-capacity-presets button:focus-visible,
+.priority-custom-capacity input:focus-visible,
+.priority-custom-capacity button:focus-visible,
+.priority-role-details summary:focus-visible,
+.priority-outside-capacity summary:focus-visible,
+.priority-completed summary:focus-visible,
+.priority-role-form input:focus-visible,
+.priority-role-form select:focus-visible,
+.priority-role-form textarea:focus-visible {
+  outline: 3px solid rgba(67, 92, 211, 0.32);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1040px) {
+  .priority-capacity-card {
+    grid-template-columns: 1fr;
+  }
+
+  .priority-capacity-controls {
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 760px) {
+  .priority-plan-shell {
+    padding: 18px 14px 48px;
+  }
+
+  .priority-plan-hero {
+    display: grid;
+    align-items: start;
+    padding: 28px 22px;
+  }
+
+  .priority-plan-hero > .button {
+    justify-self: start;
+  }
+
+  .priority-capacity-controls,
+  .priority-week-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .priority-capacity-presets {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .priority-capacity-presets button {
+    padding: 0 7px;
+  }
+
+  .priority-custom-capacity {
+    grid-template-columns: minmax(0, 1fr) 54px;
+  }
+
+  .priority-custom-capacity input {
+    width: 100%;
+  }
+
+  .priority-time-summary {
+    width: 100%;
+  }
+
+  .priority-time-summary div {
+    min-width: 0;
+    padding-inline: 7px;
+  }
+
+  .priority-category-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .priority-plan-hero h1 {
+    font-size: 2rem;
+  }
+
+  .priority-capacity-card,
+  .priority-week-card {
+    padding: 19px 16px;
+  }
+
+  .priority-action-list li {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .priority-action-time {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .priority-evidence-grid,
+  .priority-role-form {
+    grid-template-columns: 1fr;
+  }
+
+  .priority-role-form label.wide,
+  .priority-role-form .wide {
+    grid-column: auto;
+  }
+
+  .priority-role-heading {
+    display: grid;
+  }
+
+  .priority-deadline {
+    justify-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .priority-plan-shell *,
+  .priority-plan-shell *::before,
+  .priority-plan-shell *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+    animation-duration: 0.001ms !important;
+  }
+}
+
+/* The HTML hidden attribute is an application-state boundary. Component
+   display rules must never make mutually exclusive acquisition or account
+   controls visible again. */
+html body [hidden]:not(#rolesift-force-visible) {
+  display: none !important;
+}
+
 .skip-link {
   position: fixed;
   z-index: 10000;
@@ -720,6 +1551,36 @@ main > .landing-section:nth-child(even) {
   flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Signed-in navigation has four product links plus the install CTA. Give
+   that group a real track instead of letting it overflow the centred
+   marketing links. */
+@media (min-width: 901px) {
+  .top-nav.is-authenticated {
+    grid-template-columns: minmax(240px, .7fr) auto minmax(550px, 1.3fr);
+  }
+
+  .top-nav.is-authenticated .nav-actions .nav-login {
+    padding-inline: 12px !important;
+  }
+}
+
+/* At compact desktop widths both complete menus cannot fit honestly.
+   Keep the signed-in product navigation and move the secondary marketing
+   destinations out of the visible row until the mobile layout takes over. */
+@media (min-width: 901px) and (max-width: 1180px) {
+  .top-nav.is-authenticated {
+    grid-template-columns: minmax(240px, 1fr) auto;
+  }
+
+  .top-nav.is-authenticated .nav-center {
+    display: none;
+  }
+
+  .top-nav.is-authenticated .nav-actions {
+    grid-column: 2;
+  }
 }
 
 .top-nav nav::-webkit-scrollbar {
@@ -21547,3 +22408,32 @@ body.dashboard-app-page .dashboard-card-actions .button {
 }
 
 .scan-history-table tbody tr[data-scan-row] { cursor: default; }
+.settings-action-row-primary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 32px;
+}
+
+.settings-action-row-end {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+}
+
+.playbook-progress-fill-29 { width: 29%; }
+.credit-budget-quick { width: 27%; }
+.credit-budget-profile { width: 17%; }
+.credit-budget-strategy { width: 6%; }
+.dashboard-card-spaced { margin-top: 20px; }
+.support-form-intro { color: #64748b; margin-bottom: 20px; }
+.form-field-wide,
+.feedback-fieldset-wide { grid-column: 1 / -1; }
+.textarea-resizable { resize: vertical; }
+.privacy-rights-note { margin-top: 18px; }
+.generated-image-preview {
+  max-width: min(100%, 520px);
+  border: 1px solid #dbe4f0;
+  border-radius: 16px;
+  background: #f8fafc;
+}

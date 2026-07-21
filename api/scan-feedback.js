@@ -1,5 +1,4 @@
 const {
-  extractBearerToken,
   getSupabasePublicConfig,
   requireSupabaseUser
 } = require("./supabase-auth");
@@ -41,10 +40,10 @@ async function handleScanFeedback(req, res) {
       max: 10
     }))) return;
 
-    const accessToken = extractBearerToken(req);
     const input = parseJsonBody(await readRequestBody(req));
     const row = buildFeedbackRow(input, user.id);
-    const saved = await insertFeedback(accessToken, row);
+    await assertOwnedScanResult(row.scan_result_id, user.id);
+    const saved = await insertFeedback(row);
     sendJson(res, 200, {
       ok: true,
       feedback_id: saved?.id || null,
@@ -57,6 +56,36 @@ async function handleScanFeedback(req, res) {
       error: feedbackErrorCode(error, statusCode),
       message: feedbackErrorMessage(error, statusCode)
     });
+  }
+}
+
+async function assertOwnedScanResult(scanResultId, userId) {
+  if (!scanResultId) return;
+  const config = getSupabasePublicConfig();
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!config.configured || !serviceRoleKey) {
+    const error = new Error(config.configError || "Server-side Supabase access is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const path = `scan_results?id=eq.${encodeURIComponent(scanResultId)}&user_id=eq.${encodeURIComponent(userId)}&select=id&limit=1`;
+  const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/${path}`, {
+    headers: {
+      "apikey": serviceRoleKey,
+      "Authorization": `Bearer ${serviceRoleKey}`,
+      "Accept": "application/json"
+    }
+  });
+  const rows = await response.json().catch(() => []);
+  if (!response.ok) {
+    const error = new Error("Could not verify the scan associated with this feedback.");
+    error.statusCode = response.status;
+    throw error;
+  }
+  if (!Array.isArray(rows) || !rows.length) {
+    const error = new Error("You can only attach feedback to your own scans.");
+    error.statusCode = 403;
+    throw error;
   }
 }
 
@@ -89,10 +118,11 @@ function buildFeedbackRow(input, userId) {
   };
 }
 
-async function insertFeedback(accessToken, row) {
+async function insertFeedback(row) {
   const config = getSupabasePublicConfig();
-  if (!config.configured) {
-    const error = new Error(config.configError || "Supabase is not configured.");
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!config.configured || !serviceRoleKey) {
+    const error = new Error(config.configError || "Server-side Supabase access is not configured.");
     error.statusCode = 503;
     throw error;
   }
@@ -100,8 +130,8 @@ async function insertFeedback(accessToken, row) {
   const response = await fetch(`${config.url.replace(/\/$/, "")}/rest/v1/scan_validation_events`, {
     method: "POST",
     headers: {
-      "apikey": config.anonKey,
-      "Authorization": `Bearer ${accessToken}`,
+      "apikey": serviceRoleKey,
+      "Authorization": `Bearer ${serviceRoleKey}`,
       "Content-Type": "application/json",
       "Accept": "application/json",
       "Prefer": "return=representation"

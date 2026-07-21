@@ -151,6 +151,14 @@ function run(command, args, options = {}) {
 
 function databaseUrlForName(adminUrl, name) {
   const next = new URL(adminUrl.toString());
+  // libpq accepts a missing username by falling back to the local OS user, but
+  // the production verifier deliberately requires an explicit principal before
+  // it will trust catalog evidence. Preserve libpq's effective identity in the
+  // disposable URL so the exact policy/grant checks cannot silently downgrade
+  // to warnings.
+  if (!next.username) {
+    next.username = String(process.env.PGUSER || os.userInfo().username || "").trim();
+  }
   next.pathname = `/${name}`;
   return next.toString();
 }

@@ -52,6 +52,7 @@ async function createUserProfileIfMissing(req) {
   try {
     const inserted = await supabaseRest(req, "profiles", {
       method: "POST",
+      serviceRole: true,
       prefer: "return=representation",
       body: {
         user_id: user.id,
@@ -92,6 +93,7 @@ async function saveProfileSettings(req, input = {}) {
   const payload = sanitizeProfileSettingsInput(input);
   const rows = await supabaseRest(req, `profiles?user_id=eq.${encodeValue(user.id)}`, {
     method: "PATCH",
+    serviceRole: true,
     prefer: "return=representation",
     body: payload
   });
@@ -112,6 +114,7 @@ async function saveCv(req, input = {}) {
 
   const rows = await supabaseRest(req, "cvs", {
     method: "POST",
+    serviceRole: true,
     prefer: "return=representation",
     body: payload
   });
@@ -148,6 +151,7 @@ async function saveJobScan(req, input = {}) {
 
   const rows = await supabaseRest(req, "job_scans", {
     method: "POST",
+    serviceRole: true,
     prefer: "return=representation",
     body: {
       user_id: user.id,
@@ -185,6 +189,7 @@ async function recordUsageEvent(req, input = {}) {
   const eventType = cleanRequiredText(input.eventType || input.event_type, "eventType", MAX_TEXT_CHARS);
   const rows = await supabaseRest(req, "usage_events", {
     method: "POST",
+    serviceRole: true,
     prefer: "return=representation",
     body: {
       user_id: user.id,
@@ -259,6 +264,7 @@ async function saveJobFitProfile(req, input = {}) {
   try {
     rows = await supabaseRest(req, "job_fit_profiles?on_conflict=user_id", {
       method: "POST",
+      serviceRole: true,
       prefer: "resolution=merge-duplicates,return=representation",
       body: payload
     });
@@ -272,6 +278,7 @@ async function saveJobFitProfile(req, input = {}) {
     delete fallbackPayload.profile_summary_source_updated_at;
     rows = await supabaseRest(req, "job_fit_profiles?on_conflict=user_id", {
       method: "POST",
+      serviceRole: true,
       prefer: "resolution=merge-duplicates,return=representation",
       body: fallbackPayload
     });
@@ -305,6 +312,7 @@ async function insertConsentRecord(req, payload) {
   try {
     return await supabaseRest(req, "consent_records", {
       method: "POST",
+      serviceRole: true,
       prefer: "return=representation",
       body: payload
     });
@@ -315,6 +323,7 @@ async function insertConsentRecord(req, payload) {
     delete fallbackPayload.source;
     return supabaseRest(req, "consent_records", {
       method: "POST",
+      serviceRole: true,
       prefer: "return=representation",
       body: fallbackPayload
     });
@@ -340,18 +349,46 @@ async function exportUserData(req) {
     scanResults,
     scanCreditEvents,
     jobFitProfiles,
-    applications
+    applications,
+    priorityPlanSettings,
+    priorityPlanRoles,
+    priorityPlanEvents,
+    applicationPlaybookSteps,
+    scanValidationEvents,
+    betaFeedback,
+    betaTrials,
+    inviteCodeRedemptions,
+    scanEvents,
+    operationalErrorEvents,
+    stripeWebhookEvents,
+    extensionAuthCodeExchanges,
+    betaAccess,
+    accountDeletionRequests
   ] = await Promise.all([
-    safeReadOwnedRows(req, "profiles", user.id),
-    safeReadOwnedRows(req, "cvs", user.id),
-    safeReadOwnedRows(req, "job_scans", user.id),
-    safeReadOwnedRows(req, "usage_events", user.id),
-    safeReadOwnedRows(req, "subscriptions", user.id),
-    safeReadOwnedRows(req, "consent_records", user.id),
-    safeReadOwnedRows(req, "scan_results", user.id),
-    safeReadOwnedRows(req, "scan_credit_events", user.id),
-    safeReadOwnedRows(req, "job_fit_profiles", user.id),
-    safeReadOwnedRows(req, "applications", user.id)
+    safeReadOwnedRows(req, "profiles", user.id, true),
+    safeReadOwnedRows(req, "cvs", user.id, true),
+    safeReadOwnedRows(req, "job_scans", user.id, true),
+    safeReadOwnedRows(req, "usage_events", user.id, true),
+    safeReadOwnedRows(req, "subscriptions", user.id, true),
+    safeReadOwnedRows(req, "consent_records", user.id, true),
+    safeReadOwnedRows(req, "scan_results", user.id, true),
+    safeReadOwnedRows(req, "scan_credit_events", user.id, true),
+    safeReadOwnedRows(req, "job_fit_profiles", user.id, true),
+    safeReadOwnedRows(req, "applications", user.id, true),
+    safeReadOwnedRows(req, "priority_plan_settings", user.id, true),
+    safeReadOwnedRows(req, "priority_plan_roles", user.id, true),
+    safeReadOwnedRows(req, "priority_plan_events", user.id, true),
+    safeReadOwnedRows(req, "application_playbook_steps", user.id, true),
+    safeReadOwnedRows(req, "scan_validation_events", user.id, true),
+    safeReadBetaFeedbackRows(req, user),
+    safeReadOwnedRows(req, "beta_trials", user.id, true),
+    safeReadOwnedRows(req, "invite_code_redemptions", user.id, true),
+    safeReadOwnedRows(req, "scan_events", user.id, true),
+    safeReadOwnedRows(req, "operational_error_events", user.id, true),
+    safeReadOwnedRows(req, "stripe_webhook_events", user.id, true),
+    safeReadOwnedRows(req, "extension_auth_code_exchanges", user.id, true),
+    safeReadEmailRows(req, "beta_access", user.email),
+    safeReadSubjectRows(req, "account_deletion_requests", user.id)
   ]);
 
   return {
@@ -370,13 +407,28 @@ async function exportUserData(req) {
       scan_results: scanResults,
       scan_credit_events: scanCreditEvents,
       job_fit_profiles: jobFitProfiles,
-      applications
+      applications,
+      priority_plan_settings: priorityPlanSettings,
+      priority_plan_roles: priorityPlanRoles,
+      priority_plan_events: priorityPlanEvents,
+      application_playbook_steps: applicationPlaybookSteps,
+      scan_validation_events: scanValidationEvents,
+      beta_feedback: betaFeedback,
+      beta_trials: betaTrials,
+      invite_code_redemptions: inviteCodeRedemptions,
+      scan_events: scanEvents,
+      operational_error_events: operationalErrorEvents,
+      stripe_webhook_events: stripeWebhookEvents,
+      extension_auth_code_exchanges: extensionAuthCodeExchanges,
+      beta_access: betaAccess,
+      account_deletion_requests: accountDeletionRequests
     },
     notes: [
-      "Export includes only rows visible to the authenticated user through Supabase RLS.",
-      "Stripe customer/subscription records are exported as stored metadata only and are not deleted by RoleSift privacy controls.",
+      "Export includes rows associated with the authenticated user, including service-held operational and billing metadata.",
+      "Stripe customer/subscription and account-deletion workflow records are exported as stored metadata only.",
       "Scan credit events are exported for account transparency but are not deleted by scan-history privacy controls because they enforce billing and allowance integrity.",
       "Applications tracker rows are exported but remain separate from scan-history deletion unless archived from the Applications page.",
+      "Priority Plan settings, role snapshots, and outcome events are exported. Deleting scan history removes their source links but preserves the user's plan until roles are archived.",
       "Raw CV text and raw job descriptions should not exist in this MVP schema; encrypted columns are included if present.",
       "job_fit_profiles contains reviewed structured profile data only and should not contain the original CV."
     ]
@@ -405,6 +457,7 @@ async function deleteProfileData(req) {
   const jobFitProfiles = await safeDeleteOwnedRows(req, "job_fit_profiles", user.id);
   const profiles = await supabaseRest(req, `profiles?user_id=eq.${encodeValue(user.id)}`, {
     method: "PATCH",
+    serviceRole: true,
     prefer: "return=representation",
     body: emptyProfileSettingsPayload()
   });
@@ -429,13 +482,42 @@ async function getDatabaseContext(req) {
   return { token, user };
 }
 
-async function safeReadOwnedRows(req, tableName, userId) {
+async function safeReadOwnedRows(req, tableName, userId, serviceRole = false) {
   try {
-    return supabaseRest(req, `${tableName}?user_id=eq.${encodeValue(userId)}&select=*&order=created_at.desc`);
+    return supabaseRest(req, `${tableName}?user_id=eq.${encodeValue(userId)}&select=*`, { serviceRole });
   } catch (error) {
     if (isMissingTableError(error)) return [];
     throw error;
   }
+}
+
+async function safeReadEmailRows(req, tableName, email) {
+  if (!email) return [];
+  try {
+    return supabaseRest(req, `${tableName}?email=eq.${encodeValue(String(email).trim().toLowerCase())}&select=*`, { serviceRole: true });
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+async function safeReadSubjectRows(req, tableName, subjectId) {
+  try {
+    return supabaseRest(req, `${tableName}?subject_id=eq.${encodeValue(subjectId)}&select=*`, { serviceRole: true });
+  } catch (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+}
+
+async function safeReadBetaFeedbackRows(req, user) {
+  const [owned, emailMatched] = await Promise.all([
+    safeReadOwnedRows(req, "beta_feedback", user.id, true),
+    safeReadEmailRows(req, "beta_feedback", user.email)
+  ]);
+  const rows = new Map();
+  for (const row of [...owned, ...emailMatched]) rows.set(row?.id || JSON.stringify(row), row);
+  return [...rows.values()];
 }
 
 async function safeDeleteOwnedRows(req, tableName, userId) {
@@ -474,16 +556,24 @@ async function supabaseRest(req, path, options = {}) {
     throw error;
   }
 
-  const token = extractBearerToken(req);
-  if (!token) {
+  const accessToken = extractBearerToken(req);
+  if (!accessToken) {
     const error = new Error("Authentication required.");
     error.statusCode = 401;
     throw error;
   }
 
+  const serviceRoleKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (options.serviceRole && !serviceRoleKey) {
+    const error = new Error("Server-side Supabase service role is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const bearerToken = options.serviceRole ? serviceRoleKey : accessToken;
+  const apiKey = options.serviceRole ? serviceRoleKey : config.anonKey;
   const headers = {
-    "apikey": config.anonKey,
-    "Authorization": `Bearer ${token}`,
+    "apikey": apiKey,
+    "Authorization": `Bearer ${bearerToken}`,
     "Accept": "application/json",
     "Content-Type": "application/json"
   };

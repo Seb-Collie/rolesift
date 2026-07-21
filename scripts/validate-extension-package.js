@@ -6,7 +6,7 @@ const rootDir = path.resolve(__dirname, "..");
 const extensionDir = path.resolve(rootDir, process.argv[2] || ".");
 const manifestPath = path.join(extensionDir, "manifest.json");
 const releaseMode = process.argv.slice(3).includes("--release");
-const PRODUCTION_EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
+const PRODUCTION_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
 
 const failures = [];
 const REQUIRED_DYNAMIC_SCRIPT_FILES = [
@@ -50,6 +50,7 @@ if (!fs.existsSync(manifestPath)) {
 
 validateDynamicScriptFiles();
 validateSafeScanPackageGuards();
+validateReleasePackageContents();
 
 if (failures.length) {
   console.error("Extension package validation failed:");
@@ -152,6 +153,18 @@ function validateReleaseManifest(manifest) {
   const manifestText = JSON.stringify(manifest);
   if (/localhost|127\.0\.0\.1|rolecheck-seven\.vercel\.app/i.test(manifestText)) {
     fail("manifest.json", "Public-channel manifest must not include localhost or the isolated acceptance backend");
+  }
+}
+
+function validateReleasePackageContents() {
+  if (!releaseMode) return;
+  for (const relativePath of [
+    "src/assets/brand/rolesift-logo-artwork.png",
+    "site/assets/brand/rolesift-logo-artwork.png"
+  ]) {
+    if (fs.existsSync(path.join(extensionDir, relativePath))) {
+      fail(relativePath, "Public-channel package must omit unreferenced full-resolution source artwork");
+    }
   }
 }
 

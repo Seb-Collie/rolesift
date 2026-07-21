@@ -4,6 +4,8 @@ const {
   normalizePlanKey,
   planDisplayName: sharedPlanDisplayName
 } = require("../src/lib/shared");
+const { requireValidAcquisitionConfig } = require("./acquisition-config");
+const { ACTIVE_SUBSCRIPTION_STATUSES } = require("./stripe-subscription-policy");
 
 const SCAN_CREDIT_COSTS = {
   quick: 2,
@@ -65,7 +67,6 @@ const PLAN_SCAN_RULES = {
   }
 };
 
-const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
 const SCAN_DATABASE_TIMEOUT_MS = 6_000;
 
 async function getAuthenticatedUser(req) {
@@ -296,7 +297,7 @@ async function getDeepScanUsageDetails(userId, plan, accessToken) {
   if (!PLAN_SCAN_RULES[normalizedPlan].allowedScanTypes.includes("deep")) {
     return { deepScansUsed: 0, source: "not_applicable" };
   }
-  const ledgerUsage = await getCreditLedgerDeepScanUsage(userId).catch((error) => {
+  const ledgerUsage = await getCreditLedgerDeepScanUsage(userId, normalizedPlan).catch((error) => {
     if (isMissingTableError(error) || isServiceRoleUnavailable(error)) return null;
     throw error;
   });
@@ -323,6 +324,7 @@ async function getLegacyDeepScanUsage(userId, accessToken) {
 }
 
 async function getCreditAllowance(userOrId, accessToken) {
+  const acquisition = requireValidAcquisitionConfig();
   const userId = getUserId(userOrId);
   const emailConfirmed = isEmailConfirmed(userOrId);
   await recoverStaleScanCreditReservations(userId);
@@ -334,7 +336,8 @@ async function getCreditAllowance(userOrId, accessToken) {
     return addLegacyAllowanceAliases(privateBetaAllowance({
       planResolution,
       emailConfirmed,
-      creditUsage
+      creditUsage,
+      acquisition
     }));
   }
   const [creditUsage, deepUsage] = await Promise.all([
@@ -376,12 +379,13 @@ async function getCreditAllowance(userOrId, accessToken) {
     planSource: planResolution.planSource,
     planLabel: planDisplayName(currentPlan),
     subscriptionStatus: subscription?.status || "none",
-    privateBetaRequired: true,
-    privateBetaApproved: planResolution.betaAccess.active || currentPlan === BETA_PRO_PLAN || isActiveSubscription(subscription),
-    privateBetaBlocked: currentPlan === "free" && !planResolution.betaAccess.active && !isActiveSubscription(subscription),
+    subscriptionPlan: normalizePlan(subscription?.plan || "free"),
+    privateBetaRequired: acquisition.inviteRequired,
+    privateBetaApproved: !acquisition.inviteRequired || planResolution.betaAccess.active || currentPlan === BETA_PRO_PLAN || isActiveSubscription(subscription),
+    privateBetaBlocked: acquisition.inviteRequired && currentPlan === "free" && !planResolution.betaAccess.active && !isActiveSubscription(subscription),
     privateBetaStatus: planResolution.betaAccess.status,
     privateBetaExpiresAt: planResolution.betaAccess.expiresAt,
-    privateBetaMessage: privateBetaStatusMessage(planResolution.betaAccess),
+    privateBetaMessage: acquisition.inviteRequired ? privateBetaStatusMessage(planResolution.betaAccess) : "",
     privateBetaMaxLevel: planResolution.betaAccess.maxLevel,
     privateBetaQuickScanCredits: planResolution.betaAccess.quickScanCredits,
     privateBetaProfileMatchScansRemaining: planResolution.betaAccess.profileMatchScansRemaining,
@@ -415,7 +419,7 @@ async function requireAccountEntitlement(userOrId, accessToken) {
   throw error;
 }
 
-function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {} }) {
+function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}, acquisition = { inviteRequired: true } }) {
   const betaAccess = planResolution.betaAccess;
   const allowedScanTypes = privateBetaAllowedScanTypes(betaAccess.maxLevel);
   const creditsUsed = Math.max(0, Number(creditUsage.creditsUsed || 0));
@@ -447,7 +451,8 @@ function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}
     planSource: "beta_access",
     planLabel: INVITE_ACCESS_LABEL,
     subscriptionStatus: planResolution.subscription?.status || "none",
-    privateBetaRequired: true,
+    subscriptionPlan: normalizePlan(planResolution.subscription?.plan || "free"),
+    privateBetaRequired: acquisition.inviteRequired,
     privateBetaApproved: true,
     privateBetaBlocked: false,
     privateBetaStatus: "active",
@@ -596,7 +601,7 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
       message: allowance.currentPlan === BETA_PRO_PLAN
         ? "You do not have enough credits for this scan."
         : allowance.currentPlan === PRIVATE_BETA_PLAN
-          ? "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access."
+          ? "You do not have enough invite-access credits for this scan. Please submit feedback or contact RoleSift support for more access."
         : allowance.betaExpired
           ? "Your Early Access Pro period has ended. You do not have enough free credits for this scan."
           : "You do not have enough credits for this scan."
@@ -1092,13 +1097,14 @@ async function getCreditLedgerUsage(userId, plan) {
   if (normalizedPlan !== PRIVATE_BETA_PLAN) {
     const planLimit = PLAN_LIMITS[normalizedPlan];
     const [balanceRows, testGrantRows] = await Promise.all([
-      supabaseServiceRest("rpc/get_scan_credit_balance", {
+      supabaseServiceRest("rpc/get_scan_credit_balance_scoped", {
         method: "POST",
         prefer: "return=representation",
         body: {
           target_user_id: userId,
           target_plan_credits_allowed: planLimit.creditsAllowed,
-          target_credit_window: planLimit.window
+          target_credit_window: planLimit.window,
+          target_entitlement_scope: creditEntitlementScope(normalizedPlan)
         }
       }),
       supabaseServiceRest(`scan_credit_events?${new URLSearchParams({
@@ -1134,6 +1140,7 @@ async function getCreditLedgerUsage(userId, plan) {
   const debitQuery = new URLSearchParams({
     user_id: `eq.${userId}`,
     event_type: "in.(scan_credit_debit,scan_credit_refund)",
+    entitlement_scope: "eq.invite",
     select: "credits_delta",
     limit: "10000"
   });
@@ -1168,24 +1175,29 @@ async function getCreditLedgerUsage(userId, plan) {
   };
 }
 
-async function getCreditLedgerDeepScanUsage(userId) {
-  const { start, end } = getCurrentWeekWindow();
-  const query = new URLSearchParams({
-    user_id: `eq.${userId}`,
-    event_type: "eq.scan_completed",
-    scan_type: "eq.deep",
-    created_at: `gte.${start}`,
-    source: "not.like.analyze-job-cache-repair%",
-    select: "id",
-    limit: "10000"
+async function getCreditLedgerDeepScanUsage(userId, plan) {
+  const normalizedPlan = normalizePlan(plan);
+  const rows = await supabaseServiceRest("rpc/get_scan_credit_deep_usage", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      target_user_id: userId,
+      target_credit_window: PLAN_LIMITS[normalizedPlan].window,
+      target_entitlement_scope: creditEntitlementScope(normalizedPlan)
+    }
   });
-  query.append("created_at", `lt.${end}`);
-
-  const rows = await supabaseServiceRest(`scan_credit_events?${query.toString()}`);
   return {
-    deepScansUsed: rows.length,
+    deepScansUsed: Math.max(0, Number(rows[0]?.deep_scans_used || 0)),
     source: "scan_credit_events"
   };
+}
+
+function creditEntitlementScope(plan) {
+  const normalizedPlan = normalizePlan(plan);
+  if (normalizedPlan === PRIVATE_BETA_PLAN) return "invite";
+  if (normalizedPlan === BETA_PRO_PLAN) return "beta_pro";
+  if (normalizedPlan === "free") return "free";
+  return "paid";
 }
 
 async function recordCreditLedgerEvents(userId, normalizedScanType, creditCost, scanId = null, source = "analyze-job", requestId = "", billingFingerprint = "") {
@@ -1321,7 +1333,7 @@ function classifyCreditReservationError(error) {
   ) {
     mapped.statusCode = 402;
     mapped.code = "SCAN_LIMIT_REACHED";
-    mapped.message = "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access.";
+    mapped.message = "You do not have enough invite-access credits for this scan. Please submit feedback or contact RoleSift support for more access.";
     return mapped;
   }
   if (message.includes("BETA_SCAN_REFUND_TARGET_REQUIRED") || message.includes("BETA_SCAN_RESERVATION_NOT_FOUND")) {
@@ -1651,7 +1663,7 @@ function privateBetaStatusMessage(betaAccess) {
     return "Your invite access has expired. Request a fresh access code if you were expecting continued access.";
   }
   if (betaAccess.status === "table_missing" || betaAccess.status === "service_unavailable" || betaAccess.status === "unavailable") {
-    return "Invite access could not be verified. Please try again later or contact Seb.";
+    return "Invite access could not be verified. Please try again later or contact RoleSift support.";
   }
   return "Access is currently invite-only. Enter a valid access code or use the account that was invited.";
 }

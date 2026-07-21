@@ -32,10 +32,17 @@ function main() {
 }
 
 function checkCanonicalScanCreditCallers() {
-  assertFunctionRpcBodyKeys("getCreditLedgerUsage", "get_scan_credit_balance", [
+  assertFunctionRpcBodyKeys("getCreditLedgerUsage", "get_scan_credit_balance_scoped", [
     "target_user_id",
     "target_plan_credits_allowed",
-    "target_credit_window"
+    "target_credit_window",
+    "target_entitlement_scope"
+  ]);
+
+  assertFunctionRpcBodyKeys("getCreditLedgerDeepScanUsage", "get_scan_credit_deep_usage", [
+    "target_user_id",
+    "target_credit_window",
+    "target_entitlement_scope"
   ]);
 
   assertFunctionRpcBodyKeys("reserveScanCredits", "reserve_scan_work", [

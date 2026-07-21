@@ -3361,14 +3361,15 @@ function assertGenericMetadataUsesSelectedJobContext() {
   const chromeHeading = fakeElement({ text: "Synthetic generic job page", attrs: { tag: "h1" } });
   const titleNode = fakeElement({ text: "Graduate Support Analyst <script>bad()</script>", attrs: { tag: "h1" } });
   const companyNode = fakeElement({ text: "Pioneer SaaS <img src=x onerror=bad()>", attrs: { tag: "span", itemprop: "hiringOrganization", class: "company" } });
+  const companyLocationHeader = "Pioneer SaaS - Leeds, hybrid";
   const descriptionNode = fakeElement({
     text: description,
     innerText: description,
     attrs: { tag: "section", class: "job-description" }
   });
   const article = fakeElement({
-    text: ["Graduate Support Analyst <script>bad()</script>", "Pioneer SaaS <img src=x onerror=bad()>", description].join("\n"),
-    innerText: ["Graduate Support Analyst <script>bad()</script>", "Pioneer SaaS <img src=x onerror=bad()>", description].join("\n"),
+    text: ["Graduate Support Analyst", companyLocationHeader, description].join("\n"),
+    innerText: ["Graduate Support Analyst", companyLocationHeader, description].join("\n"),
     attrs: { tag: "article", itemtype: "https://schema.org/JobPosting", class: "generic-detail" },
     children: [titleNode, companyNode, descriptionNode],
     selectorMap: {
@@ -3414,6 +3415,7 @@ function assertGenericMetadataUsesSelectedJobContext() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Graduate Support Analyst");
   assert.equal(extracted.job.company, "Pioneer SaaS");
+  assert.equal(extracted.job.location, "Leeds, hybrid");
   assert.equal(extracted.job.description.includes("triage support tickets"), true);
 }
 
@@ -3535,6 +3537,7 @@ function assertMissingGenericMetadataDoesNotUseDescriptionSentence() {
   assert.equal(extracted.ok, true);
   assert.equal(extracted.job.title, "Unknown role");
   assert.equal(extracted.job.company, "Unknown company");
+  assert.equal(extracted.job.location, "Unknown location");
   assert.equal(extracted.job.description.includes("weekly project tracker"), true);
 }
 

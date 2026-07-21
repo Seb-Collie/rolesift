@@ -10,6 +10,7 @@ const dbUrl = String(process.env.SUPABASE_DB_URL || "").trim();
 const psqlBin = String(process.env.PSQL_BIN || "psql").trim();
 const lifecycleUser = crypto.randomUUID();
 const concurrentUser = crypto.randomUUID();
+const transitionUser = crypto.randomUUID();
 
 main().catch((error) => {
   console.error(`Credit-ledger Postgres tests failed: ${safeMessage(error)}`);
@@ -26,10 +27,11 @@ async function main() {
 
     seedUser(concurrentUser, "starter", 2);
     await testConcurrentReservationsCannotOverspend();
+    testBetaToPaidEntitlementIsolation();
     testServiceOnlyFunctions();
     console.log("Credit-ledger lifecycle and concurrency tests passed.");
   } finally {
-    runSql(`delete from auth.users where id in ('${lifecycleUser}', '${concurrentUser}');`, { allowFailure: true });
+    runSql(`delete from auth.users where id in ('${lifecycleUser}', '${concurrentUser}', '${transitionUser}');`, { allowFailure: true });
   }
 }
 
@@ -59,11 +61,11 @@ function testPlanFirstAndPartialGrantUse() {
   for (let index = 0; index < 14; index += 1) {
     reserve(lifecycleUser, "quick", 2, 30, "week", `plan-${index}`);
   }
-  assert.deepEqual(balance(lifecycleUser, 30, "week"), [28, 2, 7, 9]);
+  assert.deepEqual(balance(lifecycleUser, 30, "week", "paid"), [28, 2, 7, 9]);
 
   const mixedId = reserve(lifecycleUser, "full", 5, 30, "week", "mixed-refunded");
   assert.deepEqual(allocation(mixedId), [-2, -3, "week"]);
-  assert.deepEqual(balance(lifecycleUser, 30, "week"), [30, 0, 4, 4]);
+  assert.deepEqual(balance(lifecycleUser, 30, "week", "paid"), [30, 0, 4, 4]);
 }
 
 function testRefundRestoresOriginalBuckets() {
@@ -82,19 +84,19 @@ function testRefundRestoresOriginalBuckets() {
     from public.scan_credit_events
     where related_event_id = '${mixedId}' and event_type = 'scan_credit_refund';
   `).map((value, index) => index < 2 ? Number(value) : value), [2, 3, "week"]);
-  assert.deepEqual(balance(lifecycleUser, 30, "week"), [28, 2, 7, 9]);
+  assert.deepEqual(balance(lifecycleUser, 30, "week", "paid"), [28, 2, 7, 9]);
 
   const replacementId = reserve(lifecycleUser, "full", 5, 30, "week", "mixed-active");
   assert.deepEqual(allocation(replacementId), [-2, -3, "week"]);
 }
 
 function testPlanChangesAndWeekBoundary() {
-  assert.deepEqual(balance(lifecycleUser, 30, "week"), [30, 0, 4, 4]);
+  assert.deepEqual(balance(lifecycleUser, 30, "week", "paid"), [30, 0, 4, 4]);
 
   runSql(`update public.subscriptions set plan = 'plus' where user_id = '${lifecycleUser}';`);
   const upgradedId = reserve(lifecycleUser, "deep", 10, 60, "week", "upgraded-plan");
   assert.deepEqual(allocation(upgradedId), [-10, 0, "week"]);
-  assert.deepEqual(balance(lifecycleUser, 60, "week"), [40, 20, 4, 24]);
+  assert.deepEqual(balance(lifecycleUser, 60, "week", "paid"), [40, 20, 4, 24]);
 
   runSql(`
     insert into public.scan_credit_events (
@@ -119,21 +121,21 @@ function testPlanChangesAndWeekBoundary() {
     where user_id = '${lifecycleUser}'
       and event_type in ('scan_credit_debit', 'scan_credit_refund');
   `);
-  assert.deepEqual(balance(lifecycleUser, 60, "week"), [0, 60, 4, 64]);
+  assert.deepEqual(balance(lifecycleUser, 60, "week", "paid"), [0, 60, 4, 64]);
 
   runSql(`update public.subscriptions set status = 'canceled', plan = 'free' where user_id = '${lifecycleUser}';`);
   const freePlanId = reserve(lifecycleUser, "full", 5, 8, "lifetime", "free-plan-window");
   assert.deepEqual(allocation(freePlanId), [-5, 0, "lifetime"]);
-  assert.deepEqual(balance(lifecycleUser, 8, "lifetime"), [5, 3, 4, 7]);
+  assert.deepEqual(balance(lifecycleUser, 8, "lifetime", "free"), [5, 3, 4, 7]);
   runSql(`update public.subscriptions set status = 'active', plan = 'plus' where user_id = '${lifecycleUser}';`);
-  assert.deepEqual(balance(lifecycleUser, 60, "week"), [0, 60, 4, 64]);
+  assert.deepEqual(balance(lifecycleUser, 60, "week", "paid"), [0, 60, 4, 64]);
 }
 
 async function testConcurrentReservationsCannotOverspend() {
   for (let index = 0; index < 14; index += 1) {
     reserve(concurrentUser, "quick", 2, 30, "week", `concurrent-plan-${index}`);
   }
-  assert.deepEqual(balance(concurrentUser, 30, "week"), [28, 2, 2, 4]);
+  assert.deepEqual(balance(concurrentUser, 30, "week", "paid"), [28, 2, 2, 4]);
 
   const attempts = await Promise.all([0, 1, 2].map((index) => executePsqlAsync(`
     select event_id::text
@@ -147,7 +149,7 @@ async function testConcurrentReservationsCannotOverspend() {
   assert.equal(successes.length, 2, "exactly the available plan-plus-grant capacity should reserve");
   assert.equal(failures.length, 1, "one concurrent reservation must be rejected");
   assert.match(failures[0].stderr, /SCAN_LIMIT_REACHED/);
-  assert.deepEqual(balance(concurrentUser, 30, "week"), [30, 0, 0, 0]);
+  assert.deepEqual(balance(concurrentUser, 30, "week", "paid"), [30, 0, 0, 0]);
   assert.deepEqual(row(`
     select sum(plan_credits_delta)::text, sum(grant_credits_delta)::text
     from public.scan_credit_events
@@ -155,9 +157,26 @@ async function testConcurrentReservationsCannotOverspend() {
   `).map(Number), [-30, -2]);
 }
 
+function testBetaToPaidEntitlementIsolation() {
+  runSql(`insert into auth.users (id, email) values ('${transitionUser}', 'credit-transition-${transitionUser}@example.test');`);
+  for (let index = 0; index < 5; index += 1) {
+    reserve(transitionUser, "deep", 10, 50, "week", `beta-${index}`, "credit-ledger-beta");
+  }
+
+  assert.deepEqual(balance(transitionUser, 50, "week", "beta_pro"), [50, 0, 0, 0]);
+  assert.deepEqual(balance(transitionUser, 30, "week", "paid"), [0, 30, 0, 30]);
+  assert.equal(deepUsage(transitionUser, "week", "beta_pro"), 5);
+  assert.equal(deepUsage(transitionUser, "week", "paid"), 0);
+
+  reserve(transitionUser, "quick", 2, 30, "week", "paid-after-beta", "credit-ledger-paid");
+  assert.deepEqual(balance(transitionUser, 30, "week", "paid"), [2, 28, 0, 28]);
+}
+
 function testServiceOnlyFunctions() {
   for (const signature of [
     "public.get_scan_credit_balance(uuid,integer,text)",
+    "public.get_scan_credit_balance_scoped(uuid,integer,text,text)",
+    "public.get_scan_credit_deep_usage(uuid,text,text)",
     "public.reserve_scan_credits(uuid,text,integer,integer,text,integer,text,text,text)",
     "public.refund_scan_credit_reservation(uuid,uuid,text,uuid)"
   ]) {
@@ -170,12 +189,12 @@ function testServiceOnlyFunctions() {
   }
 }
 
-function reserve(userId, scanType, cost, allowance, window, requestId) {
+function reserve(userId, scanType, cost, allowance, window, requestId, source = "credit-ledger-test") {
   return scalar(`
     select event_id::text
     from public.reserve_scan_credits(
       '${userId}', '${scanType}', ${cost}, ${allowance}, '${window}', 10,
-      'credit-ledger-test', '${requestId}', '${fingerprint(requestId)}'
+      '${source}', '${requestId}', '${fingerprint(requestId)}'
     );
   `);
 }
@@ -188,15 +207,22 @@ function allocation(eventId) {
   return [Number(values[0]), Number(values[1]), values[2]];
 }
 
-function balance(userId, allowance, window) {
+function balance(userId, allowance, window, scope) {
   return row(`
     select
       plan_credits_used::text,
       plan_credits_remaining::text,
       grant_credits_remaining::text,
       credits_remaining::text
-    from public.get_scan_credit_balance('${userId}', ${allowance}, '${window}');
+    from public.get_scan_credit_balance_scoped('${userId}', ${allowance}, '${window}', '${scope}');
   `).map(Number);
+}
+
+function deepUsage(userId, window, scope) {
+  return Number(scalar(`
+    select deep_scans_used::text
+    from public.get_scan_credit_deep_usage('${userId}', '${window}', '${scope}');
+  `));
 }
 
 function fingerprint(value) {

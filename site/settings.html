@@ -135,10 +135,11 @@
         <p id="billingPortalStatus" class="status-line"></p>
       </section>
 
-      <div class="settings-action-row" style="display:flex;align-items:center;gap:10px;margin-bottom:32px;">
+      <div class="settings-action-row settings-action-row-primary">
         <button type="submit" form="accountSettingsForm" class="button primary dark">Save settings</button>
-        <div style="margin-left:auto;display:flex;gap:10px;">
-          <a class="button secondary light" href="/site/pricing.html">Billing</a>
+        <div class="settings-action-row-end">
+          <button class="button secondary light" type="button" id="manageBillingButton" data-manage-billing>Manage billing</button>
+          <a class="button secondary light" href="/site/pricing.html">View plans</a>
           <a class="button secondary light" href="/site/extension-options.html">Help &amp; support</a>
           <a class="button secondary light" href="/site/feedback.html">Give feedback</a>
         </div>
@@ -146,11 +147,11 @@
 
       <section class="dashboard-card wide privacy-controls">
         <h2>Privacy controls</h2>
-        <p>Export or delete RoleSift data associated with your signed-in account. These actions do not delete your Supabase Auth user or Stripe subscription records.</p>
+        <p>Export or delete RoleSift data associated with your signed-in account. Full account deletion also closes RoleSift billing before removing the Supabase Auth user.</p>
         <div class="privacy-action-grid">
           <article>
             <h3>Export my data</h3>
-            <p>Download a JSON export of your own RoleSift rows visible through Supabase RLS.</p>
+            <p>Download a JSON export of your RoleSift data, including service-held operational and billing metadata associated with your account.</p>
             <button class="button secondary light" type="button" id="exportDataButton">Export my data</button>
           </article>
           <article>
@@ -170,7 +171,10 @@
           </article>
           <article>
             <h3>Delete my account</h3>
-            <p>Permanently deletes your RoleSift account, all stored data, scan history, preferences, and subscription records. This action cannot be undone.</p>
+            <p>Cancels RoleSift billing and permanently deletes your RoleSift/Supabase account data. Stripe may retain records required for legal and financial compliance. This cannot be undone.</p>
+            <label>Current password
+              <input id="deleteAccountCurrentPassword" type="password" autocomplete="current-password" placeholder="Required to delete account">
+            </label>
             <button class="button danger" type="button" id="deleteAccountButton">Delete my account</button>
           </article>
         </div>

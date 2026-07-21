@@ -1707,7 +1707,7 @@
     if (plan !== "beta") return "";
     if (normalizeScanType(scanType) === "full") return "You do not have enough invite-access credits for another Profile Match.";
     if (normalizeScanType(scanType) === "deep") return "You do not have enough invite-access credits for Application Strategy.";
-    return "You do not have enough invite-access credits for this scan. Please submit feedback or contact Seb for more access.";
+    return "You do not have enough invite-access credits for this scan. Please submit feedback or contact RoleSift support for more access.";
   }
 
   function scanAccessBlock(scanType, usage, explicitCost) {
@@ -2312,6 +2312,7 @@
 
   function renderDecision() {
     const result = state.result;
+    const scanResultId = result?.roleSiftMeta?.scanResultId || result?.["role" + "CheckMeta"]?.scanResultId || "";
     const timeSaved = estimatedTimeSaved(result);
     const verdict = decisionVerdict(result);
     const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
@@ -2361,6 +2362,7 @@
             <strong>${escapeHtml(result.confidenceLevel || confidenceLevel(result))}</strong>
           </article>
         </div>
+        ${scanResultId ? `<button class="rc-primary rc-priority-plan-action" data-action="add-to-priority-plan" data-scan-result-id="${escapeHtml(scanResultId)}">Add to Priority Plan</button>` : ""}
       </section>
     `;
   }
@@ -3222,6 +3224,9 @@
     if (action === "open-saved-result") {
       openSavedResultPage(target.dataset.scanResultId || "");
     }
+    if (action === "add-to-priority-plan") {
+      openPriorityPlanPage(target.dataset.scanResultId || "");
+    }
     if (scanType) {
       state.scanType = scanType;
       renderKeepingPanelPosition("scan_type_selected");
@@ -3449,6 +3454,14 @@
     const path = `/site/scan-history.html#scan=${encodeURIComponent(cleanScanResultId)}`;
     window.open(backendUrl ? `${backendUrl}${path}` : path, "_blank", "noopener,noreferrer");
     sendMessage({ type: "ACK_SAVED_SCAN_HANDOFF", scanResultId: cleanScanResultId }).catch(() => {});
+  }
+
+  function openPriorityPlanPage(scanResultId = "") {
+    const cleanScanResultId = String(scanResultId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
+    if (!cleanScanResultId) return;
+    const backendUrl = String(state.profile.backendUrl || "").replace(/\/$/, "");
+    const path = `/dashboard/priority-plan?add=${encodeURIComponent(cleanScanResultId)}`;
+    window.open(backendUrl ? `${backendUrl}${path}` : path, "_blank", "noopener,noreferrer");
   }
 
   function panelPositionStyle() {
@@ -4337,6 +4350,7 @@
       .rc-alert p { margin: 6px 0 0; color: #7f1d1d; }
       .rc-secondary-action { margin-top: 10px; min-height: 32px; border: 1px solid #fecaca; border-radius: 7px; background: #fff; color: #991b1b; padding: 0 11px; font-weight: 900; cursor: pointer; }
       .rc-secondary-action:hover { border-color: #991b1b; }
+      .rc-priority-plan-action { width: 100%; margin-top: 14px; min-height: 42px; }
       .rc-upsell-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid #d8e7ff; border-radius: 16px; background: linear-gradient(135deg, #f4f8ff 0, #fff 100%); box-shadow: 0 12px 24px rgba(52,101,232,.06); animation: rc-fade-up .22s ease both; }
       .rc-upsell-card strong { display: block; color: #172033; font-size: 12px; margin-bottom: 3px; }
       .rc-upsell-copy { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }

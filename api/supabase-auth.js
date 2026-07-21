@@ -1,4 +1,4 @@
-const { isPublicPaidCheckoutEnabled } = require("./paid-checkout-config");
+const { publicAcquisitionConfig } = require("./acquisition-config");
 
 const DEFAULT_SUPABASE_AUTH_TIMEOUT_MS = 8_000;
 const MIN_SUPABASE_AUTH_TIMEOUT_MS = 250;
@@ -17,14 +17,16 @@ function getSupabasePublicConfig() {
 
 function sendSupabaseConfig(req, res) {
   const config = getSupabasePublicConfig();
-  res.writeHead(config.configured ? 200 : 503, {
+  const acquisition = publicAcquisitionConfig();
+  const configured = config.configured && acquisition.acquisitionConfigured;
+  res.writeHead(configured ? 200 : 503, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store"
   });
   res.end(JSON.stringify({
-    supabaseUrl: config.configured ? config.url : "",
-    supabaseAnonKey: config.configured ? config.anonKey : "",
-    paidCheckoutEnabled: isPublicPaidCheckoutEnabled()
+    supabaseUrl: configured ? config.url : "",
+    supabaseAnonKey: configured ? config.anonKey : "",
+    ...acquisition
   }));
 }
 
@@ -78,12 +80,52 @@ async function requireSupabaseUser(req) {
   };
 }
 
+async function verifySupabasePassword(user, password) {
+  const email = String(user?.email || "").trim().toLowerCase();
+  const currentPassword = String(password || "");
+  if (!email || !currentPassword) {
+    const error = new Error("Current password is required.");
+    error.statusCode = 400;
+    error.code = "CURRENT_PASSWORD_REQUIRED";
+    throw error;
+  }
+
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase auth is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: {
+      "apikey": config.anonKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ email, password: currentPassword })
+  });
+  if (!response.ok) {
+    const invalidCredentials = response.status === 400 || response.status === 401 || response.status === 403;
+    const error = new Error(invalidCredentials
+      ? "Current password is incorrect."
+      : response.status === 429
+        ? "Too many password checks. Wait before trying again."
+        : "Could not verify your current password. Try again shortly.");
+    error.statusCode = invalidCredentials ? 403 : response.status === 429 ? 429 : 503;
+    error.code = invalidCredentials ? "CURRENT_PASSWORD_INVALID" : response.status === 429 ? "CURRENT_PASSWORD_RATE_LIMITED" : "CURRENT_PASSWORD_CHECK_UNAVAILABLE";
+    throw error;
+  }
+  return true;
+}
+
 module.exports = {
   fetchSupabaseAuth,
   getSupabasePublicConfig,
   sendSupabaseConfig,
   extractBearerToken,
-  requireSupabaseUser
+  requireSupabaseUser,
+  verifySupabasePassword
 };
 
 async function fetchSupabaseAuth(url, options = {}) {

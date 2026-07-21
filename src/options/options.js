@@ -42,12 +42,12 @@ async function init() {
 function fillForm(profile) {
   const backendUrl = backendUrlForDisplay(profile?.backendUrl);
   document.getElementById("targetSalary").value = profile.targetSalary || "";
-  document.getElementById("salaryCurrency").value = profile.salaryCurrency || "GBP";
+  document.getElementById("salaryCurrency").value = profile.salaryCurrency || "";
   document.getElementById("locationValue").value = profile.location || "";
-  document.getElementById("maxCommuteMinutes").value = profile.maxCommuteMinutes || 45;
-  document.getElementById("remotePreference").value = profile.remotePreference || "hybrid";
-  document.getElementById("preferredContractType").value = profile.preferredContractType || "full-time";
-  document.getElementById("currentSeniority").value = profile.currentSeniority || "senior";
+  document.getElementById("maxCommuteMinutes").value = Number(profile.maxCommuteMinutes) > 0 ? Number(profile.maxCommuteMinutes) : "";
+  document.getElementById("remotePreference").value = profile.remotePreference || "";
+  document.getElementById("preferredContractType").value = profile.preferredContractType || "";
+  document.getElementById("currentSeniority").value = profile.currentSeniority || "";
   document.getElementById("backendUrl").value = backendUrl;
   renderBackendModeStatus(backendUrl, developerBackendControlsEnabled ? profile.backendUrlMode : "production");
   document.getElementById("skills").value = (profile.skills || []).join(", ");
@@ -60,9 +60,9 @@ async function saveSettings(event) {
   const profile = {
     cvText: "",
     targetSalary: value("targetSalary"),
-    salaryCurrency: value("salaryCurrency") || "GBP",
+    salaryCurrency: value("salaryCurrency"),
     location: value("locationValue"),
-    maxCommuteMinutes: Number(value("maxCommuteMinutes") || 45),
+    maxCommuteMinutes: Number(value("maxCommuteMinutes") || 0),
     remotePreference: value("remotePreference"),
     preferredContractType: value("preferredContractType"),
     currentSeniority: value("currentSeniority"),

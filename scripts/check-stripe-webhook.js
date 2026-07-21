@@ -313,6 +313,36 @@ async function main() {
     }
   });
 
+  await test("an unfinished processing lease returns retryable non-success", async () => {
+    const processingStartedAt = new Date().toISOString();
+    const harness = createHarness({
+      webhookEvents: [{
+        stripe_event_id: "evt_processing_crash",
+        event_type: "customer.subscription.updated",
+        status: "processing",
+        attempts: 1,
+        processing_started_at: processingStartedAt
+      }]
+    });
+    try {
+      const response = await harness.post(event("evt_processing_crash", "customer.subscription.updated", {
+        id: "sub_processing_crash",
+        customer: "cus_processing_crash",
+        metadata: { supabase_user_id: USER_ID }
+      }));
+
+      assert.equal(response.statusCode, 503);
+      assert.equal(response.body.error, "STRIPE_WEBHOOK_PROCESSING_RETRY");
+      assert.equal(response.body.retryable, true);
+      assert.equal(response.headers["Retry-After"], "10");
+      assert.equal(harness.db.subscriptionRetrieves, 0);
+      assert.equal(harness.db.subscriptionWrites, 0);
+      assert.equal(harness.db.webhookEvents.get("evt_processing_crash").status, "processing");
+    } finally {
+      harness.restore();
+    }
+  });
+
   await test("out-of-order events cannot overwrite newer authoritative Stripe state", async () => {
     const harness = createHarness({
       subscriptions: [
@@ -498,7 +528,7 @@ function createHarness(options = {}) {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_test";
 
   const db = {
-    webhookEvents: new Map(),
+    webhookEvents: new Map((options.webhookEvents || []).map((item) => [item.stripe_event_id, { ...item }])),
     profiles: new Map(),
     subscriptions: new Map(),
     profileWrites: 0,
@@ -678,9 +708,12 @@ async function invokeWebhook(handler, stripeEvent, options = {}) {
     statusCode: 0,
     headers: {},
     body: null,
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     writeHead(statusCode, headers) {
       this.statusCode = statusCode;
-      this.headers = headers || {};
+      this.headers = { ...this.headers, ...(headers || {}) };
     },
     end(body) {
       this.body = body ? JSON.parse(body) : null;

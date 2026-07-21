@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RoleSift Priority Plan</title>
+    <link rel="stylesheet" href="/site/site.css">
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="manifest" href="/site.webmanifest">
+  </head>
+  <body class="dashboard-page priority-plan-page" data-auth-required data-login-path="/site/login.html">
+    <a class="skip-link" href="#priorityPlanDashboard">Skip to Priority Plan</a>
+    <header class="top-nav">
+      <a class="brand" href="/site/index.html" aria-label="RoleSift home">
+        <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
+      </a>
+      <nav class="main-menu" aria-label="Primary navigation">
+        <div class="nav-desktop" aria-label="Primary navigation">
+          <div class="nav-center">
+            <a class="nav-link" href="/site/features.html">Features</a>
+            <a class="nav-link" href="/site/pricing.html#scan-types">Scan types</a>
+            <a class="nav-link" href="/site/pricing.html">Pricing</a>
+          </div>
+          <div class="nav-actions" data-auth-nav>
+            <a class="nav-login" href="/site/login.html">Log in</a>
+          </div>
+        </div>
+        <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
+          <span></span><span></span><span></span>
+        </button>
+        <div class="mobile-nav-panel" id="mobileNavMenu" data-mobile-nav-panel hidden inert aria-hidden="true">
+          <a class="nav-link" href="/site/features.html">Features</a>
+          <a class="nav-link" href="/site/pricing.html#scan-types">Scan types</a>
+          <a class="nav-link" href="/site/pricing.html">Pricing</a>
+          <div class="mobile-nav-actions" data-mobile-auth-nav>
+            <a class="nav-login" href="/site/login.html">Log in</a>
+          </div>
+        </div>
+      </nav>
+    </header>
+    <main id="priorityPlanDashboard" class="dashboard-shell priority-plan-shell" aria-live="polite"></main>
+    <script src="/site/supabase-client.js"></script>
+    <script src="/site/page-guard.js"></script>
+    <script src="/site/app.js"></script>
+  </body>
+</html>

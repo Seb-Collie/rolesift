@@ -82,6 +82,32 @@ const REQUIRED_TABLES = [
     ]
   },
   {
+    name: "priority_plan_settings",
+    migration: "20260721100000_create_priority_plan.sql",
+    columns: ["user_id", "weekly_capacity_minutes", "created_at", "updated_at"]
+  },
+  {
+    name: "priority_plan_roles",
+    migration: "20260721100000_create_priority_plan.sql",
+    columns: [
+      "id", "user_id", "source_scan_result_id", "application_id", "stable_job_key",
+      "job_title", "employer", "location", "source_url", "source_domain", "source_mode",
+      "deadline", "estimated_effort_minutes", "verification_effort_minutes", "effort_source",
+      "eligibility_override", "eligibility_note", "application_status", "status_updated_at",
+      "priority_category", "strongest_fit_evidence", "most_important_blocker",
+      "ranking_reason_codes", "ranking_version", "ranking_updated_at",
+      "created_at", "updated_at", "deleted_at"
+    ]
+  },
+  {
+    name: "priority_plan_events",
+    migration: "20260721100000_create_priority_plan.sql",
+    columns: [
+      "id", "user_id", "priority_plan_role_id", "event_type", "from_status",
+      "to_status", "changes", "created_at"
+    ]
+  },
+  {
     name: "application_playbook_steps",
     migration: "20260601090000_create_application_playbook_steps.sql, 20260615170000_restrict_application_playbook_authenticated_writes.sql, 20260615171000_restrict_authenticated_table_privileges.sql",
     columns: [
@@ -98,6 +124,31 @@ const REQUIRED_TABLES = [
     name: "operational_error_events",
     migration: "20260508040000_create_operational_reliability_tables.sql",
     columns: ["id", "source", "event_type", "severity", "created_at"]
+  },
+  {
+    name: "account_deletion_requests",
+    migration: "20260720200000_broker_user_writes_and_delete_account.sql",
+    columns: [
+      "id", "subject_id", "stripe_customer_id", "state", "resume_state",
+      "attempt_count", "accepted_at", "last_attempt_at", "next_retry_at",
+      "completed_at", "locked_by", "locked_until", "last_error_code",
+      "last_error_message", "created_at", "updated_at"
+    ]
+  },
+  {
+    name: "stripe_reconciliation_leases",
+    migration: "20260720213000_stripe_reconciliation_controls.sql",
+    columns: ["lock_key", "owner_token", "acquired_at", "expires_at"]
+  },
+  {
+    name: "stripe_reconciliation_audit",
+    migration: "20260720213000_stripe_reconciliation_controls.sql",
+    columns: [
+      "id", "run_id", "mode", "scope", "operator_id", "user_id",
+      "stripe_customer_id", "stripe_subscription_id", "discrepancy_type",
+      "current_status", "proposed_action", "applied_action", "result",
+      "error_code", "metadata", "created_at", "completed_at"
+    ]
   },
   {
     name: "extension_auth_code_exchanges",
@@ -192,9 +243,15 @@ const ANON_BLOCKED_TABLES = [
   "scan_events",
   "scan_results",
   "applications",
+  "priority_plan_settings",
+  "priority_plan_roles",
+  "priority_plan_events",
   "application_playbook_steps",
   "stripe_webhook_events",
   "operational_error_events",
+  "account_deletion_requests",
+  "stripe_reconciliation_leases",
+  "stripe_reconciliation_audit",
   "extension_auth_code_exchanges",
   "api_rate_limits",
   "subscriptions",
@@ -216,6 +273,27 @@ const RPC_CHECKS = [
       target_user_id: null,
       target_plan_credits_allowed: 30,
       target_credit_window: "week"
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
+  {
+    name: "get_scan_credit_balance_scoped",
+    migration: "20260720193000_isolate_scan_credit_entitlements.sql",
+    body: {
+      target_user_id: null,
+      target_plan_credits_allowed: 30,
+      target_credit_window: "week",
+      target_entitlement_scope: "paid"
+    },
+    expectedError: "SCAN_USER_REQUIRED"
+  },
+  {
+    name: "get_scan_credit_deep_usage",
+    migration: "20260720193000_isolate_scan_credit_entitlements.sql",
+    body: {
+      target_user_id: null,
+      target_credit_window: "week",
+      target_entitlement_scope: "paid"
     },
     expectedError: "SCAN_USER_REQUIRED"
   },
@@ -360,6 +438,21 @@ const RPC_CHECKS = [
       target_code: "SCHEMA_VERIFIER"
     },
     expectedError: "INVITE_USER_REQUIRED"
+  },
+  {
+    name: "request_rolesift_account_deletion",
+    migration: "20260720200000_broker_user_writes_and_delete_account.sql",
+    body: {
+      target_user_id: null,
+      target_stripe_customer_id: null
+    },
+    expectedError: "ACCOUNT_USER_ID_REQUIRED"
+  },
+  {
+    name: "delete_rolesift_user_account",
+    migration: "20260720200000_broker_user_writes_and_delete_account.sql",
+    body: { target_user_id: null },
+    expectedError: "ACCOUNT_DELETION_WORKFLOW_REQUIRED"
   }
 ];
 
@@ -379,6 +472,9 @@ const EXPECTED_POLICIES = [
   ["applications", "applications_select_own"],
   ["applications", "applications_insert_own"],
   ["applications", "applications_update_own"],
+  ["priority_plan_settings", "priority_plan_settings_select_own"],
+  ["priority_plan_roles", "priority_plan_roles_select_own"],
+  ["priority_plan_events", "priority_plan_events_select_own"],
   ["application_playbook_steps", "application_playbook_steps_select_own"],
   ["beta_access", "beta_access_select_own_email"],
   ["beta_trials", "beta_trials_select_own"],
@@ -407,10 +503,18 @@ const EXPECTED_INDEXES = [
   ["applications", "applications_user_created_at_idx"],
   ["applications", "applications_scan_result_idx"],
   ["applications", "applications_user_scan_result_active_uidx"],
+  ["priority_plan_roles", "priority_plan_roles_user_stable_job_active_uidx"],
+  ["priority_plan_roles", "priority_plan_roles_user_status_category_idx"],
+  ["priority_plan_roles", "priority_plan_roles_source_scan_idx"],
+  ["priority_plan_events", "priority_plan_events_user_role_created_idx"],
   ["application_playbook_steps", "application_playbook_steps_user_context_idx"],
   ["application_playbook_steps", "application_playbook_steps_user_context_step_uidx"],
   ["stripe_webhook_events", "stripe_webhook_events_status_idx"],
   ["stripe_webhook_events", "stripe_webhook_events_user_idx"],
+  ["account_deletion_requests", "account_deletion_requests_state_retry_idx"],
+  ["stripe_reconciliation_audit", "stripe_reconciliation_audit_run_idx"],
+  ["stripe_reconciliation_audit", "stripe_reconciliation_audit_result_idx"],
+  ["stripe_reconciliation_audit", "stripe_reconciliation_audit_user_idx"],
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_expires_idx"],
   ["extension_auth_code_exchanges", "extension_auth_code_exchanges_user_idx"],
   ["api_rate_limits", "api_rate_limits_expires_idx"],
@@ -579,6 +683,24 @@ const EXPECTED_CONSTRAINTS = [
       "score",
       "100"
     ]
+  },
+  {
+    table: "priority_plan_settings",
+    name: "priority_plan_settings_capacity_check",
+    migration: "20260721100000_create_priority_plan.sql",
+    snippets: ["weekly_capacity_minutes", "2400"]
+  },
+  {
+    table: "priority_plan_roles",
+    name: "priority_plan_roles_status_check",
+    migration: "20260721100000_create_priority_plan.sql",
+    snippets: ["considering", "interview", "offer"]
+  },
+  {
+    table: "priority_plan_roles",
+    name: "priority_plan_roles_category_check",
+    migration: "20260721100000_create_priority_plan.sql",
+    snippets: ["apply_next", "verify_first", "drop"]
   },
   {
     table: "scan_events",
@@ -825,51 +947,23 @@ const SENSITIVE_PROFILE_COLUMNS = new Set([
   "role"
 ]);
 
-const EXPECTED_PROFILE_INSERT_COLUMNS = new Set([
-  "user_id",
-  "email",
-  "display_name",
-  "target_roles",
-  "target_salary",
-  "location",
-  "remote_preference",
-  "contract_preference",
-  "skills",
-  "dealbreakers",
-  "career_goals",
-  "start_availability_type",
-  "earliest_start_date",
-  "preferred_start_window",
-  "graduation_or_course_end_date",
-  "start_date_notes"
-]);
-
-const EXPECTED_PROFILE_UPDATE_COLUMNS = new Set([
-  "email",
-  "display_name",
-  "target_roles",
-  "target_salary",
-  "location",
-  "remote_preference",
-  "contract_preference",
-  "skills",
-  "dealbreakers",
-  "career_goals",
-  "start_availability_type",
-  "earliest_start_date",
-  "preferred_start_window",
-  "graduation_or_course_end_date",
-  "start_date_notes"
-]);
+const EXPECTED_PROFILE_INSERT_COLUMNS = new Set();
+const EXPECTED_PROFILE_UPDATE_COLUMNS = new Set();
 
 const PROTECTED_WRITE_TABLES = new Set([
   "scan_credit_events",
   "scan_events",
   "applications",
+  "priority_plan_settings",
+  "priority_plan_roles",
+  "priority_plan_events",
   "application_playbook_steps",
   "subscriptions",
   "stripe_webhook_events",
   "operational_error_events",
+  "account_deletion_requests",
+  "stripe_reconciliation_leases",
+  "stripe_reconciliation_audit",
   "extension_auth_code_exchanges",
   "api_rate_limits",
   "beta_access",
@@ -880,14 +974,20 @@ const PROTECTED_WRITE_TABLES = new Set([
 
 const EXPECTED_AUTHENTICATED_TABLE_PRIVILEGES = new Map([
   ["profiles", ["DELETE", "SELECT"]],
-  ["job_fit_profiles", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
+  ["job_fit_profiles", ["DELETE", "SELECT"]],
   ["scan_credit_events", ["SELECT"]],
   ["scan_events", []],
   ["scan_results", ["DELETE", "SELECT"]],
   ["applications", ["SELECT"]],
+  ["priority_plan_settings", ["SELECT"]],
+  ["priority_plan_roles", ["SELECT"]],
+  ["priority_plan_events", ["SELECT"]],
   ["application_playbook_steps", ["SELECT"]],
   ["stripe_webhook_events", []],
   ["operational_error_events", []],
+  ["account_deletion_requests", []],
+  ["stripe_reconciliation_leases", []],
+  ["stripe_reconciliation_audit", []],
   ["extension_auth_code_exchanges", []],
   ["api_rate_limits", []],
   ["beta_access", ["SELECT"]],
@@ -895,12 +995,12 @@ const EXPECTED_AUTHENTICATED_TABLE_PRIVILEGES = new Map([
   ["invite_codes", []],
   ["invite_code_redemptions", ["SELECT"]],
   ["subscriptions", ["SELECT"]],
-  ["cvs", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
-  ["job_scans", ["DELETE", "INSERT", "SELECT", "UPDATE"]],
-  ["usage_events", ["DELETE", "INSERT", "SELECT"]],
-  ["consent_records", ["DELETE", "INSERT", "SELECT"]],
-  ["scan_validation_events", ["DELETE", "INSERT", "SELECT"]],
-  ["beta_feedback", ["DELETE", "INSERT", "SELECT"]]
+  ["cvs", ["DELETE", "SELECT"]],
+  ["job_scans", ["DELETE", "SELECT"]],
+  ["usage_events", ["DELETE", "SELECT"]],
+  ["consent_records", ["DELETE", "SELECT"]],
+  ["scan_validation_events", ["DELETE", "SELECT"]],
+  ["beta_feedback", ["DELETE", "SELECT"]]
 ]);
 
 const results = [];
@@ -1252,6 +1352,18 @@ function runCatalogChecks(catalog) {
     "credit_window"
   ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
   checkServiceRoleOnlyFunction(functions, "get_scan_credit_balance", "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+  checkFunctionDefinitionContains(functions, "get_scan_credit_balance_scoped", [
+    "entitlement_scope = normalized_scope",
+    "plan_credits_delta",
+    "grant_credits_delta"
+  ], "20260720193000_isolate_scan_credit_entitlements.sql");
+  checkServiceRoleOnlyFunction(functions, "get_scan_credit_balance_scoped", "20260720193000_isolate_scan_credit_entitlements.sql");
+  checkFunctionDefinitionContains(functions, "get_scan_credit_deep_usage", [
+    "entitlement_scope = normalized_scope",
+    "scan_type = 'deep'",
+    "scan_credit_refund"
+  ], "20260720193000_isolate_scan_credit_entitlements.sql");
+  checkServiceRoleOnlyFunction(functions, "get_scan_credit_deep_usage", "20260720193000_isolate_scan_credit_entitlements.sql");
   checkFunctionDefinitionContains(functions, "set_scan_credit_event_allocations", [
     "new.plan_credits_delta",
     "new.grant_credits_delta",
@@ -1264,8 +1376,10 @@ function runCatalogChecks(catalog) {
     "completed_without_cache",
     "stale_refunded",
     "plan_charge",
-    "grant_charge"
-  ], "20260714120000_separate_plan_and_grant_credit_buckets.sql");
+    "grant_charge",
+    "normalized_scope",
+    "get_scan_credit_balance_scoped"
+  ], "20260720193000_isolate_scan_credit_entitlements.sql");
   checkFunctionSignature(functions, "complete_scan_credit_reservation", "target_scan_result jsonb", "20260615180000_atomic_scan_result_settlement.sql");
   checkFunctionDefinitionContains(functions, "complete_scan_credit_reservation", [
     "pg_advisory_xact_lock",
@@ -1357,6 +1471,50 @@ function runCatalogChecks(catalog) {
     "insert into public.beta_access",
     "current_redemptions = current_redemptions + 1"
   ], "20260512100000_invite_code_limited_access.sql");
+  for (const functionName of [
+    "request_rolesift_account_deletion",
+    "mark_rolesift_account_deletion_reauthenticated",
+    "claim_rolesift_account_deletion",
+    "advance_rolesift_account_deletion",
+    "fail_rolesift_account_deletion",
+    "resume_rolesift_account_deletion",
+    "prepare_rolesift_account_auth_deletion",
+    "finalize_rolesift_account_auth_deletion",
+    "delete_rolesift_user_account"
+  ]) checkServiceRoleOnlyFunction(functions, functionName, "20260720200000_broker_user_writes_and_delete_account.sql");
+  checkFunctionDefinitionContains(functions, "claim_rolesift_account_deletion", [
+    "locked_until",
+    "attempt_count = attempt_count + 1",
+    "retryable_failure"
+  ], "20260720200000_broker_user_writes_and_delete_account.sql");
+  checkFunctionDefinitionContains(functions, "prepare_rolesift_account_auth_deletion", [
+    "database_deletion_pending",
+    "delete from public.beta_feedback",
+    "auth_deletion_pending"
+  ], "20260720200000_broker_user_writes_and_delete_account.sql");
+  checkFunctionDefinitionContains(functions, "finalize_rolesift_account_auth_deletion", [
+    "delete from auth.users",
+    "state = 'completed'",
+    "stripe_customer_id = null"
+  ], "20260720200000_broker_user_writes_and_delete_account.sql");
+  checkFunctionSignature(functions, "claim_stripe_reconciliation_lease", "target_lease_seconds integer", "20260720213000_stripe_reconciliation_controls.sql");
+  checkFunctionDefinitionContains(functions, "claim_stripe_reconciliation_lease", [
+    "on conflict (lock_key) do update",
+    "expires_at <= now()",
+    "owner_token = excluded.owner_token"
+  ], "20260720213000_stripe_reconciliation_controls.sql");
+  checkFunctionSignature(functions, "release_stripe_reconciliation_lease", "target_owner_token uuid", "20260720213000_stripe_reconciliation_controls.sql");
+  checkFunctionSignature(functions, "sync_stripe_subscription_entitlement", "target_access_plan text", "20260720213000_stripe_reconciliation_controls.sql");
+  checkFunctionDefinitionContains(functions, "sync_stripe_subscription_entitlement", [
+    "insert into public.subscriptions",
+    "on conflict (user_id) do update",
+    "insert into public.profiles"
+  ], "20260720213000_stripe_reconciliation_controls.sql");
+  for (const functionName of [
+    "claim_stripe_reconciliation_lease",
+    "release_stripe_reconciliation_lease",
+    "sync_stripe_subscription_entitlement"
+  ]) checkServiceRoleOnlyFunction(functions, functionName, "20260720213000_stripe_reconciliation_controls.sql");
   for (const fn of EXPECTED_PRIVACY_FUNCTIONS) {
     checkFunctionSignature(functions, fn.name, fn.arg, fn.migration);
     checkFunctionDefinitionContains(functions, fn.name, fn.definitionSnippets, fn.migration);
@@ -1767,6 +1925,8 @@ function catalogQuery() {
     "finalize_scan_credit_reservation",
     "recover_stale_scan_credit_reservations",
     "get_scan_credit_balance",
+    "get_scan_credit_balance_scoped",
+    "get_scan_credit_deep_usage",
     "set_scan_credit_event_allocations",
     "reserve_scan_credits",
     "reserve_scan_work",
@@ -1780,6 +1940,18 @@ function catalogQuery() {
     "set_rolecheck_updated_at",
     "consume_api_rate_limit",
     "redeem_invite_code",
+    "request_rolesift_account_deletion",
+    "mark_rolesift_account_deletion_reauthenticated",
+    "claim_rolesift_account_deletion",
+    "advance_rolesift_account_deletion",
+    "fail_rolesift_account_deletion",
+    "resume_rolesift_account_deletion",
+    "prepare_rolesift_account_auth_deletion",
+    "finalize_rolesift_account_auth_deletion",
+    "delete_rolesift_user_account",
+    "claim_stripe_reconciliation_lease",
+    "release_stripe_reconciliation_lease",
+    "sync_stripe_subscription_entitlement",
     ...EXPECTED_PRIVACY_FUNCTIONS.map((fn) => fn.name)
   ]);
   return `

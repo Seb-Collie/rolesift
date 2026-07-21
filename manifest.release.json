@@ -3,7 +3,7 @@
   "name": "RoleSift",
   "short_name": "RoleSift",
   "version": "0.1.38",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjqXoVRQ48/6FTK40ggxeWuLcd6GJC7kDonzMFRAyFMnvZ58wnVCYQEYHihq+Bc+YpXF5GP80dRSz9otlsKtmcCjHBS+NohGHUgOkv94GNTwq9yEo3oNdsK7pCnJT7oFrzH7KTLBuQ6UccviHnk3dcd8fic1STFjjwJ4wDpQFiJLw1WlPxsLWsJ9xplUa/GQ453+6rGxYyUzr6355scEMkAj69R5u/Z/Kw3B/8zd0eBfMlU+GM7PXIxnmEEs0GsVSrfyrQse/Qde2+xc6h/RBVFQPbzBYon0g2EmaL2kos4RqtJkqqouvutYzGzKIYlWeLTLz1DeVbkRioW6ar9CKnQIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkXxBO/RVaoVksVvLcirojP34VTY2pY4BPzGnwptdFYQ4gdaN1JEweaItgjHrgklaZl7lM58YspmZ8+C3R/BixI6W/Wguxfsmv1d1CZ6IrFYPs4GHEWTZVfNQQ/Qc23CJ+1pbwKyus67X3kc7RR6Bgebnz+ohEmM8wARKZscE6GRf0kazHmNGRuwPMxDP4Lp1wQmiGuYCw85yumdcTMt8cglVWQvPymBv0g3VX/8JV6oDysOYm5yH/e8oOfOyxzQXHhL4gi8owdDJH13eRn3RDNLiU9RFAzqcK5FL7C65HYbVDLe+UQVz/d60LHiduX33HDwFtsGs0I7gxldGDNG18QIDAQAB",
   "description": "RoleSift helps students and graduates scan job listings, spot blockers, and prioritise applications worth their time.",
   "icons": {
     "16": "src/icons/icon-16.png",

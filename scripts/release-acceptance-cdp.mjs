@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 const CDP_PORT = Number(process.env.ROLESIFT_ACCEPTANCE_CDP_PORT || 9241);
-const EXTENSION_ID = "acbejamelfjgaknicnlfpdnlbffggfgi";
+const EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
 const CDP_BASE = `http://127.0.0.1:${CDP_PORT}`;
 const ACCEPTANCE_LINKEDIN_URLS = [
   "https://www.linkedin.com/jobs/view/4398370231/",

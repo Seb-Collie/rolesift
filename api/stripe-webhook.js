@@ -1,6 +1,5 @@
 const { recordOperationalError, sanitizeMetadata } = require("./monitoring");
 const {
-  STRIPE_PLAN_ORDER,
   assertStripePriceLiveMode,
   assertStripeSecretKeyLiveMode,
   assertUniqueStripePlanPriceIds,
@@ -8,10 +7,16 @@ const {
   stripeModeMismatchError,
   stripePlanFromPriceId
 } = require("./stripe-plan-prices");
+const {
+  ACTIVE_SUBSCRIPTION_STATUSES,
+  selectAuthoritativeSubscription: selectSubscriptionByPolicy,
+  subscriptionStatus
+} = require("./stripe-subscription-policy");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const WEBHOOK_PROCESSING_STALE_MS = 10 * 60_000;
-const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["active", "trialing"]);
+const STRIPE_UPSTREAM_TIMEOUT_MS = 8_000;
+const SUPABASE_UPSTREAM_TIMEOUT_MS = 5_000;
 const SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
   "customer.subscription.created",
   "customer.subscription.updated",
@@ -54,6 +59,18 @@ async function handleStripeWebhook(req, res) {
 
     claim = await claimStripeWebhookEvent(event);
     if (claim.duplicate) {
+      if (claim.status === "processing") {
+        res.setHeader("Retry-After", "10");
+        sendJson(res, 503, {
+          received: false,
+          duplicate: true,
+          retryable: true,
+          status: claim.status,
+          error: "STRIPE_WEBHOOK_PROCESSING_RETRY",
+          message: "Webhook processing has not completed yet."
+        });
+        return;
+      }
       sendJson(res, 200, {
         received: true,
         duplicate: true,
@@ -189,7 +206,7 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
       customerId: resolvedCustomerId
     }, error);
   }
-  const selectedSubscription = selectAuthoritativeSubscription(subscriptions);
+  const selectedSubscription = selectSubscriptionByPolicy(subscriptions, planFromStripeSubscription);
   if (!selectedSubscription) {
     throw retryableSubscriptionResolutionError("customer_subscription_state_empty", {
       userId,
@@ -463,57 +480,6 @@ async function listStripeSubscriptionsForCustomer(customerId, seedSubscription) 
   return [...subscriptionsById.values()];
 }
 
-function selectAuthoritativeSubscription(subscriptions) {
-  const validSubscriptions = (Array.isArray(subscriptions) ? subscriptions : [])
-    .filter((subscription) => cleanStripeId(subscription?.id));
-  if (!validSubscriptions.length) return null;
-
-  const activeSubscriptions = validSubscriptions.filter((subscription) => ACTIVE_SUBSCRIPTION_STATUSES.has(subscriptionStatus(subscription)));
-  if (activeSubscriptions.length) {
-    return activeSubscriptions.sort(compareActiveSubscriptions)[0];
-  }
-
-  return validSubscriptions.sort(compareInactiveSubscriptions)[0];
-}
-
-function compareActiveSubscriptions(left, right) {
-  return compareDescending(planRank(left), planRank(right)) ||
-    compareDescending(subscriptionPeriodEnd(left), subscriptionPeriodEnd(right)) ||
-    compareDescending(subscriptionCreated(left), subscriptionCreated(right)) ||
-    compareStableSubscriptionId(left, right);
-}
-
-function compareInactiveSubscriptions(left, right) {
-  return compareDescending(subscriptionPeriodEnd(left), subscriptionPeriodEnd(right)) ||
-    compareDescending(subscriptionCreated(left), subscriptionCreated(right)) ||
-    compareDescending(planRank(left), planRank(right)) ||
-    compareStableSubscriptionId(left, right);
-}
-
-function compareDescending(left, right) {
-  return right - left;
-}
-
-function compareStableSubscriptionId(left, right) {
-  return cleanStripeId(left.id).localeCompare(cleanStripeId(right.id));
-}
-
-function planRank(subscription) {
-  return STRIPE_PLAN_ORDER[planFromStripeSubscription(subscription)] || 0;
-}
-
-function subscriptionStatus(subscription) {
-  return String(subscription?.status || "").trim().toLowerCase();
-}
-
-function subscriptionPeriodEnd(subscription) {
-  return Number(subscription?.current_period_end || subscription?.items?.data?.[0]?.current_period_end || 0) || 0;
-}
-
-function subscriptionCreated(subscription) {
-  return Number(subscription?.created || 0) || 0;
-}
-
 function subscriptionIdFromInvoice(invoice = {}) {
   return cleanStripeId(invoice.subscription) ||
     cleanStripeId(invoice.parent?.subscription_details?.subscription) ||
@@ -643,11 +609,26 @@ async function supabaseServiceFetch(path, options = {}) {
   };
   if (options.prefer) headers.Prefer = options.prefer;
 
-  const response = await fetch(`${baseUrl}/rest/v1/${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body)
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), SUPABASE_UPSTREAM_TIMEOUT_MS);
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/rest/v1/${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal
+    });
+  } catch (cause) {
+    if (cause?.name !== "AbortError") throw cause;
+    const error = new Error("Stripe webhook storage timed out.");
+    error.statusCode = 503;
+    error.code = "STRIPE_WEBHOOK_STORAGE_TIMEOUT";
+    error.retryable = true;
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   const text = await response.text();
   const data = text ? parseJson(text) : null;
   if (!response.ok) {
@@ -680,7 +661,10 @@ function readRawBody(req) {
 
 function getStripeClient() {
   const Stripe = loadStripeSdk();
-  return new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"));
+  return new Stripe(getRequiredEnv("STRIPE_SECRET_KEY"), {
+    timeout: STRIPE_UPSTREAM_TIMEOUT_MS,
+    maxNetworkRetries: 1
+  });
 }
 
 function loadStripeSdk() {
