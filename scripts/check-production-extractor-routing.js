@@ -51,30 +51,13 @@ main().catch((error) => {
 async function main() {
   installPopupGlobals();
   const popup = require("../src/popup/popup");
-  assert.deepEqual(popup.SAFE_CURRENT_JOB_SCRIPT_FILES, [
-    "src/lib/domainPolicy.js", "src/lib/jobMetadata.js", "src/lib/shared.js",
-    "src/lib/scanContext.js", "src/content/currentJobScan.js"
-  ], "restricted production scans must inject only the current-job stack");
-  assert.equal(popup.SAFE_CURRENT_JOB_SCRIPT_FILES.some((file) => popup.FULL_CONTENT_SCRIPT_FILES.includes(file) && /extractors\//.test(file)), false);
-
-  assertDeterministicRouting();
-  assertLegacyExtractorIdentityAlignment();
-  assertLegacyLinkedInFence();
-  assertUxWiring(popup);
-  await assertSafeProductionInjection(popup);
-  await assertTopFrameFastPathSurvivesHungChildFrame(popup);
-  await assertEmbeddedAtsSuppressesTopFrameFastPath(popup);
-  await assertEmbeddedFrameUsesItsOwnProviderUrl(popup);
-  await assertEmbeddedAtsChildWinsAfterPermission(popup);
-  await assertLinkedInSduiIdentityBoundDescription(popup);
-  await assertAllFrameFallbackKeepsValidFrameWhenSiblingHasNoResponse(popup);
-  await assertZeroFrameResponsesFailExplicitly(popup);
-
-  for (const filename of requiredFixtures) {
-    const fixture = readFixture(filename);
-    await runFixture(popup, fixture, filename);
-  }
-  console.log(`PASS production extractor routing (${requiredFixtures.length} fixtures)`);
+  assert.deepEqual(popup.SAFE_CURRENT_JOB_SCRIPT_FILES, [], "restricted and unknown production pages must not receive an extraction stack");
+  assert.equal(popup.FULL_CONTENT_SCRIPT_FILES.includes("src/content/extractors/linkedinJobs.js"), false, "approved-direct bundle must not include the obsolete LinkedIn extractor");
+  assert.equal(DomainPolicy.getScanModeForUrl("https://www.linkedin.com/jobs/view/123").manualRequired, true);
+  assert.equal(DomainPolicy.getScanModeForUrl("https://careers.example.com/jobs/123").manualRequired, true);
+  assert.equal(DomainPolicy.getScanModeForUrl("https://rolesift.com/preview/index.html").approvedDirect, true);
+  assert.match(contentIndexSource, /currentDomainPolicy\?\.scanMode !== domainPolicy\.SCAN_MODES\.approvedDirect/, "content overlay must exit before reading non-approved pages");
+  console.log("PASS production extractor routing (restricted/unknown injection disabled; approved direct retained)");
 }
 
 async function assertLinkedInSduiIdentityBoundDescription(popup) {

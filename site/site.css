@@ -849,6 +849,167 @@
   }
 }
 
+.priority-plan-aware-empty { max-width: 900px; }
+.priority-candidate-list {
+  width: 100%;
+  margin: 24px 0;
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+.priority-candidate-list article {
+  padding: 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid #dbe4f0;
+  border-radius: 14px;
+  background: #fff;
+}
+.priority-candidate-list article > div:first-child { display: grid; gap: 3px; }
+.priority-candidate-list article > div:first-child span { color: #64748b; font-size: 13px; }
+.priority-candidate-decision { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 12px; }
+.dashboard-bottom-nav { display: none; }
+@media (max-width: 600px) {
+  .priority-candidate-list article { grid-template-columns: minmax(0, 1fr) auto; }
+  .priority-candidate-decision { grid-column: 1 / -1; grid-row: 2; }
+}
+
+@media (max-width: 768px) {
+  body.dashboard-app-page .dashboard-app-content { padding-bottom: 92px !important; }
+  .dashboard-bottom-nav {
+    position: fixed;
+    z-index: 180;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    left: 10px;
+    min-height: 62px;
+    padding: 6px;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    border: 1px solid rgba(203, 213, 225, .85);
+    border-radius: 18px;
+    background: rgba(255, 255, 255, .94);
+    box-shadow: 0 14px 38px rgba(15, 23, 42, .16);
+    backdrop-filter: blur(18px) saturate(150%);
+  }
+  .dashboard-bottom-nav a,
+  .dashboard-bottom-nav button {
+    min-width: 0;
+    min-height: 50px;
+    padding: 5px 2px;
+    display: grid;
+    place-items: center;
+    gap: 2px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: #64748b;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .dashboard-bottom-nav a > span,
+  .dashboard-bottom-nav button > span { display: grid; place-items: center; height: 20px; }
+  .dashboard-bottom-nav svg { width: 18px; height: 18px; }
+  .dashboard-bottom-nav small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 9px; font-weight: 700; white-space: nowrap; }
+  .dashboard-bottom-nav a.active { background: #eef2ff; color: #3346b8; }
+  body.dashboard-sidebar-open .dashboard-bottom-nav { visibility: hidden; pointer-events: none; }
+}
+
+.paid-plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; align-items: stretch; }
+.paid-plan-grid > article { display: flex; flex-direction: column; }
+.paid-plan-grid > article .checkout-button,
+.paid-plan-grid > article .button { margin-top: auto; }
+.pricing-calculator-section {
+  display: grid;
+  grid-template-columns: minmax(0, .85fr) minmax(420px, 1.15fr);
+  gap: clamp(28px, 6vw, 80px);
+  align-items: center;
+}
+.pricing-calculator {
+  padding: clamp(20px, 3vw, 32px);
+  display: grid;
+  gap: 14px;
+  border: 1px solid #dbe4f0;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, .08);
+}
+.pricing-calculator label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px;
+  align-items: center;
+  gap: 16px;
+  color: #1e293b;
+  font-weight: 700;
+}
+.pricing-calculator label span { display: grid; gap: 2px; }
+.pricing-calculator label small { color: #64748b; font-weight: 500; }
+.pricing-calculator input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.pricing-calculator-output {
+  margin-top: 8px;
+  padding: 18px;
+  display: grid;
+  gap: 5px;
+  border-radius: 14px;
+  background: #eef2ff;
+  color: #334155;
+}
+.pricing-calculator-output strong { color: #303f9f; font-size: 20px; }
+@media (max-width: 900px) {
+  .paid-plan-grid { grid-template-columns: 1fr !important; }
+  .pricing-calculator-section { grid-template-columns: 1fr; }
+}
+
+.hero-primary-actions { margin-top: 26px; display: flex; flex-wrap: wrap; gap: 12px; }
+.hero-trial-note { margin: 10px 0 0; color: #64748b; font-size: 13px; }
+.auth-shell-single { min-height: calc(100vh - 96px); display: grid; place-items: center; padding: 48px 20px; }
+.auth-shell-single .login-panel { width: min(480px, 100%); padding: clamp(24px, 4vw, 40px); border: 1px solid #dbe4f0; border-radius: 24px; background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, .1); }
+.auth-shell-single .login-panel h1 { margin: 6px 0 10px; }
+.auth-shell-single .login-panel > [data-login-view] > p { color: #64748b; }
+.auth-text-button { margin: 12px 0 0; padding: 4px 0; border: 0; background: transparent; color: #315bd6; font: inherit; font-weight: 700; cursor: pointer; }
+.auth-text-button:hover { text-decoration: underline; }
+.auth-security-line { margin: 28px 0 0; padding-top: 18px; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 12px; line-height: 1.55; }
+.auth-state-mark { width: 46px; height: 46px; margin-bottom: 18px; display: grid; place-items: center; border-radius: 50%; background: #dcfce7; color: #15803d; font-size: 22px; font-weight: 800; }
+.auth-state-error { background: #fff1f2; color: #be123c; }
+.admin-primary-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.admin-secondary-metrics { margin: 18px 0 26px; }
+.admin-secondary-metrics > summary { cursor: pointer; font-weight: 800; color: #334155; }
+.admin-secondary-metrics[open] > summary { margin-bottom: 18px; }
+html { scroll-padding-top: 88px; }
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #2563eb !important;
+  outline-offset: 3px !important;
+}
+:where(button, .button, input, select) { min-height: 44px; }
+.skip-link {
+  position: fixed;
+  z-index: 1000;
+  top: 10px;
+  left: 10px;
+  transform: translateY(-160%);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #fff;
+  font-weight: 800;
+  text-decoration: none;
+}
+.skip-link:focus { transform: translateY(0); }
+@media (max-width: 540px) {
+  .hero-primary-actions { display: grid; grid-template-columns: 1fr; }
+  .hero-primary-actions .button { width: 100%; justify-content: center; }
+}
+
 /* The HTML hidden attribute is an application-state boundary. Component
    display rules must never make mutually exclusive acquisition or account
    controls visible again. */
@@ -22436,4 +22597,329 @@ body.dashboard-app-page .dashboard-card-actions .button {
   border: 1px solid #dbe4f0;
   border-radius: 16px;
   background: #f8fafc;
+}
+
+/* 2026 account-page information architecture: compact tables, mobile cards, and drawers. */
+.dashboard-state-card {
+  max-width: 760px;
+  margin: 48px auto;
+  padding: clamp(24px, 4vw, 42px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  border: 1px solid #dbe4f0;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 20px 55px rgba(15, 23, 42, 0.08);
+}
+.dashboard-state-card h1 { margin: 4px 0 10px; font-size: clamp(24px, 3vw, 34px); }
+.dashboard-state-icon,
+.confirmation-dialog-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff1f2;
+  color: #be123c;
+  font-weight: 800;
+}
+.dashboard-retry-note { color: #64748b; font-size: 13px; }
+
+body.dashboard-app-page .applications-overview-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+body.dashboard-app-page .applications-table-wrap,
+body.dashboard-app-page .scan-history-table-wrap {
+  overflow: visible !important;
+  max-width: 100%;
+}
+body.dashboard-app-page .applications-table,
+body.dashboard-app-page .scan-history-table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed !important;
+}
+body.dashboard-app-page .applications-table th:nth-child(1),
+body.dashboard-app-page .applications-table td:nth-child(1),
+body.dashboard-app-page .scan-history-table th:nth-child(1),
+body.dashboard-app-page .scan-history-table td:nth-child(1) { width: 118px; }
+body.dashboard-app-page .applications-table th:nth-child(2),
+body.dashboard-app-page .applications-table td:nth-child(2),
+body.dashboard-app-page .scan-history-table th:nth-child(2),
+body.dashboard-app-page .scan-history-table td:nth-child(2) { width: 31%; }
+body.dashboard-app-page .applications-table th:nth-child(3),
+body.dashboard-app-page .applications-table td:nth-child(3) { width: 170px; }
+body.dashboard-app-page .scan-history-table th:nth-child(3),
+body.dashboard-app-page .scan-history-table td:nth-child(3) { width: 220px; }
+body.dashboard-app-page .applications-table th:last-child,
+body.dashboard-app-page .applications-table td:last-child,
+body.dashboard-app-page .scan-history-table th:last-child,
+body.dashboard-app-page .scan-history-table td:last-child { width: 58px; text-align: right; }
+
+.record-title-button {
+  appearance: none;
+  width: 100%;
+  padding: 2px 0;
+  display: grid;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: #0f172a;
+  text-align: left;
+  cursor: pointer;
+}
+.record-title-button strong,
+.record-title-button span,
+.record-next-step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.record-title-button strong { font-size: 14px; }
+.record-title-button span { color: #64748b; font-size: 12px; }
+.record-title-button:hover strong { color: #2755d9; }
+.record-title-button:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.35); outline-offset: 4px; border-radius: 4px; }
+.record-decision-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.record-next-step { display: block; max-width: 100%; color: #334155; }
+.record-next-step + time { display: block; margin-top: 3px; color: #64748b; font-size: 11px; }
+.record-actions-cell { position: relative; overflow: visible !important; }
+
+.record-overflow-menu { position: relative; display: inline-block; }
+.record-overflow-menu summary {
+  list-style: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+}
+.record-overflow-menu summary::-webkit-details-marker { display: none; }
+.record-overflow-menu summary:hover,
+.record-overflow-menu summary:focus-visible { border-color: #cbd5e1; background: #f8fafc; outline: none; }
+.record-overflow-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 210px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid #dbe4f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.16);
+  text-align: left;
+}
+.record-overflow-panel button,
+.record-overflow-panel a {
+  width: 100%;
+  min-height: 38px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1e293b;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.record-overflow-panel button:hover,
+.record-overflow-panel a:hover { background: #f1f5f9; }
+.record-overflow-panel .danger { color: #b42318; }
+.responsive-record-cards { display: none; }
+
+.record-drawer-overlay,
+.confirmation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  background: rgba(15, 23, 42, 0.46);
+  backdrop-filter: blur(2px);
+  animation: record-fade-in 160ms ease-out;
+}
+.record-drawer {
+  position: fixed;
+  z-index: 810;
+  top: 0;
+  right: 0;
+  width: min(560px, 94vw);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  box-shadow: -24px 0 60px rgba(15, 23, 42, 0.2);
+  animation: record-slide-in 220ms cubic-bezier(.2,.8,.2,1);
+}
+.record-drawer-wide { width: min(760px, 96vw); }
+.record-drawer-header {
+  padding: 22px 24px 18px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.record-drawer-header h2 { margin: 4px 0 0; font-size: clamp(20px, 3vw, 28px); }
+.record-drawer-header p { margin: 4px 0 0; color: #64748b; }
+.record-drawer-close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  color: #334155;
+  font-size: 26px;
+  cursor: pointer;
+}
+.record-drawer-body { min-height: 0; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
+body.record-drawer-open { overflow: hidden; }
+
+.confirmation-overlay { display: grid; place-items: center; padding: 20px; z-index: 900; }
+.confirmation-dialog {
+  width: min(430px, 100%);
+  padding: 26px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 30px 80px rgba(15, 23, 42, 0.28);
+}
+.confirmation-dialog h2 { margin: 14px 0 8px; }
+.confirmation-dialog p { color: #475569; }
+.confirmation-dialog-actions { margin-top: 24px; display: flex; justify-content: flex-end; gap: 10px; }
+.button.danger { background: #b42318; border-color: #b42318; color: #fff; }
+
+@keyframes record-fade-in { from { opacity: 0; } }
+@keyframes record-slide-in { from { transform: translateX(28px); opacity: 0; } }
+
+@media (max-width: 900px) {
+  body.dashboard-app-page .applications-overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  body.dashboard-app-page .scan-history-table th:nth-child(4),
+  body.dashboard-app-page .scan-history-table td:nth-child(4) { display: none; }
+}
+
+@media (max-width: 768px) {
+  body.dashboard-app-page .applications-table-wrap,
+  body.dashboard-app-page .scan-history-table-wrap { display: none !important; }
+  .responsive-record-cards { display: grid; gap: 12px; }
+  .responsive-record-card {
+    padding: 16px;
+    border: 1px solid #dbe4f0;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+  }
+  .responsive-record-card.is-selected { border-color: #3465e8; box-shadow: 0 0 0 3px rgba(52, 101, 232, 0.1); }
+  .responsive-record-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+  .responsive-record-card dl { margin: 16px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .responsive-record-card dl div { min-width: 0; }
+  .responsive-record-card dl .wide { grid-column: 1 / -1; }
+  .responsive-record-card dt { margin-bottom: 4px; color: #64748b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+  .responsive-record-card dd { margin: 0; color: #1e293b; }
+  .responsive-record-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .record-card-open { width: 100%; justify-content: center; }
+  .record-overflow-panel { position: fixed; top: auto; right: 16px; bottom: 16px; left: 16px; width: auto; z-index: 850; padding: 10px; }
+  .record-overflow-panel button,
+  .record-overflow-panel a { min-height: 44px; }
+  .record-drawer,
+  .record-drawer-wide { top: 7dvh; width: 100%; max-width: none; height: 93dvh; border-radius: 22px 22px 0 0; animation-name: record-sheet-in; }
+  .record-drawer-header { padding: 18px; }
+  .record-drawer-body { padding: 18px; }
+  .dashboard-state-card { margin: 20px auto; grid-template-columns: 1fr; }
+
+  /* The scan drawer reuses the former inline-detail class. Keep the legacy
+     mobile table overrides from constraining the new bottom sheet. */
+  body.dashboard-app-page .scan-history-shell .record-drawer-body.scan-history-expanded-panel {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 18px !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #fff !important;
+  }
+  body.dashboard-app-page .scan-history-shell .record-drawer-body .scan-history-detail-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+  body.dashboard-app-page .scan-history-shell .record-drawer-body .scan-history-detail-actions .button,
+  body.dashboard-app-page .scan-history-shell .record-drawer-body .scan-history-detail-actions button {
+    position: static !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 44px !important;
+    height: auto !important;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+    white-space: normal !important;
+  }
+  body.dashboard-app-page .scan-history-shell .record-drawer-body .scan-history-detail-actions button.danger {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    min-width: 0 !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+  }
+  body.dashboard-app-page .scan-history-shell .record-drawer-body .scan-history-detail-actions button.danger::before {
+    content: none !important;
+  }
+}
+
+@keyframes record-sheet-in { from { transform: translateY(30px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .record-drawer-overlay,
+  .confirmation-overlay,
+  .record-drawer { animation: none !important; }
+}
+
+/* Final interactive-target pass for redesigned, non-RolePath screens. */
+.mobile-menu-toggle { min-width: 44px !important; min-height: 44px !important; }
+.dashboard-mobile-menu-button { min-width: 44px !important; min-height: 44px !important; }
+.credit-note-details > summary { min-height: 44px; display: flex; align-items: center; }
+.login-panel .auth-form button { min-height: 44px !important; }
+
+body.dashboard-app-page .scan-history-shell .scan-history-filters input,
+body.dashboard-app-page .applications-shell .applications-filters input,
+body.dashboard-app-page .applications-shell .application-stage-select,
+body.dashboard-app-page .priority-capacity-controls input,
+body.dashboard-app-page .priority-capacity-controls button {
+  min-height: 44px !important;
+}
+body.dashboard-app-page .scan-history-shell .scan-history-icon-btn,
+body.dashboard-app-page .applications-shell .scan-history-icon-btn,
+body.dashboard-app-page .scan-history-shell .record-overflow-menu > summary,
+body.dashboard-app-page .applications-shell .record-overflow-menu > summary {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+}
+body.dashboard-app-page .scan-history-shell .scan-history-action,
+body.dashboard-app-page .applications-shell .applications-tabs button,
+body.dashboard-app-page .scan-history-shell .record-overflow-panel button,
+body.dashboard-app-page .scan-history-shell .record-overflow-panel a,
+body.dashboard-app-page .applications-shell .record-overflow-panel button,
+body.dashboard-app-page .applications-shell .record-overflow-panel a {
+  min-height: 44px !important;
+}
+
+@media (max-width: 900px) {
+  body.dashboard-app-page .scan-history-shell .dashboard-head-actions .button,
+  body.dashboard-app-page .applications-shell .dashboard-head-actions .button {
+    min-height: 44px !important;
+  }
+  body.dashboard-app-page .applications-shell .applications-tabs button {
+    min-height: 44px !important;
+  }
 }

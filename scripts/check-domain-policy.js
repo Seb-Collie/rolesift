@@ -22,8 +22,22 @@ function main() {
   assertSubdomainHandlingIsSafe();
   assertManifestsDoNotAutoInjectRestrictedDomains();
   assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts();
+  assertRestrictedAndUnknownUiCannotInjectCaptureHelpers();
 
   console.log("PASS domain policy checks");
+}
+
+function assertRestrictedAndUnknownUiCannotInjectCaptureHelpers() {
+  const popup = fs.readFileSync(path.join(__dirname, "..", "src", "popup", "popup.js"), "utf8");
+  const background = fs.readFileSync(path.join(__dirname, "..", "src", "background", "index.js"), "utf8");
+  const popupHtml = fs.readFileSync(path.join(__dirname, "..", "src", "popup", "popup.html"), "utf8");
+  assert.match(popup, /const SAFE_CURRENT_JOB_SCRIPT_FILES = \[\];/, "popup must not retain a restricted-site injection bundle");
+  assert.match(background, /const SAFE_CURRENT_JOB_SCRIPT_FILES = \[\];/, "background must not retain a restricted-site injection bundle");
+  assert.match(background, /validateExtensionScanSourcePolicy/, "background scan messages must pass the shared source-policy guard");
+  assert.match(background, /Do not read, retain, or transmit selected text from restricted or unknown/, "restricted context-menu text must be discarded");
+  assert.match(popupHtml, /Direct capture isn’t available on this site/, "paste mode must explain why direct capture is unavailable");
+  assert.match(popupHtml, /id="manualJobText"[^>]*maxlength="30000"/, "paste input must enforce its maximum length in the UI");
+  assert.match(popupHtml, /id="manualLocation"/, "location must remain optional manual metadata");
 }
 
 function assertRestrictedDomainsUseManualMode() {
@@ -51,8 +65,9 @@ function assertRestrictedDomainsUseManualMode() {
     "https://www.prospects.ac.uk/job-profiles/example"
   ].forEach((url) => {
     const policy = getScanModeForUrl(url);
-    assert.equal(policy.scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan, `${url} should be restricted safe current-job scan`);
+    assert.equal(policy.scanMode, SCAN_MODES.restrictedManualPaste, `${url} should require user-provided paste`);
     assert.equal(policy.restricted, true, `${url} should be marked restricted`);
+    assert.equal(policy.manualRequired, true, `${url} should require manual paste`);
   });
 }
 
@@ -76,7 +91,7 @@ function assertUnknownDomainsUseManualMode() {
     "not-a-url"
   ].forEach((url) => {
     const policy = getScanModeForUrl(url);
-    assert.equal(policy.scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault, `${url} should default to safe manual/current-job mode`);
+    assert.equal(policy.scanMode, SCAN_MODES.unknownManualPaste, `${url} should fail closed to manual paste`);
     assert.equal(policy.manualRequired, true, `${url} should require manual scan mode`);
   });
 }
@@ -88,7 +103,7 @@ function assertSourceModeCannotUpgradeRestrictedDomains() {
   );
   assert.equal(
     sourceModeForUrl("https://www.linkedin.com/jobs/view/123", SOURCE_MODES.userInitiatedExpandedCurrentJobScan),
-    SOURCE_MODES.userInitiatedExpandedCurrentJobScan
+    SOURCE_MODES.manualPaste
   );
   assert.equal(
     sourceModeForUrl("https://rolesift.com/employer/jobs/123", SOURCE_MODES.approvedDirect),
@@ -97,9 +112,9 @@ function assertSourceModeCannotUpgradeRestrictedDomains() {
 }
 
 function assertSubdomainHandlingIsSafe() {
-  assert.equal(getScanModeForUrl("https://jobs.linkedin.com/view/123").scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan);
-  assert.equal(getScanModeForUrl("https://linkedin.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault);
-  assert.equal(getScanModeForUrl("https://rolesift.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualOrExpandedScanDefault);
+  assert.equal(getScanModeForUrl("https://JOBS.LinkedIn.COM/view/123?x=1").scanMode, SCAN_MODES.restrictedManualPaste);
+  assert.equal(getScanModeForUrl("https://linkedin.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualPaste);
+  assert.equal(getScanModeForUrl("https://rolesift.com.evil.test/jobs/123").scanMode, SCAN_MODES.unknownManualPaste);
   assert.equal(getScanModeForUrl("https://partner.rolesift.com/jobs/123").scanMode, SCAN_MODES.approvedDirectScan);
 }
 
@@ -114,7 +129,7 @@ function assertManifestsDoNotAutoInjectRestrictedDomains() {
       const host = String(pattern || "").replace(/^\*:\/\/|^https?:\/\//, "").split("/")[0].replace(/^\*\./, "");
       if (!host) continue;
       const policy = DomainPolicy.getScanModeForDomain(host);
-      assert.notEqual(policy.scanMode, SCAN_MODES.restrictedExpandedCurrentJobScan, `${manifestName} must not request/inject restricted domain ${pattern}`);
+      assert.notEqual(policy.scanMode, SCAN_MODES.restrictedManualPaste, `${manifestName} must not request/inject restricted domain ${pattern}`);
     }
   });
 }
@@ -127,12 +142,14 @@ function assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts() {
     assert.equal((manifest.permissions || []).includes("history"), false, `${manifestName} must not request history permission`);
     assert.equal((manifest.permissions || []).includes("bookmarks"), false, `${manifestName} must not request bookmarks permission`);
     assert.equal((manifest.permissions || []).includes("debugger"), false, `${manifestName} must not request debugger permission`);
+    assert.equal((manifest.permissions || []).includes("contextMenus"), false, `${manifestName} must not request contextMenus permission because restricted-page selection text must remain outside the extension boundary`);
+    assert.equal((manifest.permissions || []).includes("tabs"), false, `${manifestName} must rely on user-invoked activeTab access instead of the browsing-history-sensitive tabs permission`);
     const broadPatterns = new Set(["<all_urls>", "http://*/*", "https://*/*", "*://*/*"]);
     for (const pattern of manifest.host_permissions || []) {
       assert.equal(broadPatterns.has(pattern), false, `${manifestName} must not request broad permanent host access ${pattern}`);
     }
     const optionalHosts = manifest.optional_host_permissions || [];
-    assert.deepEqual(optionalHosts.sort(), ["http://*/*", "https://*/*"], `${manifestName} should support user-approved current-site host access only as optional permissions`);
+    assert.deepEqual(optionalHosts, [], `${manifestName} must not request optional host access for restricted or unknown sites`);
     assert.equal((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern)), false, `${manifestName} must not include job boards in always-on host_permissions`);
     assert.equal(optionalHosts.includes("https://*.linkedin.com/*"), false, `${manifestName} must not request wildcard LinkedIn host access`);
   });

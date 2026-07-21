@@ -34,10 +34,7 @@ async function main() {
 function copySiteAssets() {
   const siteOutputDir = path.join(outputDir, "site");
   fs.mkdirSync(siteOutputDir, { recursive: true });
-  for (const file of ["site.css", "site.js", "app.js", "supabase-client.js", "rolesift-logo-wordmark.png", "favicon.ico", "favicon-16x16.png", "favicon-32x32.png", "favicon-48x48.png", "favicon-96x96.png", "favicon-192x192.png", "apple-touch-icon.png", "android-chrome-192x192.png", "android-chrome-512x512.png", "site.webmanifest"]) {
-    copyFile(path.join(rootDir, "site", file), path.join(siteOutputDir, file));
-  }
-  copyRecursive(path.join(rootDir, "site", "assets"), path.join(siteOutputDir, "assets"));
+  copyFile(path.join(rootDir, "site", "site.css"), path.join(siteOutputDir, "site.css"));
 }
 
 function rewritePackagedOptionsLinks() {
@@ -48,6 +45,32 @@ function rewritePackagedOptionsLinks() {
 function stripReleaseDiagnostics() {
   const popupPath = path.join(outputDir, "src", "popup", "popup.js");
   let popup = fs.readFileSync(popupPath, "utf8");
+  popup = replaceRequiredBlock(
+    popup,
+    "async function startCurrentJobScan(scanType, options = {}) {",
+    "function waitForPaint(timeoutMs = 100) {",
+    `async function startCurrentJobScan() {
+  openManualScanFallback();
+  statusEl.textContent = "Direct capture isn’t available on this site. Paste the full job description instead.";
+}
+
+function optionalHostPermissionPatternForUrl() {
+  return "";
+}
+
+function waitForPaint(timeoutMs = 100) {`
+  );
+  popup = replaceRequiredBlock(
+    popup,
+    "async function revalidateCurrentJobScanContext(expected = {}, options = {}) {",
+    "function popupResponseIdentityMatches(response = {}, scanContext = {}, job = {}) {",
+    `async function revalidateCurrentJobScanContext() {
+  return false;
+}
+
+function popupResponseIdentityMatches(response = {}, scanContext = {}, job = {}) {`
+  );
+  popup = popup.replace(/\nif \(typeof module !== "undefined" && module\.exports\) \{[\s\S]*\}\s*$/, "\n");
   popup = replaceRequiredText(popup, 'const POPUP_BUNDLE_VERSION = "popup-debug-v27";', 'const POPUP_BUNDLE_VERSION = "popup-v27";');
   popup = replaceRequiredText(
     popup,
@@ -86,6 +109,25 @@ function stripReleaseDiagnostics() {
     "      const enabled = false;"
   );
   fs.writeFileSync(apiClientPath, apiClient);
+
+  const sharedPath = path.join(outputDir, "src", "lib", "shared.js");
+  replaceRequired(
+    sharedPath,
+    '  const LOCAL_DEV_APP_URL = "http://127.0.0.1:4173";',
+    '  const LOCAL_DEV_APP_URL = "https://rolesift.com";'
+  );
+
+  const backgroundPath = path.join(outputDir, "src", "background", "index.js");
+  let background = fs.readFileSync(backgroundPath, "utf8");
+  background = replaceRequiredBlock(
+    background,
+    "function setupContextMenus() {",
+    "async function consumePendingManualSelection() {",
+    `function setupContextMenus() {}
+
+async function consumePendingManualSelection() {`
+  );
+  fs.writeFileSync(backgroundPath, background);
 
   const overlayPath = path.join(outputDir, "src", "content", "index.js");
   replaceRequired(overlayPath, "  const DEBUG_OVERLAY = overlayDebugEnabled();", "  const DEBUG_OVERLAY = false;");
@@ -148,8 +190,22 @@ function replaceRequiredText(source, expected, replacement) {
   return source.replace(expected, replacement);
 }
 
+function replaceRequiredBlock(source, startMarker, endMarker, replacement) {
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker, start + startMarker.length);
+  if (start < 0 || end < 0 || end <= start) {
+    throw new Error(`Release packaging guard could not isolate legacy block: ${startMarker}`);
+  }
+  return `${source.slice(0, start)}${replacement}${source.slice(end + endMarker.length)}`;
+}
+
 function copyRecursive(source, destination) {
   if (path.basename(source) === ".DS_Store") return;
+  const relativeSource = path.relative(rootDir, source).replaceAll(path.sep, "/");
+  if (new Set([
+    "src/content/currentJobScan.js",
+    "src/content/extractors/linkedinJobs.js"
+  ]).has(relativeSource)) return;
   // Keep editable, full-resolution artwork in source control, not in the
   // Chrome Web Store bundle. Runtime pages use the generated logo/icon files.
   if (path.basename(source) === "rolesift-logo-artwork.png") return;

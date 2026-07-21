@@ -2597,6 +2597,19 @@ function validateAnalysisSourceMetadata(body = {}) {
     ? body.jobMetadata
     : {};
   const rawRequestedMode = body.source_mode || body.sourceMode || metadata.sourceMode || "";
+  const rawRequestedModeValue = cleanText(rawRequestedMode).toLowerCase();
+  const allowedRequestedModes = new Set([
+    DomainPolicy.SOURCE_MODES.manualPaste,
+    DomainPolicy.SOURCE_MODES.approvedDirectScan,
+    DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan,
+    DomainPolicy.LEGACY_SOURCE_MODES.approvedDirect
+  ]);
+  if (rawRequestedModeValue && !allowedRequestedModes.has(rawRequestedModeValue)) {
+    const error = new Error("The capture source mode is not recognised. Use manual paste or an approved direct source.");
+    error.statusCode = 400;
+    error.code = "SCAN_SOURCE_METADATA_INVALID";
+    throw error;
+  }
   const requestedMode = rawRequestedMode ? sanitizeSourceMode(rawRequestedMode) : "";
   const sourceUrl = cleanText(body.source_url || body.sourceUrl || metadata.sourceUrl || metadata.jobUrl || metadata.applicationUrl || "");
   const storedSourceUrl = sanitizeSourceUrlForStorage(sourceUrl);
@@ -2624,7 +2637,7 @@ function validateAnalysisSourceMetadata(body = {}) {
   });
   const scanInputMode = scanInputModeDetails.mode;
 
-  if (scanInputMode === "manual_paste" && requestedMode !== DomainPolicy.SOURCE_MODES.approvedDirectScan) {
+  if (scanInputMode === "manual_paste" && requestedMode === DomainPolicy.SOURCE_MODES.manualPaste) {
     return {
       sourceMode: DomainPolicy.SOURCE_MODES.manualPaste,
       scanInputMode,
@@ -2661,55 +2674,18 @@ function validateAnalysisSourceMetadata(body = {}) {
   }
 
   if (requestedMode === DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan) {
-    if (policy.scanMode === DomainPolicy.SCAN_MODES.approvedDirectScan) {
-      const error = new Error("Approved RoleSift sources should use approved direct scan mode.");
-      error.statusCode = 400;
-      error.code = "SCAN_SOURCE_METADATA_INVALID";
-      throw error;
-    }
-    const validCurrentJobState = descriptionState !== "manual_paste" &&
-      descriptionState === "expanded_likely" &&
-      scanQuality === "expanded_current_job" &&
-      extractionMethod === "user_initiated_expanded_dom";
-    if (!validCurrentJobState) {
-      const error = new Error("Could not verify active job posting text. Open the posting or use Manual scan.");
-      error.statusCode = 400;
-      error.code = "SCAN_SOURCE_METADATA_INVALID";
-      throw error;
-    }
-    return {
-      sourceMode: DomainPolicy.SOURCE_MODES.userInitiatedExpandedCurrentJobScan,
-      scanInputMode: scanInputMode === "unknown" ? "auto_current_job" : scanInputMode,
-      scanInputModeSource: scanInputModeDetails.source,
-      sourceDomain,
-      sourceUrl: cleanCacheText(storedSourceUrl),
-      restrictedSource: true,
-      eligibleForSharedJobInventory: false,
-      descriptionState,
-      scanQuality,
-      extractionMethod
-    };
-  }
-
-  if (policy.restricted && !rawRequestedMode) {
-    const error = new Error("Restricted sources must use Manual scan mode and explicitly provide pasted job text.");
+    const error = new Error("Direct page capture is no longer available for restricted or unknown sources. Paste the full job description instead.");
     error.statusCode = 400;
     error.code = "DIRECT_SCAN_SOURCE_NOT_APPROVED";
     throw error;
   }
 
-  return {
-    sourceMode: DomainPolicy.SOURCE_MODES.manualPaste,
-    scanInputMode: scanInputMode === "unknown" ? "manual_paste" : scanInputMode,
-    scanInputModeSource: scanInputModeDetails.source,
-    sourceDomain,
-    sourceUrl: cleanCacheText(storedSourceUrl),
-    restrictedSource: true,
-    eligibleForSharedJobInventory: false,
-    descriptionState: "manual_paste",
-    scanQuality: "manual_paste",
-    extractionMethod: "manual_paste"
-  };
+  const error = new Error(policy.restricted
+    ? "Restricted sources must use Manual scan mode and explicitly provide pasted job text."
+    : "Unknown sources default to Manual scan mode and must explicitly provide pasted job text.");
+  error.statusCode = 400;
+  error.code = "DIRECT_SCAN_SOURCE_NOT_APPROVED";
+  throw error;
 }
 
 function sanitizeSourceMode(value = "") {

@@ -40,34 +40,10 @@ async function main() {
   assertManualPasteScanInputModeSourceAssertions();
   assertManualPasteDebugPayloadUsesCanonicalShape();
   assertManualUnknownSourceMetadataAccepted();
-  assertExpandedRestrictedCurrentJobAccepted();
+  assertExpandedRestrictedCurrentJobRejected();
   assertApprovedDirectSourceAccepted();
   assertRestrictedDirectSourceRejected();
   assertApprovedDirectRequiresTrustedUrl();
-  assertPartialRestrictedCurrentJobRejected();
-  assertPartialCurrentJobListingStillRejected();
-  assertCurrentJobRecommendationsFeedRejected();
-  assertLinkedInCompanyPromoCurrentJobRejected();
-  assertLinkedInExactBaePromoAlumniCurrentJobRejected();
-  assertLinkedInExactBaeCompanyCultureCurrentJobRejected();
-  assertLinkedInExactHcaEmployerOverviewCurrentJobRejected();
-  assertLinkedInExactArupEmployerOverviewCurrentJobRejected();
-  assertLinkedInGenericEmployerOverviewCurrentJobRejected();
-  assertLinkedInGenericCompanyPurposeCurrentJobRejected();
-  assertLinkedInGenericCompanyCultureCurrentJobRejected();
-  assertLinkedInUnknownIdentityStrongRoleSpecCurrentJobRejected();
-  assertLinkedInSafeLegacyFallbackDisabledForAutoCurrentJob();
-  assertLinkedInRecommendedCardCurrentJobRejected();
-  assertReadableLinkedInMissingIdentityCurrentJobRejected();
-  assertValidLinkedInOpportunitySentenceAccepted();
-  assertReadableLinkedInCurrentJobWithoutHeadingsAccepted();
-  assertLinkedInActiveDetailPanelPayloadAccepted();
-  assertLinkedInPublicGuestDirectJobPayloadAccepted();
-  assertLinkedInSparsePublicGuestDirectJobPayloadAccepted();
-  assertLinkedInWeakActiveDetailPanelPayloadRejected();
-  assertValidLinkedInDirectJobViewPayloadAccepted();
-  assertLinkedInDirectJobViewListSpoofRejected();
-  assertLinkedInSpoofMissingActivePanelRejected();
   assertLegacyRestrictedSourceWithoutModeRejected();
   assertLinkedInValidationRunsBeforeCreditReservation();
   assertPromptUsesValidatedJobDescription();
@@ -125,10 +101,7 @@ function assertFrontendLinkedInPayloadPreservesDescription() {
   assert.equal(payload.jobDescription, undefined);
   assert.equal(payload.jobMetadata.title, "Sales Development Representative (SDR)");
   assert.equal(payload.jobMetadata.company, "Decagon");
-  const input = validateAnalysisPayload(payload);
-  assert.equal(input.jobDescription, description);
-  assert.equal(input.jobMetadata.title, "Sales Development Representative (SDR)");
-  assert.equal(input.jobMetadata.company, "Decagon");
+  assertRejectsPayload(payload, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
 }
 
 function assertSelectedJobIdentitySurvivesPayloadCacheStorageAndRenderBoundaries() {
@@ -148,16 +121,14 @@ function assertSelectedJobIdentitySurvivesPayloadCacheStorageAndRenderBoundaries
   const payload = client.buildAnalysisPayload({
     ...expected,
     description,
-    provider: "indeed",
-    sourceMode: "user_initiated_expanded_current_job_scan",
-    scanInputMode: "auto_current_job",
+    provider: "manual_paste",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste",
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
-    descriptionState: "expanded_likely",
-    scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom",
-    selectedExtractionPath: "indeed_selected_detail_panel",
-    activePanelFound: true
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste"
   }, { backendUrl: "https://rolesift.com" }, "quick", "identity-chain-later999");
   assert.equal(payload.provider_job_id, expected.providerJobId);
   assert.equal(payload.job_identity.providerJobId, expected.providerJobId);
@@ -188,7 +159,7 @@ function assertSelectedJobIdentitySurvivesPayloadCacheStorageAndRenderBoundaries
     tabId: 7,
     url: storedIdentity.sourceUrl,
     requestId: payload.request_id,
-    sourceRoute: "popup_current_job",
+    sourceRoute: "popup_manual_paste",
     job: {
       providerJobId: storedIdentity.providerJobId,
       title: storedIdentity.title,
@@ -253,14 +224,14 @@ function assertFrontendDebugPayloadUsesCanonicalDescription() {
     description,
     rawText: description,
     sourceUrl: "https://www.linkedin.com/jobs/view/123",
-    sourceMode: "user_initiated_expanded_current_job_scan",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste",
     restrictedSource: true,
     eligibleForSharedJobInventory: false,
-    descriptionState: "expanded_likely",
-    scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom",
-    provider: "linkedin",
-    ...linkedInAboutAnchorEvidence(),
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
+    provider: "manual_paste",
     debugScanner: {
       enabled: true,
       build: {
@@ -489,8 +460,8 @@ function assertManualUnknownSourceMetadataAccepted() {
   assert.equal(input.eligibleForSharedJobInventory, false);
 }
 
-function assertExpandedRestrictedCurrentJobAccepted() {
-  const input = validateAnalysisPayload({
+function assertExpandedRestrictedCurrentJobRejected() {
+  assertRejectsPayload({
     scan_type: "quick",
     source_mode: "user_initiated_expanded_current_job_scan",
     source_url: "https://www.linkedin.com/jobs/view/123",
@@ -504,14 +475,7 @@ function assertExpandedRestrictedCurrentJobAccepted() {
       title: "Graduate Product Analyst",
       company: "Example Analytics"
     })
-  });
-  assert.equal(input.sourceMode, "user_initiated_expanded_current_job_scan");
-  assert.equal(input.sourceDomain, "www.linkedin.com");
-  assert.equal(input.restrictedSource, true);
-  assert.equal(input.eligibleForSharedJobInventory, false);
-  assert.equal(input.descriptionState, "expanded_likely");
-  assert.equal(input.scanQuality, "expanded_current_job");
-  assert.equal(input.extractionMethod, "user_initiated_expanded_dom");
+  }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
 }
 
 function assertApprovedDirectSourceAccepted() {
@@ -1524,12 +1488,12 @@ function assertBadBackendCachedScanCanBeBypassed() {
     description,
     rawText: description,
     sourceUrl: "https://www.linkedin.com/jobs/collections/recommended/?currentJobId=4391741635",
-    sourceMode: "user_initiated_expanded_current_job_scan",
+    sourceMode: "manual_paste",
+    scanInputMode: "manual_paste",
     restrictedSource: true,
-    descriptionState: "expanded_likely",
-    scanQuality: "expanded_current_job",
-    extractionMethod: "user_initiated_expanded_dom",
-    ...linkedInAboutAnchorEvidence({ routeType: "jobs-collections-recommended" }),
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
     cacheBypass: true,
     cacheBypassReason: "cached_missing_job_details"
   }, { backendUrl: "https://rolesift.com" }, "quick", "cache-bypass-test");
@@ -1550,6 +1514,8 @@ function assertBadBackendCachedScanCanBeBypassed() {
 function assertValidJobAccepted() {
   const input = validateAnalysisPayload({
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: [
       "Graduate Product Analyst",
       "Company: Example Analytics",
@@ -1569,6 +1535,8 @@ function assertValidJobAccepted() {
 function assertTooShortRejectedBeforeModel() {
   assertRejectsPayload({
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: "Apply now"
   }, "NO_JOB_TEXT", 400);
 }
@@ -1582,17 +1550,18 @@ function assertAutoCurrentJobTooShortRejectedBeforeModel() {
     scan_quality: "expanded_current_job",
     extraction_method: "user_initiated_expanded_dom",
     job_text: partialCurrentJobText()
-  }, "NO_JOB_TEXT", 400);
+  }, "DIRECT_SCAN_SOURCE_NOT_APPROVED", 400);
 }
 
 function assertPlaceholderRejectedBeforeModel() {
   assertRejectsPayload({
     scan_type: "quick",
-    source_mode: "user_initiated_expanded_current_job_scan",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     source_url: "https://www.linkedin.com/jobs/view/123",
-    description_state: "expanded_likely",
-    scan_quality: "expanded_current_job",
-    extraction_method: "user_initiated_expanded_dom",
+    description_state: "manual_paste",
+    scan_quality: "manual_paste",
+    extraction_method: "manual_paste",
     job_text: [
       "Job posting details were not visible.",
       "No job description found.",
@@ -1604,6 +1573,8 @@ function assertPlaceholderRejectedBeforeModel() {
 function assertNonJobRejectedBeforeModel() {
   assertRejectsPayload({
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: [
       "About Example",
       repeated("We build useful software and publish company updates for customers around the world.", 10)
@@ -1619,6 +1590,8 @@ function assertListingRejectedBeforeModel() {
   ].join("\n")).join("\n");
   assertRejectsPayload({
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: [
       "124 jobs found",
       listings
@@ -1640,6 +1613,8 @@ function assertFieldNameMismatchNormalisesToCanonicalDescription() {
 function assertLongPayloadRejectedBeforeModel() {
   assertRejectsPayload({
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: [
       "Graduate Analyst",
       "Responsibilities include analysis and reporting.",

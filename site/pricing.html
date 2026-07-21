@@ -15,6 +15,7 @@
     <link rel="manifest" href="/site.webmanifest">
   </head>
   <body class="landing-page pricing-page">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
@@ -46,7 +47,7 @@
       </nav>
     </header>
 
-    <main class="landing-main">
+    <main class="landing-main" id="main-content">
       <section class="landing-hero rc-hero-v2 pricing-hero-grid" aria-labelledby="pricingTitle">
         <div class="landing-hero-copy" data-animate>
           <span class="landing-eyebrow">Pricing and Plans</span>
@@ -61,40 +62,64 @@
             <li class="pricing-snippet-row">
               <div class="pricing-snippet-row-head">
                 <strong>Starter</strong>
-                <span class="pricing-snippet-credits">2 credits / scan</span>
+                <span class="pricing-snippet-credits">30 credits / week</span>
               </div>
               <ul role="list">
-                <li>Quick Fit Check</li>
-                <li>Verdict &amp; biggest blocker</li>
-                <li>Save to RoleTracker</li>
+                <li>Quick Check</li>
+                <li>Limited Profile Match</li>
+                <li>£4.99 / month</li>
               </ul>
             </li>
             <li class="pricing-snippet-row is-featured">
               <div class="pricing-snippet-row-head">
                 <strong>Plus</strong>
                 <span class="pricing-snippet-tag">Most picked</span>
-                <span class="pricing-snippet-credits">5 credits / scan</span>
+                <span class="pricing-snippet-credits">60 credits / week</span>
               </div>
               <ul role="list">
-                <li>Profile-aware match</li>
-                <li>Fit + risk analysis</li>
-                <li>Evidence to emphasise</li>
+                <li>All three scan depths</li>
+                <li>Best for active searches</li>
+                <li>£8.99 / month</li>
               </ul>
             </li>
             <li class="pricing-snippet-row">
               <div class="pricing-snippet-row-head">
                 <strong>Pro</strong>
-                <span class="pricing-snippet-credits">10 credits / scan</span>
+                <span class="pricing-snippet-credits">100 credits / week</span>
               </div>
               <ul role="list">
-                <li>Full Application Strategy</li>
-                <li>Recruiter questions &amp; plan</li>
-                <li>Best for priority roles</li>
+                <li>All three scan depths</li>
+                <li>Higher strategy volume</li>
+                <li>£14.99 / month</li>
               </ul>
             </li>
           </ul>
-          <a class="pricing-snippet-link" href="#scan-types">Compare scan types →</a>
+          <a class="pricing-snippet-link" href="#plans">Compare plans →</a>
         </aside>
+      </section>
+
+      <section class="landing-section pricing-comparison-section" id="plans" data-animate>
+        <div class="landing-section-head center">
+          <span class="landing-kicker">Paid plans</span>
+          <h2>Three plans, compared on the <em>same terms</em>.</h2>
+          <p>Choose by weekly credit allowance and scan depth. You can start free with 8 lifetime credits — enough for 4 Quick Checks — without a card.</p>
+        </div>
+        <div class="pricing-grid plan-grid paid-plan-grid" data-plan-cards="paid"></div>
+        <p class="price-note" data-checkout-status>Checking current signup and checkout availability…</p>
+      </section>
+
+      <section class="landing-section pricing-calculator-section" data-animate>
+        <div class="landing-section-head">
+          <span class="landing-kicker">Credit calculator</span>
+          <h2>Estimate a realistic <em>week of scanning</em>.</h2>
+          <p>Quick Check costs 2 credits, Profile Match 5, and Application Strategy 10.</p>
+        </div>
+        <form class="pricing-calculator" data-pricing-calculator>
+          <label><span>Quick Checks <small>2 credits each</small></span><input name="quick" type="number" min="0" max="100" step="1" value="8" inputmode="numeric"></label>
+          <label><span>Profile Matches <small>5 credits each</small></span><input name="full" type="number" min="0" max="50" step="1" value="4" inputmode="numeric"></label>
+          <label><span>Application Strategies <small>10 credits each</small></span><input name="deep" type="number" min="0" max="20" step="1" value="1" inputmode="numeric"></label>
+          <output class="pricing-calculator-output" data-pricing-calculator-output aria-live="polite"></output>
+        </form>
       </section>
 
       <section class="landing-section feature-showcase-section" id="scan-types" data-animate>
@@ -328,16 +353,6 @@
       </section>
       <p class="section-footnote credits-section-footnote credits-section-footnote-desktop">* Available credits and monthly allowance depend on the plan you're on.</p>
 
-      <section class="landing-section feature-showcase-section" data-animate>
-        <div class="landing-section-head">
-          <span class="landing-kicker">Plans</span>
-          <h2>Prepared credit allowances for <em>paid checkout</em>.</h2>
-          <p>Pick the plan that matches how seriously you're job-hunting. Every plan unlocks the same scan workflow — the only difference is how many credits you have to spend each week and which scan depths are available to you.</p>
-        </div>
-        <div class="pricing-grid plan-grid" data-plan-cards></div>
-        <p class="price-note" data-checkout-status>Checking current signup and checkout availability…</p>
-      </section>
-
       <section class="landing-section try-free-section" data-animate>
         <span class="landing-kicker try-free-kicker">Free to try</span>
         <div class="try-free-card">
@@ -347,7 +362,7 @@
             <ul class="try-free-features" role="list">
               <li><span class="try-free-check" aria-hidden="true">✓</span>4 Quick Check scans</li>
               <li><span class="try-free-check" aria-hidden="true">✓</span>Verdict &amp; biggest blocker</li>
-              <li><span class="try-free-check" aria-hidden="true">✓</span>Save to RoleTracker</li>
+              <li><span class="try-free-check" aria-hidden="true">✓</span>Save to Scan History</li>
               <li><span class="try-free-check" aria-hidden="true">✓</span>No card required</li>
             </ul>
             <div class="try-free-actions">

@@ -552,6 +552,7 @@
     await refreshPublicCheckoutConfig();
     applyPublicAcquisitionState();
     renderPlanCards();
+    initPricingCalculator();
     renderCostMath();
     initCheckoutButtons();
     await initLogin();
@@ -652,6 +653,75 @@
         <div class="skeleton-dashboard-grid" aria-hidden="true">${panels}</div>
       </section>
     `;
+  }
+
+  function renderDashboardErrorState(options = {}) {
+    const title = options.title || "This section could not load";
+    const message = options.message || "Check your connection and try again.";
+    const retryLabel = options.retryLabel || "Retry now";
+    return `
+      <section class="dashboard-state-card dashboard-state-error" role="alert">
+        <span class="dashboard-state-icon" aria-hidden="true">!</span>
+        <div>
+          <p class="eyebrow">Temporarily unavailable</p>
+          <h1>${escapeHtml(title)}</h1>
+          <p>${escapeHtml(message)}</p>
+          <p class="dashboard-retry-note" data-dashboard-retry-note>Retrying automatically in 10 seconds.</p>
+          <div class="hero-actions">
+            <button class="button primary dark" type="button" data-dashboard-retry>${escapeHtml(retryLabel)}</button>
+            ${options.secondaryHref ? `<a class="button secondary light" href="${escapeHtml(options.secondaryHref)}">${escapeHtml(options.secondaryLabel || "Back")}</a>` : ""}
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function bindDashboardRetry(target, retry) {
+    if (!target || typeof retry !== "function") return;
+    let completed = false;
+    const run = () => {
+      if (completed || !target.isConnected) return;
+      completed = true;
+      retry();
+    };
+    target.querySelector("[data-dashboard-retry]")?.addEventListener("click", run);
+    window.setTimeout(run, 10_000);
+  }
+
+  function requestConfirmation(options = {}) {
+    return new Promise((resolve) => {
+      const previousFocus = document.activeElement;
+      const overlay = document.createElement("div");
+      overlay.className = "confirmation-overlay";
+      overlay.innerHTML = `
+        <section class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmationTitle" aria-describedby="confirmationDescription">
+          <span class="confirmation-dialog-icon" aria-hidden="true">!</span>
+          <h2 id="confirmationTitle">${escapeHtml(options.title || "Confirm this action")}</h2>
+          <p id="confirmationDescription">${escapeHtml(options.message || "This action cannot be undone.")}</p>
+          <div class="confirmation-dialog-actions">
+            <button class="button secondary light" type="button" data-confirm-cancel>${escapeHtml(options.cancelLabel || "Cancel")}</button>
+            <button class="button danger" type="button" data-confirm-accept>${escapeHtml(options.confirmLabel || "Confirm")}</button>
+          </div>
+        </section>`;
+      const finish = (confirmed) => {
+        document.removeEventListener("keydown", onKeydown, true);
+        overlay.remove();
+        previousFocus?.focus?.({ preventScroll: true });
+        resolve(confirmed);
+      };
+      const onKeydown = (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          finish(false);
+        }
+      };
+      overlay.addEventListener("click", (event) => {
+        if (event.target === overlay || event.target.closest("[data-confirm-cancel]")) finish(false);
+        if (event.target.closest("[data-confirm-accept]")) finish(true);
+      });
+      document.addEventListener("keydown", onKeydown, true);
+      document.body.appendChild(overlay);
+      overlay.querySelector("[data-confirm-cancel]")?.focus();
+    });
   }
 
   function renderSettingsLoadingSkeletons() {
@@ -777,7 +847,9 @@
   function renderPlanCards() {
     document.querySelectorAll("[data-plan-cards]").forEach((target) => {
       const showInternalStats = target.hasAttribute("data-show-plan-stats");
-      target.innerHTML = getPlans().map((plan) => {
+      const requestedSet = target.dataset.planCards || "all";
+      const plans = getPlans().filter((plan) => requestedSet !== "paid" || plan.key !== "free");
+      target.innerHTML = plans.map((plan) => {
         const estimatedMonthlyScans = Math.max(1, Math.round((plan.monthlyCredits || 0) / 5));
         const monthlyCost = estimatedMonthlyScans * AVG_SCAN_COST;
         const fourX = monthlyCost * 4;
@@ -804,6 +876,26 @@
         `;
       }).join("");
     });
+  }
+
+  function initPricingCalculator() {
+    const form = document.querySelector("[data-pricing-calculator]");
+    if (!form || form.dataset.bound === "true") return;
+    form.dataset.bound = "true";
+    const update = () => {
+      const quick = Math.max(0, Number(form.elements.quick?.value || 0));
+      const full = Math.max(0, Number(form.elements.full?.value || 0));
+      const deep = Math.max(0, Number(form.elements.deep?.value || 0));
+      const credits = quick * 2 + full * 5 + deep * 10;
+      const paidPlans = getPlans().filter((plan) => plan.key !== "free");
+      const plan = paidPlans.find((candidate) => Number(candidate.weeklyCredits || 0) >= credits) || paidPlans[paidPlans.length - 1];
+      const output = form.querySelector("[data-pricing-calculator-output]");
+      if (output) {
+        output.innerHTML = `<strong>${escapeHtml(String(credits))} credits per week</strong><span>${credits > Number(plan?.weeklyCredits || 0) ? `This exceeds ${plan?.name || "the largest plan"}; reduce the mix or expect to spread scans across weeks.` : `${plan?.name || "Starter"} is the smallest plan that covers this mix.`}</span>`;
+      }
+    };
+    form.addEventListener("input", update);
+    update();
   }
 
   function renderPlanDepthList(plan) {
@@ -1373,10 +1465,15 @@
     mobileBar.className = "dashboard-mobile-bar";
     mobileBar.innerHTML = dashboardMobileBarMarkup();
 
+    const bottomNav = document.createElement("nav");
+    bottomNav.className = "dashboard-bottom-nav";
+    bottomNav.setAttribute("aria-label", "Primary mobile navigation");
+    bottomNav.innerHTML = dashboardBottomNavMarkup();
+
     document.body.classList.add("dashboard-app-page");
     main.classList.add("dashboard-app-main");
     main.parentNode.insertBefore(layout, main);
-    layout.append(sidebar, backdrop, content);
+    layout.append(sidebar, backdrop, content, bottomNav);
     content.append(mobileBar, main);
 
     bindDashboardShellControls(layout);
@@ -1468,6 +1565,21 @@
     `;
   }
 
+  function dashboardBottomNavMarkup() {
+    const routes = getNavRoutes();
+    const items = [
+      { label: "Home", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
+      { label: "Scans", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
+      { label: "Plan", href: routes.priorityPlan, match: "priority-plan.html", icon: SIDEBAR_ICONS.priorityPlan },
+      { label: "Applications", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications }
+    ];
+    return `${items.map((item) => {
+      const active = isCurrentPage(item.match);
+      return `<a href="${item.href}" ${active ? 'aria-current="page" class="active"' : ""}><span>${item.icon}</span><small>${escapeHtml(item.label)}</small></a>`;
+    }).join("")}
+      <button type="button" data-dashboard-sidebar-toggle aria-controls="dashboardSidebar" aria-expanded="false"><span>${SIDEBAR_ICONS.settings}</span><small>More</small></button>`;
+  }
+
   const SIDEBAR_ICONS = {
     dashboard: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="1.5" width="4.5" height="4.5" rx="1"/><rect x="1.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>`,
     history: `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4"/><line x1="9.5" y1="9.5" x2="13" y2="13"/></svg>`,
@@ -1496,7 +1608,7 @@
       { label: "Dashboard", href: routes.dashboard, match: "dashboard.html", icon: SIDEBAR_ICONS.dashboard },
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "Priority Plan", href: routes.priorityPlan, match: "priority-plan.html", icon: SIDEBAR_ICONS.priorityPlan },
-      { label: "RoleTracker", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
+      { label: "Applications", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
       { label: "RolePath", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
       { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
@@ -1517,12 +1629,12 @@
   }
 
   function bindDashboardShellControls(layout) {
-    const toggle = layout.querySelector("[data-dashboard-sidebar-toggle]");
+    const toggles = layout.querySelectorAll("[data-dashboard-sidebar-toggle]");
     const closeTargets = layout.querySelectorAll("[data-dashboard-sidebar-close]");
     const close = () => setDashboardSidebarOpen(false);
-    toggle?.addEventListener("click", () => {
+    toggles.forEach((toggle) => toggle.addEventListener("click", () => {
       setDashboardSidebarOpen(!document.body.classList.contains("dashboard-sidebar-open"));
-    });
+    }));
     closeTargets.forEach((target) => target.addEventListener("click", close));
     layout.querySelectorAll(".dashboard-sidebar-link").forEach((link) => {
       link.addEventListener("click", close);
@@ -1898,6 +2010,7 @@
     }
     const params = new URLSearchParams();
     if (options.limit) params.set("limit", String(options.limit));
+    if (options.offset) params.set("offset", String(options.offset));
     const suffix = params.toString() ? `?${params.toString()}` : "";
     try {
       const response = await fetch(`/api/applications${suffix}`, {
@@ -2761,6 +2874,88 @@
       });
     }
 
+    const loginPanel = document.getElementById("studentLoginPanel");
+    const showLoginView = (name) => {
+      loginPanel?.querySelectorAll("[data-login-view]").forEach((view) => {
+        view.hidden = view.dataset.loginView !== name;
+      });
+      loginPanel?.querySelector(`[data-login-view="${CSS.escape(name)}"] h1`)?.focus?.({ preventScroll: true });
+    };
+    loginPanel?.querySelectorAll("[data-login-view] h1").forEach((heading) => heading.setAttribute("tabindex", "-1"));
+    loginPanel?.addEventListener("click", (event) => {
+      const recover = event.target.closest("[data-password-recovery-open]");
+      const viewButton = event.target.closest("[data-login-view-open]");
+      if (!recover && !viewButton) return;
+      const view = recover ? "recover" : viewButton.dataset.loginViewOpen;
+      if (view === "recover") {
+        const recoveryEmail = document.getElementById("recoveryEmail");
+        const loginEmail = document.getElementById("loginEmail");
+        if (recoveryEmail && !recoveryEmail.value) recoveryEmail.value = loginEmail?.value || "";
+      }
+      showLoginView(view || "signin");
+    });
+
+    const recoveryState = passwordRecoveryStateFromUrl();
+    if (recoveryState.token) {
+      window.__rolesiftPasswordRecoveryToken = recoveryState.token;
+      showLoginView("reset");
+    } else if (recoveryState.expired || new URL(window.location.href).searchParams.get("mode") === "reset") {
+      showLoginView("recovery-expired");
+    }
+
+    document.getElementById("passwordRecoveryForm")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const submit = form.querySelector('button[type="submit"]');
+      const status = document.getElementById("recoveryStatus");
+      try {
+        submit.disabled = true;
+        submit.textContent = "Sending…";
+        status.textContent = "";
+        await window.RoleSiftAuth.requestPasswordRecovery(document.getElementById("recoveryEmail").value);
+        trackRoleSiftEvent("password_recovery_requested");
+        showLoginView("recovery-sent");
+      } catch (error) {
+        status.textContent = error.message || "Could not send a reset link. Try again.";
+        status.classList.add("error");
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Send reset link";
+      }
+    });
+
+    document.getElementById("passwordResetForm")?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const submit = form.querySelector('button[type="submit"]');
+      const status = document.getElementById("resetStatus");
+      const password = document.getElementById("resetPassword").value;
+      const confirmation = document.getElementById("resetPasswordConfirm").value;
+      if (password !== confirmation) {
+        status.textContent = "Passwords do not match.";
+        status.classList.add("error");
+        return;
+      }
+      try {
+        submit.disabled = true;
+        submit.textContent = "Saving…";
+        await window.RoleSiftAuth.resetPassword(window.__rolesiftPasswordRecoveryToken || "", password);
+        window.__rolesiftPasswordRecoveryToken = "";
+        status.classList.remove("error");
+        status.textContent = "Password updated. You can now log in.";
+        document.getElementById("loginStatus").textContent = "Password updated. Log in with your new password.";
+        trackRoleSiftEvent("password_recovery_completed");
+        window.setTimeout(() => showLoginView("signin"), 900);
+      } catch (error) {
+        status.textContent = error.message || "This link is invalid or expired. Request a new one.";
+        status.classList.add("error");
+        if ([401, 403].includes(Number(error.statusCode || 0))) showLoginView("recovery-expired");
+      } finally {
+        submit.disabled = false;
+        submit.textContent = "Save new password";
+      }
+    });
+
     const signupButton = document.getElementById("signupButton");
     if (signupButton) {
       signupButton.addEventListener("click", () => {
@@ -2786,6 +2981,23 @@
     }
 
     initLogoutButtons();
+  }
+
+  function passwordRecoveryStateFromUrl() {
+    const hash = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
+    const query = new URL(window.location.href).searchParams;
+    const type = hash.get("type") || query.get("type") || "";
+    const token = type === "recovery" ? hash.get("access_token") || "" : "";
+    const errorCode = hash.get("error_code") || query.get("error_code") || hash.get("error") || query.get("error") || "";
+    if (window.location.hash) {
+      const clean = new URL(window.location.href);
+      clean.hash = "";
+      window.history.replaceState({}, "", `${clean.pathname}${clean.search}`);
+    }
+    return {
+      token,
+      expired: /expired|invalid|access_denied/i.test(errorCode)
+    };
   }
 
   function initLogoutButtons(root = document) {
@@ -4899,18 +5111,6 @@
       return;
     }
 
-    const adminSummary = await fetchAdminValidationSummary(token);
-    if (adminSummary?.ok) {
-      const account = await fetchAccountStatus(token);
-      renderAdminHomeDashboard(dashboard, {
-        session,
-        token,
-        adminSummary,
-        account
-      });
-      return;
-    }
-
     const [summary, applicationsPayload] = await Promise.all([
       fetchDashboardSummary(token),
       fetchApplications(token, { limit: 5 }).catch(() => null)
@@ -5004,7 +5204,7 @@
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.applications}</span>Recent applications</h2>
             <div class="dashboard-card-actions">
-              <a class="button secondary light" href="${routes.applications}">Open RoleTracker</a>
+              <a class="button secondary light" href="${routes.applications}">Open Applications</a>
             </div>
           </div>
           ${renderDashboardRecentApplications(recentApplications, routes)}
@@ -5059,7 +5259,7 @@
       return `
         <div class="empty-state">
           <strong>No upcoming deadlines.</strong>
-          <p>Add a deadline to an application in RoleTracker to see it counted down here.</p>
+          <p>Add a deadline to an application to see it counted down here.</p>
         </div>
       `;
     }
@@ -5240,19 +5440,16 @@
       return;
     }
 
-    const payload = await fetchApplications(token, { limit: 100 });
+    const pageSize = 20;
+    const payload = await fetchApplications(token, { limit: pageSize });
     if (!payload?.ok) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Applications unavailable</span>
-          <h1>RoleSift could not load your Applications tracker.</h1>
-          <p>${escapeHtml(payload?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
-          <div class="hero-actions">
-            <a class="button primary dark" href="${routes.scanHistory}">Open Scan History</a>
-            <a class="button secondary light" href="${routes.dashboard}">Back to dashboard</a>
-          </div>
-        </section>
-      `;
+      dashboard.innerHTML = renderDashboardErrorState({
+        title: "Applications could not load",
+        message: payload?.message || "Refresh the page, log in again, or check your connection.",
+        secondaryHref: routes.dashboard,
+        secondaryLabel: "Back to dashboard"
+      });
+      bindDashboardRetry(dashboard, renderApplicationsDashboard);
       return;
     }
 
@@ -5261,6 +5458,10 @@
       token,
       applications,
       applicationsAvailable: payload.applications_available !== false,
+      hasMore: Boolean(payload.has_more),
+      nextOffset: Number(payload.next_offset) || applications.length,
+      pageSize,
+      loadingMore: false,
       selectedApplicationId: "",
       selectedApplicationMode: "",
       activeTab: "all",
@@ -5276,8 +5477,8 @@
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
-          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.applications, "ig-app")}</span>RoleTracker</h1>
-          <p>Track the roles you have applied to and manage next steps from one compact table.</p>
+          <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.applications, "ig-app")}</span>Applications</h1>
+          <p>Track each application, its current stage, and the next action that keeps it moving.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Application tracker actions">
           <a class="button applications-add-scan" href="${routes.scanHistory}">Add from Scan History</a>
@@ -5308,31 +5509,23 @@
           <div id="applicationsList" class="applications-list" aria-live="polite"></div>
         </article>
       </section>
+      <div id="applicationDrawer" class="record-drawer-host"></div>
     `;
     bindApplicationsControls(dashboard);
     refreshApplicationsList();
   }
 
   function renderApplicationsSummary(applications = []) {
-    const n = (v) => v > 0 ? v : "--";
     const total = applications.length;
     const active = applications.filter((a) => a.status === "active" || (a.status !== "rejected" && a.status !== "closed" && a.status !== "offer")).length;
-    const tests = applications.filter((a) => a.current_stage === "online_tests" || a.current_stage === "assessment_centre").length;
     const interviews = applications.filter((a) => /^interview_/.test(a.current_stage || "")).length;
     const offers = applications.filter((a) => a.current_stage === "offer" || a.status === "offer").length;
-    const rejected = applications.filter((a) => a.status === "rejected" || a.status === "closed" || a.current_stage === "rejected").length;
-    const withScan = applications.filter((a) => a.scan_result_id).length;
-    const avgSalary = "--";
     return `
       <section id="applicationsSummary" class="metric-grid applications-overview-stats">
-        ${dashboardMetric(n(total), "Total applications")}
-        ${dashboardMetric(n(active), "Active applications")}
-        ${dashboardMetric(n(tests), "Tests or assessments")}
-        ${dashboardMetric(n(interviews), "Interview stages")}
-        ${dashboardMetric(n(offers), "Offers")}
-        ${dashboardMetric(n(rejected), "Rejected / Closed")}
-        ${dashboardMetric(n(withScan), "Using RoleSync")}
-        ${dashboardMetric(avgSalary, "Average salary offer")}
+        ${dashboardMetric(total, "Applications loaded")}
+        ${dashboardMetric(active, "Active")}
+        ${dashboardMetric(interviews, "In interview")}
+        ${dashboardMetric(offers, "Offers")}
       </section>
     `;
   }
@@ -5497,6 +5690,16 @@
       await handleApplicationEditSubmit(form.dataset.applicationEditForm, form);
     });
     root.addEventListener("click", async (event) => {
+      const drawerClose = event.target.closest("[data-application-drawer-close]");
+      if (drawerClose) {
+        closeApplicationDetail();
+        return;
+      }
+      const loadMoreButton = event.target.closest("[data-applications-load-more]");
+      if (loadMoreButton) {
+        await loadMoreApplications(loadMoreButton);
+        return;
+      }
       const dateCell = event.target.closest(".app-date-cell");
       if (dateCell) {
         const input = dateCell.querySelector(".app-date-input-hidden");
@@ -5621,26 +5824,35 @@
     }
     syncApplicationsTabs(state.activeTab);
     renderManualApplicationPanel();
-    const tableWrap = list.querySelector(".applications-table-wrap");
-    if (tableWrap) state._scrollLeft = tableWrap.scrollLeft;
-    const scrollLeft = state._scrollLeft || 0;
     list.innerHTML = renderApplicationsTable(filtered, state.applications.length, state);
-    const newWrap = list.querySelector(".applications-table-wrap");
-    if (newWrap) {
-      const syncPanelOffset = () => {
-        const panel = newWrap.querySelector(".applications-expanded-panel");
-        if (panel) {
-          panel.style.transform = `translateX(${newWrap.scrollLeft}px)`;
-          panel.style.width = `${newWrap.clientWidth}px`;
-        }
-      };
-      newWrap.addEventListener("scroll", syncPanelOffset, { passive: true });
-      void newWrap.offsetWidth;
-      newWrap.scrollLeft = scrollLeft;
-      syncPanelOffset();
-    }
+    renderApplicationDrawer();
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "application" : "applications"}`;
     if (summary) summary.outerHTML = renderApplicationsSummary(state.applications);
+  }
+
+  async function loadMoreApplications(button) {
+    const state = window.__rolesiftApplicationsState;
+    if (!state?.token || state.loadingMore || !state.hasMore) return;
+    state.loadingMore = true;
+    button.disabled = true;
+    button.textContent = "Loading…";
+    const payload = await fetchApplications(state.token, {
+      limit: state.pageSize || 20,
+      offset: state.nextOffset || state.applications.length
+    });
+    state.loadingMore = false;
+    if (!payload?.ok) {
+      button.disabled = false;
+      button.textContent = "Try loading more again";
+      showApplicationsStatus(payload?.message || "Could not load more applications.", true);
+      return;
+    }
+    const existingIds = new Set(state.applications.map((application) => application.id));
+    const nextApplications = (payload.applications || []).filter((application) => !existingIds.has(application.id));
+    state.applications.push(...nextApplications);
+    state.hasMore = Boolean(payload.has_more) && nextApplications.length > 0;
+    state.nextOffset = Number(payload.next_offset) || state.applications.length;
+    refreshApplicationsList();
   }
 
   function getFilteredApplications(applications = [], filters = {}, activeTab = "all") {
@@ -5786,21 +5998,10 @@
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col">Company</th>
-              <th scope="col">Job title</th>
-              <th scope="col">Source</th>
-              <th scope="col">RoleSync</th>
-              <th scope="col">Location</th>
-              <th scope="col">Start date</th>
-              <th scope="col">Job type</th>
-              <th scope="col">Salary</th>
-              <th scope="col">Status date</th>
+              <th scope="col">Role</th>
               <th scope="col">Stage</th>
-              <th scope="col">Status deadline</th>
-              <th scope="col">CV</th>
-              <th scope="col">Cover letter</th>
-              <th scope="col">Notes</th>
-              <th scope="col"></th>
+              <th scope="col">Next step</th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -5808,11 +6009,15 @@
           </tbody>
         </table>
       </div>
+      <div class="responsive-record-cards applications-mobile-cards">
+        ${applications.map((application) => renderApplicationMobileCard(application, state)).join("")}
+      </div>
       <div class="applications-table-footer">
         <button class="app-export-btn" data-export-applications>
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Export to XLSX
         </button>
+        ${state.hasMore ? `<button class="button secondary light" type="button" data-applications-load-more>Load more applications</button>` : ""}
       </div>
     `;
   }
@@ -5820,59 +6025,86 @@
   function renderApplicationsTableRow(application = {}, state = {}, rowNum = "") {
     const id = application.id || "";
     const isOpen = state.selectedApplicationId === id;
-    const detailId = applicationDetailDomId(id);
-    const boolCell = (val) => val ? "Yes" : "--";
+    const nextStep = application.next_step || (application.deadline ? `Deadline ${formatScanHistoryDate(application.deadline)}` : "Add a next step");
     return `
       <tr class="${isOpen ? "is-expanded" : ""}" data-application-row="${escapeHtml(id)}" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
         <td data-label="Date"><time class="scan-history-date" datetime="${escapeHtml(application.application_date || application.created_at || "")}">${formatScanHistoryDate(application.application_date || application.created_at)}</time></td>
-        <td data-label="Company" title="${escapeHtml(application.company || "")}">${escapeHtml(application.company || "--")}</td>
-        <td data-label="Job title" class="applications-title-cell" title="${escapeHtml(application.job_title || "")}">
-          <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
+        <td data-label="Role" class="applications-title-cell" title="${escapeHtml(application.job_title || "")}">
+          <button class="record-title-button" type="button" data-application-edit="${escapeHtml(id)}">
+            <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
+            <span>${escapeHtml(application.company || "Unknown company")}${application.scan_result_id ? " · RoleSift scan" : ""}</span>
+          </button>
         </td>
-        <td data-label="Source">${(() => { const sourceHref = safeHttpHref(application.source_url); const domain = application.source_domain || (sourceHref ? (() => { try { return new URL(application.source_url).hostname.replace(/^www\./, ""); } catch { return ""; } })() : ""); return sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(application.source_url)}">${escapeHtml(domain || "Job page")}</a>` : domain ? `<span class="scan-history-source-link">${escapeHtml(domain)}</span>` : "--"; })()}</td>
-        <td data-label="RoleSync?" class="applications-bool-cell">${(() => {
-          if (!application.scan_result_id) return "--";
-          const score = Number(application.score ?? application.scan_overall_score);
-          if (!Number.isFinite(score) || application.scan_quality === "manual_paste") return "--";
-          const tone = score >= 70 ? "green" : score >= 50 ? "amber" : "red";
-          return `<span class="rolesync-score-pill rolesync-score-${tone}">${score}</span>`;
-        })()}</td>
-        <td data-label="Location" title="${escapeHtml(application.location || "")}">${application.location ? `<span class="app-value-pill">${escapeHtml(application.location)}</span>` : "--"}</td>
-        <td data-label="Start date">${application.start_date ? `<time class="scan-history-date" datetime="${escapeHtml(application.start_date)}">${formatScanHistoryDate(application.start_date)}</time>` : "--"}</td>
-        <td data-label="Job type">${escapeHtml(application.job_type || "--")}</td>
-        <td data-label="Salary">${escapeHtml(application.salary || "--")}</td>
-        <td data-label="Status date">${application.status_date ? `<time class="scan-history-date" datetime="${escapeHtml(application.status_date)}">${formatScanHistoryDate(application.status_date)}</time>` : "--"}</td>
         <td data-label="Stage">
           <select class="application-stage-select tone-${escapeHtml(applicationStageTone(application.current_stage))}" data-application-stage="${escapeHtml(id)}" aria-label="Update stage for ${escapeHtml(application.job_title || "application")}" ${state.updatingApplicationId === id ? "disabled" : ""}>
             ${renderApplicationStageOptions(application.current_stage)}
           </select>
         </td>
-        <td data-label="Status deadline">${renderAppDateInput(id, "deadline", application.deadline || "")}</td>
-        <td data-label="CV?" class="applications-bool-cell">${application.has_cv === "yes" ? `<span class="app-bool-yes">Yes</span>` : boolCell(false)}</td>
-        <td data-label="Cover letter?" class="applications-bool-cell">${application.has_cover_letter === "yes" ? `<span class="app-bool-yes">Yes</span>` : boolCell(false)}</td>
-        <td data-label="Notes" title="${escapeHtml(application.notes || "")}">${escapeHtml(application.notes || "--")}</td>
-        <td data-label="" class="scan-history-delete-cell">
-          <button class="scan-history-action danger" type="button" data-application-delete="${escapeHtml(id)}" aria-label="Delete application">&#x2715;</button>
+        <td data-label="Next step"><span class="record-next-step">${escapeHtml(nextStep)}</span>${application.next_step_date ? `<time datetime="${escapeHtml(application.next_step_date)}">${formatScanHistoryDate(application.next_step_date)}</time>` : ""}</td>
+        <td data-label="Actions" class="record-actions-cell">
+          ${renderApplicationOverflowMenu(application)}
         </td>
       </tr>
-      ${isOpen ? renderApplicationDetailRow(application, state, detailId) : ""}
     `;
   }
 
-  function renderApplicationDetailRow(application = {}, state = {}, detailId = "") {
-    const mode = state.selectedApplicationMode || "edit";
-    const content = mode === "scan"
-      ? renderApplicationScanDetailContent(application, state)
-      : renderApplicationEditForm(application);
+  function renderApplicationMobileCard(application = {}, state = {}) {
+    const id = application.id || "";
+    const nextStep = application.next_step || (application.deadline ? `Deadline ${formatScanHistoryDate(application.deadline)}` : "Add a next step");
     return `
-      <tr class="applications-expanded-row">
-        <td colspan="16">
-          <div id="${escapeHtml(detailId)}" class="applications-expanded-panel" role="region" aria-label="Application details for ${escapeHtml(application.job_title || "application")}" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
-            ${content}
-          </div>
-        </td>
-      </tr>
-    `;
+      <article class="responsive-record-card ${state.selectedApplicationId === id ? "is-selected" : ""}">
+        <div class="responsive-record-card-head">
+          <button class="record-title-button" type="button" data-application-edit="${escapeHtml(id)}">
+            <strong>${escapeHtml(application.job_title || "Untitled role")}</strong>
+            <span>${escapeHtml(application.company || "Unknown company")}</span>
+          </button>
+          ${renderApplicationOverflowMenu(application)}
+        </div>
+        <dl>
+          <div><dt>Applied</dt><dd>${formatScanHistoryDate(application.application_date || application.created_at)}</dd></div>
+          <div><dt>Stage</dt><dd><span class="application-stage-pill tone-${escapeHtml(applicationStageTone(application.current_stage))}">${escapeHtml(applicationStageLabel(application.current_stage))}</span></dd></div>
+          <div class="wide"><dt>Next step</dt><dd>${escapeHtml(nextStep)}</dd></div>
+        </dl>
+        <button class="button secondary light record-card-open" type="button" data-application-edit="${escapeHtml(id)}">View application</button>
+      </article>`;
+  }
+
+  function renderApplicationOverflowMenu(application = {}) {
+    const id = application.id || "";
+    return `<details class="record-overflow-menu">
+      <summary aria-label="Actions for ${escapeHtml(application.job_title || "application")}"><span aria-hidden="true">•••</span></summary>
+      <div class="record-overflow-panel">
+        <button type="button" data-application-edit="${escapeHtml(id)}">View and edit</button>
+        ${application.scan_result_id ? `<button type="button" data-application-view-scan="${escapeHtml(id)}">View linked scan</button>` : ""}
+        ${safeHttpHref(application.source_url) ? `<a href="${escapeHtml(safeHttpHref(application.source_url))}" target="_blank" rel="noopener noreferrer">Open job page</a>` : ""}
+        <button class="danger" type="button" data-application-delete="${escapeHtml(id)}">Delete application</button>
+      </div>
+    </details>`;
+  }
+
+  function renderApplicationDrawer() {
+    const host = document.getElementById("applicationDrawer");
+    const state = window.__rolesiftApplicationsState;
+    if (!host || !state) return;
+    const application = state.applications.find((item) => item.id === state.selectedApplicationId);
+    if (!application) {
+      host.innerHTML = "";
+      document.body.classList.remove("record-drawer-open");
+      return;
+    }
+    const mode = state.selectedApplicationMode || "edit";
+    const content = mode === "scan" ? renderApplicationScanDetailContent(application, state) : renderApplicationEditForm(application);
+    host.innerHTML = `
+      <div class="record-drawer-overlay" data-application-drawer-close></div>
+      <aside class="record-drawer" role="dialog" aria-modal="true" aria-labelledby="applicationDrawerTitle" ${state.detailLoadingApplicationId === application.id ? 'aria-busy="true"' : ""}>
+        <header class="record-drawer-header">
+          <div><span class="eyebrow">Application details</span><h2 id="applicationDrawerTitle">${escapeHtml(application.job_title || "Untitled role")}</h2></div>
+          <button class="record-drawer-close" type="button" data-application-drawer-close aria-label="Close application details">×</button>
+        </header>
+        <div class="record-drawer-body">${content}</div>
+      </aside>`;
+    document.body.classList.add("record-drawer-open");
+    if (!host.contains(document.activeElement)) requestAnimationFrame(() => host.querySelector(".record-drawer-close")?.focus({ preventScroll: true }));
   }
 
   function renderApplicationEditForm(application = {}) {
@@ -5948,6 +6180,7 @@
     }
     state.selectedApplicationId = applicationId;
     state.selectedApplicationMode = mode;
+    state.returnFocusApplicationId = applicationId;
     if (mode !== "scan") {
       refreshApplicationsList();
       return;
@@ -5979,10 +6212,14 @@
   function closeApplicationDetail() {
     const state = window.__rolesiftApplicationsState;
     if (!state) return;
+    const returnFocusId = state.returnFocusApplicationId || state.selectedApplicationId;
     state.selectedApplicationId = "";
     state.selectedApplicationMode = "";
     state.detailLoadingApplicationId = "";
     refreshApplicationsList();
+    requestAnimationFrame(() => {
+      document.querySelector(`[data-application-edit="${CSS.escape(returnFocusId || "")}"]`)?.focus({ preventScroll: true });
+    });
   }
 
   function handleApplicationFieldChange(applicationId, field, value) {
@@ -6110,7 +6347,12 @@
   async function handleApplicationArchive(applicationId, button) {
     const state = window.__rolesiftApplicationsState;
     if (!state?.token || !applicationId) return;
-    const confirmed = window.confirm("Delete this application?");
+    const application = state.applications.find((item) => item.id === applicationId);
+    const confirmed = await requestConfirmation({
+      title: "Delete this application?",
+      message: `${application?.job_title || "This application"} will be removed from Applications. Any linked scan will stay in Scan History.`,
+      confirmLabel: "Delete application"
+    });
     if (!confirmed) return;
     const originalText = button?.textContent || "Archive";
     if (button) {
@@ -7907,7 +8149,7 @@
           ${renderPriorityOutsideCapacity(plan.outside_capacity || [])}
         </section>
         ${renderPriorityCategoryGrid(plan.categories || {})}
-      ` : renderPriorityEmptyState(completedRoles)}
+      ` : renderPriorityEmptyState(completedRoles, payload.candidate_scans || [])}
 
       ${completedRoles.length ? renderPriorityCompleted(completedRoles) : ""}
     `;
@@ -8015,14 +8257,21 @@
     </article>`;
   }
 
-  function renderPriorityEmptyState(completedRoles = []) {
+  function renderPriorityEmptyState(completedRoles = [], candidateScans = []) {
     const allComplete = completedRoles.length > 0;
-    return `<section class="priority-plan-empty">
+    return `<section class="priority-plan-empty priority-plan-aware-empty">
       <span class="priority-plan-state-icon" aria-hidden="true">${allComplete ? "✓" : "+"}</span>
       <span class="eyebrow">${allComplete ? "Weekly plan complete" : "Build your shortlist"}</span>
-      <h2>${allComplete ? "Every saved role is out of current capacity." : "Add your first analysed role."}</h2>
-      <p>${allComplete ? "Applied, skipped, withdrawn, interview, rejected, and offer outcomes no longer consume this week’s application time." : "Analyse a job from the extension or paste a restricted listing. Then add the completed decision here."}</p>
-      <a class="button primary dark" href="${getNavRoutes().scanHistory}">${allComplete ? "Review scan history" : "Analyse or paste a job"}</a>
+      <h2>${allComplete ? "Your active queue is clear." : candidateScans.length ? "Choose a saved role for this week." : "Add your first analysed role."}</h2>
+      <p>${allComplete ? "Completed outcomes no longer consume this week’s application time. Add another saved decision when you are ready." : candidateScans.length ? "These recent analyses are eligible for your plan. Nothing is added until you choose it." : "Analyse a job from the extension or paste a restricted listing. Then add the completed decision here."}</p>
+      ${candidateScans.length ? `<div class="priority-candidate-list" aria-label="Roles eligible for Priority Plan">
+        ${candidateScans.map((scan) => `<article>
+          <div><strong>${escapeHtml(scan.job_title || "Untitled role")}</strong><span>${escapeHtml(scan.company || "Unknown company")}</span></div>
+          <div class="priority-candidate-decision">${scan.overall_score === null || scan.overall_score === undefined ? "" : `<span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span>`}<span>${escapeHtml(recommendationLabel(scan.recommended_action))}</span></div>
+          <button class="button secondary light" type="button" data-priority-add-candidate="${escapeHtml(scan.id || "")}">Add to plan</button>
+        </article>`).join("")}
+      </div>` : ""}
+      <a class="button ${candidateScans.length ? "secondary light" : "primary dark"}" href="${getNavRoutes().scanHistory}">${allComplete || candidateScans.length ? "Review Scan History" : "Analyse or paste a job"}</a>
     </section>`;
   }
 
@@ -8035,6 +8284,13 @@
 
   function bindPriorityPlanEvents(target, state) {
     target.addEventListener("click", async (event) => {
+      const candidateButton = event.target.closest("[data-priority-add-candidate]");
+      if (candidateButton) {
+        const scanId = candidateButton.dataset.priorityAddCandidate || "";
+        if (!scanId) return;
+        await mutatePriorityPlan(target, state, "POST", { scan_result_id: scanId }, "", "Adding role…", "Role added to your Priority Plan.");
+        return;
+      }
       const capacityButton = event.target.closest("[data-priority-capacity]");
       if (capacityButton) {
         await savePriorityCapacityFromUi(target, state, Number(capacityButton.dataset.priorityCapacity));
@@ -8043,7 +8299,13 @@
       const removeButton = event.target.closest("[data-priority-remove]");
       if (removeButton) {
         const roleId = removeButton.dataset.priorityRemove || "";
-        if (!roleId || !window.confirm("Remove this role from the active Priority Plan? The saved scan and any RoleTracker history will stay intact.")) return;
+        if (!roleId) return;
+        const confirmed = await requestConfirmation({
+          title: "Remove this role from the Weekly Plan?",
+          message: "Its saved scan and any Applications history will remain intact.",
+          confirmLabel: "Remove from plan"
+        });
+        if (!confirmed) return;
         await mutatePriorityPlan(target, state, "DELETE", null, roleId, "Removing role…", "Role removed from the active plan.");
       }
     });
@@ -8211,20 +8473,16 @@
       return;
     }
 
-    const payload = await fetchScanHistory(token, { limit: 50 });
+    const pageSize = 20;
+    const payload = await fetchScanHistory(token, { limit: pageSize });
     if (!payload?.ok) {
-      dashboard.innerHTML = `
-        <section class="auth-wall">
-          <span class="eyebrow">Scan history unavailable</span>
-          <h1>RoleSift could not load your scan history.</h1>
-          <p>${escapeHtml(payload?.message || "Refresh the page, log in again, or check that the RoleSift API server is running.")}</p>
-          <div class="hero-actions">
-            <button class="button primary dark" type="button" onclick="window.location.reload()">Retry</button>
-            <a class="button secondary light" href="${routes.dashboard}">Back to dashboard</a>
-            <a class="button secondary light" href="${routes.contact}">Contact support</a>
-          </div>
-        </section>
-      `;
+      dashboard.innerHTML = renderDashboardErrorState({
+        title: "Scan History could not load",
+        message: payload?.message || "Refresh the page, log in again, or check your connection.",
+        secondaryHref: routes.dashboard,
+        secondaryLabel: "Back to dashboard"
+      });
+      bindDashboardRetry(dashboard, renderScanHistoryDashboard);
       return;
     }
 
@@ -8257,13 +8515,13 @@
       priorityPlanErrorByScanId: {},
       hasMore: Boolean(payload.has_more),
       nextOffset: Number(payload.next_offset) || scans.length,
-      pageSize: 50
+      pageSize
     };
     dashboard.innerHTML = `
       <section class="dashboard-head">
         <div>
           <h1 class="dashboard-head-title-with-icon"><span class="dashboard-head-title-icon">${withTitleIconGradient(SIDEBAR_ICONS.history, "ig-hist")}</span>Scan History</h1>
-          <p>Review your saved scans. Use View details to open a saved result below its role.</p>
+          <p>Compare saved decisions, reopen the evidence, and move the strongest roles into your plan.</p>
         </div>
         <div class="dashboard-head-actions" aria-label="Scan history actions">
           <a class="button primary blue" href="${routes.download}">Use extension</a>
@@ -8289,6 +8547,7 @@
           <div id="scanHistoryList" class="scan-history-list"></div>
         </article>
       </section>
+      <div id="scanHistoryDrawer" class="record-drawer-host"></div>
     `;
     bindScanHistoryControls(dashboard);
     refreshScanHistoryList();
@@ -8298,7 +8557,7 @@
       const requestedScanId = match ? decodeURIComponent(match[1]) : "";
       if (requestedScanId && scans.some((s) => s.id === requestedScanId)) {
         toggleScanHistoryDetail(requestedScanId);
-        // Wait two frames so the expanded panel has rendered before we measure.
+        // Wait two frames so the selected row has rendered before we measure.
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             const row = dashboard.querySelector(`[data-scan-row="${CSS.escape(requestedScanId)}"]`);
@@ -8326,8 +8585,8 @@
     return `
       <section class="metric-grid scan-history-insights">
         ${dashboardMetric(formatScanHistoryScore(insights.average_score), "Average scan score")}
-        ${dashboardMetric(scans.length, "Saved scans")}
-        ${dashboardMetric(applicationCount || "--", "Roles applied for")}
+        ${dashboardMetric(scans.length, "Scans loaded")}
+        ${dashboardMetric(applicationCount, "Applications linked")}
       </section>
       ${patternReady ? `
         <details class="scan-history-patterns">
@@ -8473,6 +8732,10 @@
     filterPanel?.addEventListener("click", (e) => e.stopPropagation());
     sortPanel?.addEventListener("click", (e) => e.stopPropagation());
     root.addEventListener("click", async (event) => {
+      if (event.target.closest("[data-scan-drawer-close]")) {
+        closeScanHistoryDetail();
+        return;
+      }
       if (event.target.closest("[data-paste-job-open]")) {
         await openPasteJobModal();
         return;
@@ -8533,12 +8796,8 @@
     const count = document.getElementById("scanHistoryCount");
     if (!state || !list) return;
     const filtered = getFilteredScanHistory(state.scans);
-    const prevWrap = list.querySelector(".scan-history-table-wrap");
-    if (prevWrap) state._scrollLeft = prevWrap.scrollLeft;
-    const scrollLeft = state._scrollLeft || 0;
     list.innerHTML = renderScanHistoryTable(filtered, state.scans.length, state);
-    const newWrap = list.querySelector(".scan-history-table-wrap");
-    if (newWrap) { void newWrap.offsetWidth; newWrap.scrollLeft = scrollLeft; }
+    renderScanHistoryDrawer();
     if (count) count.textContent = `${filtered.length} ${filtered.length === 1 ? "scan" : "scans"}`;
   }
 
@@ -8646,19 +8905,19 @@
           <thead>
             <tr>
               <th scope="col">Date</th>
-              <th scope="col">Company</th>
-              <th scope="col">Job title</th>
-              <th scope="col">Score</th>
-              <th scope="col">Recommendation</th>
-              <th scope="col">Source</th>
+              <th scope="col">Role</th>
+              <th scope="col">Decision</th>
               <th scope="col">Status</th>
-              <th scope="col"></th>
+              <th scope="col"><span class="visually-hidden">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             ${scans.map((scan) => renderScanHistoryTableRow(scan, state)).join("")}
           </tbody>
         </table>
+      </div>
+      <div class="responsive-record-cards scan-history-mobile-cards">
+        ${scans.map((scan) => renderScanHistoryMobileCard(scan, state)).join("")}
       </div>
       ${state.hasMore ? `<div class="scan-history-load-more"><button class="button secondary light" type="button" data-scan-load-more>Load older scans</button></div>` : ""}
     `;
@@ -8671,30 +8930,26 @@
     const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
     const isPrivate = scan.restricted_source || scan.private_to_user;
     const isExpanded = state.selectedScanId === scan.id;
-    const detailId = scanHistoryDetailDomId(scan.id);
     const tierLabel = scanHistoryTierLabel(scan.scan_type || scan.scan_depth);
     const chargeLabel = scanHistoryChargeLabel(scan);
     return `
       <tr class="${isExpanded ? "is-expanded" : ""}" data-scan-row="${escapeHtml(scan.id)}">
         <td data-label="Date"><time class="scan-history-date" datetime="${escapeHtml(scan.created_at || "")}">${formatScanHistoryDate(scan.created_at)}</time></td>
-        <td data-label="Company" title="${escapeHtml(company)}">${escapeHtml(company)}</td>
-        <td data-label="Job title" title="${escapeHtml(title)}">
+        <td data-label="Role" title="${escapeHtml(title)}">
           <div class="scan-history-title-cell">
-            <strong>${escapeHtml(title)}</strong>
+            <button class="record-title-button" type="button" data-scan-view="${escapeHtml(scan.id)}" aria-expanded="${isExpanded ? "true" : "false"}">
+              <strong>${escapeHtml(title)}</strong>
+              <span>${escapeHtml(company)}</span>
+            </button>
             <span class="scan-history-row-meta">
               ${tierLabel ? `<span class="scan-history-mini-badge tier">${escapeHtml(tierLabel)}</span>` : ""}
               ${chargeLabel ? `<span class="scan-history-mini-badge charge">${escapeHtml(chargeLabel)}</span>` : ""}
               ${isPrivate ? `<span class="scan-history-mini-badge private">Private</span>` : ""}
             </span>
-            <button class="scan-history-view-button" type="button" data-scan-view="${escapeHtml(scan.id)}" aria-expanded="${isExpanded ? "true" : "false"}" aria-controls="${escapeHtml(detailId)}">
-              ${isExpanded ? "Hide details" : "View details"}
-            </button>
           </div>
         </td>
-        <td data-label="Score"><span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span></td>
-        <td data-label="Recommendation"><span class="scan-history-recommendation-pill tone-${escapeHtml(verdictTone(recommendation))}">${escapeHtml(recommendationLabel(recommendation))}</span></td>
-        <td data-label="Source" title="${escapeHtml(scan.source_domain || "")}">
-          ${sourceHref ? `<a class="scan-history-source-link" href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(scan.source_domain || "Job page")}</a>` : scan.source_domain ? `<span class="scan-history-source-link">${escapeHtml(scan.source_domain)}</span>` : "--"}
+        <td data-label="Decision">
+          <div class="record-decision-cell"><span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span><span class="scan-history-recommendation-pill tone-${escapeHtml(verdictTone(recommendation))}">${escapeHtml(recommendationLabel(recommendation))}</span></div>
         </td>
         <td data-label="Status">
           <div class="scan-history-table-actions">
@@ -8702,15 +8957,59 @@
             ${renderScanApplicationAction(scan, state, { compact: true })}
           </div>
         </td>
-        <td data-label="" class="scan-history-delete-cell">
-          <button class="scan-history-action danger" type="button" data-scan-delete="${escapeHtml(scan.id)}" aria-label="Delete ${escapeHtml(title)} at ${escapeHtml(company)}">&#x2715;</button>
+        <td data-label="Actions" class="record-actions-cell">
+          ${renderScanOverflowMenu(scan, state, sourceHref)}
         </td>
       </tr>
-      ${isExpanded ? renderScanHistoryExpandedRow(scan, state, detailId) : ""}
     `;
   }
 
-  function renderScanHistoryExpandedRow(scan = {}, state = {}, detailId = "") {
+  function renderScanHistoryMobileCard(scan = {}, state = {}) {
+    const recommendation = scan.recommended_action || scan.decision_verdict || scan.verdict || scan.recommendation;
+    const title = getDisplayJobTitle(scan);
+    const company = getDisplayCompany(scan);
+    const sourceHref = safeHttpHref(scan.source_url || scan.job_url);
+    return `<article class="responsive-record-card ${state.selectedScanId === scan.id ? "is-selected" : ""}" data-scan-row="${escapeHtml(scan.id)}">
+      <div class="responsive-record-card-head">
+        <button class="record-title-button" type="button" data-scan-view="${escapeHtml(scan.id)}">
+          <strong>${escapeHtml(title)}</strong><span>${escapeHtml(company)}</span>
+        </button>
+        ${renderScanOverflowMenu(scan, state, sourceHref)}
+      </div>
+      <dl>
+        <div><dt>Scanned</dt><dd>${formatScanHistoryDate(scan.created_at)}</dd></div>
+        <div><dt>Score</dt><dd><span class="scan-history-score-pill tone-${scoreTone(scan.overall_score)}">${escapeHtml(formatScanHistoryScore(scan.overall_score))}</span></dd></div>
+        <div class="wide"><dt>Recommendation</dt><dd><span class="scan-history-recommendation-pill tone-${escapeHtml(verdictTone(recommendation))}">${escapeHtml(recommendationLabel(recommendation))}</span></dd></div>
+      </dl>
+      <div class="responsive-record-card-actions">${renderScanPriorityAction(scan, state, { compact: true })}${renderScanApplicationAction(scan, state, { compact: true })}</div>
+      <button class="button secondary light record-card-open" type="button" data-scan-view="${escapeHtml(scan.id)}">View scan details</button>
+    </article>`;
+  }
+
+  function renderScanOverflowMenu(scan = {}, state = {}, sourceHref = "") {
+    const id = scan.id || "";
+    return `<details class="record-overflow-menu">
+      <summary aria-label="Actions for ${escapeHtml(getDisplayJobTitle(scan))}"><span aria-hidden="true">•••</span></summary>
+      <div class="record-overflow-panel">
+        <button type="button" data-scan-view="${escapeHtml(id)}">View details</button>
+        ${state.priorityPlanScanIds?.has(id) ? `<a href="${getNavRoutes().priorityPlan}">View in Priority Plan</a>` : `<button type="button" data-scan-add-priority="${escapeHtml(id)}">Add to Priority Plan</button>`}
+        ${state.applicationScanIds?.has(id) ? `<a href="${getNavRoutes().applications}">View in Applications</a>` : `<button type="button" data-scan-add-application="${escapeHtml(id)}">Add to Applications</button>`}
+        ${sourceHref ? `<a href="${escapeHtml(sourceHref)}" target="_blank" rel="noopener noreferrer">Open job page</a>` : ""}
+        <button class="danger" type="button" data-scan-delete="${escapeHtml(id)}">Delete scan</button>
+      </div>
+    </details>`;
+  }
+
+  function renderScanHistoryDrawer() {
+    const host = document.getElementById("scanHistoryDrawer");
+    const state = window.__rolesiftScanHistoryState;
+    if (!host || !state) return;
+    const scan = state.scans.find((item) => item.id === state.selectedScanId);
+    if (!scan) {
+      host.innerHTML = "";
+      document.body.classList.remove("record-drawer-open");
+      return;
+    }
     const cache = state.detailCache?.[scan.id];
     const isLoading = state.detailLoadingId === scan.id;
     let content = "";
@@ -8728,15 +9027,17 @@
     } else {
       content = `<p class="dashboard-note">Select View to load the full saved scan result.</p>`;
     }
-    return `
-      <tr class="scan-history-expanded-row" data-scan-expanded-row>
-        <td colspan="8">
-          <div id="${escapeHtml(detailId)}" class="scan-history-expanded-panel" role="region" aria-label="Expanded scan result for ${escapeHtml(getDisplayJobTitle(scan))}" ${isLoading ? 'aria-busy="true"' : ""}>
-            ${content}
-          </div>
-        </td>
-      </tr>
-    `;
+    host.innerHTML = `
+      <div class="record-drawer-overlay" data-scan-drawer-close></div>
+      <aside class="record-drawer record-drawer-wide" role="dialog" aria-modal="true" aria-labelledby="scanDrawerTitle" ${isLoading ? 'aria-busy="true"' : ""}>
+        <header class="record-drawer-header">
+          <div><span class="eyebrow">Saved scan</span><h2 id="scanDrawerTitle">${escapeHtml(getDisplayJobTitle(scan))}</h2><p>${escapeHtml(getDisplayCompany(scan))}</p></div>
+          <button class="record-drawer-close" type="button" data-scan-drawer-close aria-label="Close scan details">×</button>
+        </header>
+        <div class="record-drawer-body scan-history-expanded-panel">${content}</div>
+      </aside>`;
+    document.body.classList.add("record-drawer-open");
+    if (!host.contains(document.activeElement)) requestAnimationFrame(() => host.querySelector(".record-drawer-close")?.focus({ preventScroll: true }));
   }
 
   function renderScanApplicationAction(scan = {}, state = {}, options = {}) {
@@ -8752,7 +9053,7 @@
     }
     const label = isLoading ? "Adding..." : "Add";
     const classes = options.compact ? "scan-history-action secondary" : "button primary dark";
-    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to RoleTracker">${escapeHtml(label)}</button>`;
+    return `<button class="${classes}" type="button" data-scan-add-application="${escapeHtml(scanId)}" ${isLoading ? "disabled" : ""} aria-label="Add ${escapeHtml(getDisplayJobTitle(scan))} to Applications">${escapeHtml(label)}</button>`;
   }
 
   function renderScanPriorityAction(scan = {}, state = {}, options = {}) {
@@ -8955,7 +9256,12 @@
     if (!state?.token || !scanId) return;
     const application = state.applicationByScanId?.[scanId];
     if (!application?.id) return;
-    const confirmed = window.confirm("Remove this job from RoleTracker?");
+    const scan = state.scans.find((item) => item.id === scanId);
+    const confirmed = await requestConfirmation({
+      title: "Remove from Applications?",
+      message: `${getDisplayJobTitle(scan || {})} will leave Applications, but its saved scan will remain available here.`,
+      confirmLabel: "Remove application"
+    });
     if (!confirmed) return;
     if (button) { button.disabled = true; button.textContent = "Removing..."; }
     const payload = await deleteApplication(state.token, application.id);
@@ -8971,7 +9277,12 @@
   async function handleScanHistoryDelete(scanId, button) {
     const state = window.__rolesiftScanHistoryState;
     if (!state?.token || !scanId) return;
-    const confirmed = window.confirm("Delete this scan from your history?");
+    const scan = state.scans.find((item) => item.id === scanId);
+    const confirmed = await requestConfirmation({
+      title: "Delete this saved scan?",
+      message: `${getDisplayJobTitle(scan || {})} will be removed from Scan History. Linked application records remain intact.`,
+      confirmLabel: "Delete scan"
+    });
     if (!confirmed) return;
     button.disabled = true;
     button.textContent = "Deleting...";
@@ -9757,6 +10068,12 @@
     if (!button) return;
     button.addEventListener("click", async () => {
       const status = document.getElementById("adminCreditGrantStatus");
+      const confirmed = await requestConfirmation({
+        title: "Grant 1,000 testing credits?",
+        message: "This one-time admin grant changes the configured test account credit ledger. The API will reject duplicate grants.",
+        confirmLabel: "Grant 1,000 credits"
+      });
+      if (!confirmed) return;
       button.disabled = true;
       if (status) {
         status.textContent = "Granting testing credits...";
@@ -9854,18 +10171,24 @@
         </div>
       </section>
 
-      <section class="metric-grid">
+      <section class="metric-grid admin-primary-metrics" aria-label="Primary validation metrics">
         ${dashboardMetric(metrics.total_scans ?? 0, "Total scans")}
-        ${dashboardMetric(metrics.completed_scans ?? 0, "Completed scans")}
         ${dashboardMetric(metrics.unique_participants ?? 0, "Unique participants")}
         ${dashboardMetric(`${metrics.decision_changed_count ?? 0} (${formatPercent(metrics.decision_changed_percentage)})`, "Decision changed")}
         ${dashboardMetric(formatScore(metrics.average_usefulness_score), "Avg usefulness")}
-        ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
-        ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Feedback forms")}
-        ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Early access usefulness")}
-        ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Early access reuse intent")}
-        ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
       </section>
+
+      <details class="admin-secondary-metrics dashboard-card">
+        <summary>View supporting metrics</summary>
+        <section class="metric-grid">
+          ${dashboardMetric(metrics.completed_scans ?? 0, "Completed scans")}
+          ${dashboardMetric(formatScore(metrics.average_trust_score), "Avg trust")}
+          ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Feedback forms")}
+          ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Early access usefulness")}
+          ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Reuse intent")}
+          ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
+        </section>
+      </details>
 
       <section class="dashboard-grid">
         <article class="dashboard-card">

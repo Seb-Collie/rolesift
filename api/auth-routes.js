@@ -38,7 +38,7 @@ async function handleAuthRoute(req, res, action) {
   if (!(await enforceRateLimit(req, res, {
     namespace: `auth:${action}`,
     windowMs: 10 * 60_000,
-    max: ["login", "signup", "resend", "extension-code", "extension-exchange", "invite-code"].includes(action) ? 10 : 30,
+    max: ["login", "signup", "resend", "recover", "reset-password", "extension-code", "extension-exchange", "invite-code"].includes(action) ? 10 : 30,
     message: "Too many auth requests. Please wait before trying again."
   }))) return;
 
@@ -68,6 +68,7 @@ async function proxyAuthRequest(req, action, body) {
   if (action === "extension-exchange") return exchangeExtensionAuthCode(req, body);
   if (action === "invite-code") return redeemInviteCodeForAuthenticatedUser(req, body);
   if (action === "update-user") return updateAuthenticatedUser(req, body);
+  if (action === "reset-password") return resetAuthenticatedPassword(req, body);
 
   let path = "";
   let requestBody = {};
@@ -102,6 +103,11 @@ async function proxyAuthRequest(req, action, body) {
         email_redirect_to: redirectTo
       }
     };
+  } else if (action === "recover") {
+    const email = validateEmail(body?.email);
+    const redirectTo = buildEmailRedirectUrl(req, body?.redirectTo || "/site/login.html?mode=reset");
+    path = `/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`;
+    requestBody = { email };
   } else if (action === "logout") {
     path = "/auth/v1/logout";
     authorization = req.headers.authorization || "";
@@ -173,6 +179,35 @@ async function proxyAuthRequest(req, action, body) {
   }
 
   return { ok: true, ...data };
+}
+
+async function resetAuthenticatedPassword(req, body = {}) {
+  await requireSupabaseUser(req);
+  const accessToken = extractBearerToken(req);
+  const password = String(body.password || body.new_password || body.newPassword || "");
+  if (password.length < 8) throw badRequest("New password must be at least 8 characters.");
+  const config = getSupabasePublicConfig();
+  if (!config.configured) {
+    const error = new Error(config.configError || "Supabase auth is not configured.");
+    error.statusCode = 503;
+    throw error;
+  }
+  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+    method: "PUT",
+    headers: {
+      "apikey": config.anonKey,
+      "Authorization": `Bearer ${accessToken}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ password })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(mapHttpAuthError(response.status, data.error || data.error_description || data.msg || data.message || "Could not reset password."));
+    error.statusCode = response.status;
+    throw error;
+  }
+  return { ok: true, user: data.user || data };
 }
 
 async function updateAuthenticatedUser(req, body = {}) {

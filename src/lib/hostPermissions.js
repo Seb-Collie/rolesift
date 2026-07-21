@@ -12,6 +12,8 @@
   function permissionDescriptorForUrl(url = "", domainPolicy = root.RoleSiftDomainPolicy, options = {}) {
     const parsed = parseWebUrl(url);
     if (!parsed) return emptyDescriptor();
+    const policy = domainPolicy?.getScanModeForUrl?.(parsed.href);
+    if (policy?.scanMode !== domainPolicy?.SCAN_MODES?.approvedDirectScan) return emptyDescriptor();
     const hostname = parsed.hostname.toLowerCase();
     const originPattern = `${parsed.protocol}//${hostname}/*`;
     const provider = domainPolicy?.scannerProviderForUrl?.(parsed.href) || "generic";
@@ -54,9 +56,6 @@
 
   function supportedRequestPatterns(provider, hostname, protocol) {
     if (protocol !== "https:") return null;
-    if (provider === "linkedin" && (hostname === "linkedin.com" || hostname === "www.linkedin.com")) {
-      return ["https://linkedin.com/*", "https://www.linkedin.com/*"];
-    }
     if (provider === "indeed") return [`https://${hostname}/*`];
     if (provider === "greenhouse" && isDedicatedGreenhouseJobHost(hostname)) return [`https://${hostname}/*`];
     if (provider === "lever" && (hostname === "jobs.lever.co" || hostname.endsWith(".jobs.lever.co"))) {

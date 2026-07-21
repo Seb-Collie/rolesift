@@ -89,10 +89,10 @@
 
       <section id="scanPanel" hidden>
         <section id="privateScanNotice" class="private-scan-notice" hidden>
-          <span class="eyebrow">Private scan mode</span>
-          <h2>Scan opened job description</h2>
-          <p>RoleSift reads the visible job description only after you click Scan. Chrome may ask for site permission, and you can paste the description instead.</p>
-          <p id="privateScanStatus" class="private-scan-status">Checking whether the full description is open…</p>
+          <span class="eyebrow">Paste mode</span>
+          <h2>Paste the job description</h2>
+          <p>Direct capture isn’t available on this site. Copy the full job description and paste it below to analyse it with RoleSift.</p>
+          <p id="privateScanStatus" class="private-scan-status">RoleSift will only analyse text you provide.</p>
         </section>
 
         <section class="job-card" aria-label="Detected job listing">
@@ -103,18 +103,21 @@
 
         <section id="manualScanFields" class="manual-scan" hidden>
           <div class="manual-note">
-            <strong>Paste opened job description text</strong>
-            <p>Paste the opened job description text below if RoleSift cannot confirm the full description is open on this page.</p>
+            <strong>Paste the full job description</strong>
+            <p>Direct capture isn’t available on this site. Copy the full job description and paste it below to analyse it with RoleSift.</p>
           </div>
           <label for="manualJobText">Job description</label>
-          <textarea id="manualJobText" rows="8" placeholder="Paste the role description, responsibilities, requirements, salary, location, and application notes."></textarea>
+          <textarea id="manualJobText" rows="8" maxlength="30000" aria-describedby="manualJobHelp" placeholder="Paste the role description, responsibilities, requirements, salary, location, and application notes."></textarea>
+          <p id="manualJobHelp" class="microcopy">Include responsibilities and requirements. Minimum 120 characters; maximum 30,000.</p>
           <div class="manual-grid">
             <label for="manualJobTitle">Job title <span>optional</span></label>
-            <input id="manualJobTitle" type="text" autocomplete="off" placeholder="Graduate Analyst">
+            <input id="manualJobTitle" type="text" maxlength="300" autocomplete="off" placeholder="Graduate Analyst">
             <label for="manualCompany">Company <span>optional</span></label>
-            <input id="manualCompany" type="text" autocomplete="off" placeholder="Example Ltd">
+            <input id="manualCompany" type="text" maxlength="300" autocomplete="off" placeholder="Example Ltd">
+            <label for="manualLocation">Location <span>optional</span></label>
+            <input id="manualLocation" type="text" maxlength="300" autocomplete="off" placeholder="London or Remote">
             <label for="manualJobUrl">Job URL <span>optional</span></label>
-            <input id="manualJobUrl" type="url" autocomplete="off" placeholder="https://example.com/jobs/...">
+            <input id="manualJobUrl" type="url" maxlength="2048" autocomplete="off" placeholder="https://example.com/jobs/...">
           </div>
         </section>
 

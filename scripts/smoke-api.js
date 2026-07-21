@@ -474,11 +474,11 @@ async function run() {
       delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
       const cachedStructured = validStructuredScanAnalysis({ strategic_insights: strategicInsightsForScan("quick") });
-      const requestBody = {
+      const requestBody = smokeManualAnalyzeBody({
         request_id: "smoke-cached-exhausted-credits",
         scan_type: "quick",
         job_text: validJobText()
-      };
+      });
       const validatedInput = validateAnalysisPayload(requestBody);
       const cachedAnalysis = buildLegacyAnalysisFromStructuredScanAnalysis(cachedStructured, {
         scanType: "quick",
@@ -3236,8 +3236,8 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
     creditDebits,
     reservationMismatches,
     reservationLedger,
-    postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body),
-    postAnalyzeWithResponseOptions: (body, responseOptions = {}) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", body, {}, responseOptions),
+    postAnalyze: (body) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", smokeManualAnalyzeBody(body)),
+    postAnalyzeWithResponseOptions: (body, responseOptions = {}) => invokePostHandler(handleAnalyzeJob, "/api/analyze-job", smokeManualAnalyzeBody(body), {}, responseOptions),
     restore() {
       restoreRequireCache(scanAccessPath, originalScanAccess);
       restoreRequireCache(supabaseDbPath, originalSupabaseDb);
@@ -3245,6 +3245,19 @@ function loadAnalyzeJobWithMockAuth(options = {}) {
       restoreRequireCache(scanEventsPath, originalScanEvents);
       restoreRequireCache(monitoringPath, originalMonitoring);
     }
+  };
+}
+
+function smokeManualAnalyzeBody(body = {}) {
+  return {
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
+    scan_input_mode_source: "manual_paste_form",
+    description_state: "manual_paste",
+    scan_quality: "manual_paste",
+    extraction_method: "manual_paste",
+    provider: "manual_paste",
+    ...body
   };
 }
 

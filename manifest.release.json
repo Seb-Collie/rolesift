@@ -14,19 +14,13 @@
   "permissions": [
     "storage",
     "identity",
-    "tabs",
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel"
   ],
   "host_permissions": [
     "https://rolesift.com/*",
     "https://www.rolesift.com/*"
-  ],
-  "optional_host_permissions": [
-    "http://*/*",
-    "https://*/*"
   ],
   "web_accessible_resources": [
     {

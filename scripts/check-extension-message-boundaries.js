@@ -86,6 +86,7 @@ async function main() {
   assertOverlayReceivesAsyncAccountStatusRefresh();
   assertLogoutAndInvalidSessionClearing();
   assertContextMenuSetupIsIdempotent();
+  await assertPopupCannotSubmitRestrictedDirectCapture();
   await assertRestrictedSelectionHandoffIsOneShot();
   await assertRestrictedSelectionCannotCrossTabs();
   await assertScannerFailureRecordIsDurableAndMinimized();
@@ -336,10 +337,38 @@ async function assertRestrictedSelectionHandoffIsOneShot() {
   assert.equal(sandbox.sidePanelOpens.length, 1, "restricted selection should open the manual scan surface");
   const first = await sandbox.handleMessage({ type: "GET_PENDING_MANUAL_SELECTION" }, senderForExtensionPage("/src/popup/popup.html"));
   assert.equal(first.ok, true);
-  assert.equal(first.selection.text, selectedText, "manual fallback must receive the selected text intact");
-  assert.equal(first.selection.sourceUrl, "https://www.linkedin.com/jobs/view/123");
+  assert.equal(first.selection, null, "restricted page text must never be copied into extension storage or the paste form");
+  assert.equal(JSON.stringify(sandbox.storageData || {}).includes(selectedText), false, "restricted selected text must not persist");
   const second = await sandbox.handleMessage({ type: "GET_PENDING_MANUAL_SELECTION" }, senderForExtensionPage("/src/popup/popup.html"));
-  assert.equal(second.selection, null, "selected text handoff must be consumed exactly once");
+  assert.equal(second.selection, null, "restricted selection must remain unavailable on repeated reads");
+}
+
+async function assertPopupCannotSubmitRestrictedDirectCapture() {
+  const sandbox = createBackgroundSandbox({
+    activeTabs: [{ id: 22, windowId: 4, url: "https://www.linkedin.com/jobs/view/123" }]
+  });
+  const response = await sandbox.handleMessage({
+    type: "SCAN_JOB",
+    requestId: "restricted-direct-manipulation",
+    scanType: "quick",
+    scanContext: {
+      tabId: 22,
+      sourceRoute: "popup_current_job",
+      url: "https://www.linkedin.com/jobs/view/123"
+    },
+    job: {
+      title: "Graduate Analyst",
+      company: "Example Group",
+      description: "Responsibilities include analysis and reporting. Requirements include communication, Excel, and stakeholder management. Benefits include mentoring and hybrid work.",
+      sourceUrl: "https://www.linkedin.com/jobs/view/123",
+      sourceMode: "user_initiated_expanded_current_job_scan",
+      scanInputMode: "auto_current_job",
+      extractionMethod: "user_initiated_expanded_dom"
+    }
+  }, senderForExtensionPage("/src/popup/popup.html"));
+  assert.equal(response.ok, false);
+  assert.equal(response.code, "DIRECT_SCAN_SOURCE_NOT_APPROVED");
+  assert.equal(response.cost, 0);
 }
 
 async function assertRestrictedSelectionCannotCrossTabs() {

@@ -86,11 +86,13 @@ async function handleApplications(req, res) {
     }
 
     if (req.method === "GET") {
-      const applications = await readApplications(context.accessToken, context.user.id, request.limit);
+      const applications = await readApplications(context.accessToken, context.user.id, request.limit, request.offset);
       sendJson(res, 200, {
         ok: true,
         applications_available: applications.available,
         applications: applications.applications,
+        has_more: applications.hasMore,
+        next_offset: applications.nextOffset,
         stages: APPLICATION_STAGES
       });
       return;
@@ -144,15 +146,20 @@ async function getApplicationsContext(req) {
   };
 }
 
-async function readApplications(accessToken, userId, limit = MAX_APPLICATION_ROWS) {
+async function readApplications(accessToken, userId, limit = MAX_APPLICATION_ROWS, offset = 0) {
   try {
-    const rows = await supabaseRest(accessToken, applicationsListPath(userId, limit));
+    const pageSize = clampLimit(limit);
+    const rows = await supabaseRest(accessToken, applicationsListPath(userId, pageSize + 1, offset));
+    const hasMore = rows.length > pageSize;
+    const applications = rows.slice(0, pageSize).map(sanitizeApplication).filter(Boolean);
     return {
       available: true,
-      applications: rows.map(sanitizeApplication).filter(Boolean)
+      applications,
+      hasMore,
+      nextOffset: clampOffset(offset) + applications.length
     };
   } catch (error) {
-    if (isMissingTableError(error)) return { available: false, applications: [] };
+    if (isMissingTableError(error)) return { available: false, applications: [], hasMore: false, nextOffset: 0 };
     throw error;
   }
 }
@@ -388,8 +395,8 @@ function sanitizeApplication(row) {
   };
 }
 
-function applicationsListPath(userId, limit = MAX_APPLICATION_ROWS) {
-  return `applications?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${APPLICATION_SELECT}&order=created_at.desc&limit=${clampLimit(limit)}`;
+function applicationsListPath(userId, limit = MAX_APPLICATION_ROWS, offset = 0) {
+  return `applications?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${APPLICATION_SELECT}&order=created_at.desc&limit=${clampLimit(limit)}&offset=${clampOffset(offset)}`;
 }
 
 function applicationByScanPath(userId, scanResultId) {
@@ -468,11 +475,18 @@ function parseApplicationsRequest(urlValue) {
     const url = new URL(urlValue || "/", "http://rolesift.local");
     return {
       id: cleanUuid(url.searchParams.get("id")),
-      limit: clampLimit(url.searchParams.get("limit"))
+      limit: clampLimit(url.searchParams.get("limit")),
+      offset: clampOffset(url.searchParams.get("offset"))
     };
   } catch {
-    return { id: "", limit: MAX_APPLICATION_ROWS };
+    return { id: "", limit: MAX_APPLICATION_ROWS, offset: 0 };
   }
+}
+
+function clampOffset(value) {
+  const offset = Number.parseInt(value, 10);
+  if (!Number.isFinite(offset) || offset < 0) return 0;
+  return Math.min(offset, 10_000);
 }
 
 function parseJsonBody(text) {

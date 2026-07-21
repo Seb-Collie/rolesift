@@ -14,16 +14,14 @@ const REQUIRED_DYNAMIC_SCRIPT_FILES = [
   "src/lib/hostPermissions.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
-  "src/content/currentJobScan.js",
-  "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/genericJobBoards.js",
   "src/content/index.js"
 ];
 const REQUIRED_DOMAIN_POLICY_STRINGS = [
-  "restricted_expanded_current_job_scan",
+  "restricted_manual_paste",
   "approved_direct_scan",
-  "manual_paste_fallback",
-  "unknown_manual_or_expanded_scan_default"
+  "unknown_manual_paste",
+  "blocked"
 ];
 const STALE_DOMAIN_POLICY_PATTERNS = [
   {
@@ -119,8 +117,8 @@ function validateManifest(manifest) {
     }
   }
   const optionalHosts = (manifest.optional_host_permissions || []).slice().sort();
-  if (JSON.stringify(optionalHosts) !== JSON.stringify(["http://*/*", "https://*/*"])) {
-    fail("manifest.json", "User-initiated scan-anywhere fallback should expose only optional current-site host permissions");
+  if (optionalHosts.length) {
+    fail("manifest.json", "Paste-only restricted/unknown capture must not request optional host permissions");
   }
   if ((manifest.host_permissions || []).some((pattern) => /linkedin\.com|indeed\.com|targetjobs\.co\.uk/i.test(pattern))) {
     fail("manifest.json", "Job boards must not be listed in always-on host_permissions");
@@ -160,11 +158,35 @@ function validateReleasePackageContents() {
   if (!releaseMode) return;
   for (const relativePath of [
     "src/assets/brand/rolesift-logo-artwork.png",
-    "site/assets/brand/rolesift-logo-artwork.png"
+    "site/assets/brand/rolesift-logo-artwork.png",
+    "src/content/currentJobScan.js",
+    "src/content/extractors/linkedinJobs.js",
+    "site/app.js",
+    "site/site.js",
+    "site/supabase-client.js",
+    "site/site.webmanifest",
+    "site/assets"
   ]) {
     if (fs.existsSync(path.join(extensionDir, relativePath))) {
-      fail(relativePath, "Public-channel package must omit unreferenced full-resolution source artwork");
+      fail(relativePath, "Public-channel package must omit unreferenced website, test, and source-artwork assets");
     }
+  }
+
+  for (const filePath of walkFiles(extensionDir)) {
+    const relativePath = path.relative(extensionDir, filePath).replace(/\\/g, "/");
+    if (/\.(?:map|env)$/i.test(relativePath) || /(?:^|\/)\.env(?:\.|$)/i.test(relativePath)) {
+      fail(relativePath, "Public-channel package must not contain source maps or environment files");
+    }
+  }
+
+  const sharedSource = readTextIfExists(path.join(extensionDir, "src", "lib", "shared.js"));
+  if (/http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i.test(sharedSource)) {
+    fail("src/lib/shared.js", "Public-channel package must not contain a hardcoded local development backend URL");
+  }
+
+  const backgroundSource = readTextIfExists(path.join(extensionDir, "src", "background", "index.js"));
+  if (/chrome\.contextMenus|selectionText/.test(backgroundSource)) {
+    fail("src/background/index.js", "Public-channel package must omit the unused selection context-menu runtime");
   }
 }
 
@@ -217,17 +239,14 @@ function validateSafeScanPackageGuards() {
   const popupPath = path.join(extensionDir, "src", "popup", "popup.js");
   const popupSource = readTextIfExists(popupPath);
   if (popupSource) {
-    if (!popupSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V8")) {
-      fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job readiness message");
+    if (!/const SAFE_CURRENT_JOB_SCRIPT_FILES = \[\];/.test(popupSource)) {
+      fail("src/popup/popup.js", "Packaged sidebar must keep legacy restricted-site extraction injection disabled");
     }
-    if (!popupSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8")) {
-      fail("src/popup/popup.js", "Packaged sidebar must use the latest versioned active-job extraction message");
+    if (!popupSource.includes("Direct capture isn’t available on this site")) {
+      fail("src/popup/popup.js", "Packaged sidebar must explain the restricted/unknown paste workflow");
     }
-    if (!popupSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {
-      fail("src/popup/popup.js", "Packaged sidebar must support the LinkedIn extraction snapshot action");
-    }
-    if (!popupSource.includes("active-job-visible-anchor-v1")) {
-      fail("src/popup/popup.js", "Packaged sidebar must reject stale active-job helper responses");
+    if (releaseMode && /tryExtractActiveJobWithTemporaryAccess|aggregateLinkedInFrameExtractions|rolesiftExtractCurrentJobFrame/.test(popupSource)) {
+      fail("src/popup/popup.js", "Public-channel package must omit the obsolete restricted-site extraction runtime");
     }
     if (popupSource.includes('title: "Full description needed"')) {
       fail("src/popup/popup.js", "Packaged sidebar still contains duplicated full-description failure copy");
@@ -267,22 +286,6 @@ function validateSafeScanPackageGuards() {
     }
   }
 
-  const currentJobScanPath = path.join(extensionDir, "src", "content", "currentJobScan.js");
-  const currentJobScanSource = readTextIfExists(currentJobScanPath);
-  if (currentJobScanSource) {
-    if (!currentJobScanSource.includes("active-job-visible-anchor-v1")) {
-      fail("src/content/currentJobScan.js", "Packaged active-job helper is missing the current helper version");
-    }
-    if (!currentJobScanSource.includes("ROLESIFT_GET_ACTIVE_JOB_READINESS_V8")) {
-      fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned readiness message");
-    }
-    if (!currentJobScanSource.includes("ROLESIFT_EXTRACT_ACTIVE_JOB_FOR_SCAN_V8")) {
-      fail("src/content/currentJobScan.js", "Packaged active-job helper must support the latest versioned extraction message");
-    }
-    if (!currentJobScanSource.includes("ROLESIFT_LINKEDIN_EXTRACTION_SNAPSHOT_V1")) {
-      fail("src/content/currentJobScan.js", "Packaged active-job helper must support safe LinkedIn extraction snapshots");
-    }
-  }
 }
 
 function validateHtmlAssetReferences(htmlPath) {

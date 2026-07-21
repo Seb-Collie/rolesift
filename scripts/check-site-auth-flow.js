@@ -29,12 +29,41 @@ async function main() {
   await assertSiteSignOutPostsLogoutAndClearsSession();
   await assertSiteSignOutClearsLocalSessionOnServerFailure();
   await assertExpiredLogoutTokenStillClearsLocalSession();
+  await assertPasswordRecoveryUsesLocalAuthBroker();
   await assertRequireAuthRedirectsWhenSignedOut();
   assertDashboardLogoutMarkupAndAccessibility();
   assertSettingsRouteAndAccountCta();
   assertHomeKeepsPublicLandingShell();
   assertTopNavigationExposureControls();
+  assertPasswordRecoveryMarkupAndRoutes();
   console.log("PASS site auth flow checks");
+}
+
+async function assertPasswordRecoveryUsesLocalAuthBroker() {
+  const calls = [];
+  const { auth } = runSupabaseClient({
+    fetch: async (url, options = {}) => {
+      calls.push({ url, options });
+      return jsonResponse(200, { ok: true });
+    },
+    storage: createLocalStorage()
+  });
+  await auth.requestPasswordRecovery("student@example.test");
+  await auth.resetPassword("recovery-token", "new-password-123");
+  assert.equal(calls[0].url, "https://rolesift.test/api/auth/recover");
+  assert.match(calls[0].options.body, /login\.html\?mode=reset/);
+  assert.equal(calls[1].url, "https://rolesift.test/api/auth/reset-password");
+  assert.equal(calls[1].options.headers.Authorization, "Bearer recovery-token");
+}
+
+function assertPasswordRecoveryMarkupAndRoutes() {
+  const login = fs.readFileSync(path.join(root, "site", "login.html"), "utf8");
+  assert.match(login, /id="passwordRecoveryForm"/);
+  assert.match(login, /id="passwordResetForm"/);
+  assert.match(login, /data-login-view="recovery-expired"/);
+  assert.match(source.server, /recover\|reset-password/);
+  assert.match(source.app, /function passwordRecoveryStateFromUrl/);
+  assert.match(source.app, /window\.__rolesiftPasswordRecoveryToken/);
 }
 
 async function assertSiteSignOutPostsLogoutAndClearsSession() {
@@ -128,6 +157,9 @@ function assertDashboardLogoutMarkupAndAccessibility() {
     "logout button should expose a loading label");
   assert.match(source.app, /handlePostLogout\(\{\s*notice:/, "logout should route through the shared post-logout cleanup");
   assert.match(source.app, /await renderUserDashboard\(options\)/, "dashboard logout should still re-render dashboard state after clearing session");
+  const dashboardRenderer = source.app.match(/async function renderUserDashboard\(options = \{\}\) \{[\s\S]*?\n  function renderDashboardUpcomingDeadlines/)?.[0] || "";
+  assert.doesNotMatch(dashboardRenderer, /fetchAdminValidationSummary|renderAdminHomeDashboard/, "authorised internal accounts should still receive the standard account dashboard");
+  assert.match(dashboardRenderer, /fetchDashboardSummary\(token\)/, "every authenticated account should use the standard dashboard data flow");
   assert.match(source.css, /button:focus-visible/, "site should retain visible button focus styles");
   assert.match(source.css, /\.dashboard-logout-button:disabled/, "dashboard logout disabled state should be styled");
 }

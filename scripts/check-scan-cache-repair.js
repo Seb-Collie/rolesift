@@ -452,6 +452,8 @@ function assertRepairAccountingAndWorkIdentity() {
 function scanBody(sourceUrl) {
   const body = {
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: validJobText(),
     jobMetadata: {
       title: "Graduate Analyst",

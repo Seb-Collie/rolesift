@@ -406,6 +406,8 @@ function scanBody(requestId) {
   return {
     request_id: requestId,
     scan_type: "quick",
+    source_mode: "manual_paste",
+    scan_input_mode: "manual_paste",
     job_text: validJobText(),
     jobMetadata: {
       title: "Graduate Analyst",

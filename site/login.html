@@ -15,6 +15,7 @@
     <link rel="manifest" href="/site.webmanifest">
   </head>
   <body class="setup-page">
+    <a class="skip-link" href="#main-content">Skip to login</a>
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
@@ -47,42 +48,76 @@
       </nav>
     </header>
 
-    <main class="auth-shell auth-shell-single">
+    <main class="auth-shell auth-shell-single" id="main-content">
       <section class="login-panel" id="studentLoginPanel">
-        <div>
-          <span class="eyebrow">Protected student area</span>
-          <h1>Sign in to your RoleSift account.</h1>
-          <p>Use this page only for the email and password you created for RoleSift. Supabase handles authentication; secret server keys never run in the browser.</p>
+        <div data-login-view="signin">
+          <div>
+            <span class="eyebrow">Welcome back</span>
+            <h1>Sign in to RoleSift.</h1>
+            <p>Continue to your saved scans, weekly plan, and applications.</p>
+          </div>
+          <form id="rolesiftLoginForm" class="auth-form">
+            <label>Email
+              <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="student@example.com">
+            </label>
+            <label>RoleSift password
+              <input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="Your password">
+            </label>
+            <button type="submit" id="loginSubmitButton">Log in</button>
+          </form>
+          <button class="auth-text-button" type="button" data-password-recovery-open>Forgot your password?</button>
+          <p class="auth-switch">New to RoleSift? <a href="create-account.html" id="signupButton">Create an account.</a></p>
+          <p id="loginStatus" class="status-line" role="status" aria-live="polite"></p>
         </div>
-        <div class="auth-safety-note" id="rolesiftLoginSafety">
-          <strong>RoleSift will never ask for another service's password.</strong>
-          <span>Do not enter passwords for Google, LinkedIn, your university, your bank, or any job board here.</span>
+
+        <div data-login-view="recover" hidden>
+          <span class="eyebrow">Password recovery</span>
+          <h1>Reset your password.</h1>
+          <p>Enter the email on your RoleSift account. We’ll send a secure, time-limited reset link.</p>
+          <form id="passwordRecoveryForm" class="auth-form">
+            <label>Email
+              <input id="recoveryEmail" name="email" type="email" autocomplete="email" required placeholder="student@example.com">
+            </label>
+            <button type="submit">Send reset link</button>
+          </form>
+          <button class="auth-text-button" type="button" data-login-view-open="signin">Back to login</button>
+          <p id="recoveryStatus" class="status-line" role="status" aria-live="polite"></p>
         </div>
-        <form id="rolesiftLoginForm" class="auth-form" aria-describedby="rolesiftLoginSafety">
-          <label>Email
-            <input id="loginEmail" name="email" type="email" autocomplete="username" required placeholder="student@example.com">
-          </label>
-          <label>RoleSift password
-            <input id="loginPassword" name="password" type="password" autocomplete="current-password" minlength="8" required placeholder="Your RoleSift password">
-          </label>
-          <button type="submit" id="loginSubmitButton">Log in</button>
-        </form>
-        <p class="auth-switch">New to RoleSift? <a href="create-account.html" id="signupButton">Create an account.</a></p>
-        <p id="loginStatus" class="status-line"></p>
-        <p class="privacy-line">RoleSift never asks for banking details, passwords for job sites, API keys, or national ID numbers. See <a href="/site/privacy-policy.html">Privacy Policy</a>, <a href="/site/terms.html">Terms</a>, and <a href="/site/contact-support.html">Contact</a>.</p>
+
+        <div data-login-view="recovery-sent" hidden>
+          <span class="auth-state-mark" aria-hidden="true">✓</span>
+          <span class="eyebrow">Check your inbox</span>
+          <h1>Your reset link is on its way.</h1>
+          <p>If an account exists for that email, Supabase will send a time-limited link. Check spam or request another link after a few minutes.</p>
+          <button class="button secondary light" type="button" data-login-view-open="recover">Use a different email</button>
+        </div>
+
+        <div data-login-view="reset" hidden>
+          <span class="eyebrow">Choose a new password</span>
+          <h1>Secure your RoleSift account.</h1>
+          <form id="passwordResetForm" class="auth-form">
+            <label>New password
+              <input id="resetPassword" name="password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <label>Confirm new password
+              <input id="resetPasswordConfirm" name="password_confirm" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <button type="submit">Save new password</button>
+          </form>
+          <p id="resetStatus" class="status-line" role="status" aria-live="polite"></p>
+        </div>
+
+        <div data-login-view="recovery-expired" hidden>
+          <span class="auth-state-mark auth-state-error" aria-hidden="true">!</span>
+          <span class="eyebrow">Link expired</span>
+          <h1>Request a fresh reset link.</h1>
+          <p>This link is invalid or has expired. Passwords were not changed.</p>
+          <button class="button primary dark" type="button" data-login-view-open="recover">Request another link</button>
+        </div>
+
+        <p class="auth-security-line">Only enter the password created for RoleSift. We will never ask for a job board, university, Google, or banking password.</p>
       </section>
     </main>
-    <footer>
-      <strong>RoleSift</strong>
-      <p class="footer-assurance">RoleSift is decision support, not a hiring guarantee. Use redacted profile details where possible, and review export or deletion controls in Settings.</p>
-      <a href="/site/privacy-policy.html">Privacy Policy</a>
-      <a href="/site/terms.html">Terms</a>
-      <a href="/site/cookie-policy.html">Cookie Policy</a>
-      <a href="/site/contact-support.html">Contact/Support</a>
-      <a href="/site/cancellation-refund.html">Cancellation/Refund</a>
-      <a href="/site/trust-security.html">Trust &amp; Security</a>
-      <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Install the RoleSift Chrome extension from the Chrome Web Store" data-analytics-event="chrome_store_link_clicked">Chrome Extension</a>
-    </footer>
     <script src="/site/supabase-client.js"></script>
     <script src="/site/app.js"></script>
   

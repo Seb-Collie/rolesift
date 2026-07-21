@@ -56,14 +56,14 @@ function assertSelectedTextUsesBoundedMinimum() {
     rawText: selectedText,
     sourceUrl: "https://targetjobs.co.uk/jobs/selected-123",
     sourceMode: "manual_paste",
-    scanInputMode: "user_selected_section",
-    scanInputModeSource: "context_menu_selection",
+    scanInputMode: "manual_paste",
+    scanInputModeSource: "manual_paste_form",
     restrictedSource: true,
     extractionMethod: "manual_paste",
-    extractorId: "user-selected-section"
+    extractorId: "manual-paste"
   }, { backendUrl: "https://rolesift.com" }, "quick", "selected-section-test");
-  assert.equal(payload.scan_input_mode, "user_selected_section");
-  assert.equal(validateAnalysisPayload(payload).jobDescription, selectedText, "120–499 character selected sections must survive client and backend preflight");
+  assert.equal(payload.scan_input_mode, "manual_paste");
+  assert.equal(validateAnalysisPayload(payload).jobDescription, selectedText, "120–499 character user-provided paste must survive client and backend preflight");
 }
 
 function assertPopupDebugRedactsRawSnippets() {

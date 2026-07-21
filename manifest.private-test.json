@@ -14,9 +14,7 @@
   "permissions": [
     "storage",
     "identity",
-    "tabs",
     "activeTab",
-    "contextMenus",
     "scripting",
     "sidePanel"
   ],
@@ -27,10 +25,6 @@
     "https://www.rolesift.com/*",
     "https://*.rolesift.com/*",
     "https://rolecheck-seven.vercel.app/*"
-  ],
-  "optional_host_permissions": [
-    "http://*/*",
-    "https://*/*"
   ],
   "web_accessible_resources": [
     {

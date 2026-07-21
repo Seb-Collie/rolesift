@@ -15,6 +15,7 @@
     <link rel="manifest" href="/site.webmanifest">
   </head>
   <body class="landing-page">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="top-nav">
       <a class="brand" href="/site/index.html" aria-label="RoleSift home">
         <img class="brand-logo" src="/site/assets/brand/rolesift-logo-dark.png" alt="" aria-hidden="true">
@@ -53,13 +54,18 @@
       </nav>
     </header>
 
-    <main class="landing-main">
+    <main class="landing-main" id="main-content">
       <section class="landing-hero rc-hero-v2" aria-labelledby="landingTitle">
         <div class="landing-hero-copy" data-animate>
           <span class="landing-eyebrow">Job-fit scanner for students and graduates, powered by AI</span>
           <h1 id="landingTitle">Know if a graduate job is worth your <em>effort</em> before you apply.</h1>
           <p class="hero-caption">Apply with confidence, not guesswork.</p>
           <p class="hero-supporting-line">Available for Google Chrome. Built around internships, graduate schemes, and early-career roles. Decision support, not a hiring guarantee.</p>
+          <div class="landing-actions hero-primary-actions" aria-label="Get started with RoleSift">
+            <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome for free from the Chrome Web Store" data-analytics-event="hero_add_to_chrome_clicked">Add to Chrome — free</a>
+            <a class="button secondary" href="#sample-scan" data-analytics-event="hero_sample_scan_clicked">See a sample scan</a>
+          </div>
+          <p class="hero-trial-note">Includes 8 lifetime credits — enough for 4 Quick Checks. No card required.</p>
         </div>
 
         <div class="hero-product-stage" data-animate>
@@ -288,7 +294,7 @@
         </div>
       </section>
 
-      <a class="mobile-sticky-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_cta_clicked">Add to Chrome</a>
+      <a class="mobile-sticky-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome for free from the Chrome Web Store" data-analytics-event="mobile_sticky_add_to_chrome_clicked">Add to Chrome — free</a>
     </main>
 
     <footer class="site-footer">

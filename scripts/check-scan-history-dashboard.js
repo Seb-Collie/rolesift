@@ -221,7 +221,8 @@ function testDashboardAssets() {
   assert.match(app, /function clearPrivateDashboardState/);
   assert.match(app, /state\.selectedScanId !== scanId/);
   assert.match(app, /state\.detailLoadingId === scanId/);
-  assert.match(app, /scan-history-expanded-row/);
+  assert.match(app, /function renderScanHistoryDrawer/);
+  assert.match(app, /record-drawer-wide/);
   assert.match(app, /scan-history-expanded-panel/);
   assert.doesNotMatch(app, /class="scan-history-modal"/);
   assert.doesNotMatch(app, /data-scan-close/);
@@ -249,9 +250,10 @@ function testDashboardAssets() {
   assert.match(css, /max-width: none/);
   assert.match(css, /scan-history-expanded-panel[\s\S]*max-height: min\(760px, 72vh\)/);
   assert.match(css, /scan-history-expanded-panel[\s\S]*border-left: 3px solid #3465e8/);
-  assert.match(css, /scan-history-table tbody \.scan-history-expanded-row[\s\S]*cursor: default/);
+  assert.match(css, /\.record-drawer-wide/);
+  assert.match(css, /\.responsive-record-cards/);
   assert.match(css, /scan-decision-product/);
-  assert.match(css, /scan-history-view-button/);
+  assert.match(css, /record-title-button/);
   assert.match(css, /grid-template-areas:[\s\S]*"title title"[\s\S]*"score recommendation"/);
   assert.doesNotMatch(css, /\.scan-history-table \{[\s\S]{0,180}min-width: 980px !important/, "mobile scan history must not restore the legacy wide table");
   assert.match(css, /body\.dashboard-app-page \.pricing-grid \.featured/);

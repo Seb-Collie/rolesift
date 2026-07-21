@@ -107,7 +107,10 @@ async function readPriorityPlan(accessToken, userId) {
     readPrioritySettings(accessToken, userId),
     readPriorityRoles(accessToken, userId)
   ]);
-  const scans = await readOwnedScans(accessToken, userId, roles.map((role) => role.source_scan_result_id).filter(Boolean));
+  const [scans, recentScans] = await Promise.all([
+    readOwnedScans(accessToken, userId, roles.map((role) => role.source_scan_result_id).filter(Boolean)),
+    readOwnedRecentScans(accessToken, userId)
+  ]);
   const scanById = new Map(scans.map((scan) => [scan.id, scan]));
   const capacityMinutes = cleanCapacity(settings?.weekly_capacity_minutes || DEFAULT_CAPACITY_MINUTES);
   const plan = buildPriorityPlan(roles.map((role) => ({ ...role, scan: scanById.get(role.source_scan_result_id) || {} })), {
@@ -115,7 +118,8 @@ async function readPriorityPlan(accessToken, userId) {
   });
   return {
     settings: { weekly_capacity_minutes: capacityMinutes, updated_at: settings?.updated_at || null },
-    plan: stripInternalRankingFields(plan)
+    plan: stripInternalRankingFields(plan),
+    candidate_scans: priorityCandidateScans(recentScans, roles)
   };
 }
 
@@ -319,6 +323,30 @@ async function readOwnedScans(accessToken, userId, scanIds) {
   const ids = [...new Set(scanIds.map(cleanUuid).filter(Boolean))];
   if (!ids.length) return [];
   return supabaseRest(accessToken, `scan_results?user_id=eq.${encodeValue(userId)}&id=in.(${ids.map(encodeValue).join(",")})&deleted_at=is.null&select=${SCAN_SELECT}&limit=${MAX_PLAN_ROLES}`);
+}
+
+async function readOwnedRecentScans(accessToken, userId) {
+  return supabaseRest(accessToken, `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${SCAN_SELECT}&order=created_at.desc&limit=20`);
+}
+
+function priorityCandidateScans(scans = [], roles = []) {
+  const activeKeys = new Set(roles.map((role) => role.stable_job_key).filter(Boolean));
+  const activeScanIds = new Set(roles.map((role) => role.source_scan_result_id).filter(Boolean));
+  return scans
+    .filter((scan) => !activeScanIds.has(scan.id) && !activeKeys.has(stableJobKeyFromScan(scan)))
+    .slice(0, 8)
+    .map((scan) => ({
+      id: cleanUuid(scan.id),
+      job_title: safeCandidateText(scan.job_title, 240) || "Untitled role",
+      company: safeCandidateText(scan.company, 180) || "Unknown company",
+      overall_score: Number.isFinite(Number(scan.overall_score)) ? Math.max(0, Math.min(100, Math.round(Number(scan.overall_score)))) : null,
+      recommended_action: safeCandidateText(scan.recommended_action, 120),
+      created_at: scan.created_at || null
+    }));
+}
+
+function safeCandidateText(value, limit) {
+  return String(value || "").trim().slice(0, limit);
 }
 
 async function insertPriorityRole(row) {
@@ -588,6 +616,7 @@ module.exports = {
     canonicalJobUrl,
     effortEstimateFromScan,
     parsePriorityPlanRequest,
+    priorityCandidateScans,
     priorityRoleByIdPath,
     stableJobKeyFromScan,
     stripInternalRankingFields

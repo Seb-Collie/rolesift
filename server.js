@@ -266,7 +266,7 @@ async function routeRequest(req, res, url) {
     return;
   }
 
-  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh|resend|extension-code|extension-exchange|invite-code|update-user)$/);
+  const authMatch = normalizeApiPath(url.pathname).match(/^\/api\/auth\/(signup|login|logout|refresh|resend|recover|reset-password|extension-code|extension-exchange|invite-code|update-user)$/);
   if (authMatch) {
     await handleAuthRoute(req, res, authMatch[1]);
     return;

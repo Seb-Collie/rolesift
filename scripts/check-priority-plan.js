@@ -28,8 +28,22 @@ function run() {
   testCaptureParity();
   testRerankingInputs();
   testStableIdentityAndOwnerPaths();
+  testEligibleCandidateScans();
   testStaticSecurityAndMigrationContract();
   console.log("Priority Plan checks passed.");
+}
+
+function testEligibleCandidateScans() {
+  const existingScan = fixtureScan({ id: uuid(70) });
+  const candidateScan = fixtureScan({ id: uuid(71), job_title: "Graduate Risk Analyst", company: "Candidate Co", source_url: "https://jobs.example.com/role/456", job_fingerprint: "b".repeat(64) });
+  const candidates = __test.priorityCandidateScans([existingScan, candidateScan], [{
+    source_scan_result_id: existingScan.id,
+    stable_job_key: __test.stableJobKeyFromScan(existingScan)
+  }]);
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].id, candidateScan.id);
+  assert.equal(candidates[0].job_title, "Graduate Risk Analyst");
+  assert.equal(Object.hasOwn(candidates[0], "result_json"), false);
 }
 
 function testStrongEligibleRole() {

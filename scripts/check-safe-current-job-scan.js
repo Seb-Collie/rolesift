@@ -31,9 +31,8 @@ async function main() {
   assertReadinessAndExtractionStates();
   assertLinkedInCollectionActiveDetailScans();
   assertLinkedInRouteResolverAndDirectJobRequired();
-  assertPopupFrameAwareExtractionWiring();
+  assertRuntimeInjectionDisabled();
   assertLeastPrivilegeManifestPermissions();
-  assertRuntimeInjectionPermissionWiring();
   assertTargetJobsRegressionExtraction();
   assertIndeedSelectedJobPaneExtraction();
   assertIndeedSecondSelectedJobBeatsFirstListingSchema();
@@ -574,14 +573,29 @@ async function assertLinkedInDirectSharedHeaderFieldTransitionsSettleSafely() {
 
 function assertSidePanelTabContextCanBeResolved() {
   for (const manifest of [publicManifest, privateManifest]) {
-    assert.equal((manifest.permissions || []).includes("tabs"), true, "side panel build needs tabs metadata permission to classify the active tab URL");
-    assert.equal((manifest.permissions || []).includes("activeTab"), true, "side panel build should prefer activeTab for user-initiated active-job scans");
+    assert.equal((manifest.permissions || []).includes("tabs"), false, "side panel builds must not request browsing-history-wide tab metadata");
+    assert.equal((manifest.permissions || []).includes("activeTab"), true, "side panel builds should classify only the tab covered by the user's extension action");
   }
   assert.match(popupJs, /policy\.scanMode !== RoleSiftDomainPolicy\.SCAN_MODES\.approvedDirect\) \{\s*return await safeCurrentJobFallbackContext\(tab, policy\);/, "restricted tabs should use URL-only sidebar context before the user scans");
   assert.doesNotMatch(popupJs, /safeReadinessTimer = setTimeout/, "restricted tabs should not poll opened job text before the user scans");
 }
 
 function assertPopupCopyMatchesSafeScanMode() {
+  assert.match(popupHtml, /Direct capture isn’t available on this site/, "restricted and unknown sites should explain paste-only capture");
+  assert.match(popupHtml, /RoleSift will only analyse text you provide/, "paste workflow should state its data boundary");
+  assert.match(popupHtml, /id="manualJobText"[^>]*maxlength="30000"/, "manual job text should have a bounded length");
+  assert.match(popupHtml, /id="manualJobTitle"[^>]*maxlength="300"/, "optional title should have a bounded length");
+  assert.match(popupHtml, /id="manualCompany"[^>]*maxlength="300"/, "optional employer should have a bounded length");
+  assert.match(popupHtml, /id="manualLocation"[^>]*maxlength="300"/, "optional location should have a bounded length");
+  assert.match(popupJs, /if \(context\?\.manualRequired \|\| context\?\.manualOnly\) return true;/, "restricted and unknown contexts should always render paste mode");
+  assert.match(popupJs, /if \(!isDirectScanAllowedUrl\(policySourceUrl\)\)/, "legacy extraction entry point should fail closed");
+  assert.match(popupJs, /text\.length > MAX_MANUAL_SCAN_TEXT_CHARS/, "oversized paste should be rejected before submission");
+  assert.match(popupJs, /manualScanInProgress \|\| currentJobScanInProgress \|\| activeManualScanRequestId/, "duplicate submissions should be blocked while a scan is active");
+  assert.equal((privateManifest.permissions || []).includes("clipboardRead"), false, "private test build should not add clipboardRead permission silently");
+  assert.equal((publicManifest.permissions || []).includes("clipboardRead"), false, "public build should not add clipboardRead permission silently");
+}
+
+function assertLegacyPopupCopyMatchesSafeScanMode() {
   const popupSource = `${popupHtml}\n${hostPermissionsJs}\n${popupJs}`;
   const oldDirectScanCopy = ["direct page", "scanning"].join(" ");
   const oldManualLabel = ["Manual", "mode"].join(" ");
@@ -673,7 +687,7 @@ function assertLeastPrivilegeManifestPermissions() {
     assert.equal(hostPatterns.includes("<all_urls>"), false, "manifest must not request all URLs");
     assert.equal((manifest.host_permissions || []).includes("https://*/*"), false, "manifest must not request all HTTPS URLs as permanent access");
     assert.equal((manifest.host_permissions || []).includes("http://*/*"), false, "manifest must not request all HTTP URLs as permanent access");
-    assert.deepEqual((manifest.optional_host_permissions || []).slice().sort(), ["http://*/*", "https://*/*"], "manifest should support scan-anywhere only as optional current-site host access");
+    assert.deepEqual((manifest.optional_host_permissions || []), [], "manifest must not request optional access for restricted or unknown sites");
   }
   assert.equal(
     (privateManifest.host_permissions || []).includes("https://rolecheck-seven.vercel.app/*"),
@@ -686,6 +700,12 @@ function assertLeastPrivilegeManifestPermissions() {
     "normal development/production manifest must not ship the isolated acceptance backend"
   );
   assert.equal(Shared.extensionAllowsDeveloperBackendControls(privateManifest), true, "private QA build should permit explicit backend switching");
+}
+
+function assertRuntimeInjectionDisabled() {
+  assert.match(popupJs, /const SAFE_CURRENT_JOB_SCRIPT_FILES = \[\];/, "popup must not expose a legacy restricted-site injection bundle");
+  assert.match(popupJs, /Direct capture isn’t available on this site/, "popup must route restricted and unknown sites to paste mode");
+  assert.match(popupJs, /if \(!isDirectScanAllowedUrl\(policySourceUrl\)\)/, "legacy current-job entry point must fail closed through domain policy");
 }
 
 function assertRuntimeInjectionPermissionWiring() {

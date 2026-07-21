@@ -33,6 +33,7 @@ const manualScanFields = document.getElementById("manualScanFields");
 const manualJobText = document.getElementById("manualJobText");
 const manualJobTitle = document.getElementById("manualJobTitle");
 const manualCompany = document.getElementById("manualCompany");
+const manualLocation = document.getElementById("manualLocation");
 const manualJobUrl = document.getElementById("manualJobUrl");
 const manualResultPanel = document.getElementById("manualResultPanel");
 const openPanelButton = document.getElementById("openPanel");
@@ -71,6 +72,7 @@ const LINKEDIN_JOB_DESCRIPTION_COMPANY_PROMO_MESSAGE = "RoleSift found employer/
 const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_anchor", "linkedin_direct_about_job_anchor", "linkedin_about_anchor_first", "linkedin_about_anchor_bounded", "linkedin_active_detail_panel"]);
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
+const MAX_MANUAL_SCAN_TEXT_CHARS = 30_000;
 const SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS = 4500;
 const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 9500;
 const SCAN_LONG_RUNNING_NOTICE_MS = 12000;
@@ -89,20 +91,15 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/lib/scanContext.js",
-  "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
   "src/content/extractors/universalJobPosting.js",
   "src/content/extractors/genericSelection.js",
   "src/content/index.js"
 ];
-const SAFE_CURRENT_JOB_SCRIPT_FILES = [
-  "src/lib/domainPolicy.js",
-  "src/lib/jobMetadata.js",
-  "src/lib/shared.js",
-  "src/lib/scanContext.js",
-  "src/content/currentJobScan.js"
-];
+// Legacy third-party DOM extraction is intentionally unreachable under the
+// restricted/unknown paste-only policy and is excluded from release packages.
+const SAFE_CURRENT_JOB_SCRIPT_FILES = [];
 let currentProfile = null;
 let currentAuth = null;
 let currentAccountStatus = null;
@@ -730,7 +727,7 @@ function recordContentDebugReport(report = {}) {
     companySource: extraction.company ? "active-panel-header" : "",
     locationFound: Boolean(extraction.location),
     descriptionLength: Number(extraction.descriptionLength || 0),
-    descriptionPreview: extraction.descriptionPreview || "",
+    descriptionPreview: extraction.descriptionPreview ? "[redacted]" : "",
     descriptionSourceSelector: extraction.descriptionSourceSelector || "",
     descriptionSourcePath: extraction.descriptionSourcePath || "",
     descriptionSourceCategory: extraction.descriptionSourceCategory || "",
@@ -810,7 +807,7 @@ function recordContentDebugFromBlockedExtraction(extracted = {}, targetUrl = "",
     companySource: readiness.companySource || "",
     locationFound: Boolean(readiness.location),
     descriptionLength: Number(readiness.descriptionLength || 0),
-    descriptionPreview: readiness.descriptionPreview || "",
+    descriptionPreview: readiness.descriptionPreview ? "[redacted]" : "",
     routeType: readiness.routeType || "",
     currentJobIdFromUrl: readiness.currentJobIdFromUrl || "",
     directJobUrl: readiness.directJobUrl || extracted?.directJobUrl || "",
@@ -1263,6 +1260,10 @@ function bindPopupControls() {
     clearManualResultState({ clearInputs: false });
     renderScanSelection();
   });
+  manualLocation?.addEventListener("input", () => {
+    clearManualResultState({ clearInputs: false });
+    renderScanSelection();
+  });
   manualJobUrl?.addEventListener("input", () => {
     clearManualResultState({ clearInputs: false });
     renderScanSelection();
@@ -1314,8 +1315,9 @@ function openManualScanFallback() {
     url,
     domain: currentTabContext?.domain || policy.domain || policy.hostname || RoleSiftDomainPolicy.hostnameFromUrl(url || ""),
     scanMode: currentTabContext?.scanMode || policy.scanMode || "",
-    manualOnly: !currentTabContext?.safeCurrentJobMode,
-    manualRequired: false,
+    safeCurrentJobMode: false,
+    manualOnly: true,
+    manualRequired: true,
     scanCurrentJobAvailable: false,
     canScanCurrentJob: false,
     warning: ""
@@ -1599,24 +1601,23 @@ function isUsableWebTab(tab = {}) {
 
 async function safeCurrentJobFallbackContext(tab = {}, policy = {}) {
   const url = tab.url || tab.pendingUrl || "";
-  const context = {
+  return {
     detected: false,
     reachable: false,
     url,
     domain: policy.domain || policy.hostname || "",
     scanMode: policy.scanMode,
-    safeCurrentJobMode: true,
-    manualRequired: false,
-    manualOnly: false,
-    restricted: Boolean(policy.restricted || !policy.approvedDirect),
+    safeCurrentJobMode: false,
+    manualRequired: true,
+    manualOnly: true,
+    restricted: Boolean(policy.restricted),
     scanCurrentJobAvailable: false,
     canScanCurrentJob: false,
-    descriptionState: "unknown",
-    scanQuality: "partial_or_uncertain",
-    extractionMethod: "",
-    warning: OPEN_ACTIVE_JOB_MESSAGE
+    descriptionState: "manual_paste",
+    scanQuality: "manual_paste",
+    extractionMethod: "manual_paste",
+    warning: "Direct capture isn’t available on this site. Paste the full job description to analyse it."
   };
-  return await enrichLinkedInHandoffContext(context);
 }
 
 function isExpectedSafeCurrentJobHelper(response = {}) {
@@ -1624,6 +1625,12 @@ function isExpectedSafeCurrentJobHelper(response = {}) {
 }
 
 async function ensureSafeCurrentJobScript(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url || !isDirectScanAllowedUrl(tab.url)) {
+    const error = new Error("Direct page capture is not approved for this site. Paste the job description instead.");
+    error.code = "DIRECT_SCAN_SOURCE_NOT_APPROVED";
+    throw error;
+  }
   try {
     const response = await promiseWithTimeout(
       chrome.tabs.sendMessage(tabId, { type: SAFE_CURRENT_JOB_READINESS_MESSAGE }),
@@ -1865,11 +1872,8 @@ function renderPopupState() {
 }
 
 function shouldUseManualScanMode(context = {}) {
-  if (context?.safeCurrentJobMode && context?.scanCurrentJobAvailable) return false;
+  if (context?.manualRequired || context?.manualOnly) return true;
   if (manualFallbackActive) return true;
-  if (context?.safeCurrentJobMode && context?.descriptionState === "collapsed_detected") return false;
-  if (context?.safeCurrentJobMode) return false;
-  if (context?.manualOnly) return true;
   return false;
 }
 
@@ -1940,8 +1944,8 @@ function detectedJobLabel(context = {}) {
 
 function manualModeLabel(context = {}) {
   const domain = cleanDisplayName(context.domain || RoleSiftDomainPolicy.hostnameFromUrl(context.url || activeTabUrl) || "this site");
-  if (context.restricted) return `${domain} uses private scan mode. Scan the opened active job posting text, or press Read more first for a higher-quality scan.`;
-  return `Paste the opened job description text below if RoleSift cannot confirm the active job posting text on ${domain || "this site"}.`;
+  if (context.restricted) return `Direct capture isn’t available on ${domain}. Copy the full job description and paste it below.`;
+  return `${domain || "This site"} hasn’t been approved for direct capture. Paste the full job description below.`;
 }
 
 function selectScanType(scanType) {
@@ -2253,6 +2257,12 @@ function handleScanClick(scanType) {
 async function startCurrentJobScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
+  const policySourceUrl = currentTabContext?.url || activeTabUrl || "";
+  if (!isDirectScanAllowedUrl(policySourceUrl)) {
+    openManualScanFallback();
+    statusEl.textContent = "Direct capture isn’t available on this site. Paste the full job description instead.";
+    return;
+  }
   const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus, {
     allowCachedReplay: Boolean(options.allowCachedReplay)
   });
@@ -2659,7 +2669,7 @@ async function startCurrentJobScan(scanType, options = {}) {
       sourceUrl,
       scanDepth: normalizedScanType,
       jobDescriptionLength: canonicalDescription.length,
-      jobDescriptionPreview: canonicalDescription.slice(0, 120),
+      jobDescriptionPreview: canonicalDescription ? "[redacted]" : "",
       frontendValidationResult: "company_promo_or_recommended_content",
       frontendContaminationDetected: true,
       frontendContaminationScore: frontendContamination.score,
@@ -2741,7 +2751,7 @@ async function startCurrentJobScan(scanType, options = {}) {
     sourceUrl,
     scanDepth: normalizedScanType,
     jobDescriptionLength: canonicalDescription.length,
-    jobDescriptionPreview: canonicalDescription.slice(0, 120),
+    jobDescriptionPreview: canonicalDescription ? "[redacted]" : "",
     frontendValidationResult: canonicalDescription.length >= 500 ? "ready" : "weak_or_short",
     frontendWeakJobSignalsDetected: false,
     frontendWeakJobSignalReasons: [],
@@ -2837,7 +2847,7 @@ async function startCurrentJobScan(scanType, options = {}) {
     companyFound: Boolean(job.company || job.companyName),
     locationFound: Boolean(job.location),
     descriptionLength: RoleSiftShared.cleanText(job.description || job.rawText || "").length,
-    descriptionPreview: RoleSiftShared.cleanText(job.description || job.rawText || "").slice(0, 120),
+    descriptionPreview: RoleSiftShared.cleanText(job.description || job.rawText || "") ? "[redacted]" : "",
     confidence: job.confidence || "",
     permissionModel: job.permissionModel || "activeTab",
     scanUserInitiated: Boolean(job.scanUserInitiated),
@@ -3589,7 +3599,7 @@ function normalizeSafeCurrentJobFrameExtraction(entry = {}) {
     company: job.company || job.companyName || readiness.company || readiness.companyName || "",
     location: job.location || readiness.location || "",
     descriptionLength: description.length,
-    descriptionPreview: description.slice(0, 180),
+    descriptionPreview: description ? "[redacted]" : "",
     confidence: job.confidence || readiness.confidence || "",
     rejectionReasons: [
       ...(readiness.confidenceReasons || []),
@@ -3901,7 +3911,7 @@ function normalizeLinkedInFrameExtraction(entry = {}) {
     company: job.company || job.companyName || readiness.company || readiness.companyName || "",
     location: job.location || readiness.location || "",
     descriptionLength: description.length,
-    descriptionPreview: description.slice(0, 180),
+    descriptionPreview: description ? "[redacted]" : "",
     confidence: job.confidence || readiness.confidence || "",
     rejectionReasons: [
       ...(readiness.confidenceReasons || []),
@@ -4283,9 +4293,9 @@ async function startManualScan(scanType, options = {}) {
     validationProfile: "manual_paste",
     scanDepth: normalizedScanType,
     jobDescriptionLength: text.length,
-    jobDescriptionPreview: text.slice(0, 120),
+    jobDescriptionPreview: text ? "[redacted]" : "",
     manualPasteTextLength: text.length,
-    manualPastePreview: text.slice(0, 120),
+    manualPastePreview: text ? "[redacted]" : "",
     frontendValidationResult: text.length >= MIN_MANUAL_SCAN_TEXT_CHARS ? "ready" : "too_short",
     apiCallAttempted: false
   });
@@ -4295,6 +4305,16 @@ async function startManualScan(scanType, options = {}) {
       ok: false,
       title: "More job detail needed",
       message: "Paste the main job advert text, including responsibilities and requirements."
+    });
+    manualJobText?.focus();
+    return;
+  }
+  if (text.length > MAX_MANUAL_SCAN_TEXT_CHARS) {
+    statusEl.textContent = `Job descriptions must be ${MAX_MANUAL_SCAN_TEXT_CHARS.toLocaleString()} characters or fewer.`;
+    renderManualResult({
+      ok: false,
+      title: "Job description is too long",
+      message: "Shorten the pasted text to the role description, responsibilities, requirements, and key employment details."
     });
     manualJobText?.focus();
     return;
@@ -4317,11 +4337,12 @@ async function startManualScan(scanType, options = {}) {
   const requestContextKey = manualScanContextKey(currentTabContext) || manualScanContextKey({ url: sourceUrl || activeTabUrl || "", domain: sourceDomain });
   const title = RoleSiftShared.cleanText(manualJobTitle?.value || "Pasted job description");
   const company = RoleSiftShared.cleanText(manualCompany?.value || "");
+  const location = RoleSiftShared.cleanText(manualLocation?.value || "");
   const job = {
     ...RoleSiftShared.makeExtractedJob({
     title,
     company,
-    location: "",
+    location,
     description: text,
     rawText: text,
     applicationUrl: sourceUrl,
@@ -4367,9 +4388,9 @@ async function startManualScan(scanType, options = {}) {
     sourceUrl,
     scanDepth: normalizedScanType,
     jobDescriptionLength: text.length,
-    jobDescriptionPreview: text.slice(0, 120),
+    jobDescriptionPreview: text ? "[redacted]" : "",
     manualPasteTextLength: text.length,
-    manualPastePreview: text.slice(0, 120),
+    manualPastePreview: text ? "[redacted]" : "",
     frontendValidationResult: "ready",
     apiCallAttempted: false
   });
@@ -4594,6 +4615,11 @@ function handleManualResultAction(action) {
 
 async function requestOptionalHostPermissionAndRetry() {
   const url = currentTabContext?.url || activeTabUrl || "";
+  if (!isDirectScanAllowedUrl(url)) {
+    openManualScanFallback();
+    statusEl.textContent = "Direct capture isn’t available on this site. Paste the full job description instead.";
+    return;
+  }
   const descriptor = pendingOptionalHostPermissionDescriptor || RoleSiftHostPermissions.permissionDescriptorForUrl(url, RoleSiftDomainPolicy);
   const pattern = pendingOptionalHostPermissionPattern || descriptor.requestPattern || optionalHostPermissionPatternForUrl(url);
   if (!pattern || !descriptor.requestPatterns?.length || !chrome.permissions?.request) {
@@ -4706,6 +4732,7 @@ function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
   if (manualJobText) manualJobText.value = "";
   if (manualJobTitle) manualJobTitle.value = "";
   if (manualCompany) manualCompany.value = "";
+  if (manualLocation) manualLocation.value = "";
   if (manualJobUrl) manualJobUrl.value = sourceUrl || "";
 }
 

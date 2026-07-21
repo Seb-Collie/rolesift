@@ -2,15 +2,19 @@
   const root = typeof window !== "undefined" ? window : (typeof self !== "undefined" ? self : globalThis);
 
   const SCAN_MODES = {
-    restrictedExpandedCurrentJobScan: "restricted_expanded_current_job_scan",
+    licensedIntegration: "licensed_integration",
     approvedDirectScan: "approved_direct_scan",
-    manualPasteFallback: "manual_paste_fallback",
-    unknownManualOrExpandedScanDefault: "unknown_manual_or_expanded_scan_default",
+    restrictedManualPaste: "restricted_manual_paste",
+    unknownManualPaste: "unknown_manual_paste",
+    blocked: "blocked",
 
     // Backwards-compatible aliases used by older extension/backend code.
-    restrictedManual: "restricted_expanded_current_job_scan",
+    restrictedExpandedCurrentJobScan: "restricted_manual_paste",
+    manualPasteFallback: "restricted_manual_paste",
+    unknownManualOrExpandedScanDefault: "unknown_manual_paste",
+    restrictedManual: "restricted_manual_paste",
     approvedDirect: "approved_direct_scan",
-    unknownManualByDefault: "unknown_manual_or_expanded_scan_default"
+    unknownManualByDefault: "unknown_manual_paste"
   };
 
   const SOURCE_MODES = {
@@ -95,31 +99,31 @@
   function getScanModeForUrl(url, options = {}) {
     const hostname = hostnameFromUrl(url);
     if (!hostname) {
-      return scanModeResult(SCAN_MODES.unknownManualOrExpandedScanDefault, "", false, false);
+      return scanModeResult(SCAN_MODES.unknownManualPaste, "", "unknown");
     }
 
     const restrictedDomain = matchingDomain(hostname, restrictedDomains);
     if (restrictedDomain) {
-      return scanModeResult(SCAN_MODES.restrictedExpandedCurrentJobScan, hostname, true, false, restrictedDomain);
+      return scanModeResult(SCAN_MODES.restrictedManualPaste, hostname, "restricted", restrictedDomain);
     }
 
     const approvedDomains = approvedDomainList(options.approvedDirectScanDomains);
     const approvedDomain = matchingDomain(hostname, approvedDomains);
     if (approvedDomain) {
-      return scanModeResult(SCAN_MODES.approvedDirectScan, hostname, false, true, approvedDomain);
+      return scanModeResult(SCAN_MODES.approvedDirectScan, hostname, "approved", approvedDomain);
     }
 
-    return scanModeResult(SCAN_MODES.unknownManualOrExpandedScanDefault, hostname, false, false);
+    return scanModeResult(SCAN_MODES.unknownManualPaste, hostname, "unknown");
   }
 
   function getScanModeForDomain(domain, options = {}) {
     const hostname = normalizeHostname(domain);
-    if (!hostname) return scanModeResult(SCAN_MODES.unknownManualOrExpandedScanDefault, "", false, false);
+    if (!hostname) return scanModeResult(SCAN_MODES.unknownManualPaste, "", "unknown");
     return getScanModeForUrl(`https://${hostname}/`, options);
   }
 
   function isRestrictedUrl(url) {
-    return getScanModeForUrl(url).scanMode === SCAN_MODES.restrictedExpandedCurrentJobScan;
+    return getScanModeForUrl(url).scanMode === SCAN_MODES.restrictedManualPaste;
   }
 
   function isApprovedDirectScanUrl(url, options = {}) {
@@ -131,9 +135,6 @@
     const mode = normalizeSourceMode(requestedMode);
     if (mode === SOURCE_MODES.approvedDirectScan && policy.scanMode === SCAN_MODES.approvedDirectScan) {
       return SOURCE_MODES.approvedDirectScan;
-    }
-    if (mode === SOURCE_MODES.userInitiatedExpandedCurrentJobScan && policy.scanMode !== SCAN_MODES.approvedDirectScan) {
-      return SOURCE_MODES.userInitiatedExpandedCurrentJobScan;
     }
     return SOURCE_MODES.manualPaste;
   }
@@ -196,15 +197,19 @@
     return [...new Set(source.map(normalizeHostname).filter(Boolean))];
   }
 
-  function scanModeResult(scanMode, hostname, restricted, approvedDirect, matchedDomain = "") {
+  function scanModeResult(scanMode, hostname, policyStatus, matchedDomain = "") {
+    const restricted = policyStatus === "restricted";
+    const approvedDirect = policyStatus === "approved";
     return {
       scanMode,
       hostname,
       domain: hostname,
       matchedDomain,
+      policyStatus,
       restricted: Boolean(restricted),
       approvedDirect: Boolean(approvedDirect),
-      manualRequired: scanMode !== SCAN_MODES.approvedDirectScan
+      manualRequired: policyStatus === "restricted" || policyStatus === "unknown",
+      blocked: policyStatus === "blocked"
     };
   }
 

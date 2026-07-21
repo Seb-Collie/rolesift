@@ -97,6 +97,27 @@
     });
   }
 
+  async function requestPasswordRecovery(email) {
+    const cleanEmail = validateEmail(email);
+    return localAuthFetch("/api/auth/recover", {
+      method: "POST",
+      body: JSON.stringify({
+        email: cleanEmail,
+        redirectTo: "/site/login.html?mode=reset"
+      })
+    });
+  }
+
+  async function resetPassword(accessToken, password) {
+    if (!accessToken) throw new Error("This password reset link is missing or has expired. Request a new link.");
+    if (String(password || "").length < 8) throw new Error("Password must be at least 8 characters.");
+    return localAuthFetch("/api/auth/reset-password", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${accessToken}` },
+      body: JSON.stringify({ password })
+    });
+  }
+
   async function redeemInviteCode(inviteCode) {
     const cleanInviteCode = normalizeInviteCode(inviteCode);
     if (!cleanInviteCode) throw new Error("Enter your access code.");
@@ -412,6 +433,8 @@
     signIn,
     signOut,
     resendConfirmation,
+    requestPasswordRecovery,
+    resetPassword,
     redeemInviteCode,
     getUser,
     getSession,

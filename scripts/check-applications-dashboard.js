@@ -78,8 +78,12 @@ function testApplicationPaths() {
   assert.match(listPath, /applications\?user_id=eq\.11111111-1111-4111-8111-111111111111/);
   assert.match(listPath, /deleted_at=is\.null/);
   assert.match(listPath, /limit=100/);
+  assert.match(listPath, /offset=0/);
   assert.doesNotMatch(listPath, /result_json/);
   assert.doesNotMatch(listPath, /user_id,scan_result_id/);
+
+  const pagedListPath = __test.applicationsListPath(userId, 20, 40);
+  assert.match(pagedListPath, /limit=20&offset=40/);
 
   const byScanPath = __test.applicationByScanPath(userId, scanId);
   assert.match(byScanPath, /user_id=eq\.11111111-1111-4111-8111-111111111111/);
@@ -212,6 +216,10 @@ function testDashboardAssets() {
   assert.match(app, /function handleScanHistoryAddApplication/);
   assert.match(read("api/applications-data.js"), /serviceRole: true/);
   assert.match(app, /function renderApplicationsTable/);
+  assert.match(app, /function renderApplicationDrawer/);
+  assert.match(app, /function loadMoreApplications/);
+  assert.match(app, /data-applications-load-more/);
+  assert.match(app, /data-plan-cards/);
   assert.match(app, /data-application-manual-toggle/);
   assert.match(app, /function renderApplicationsTabs/);
   assert.match(app, /data-application-tab/);
@@ -222,7 +230,9 @@ function testDashboardAssets() {
   assert.match(app, /Applications/);
   assert.match(css, /applications-table/);
   assert.match(css, /application-stage-select/);
-  assert.match(css, /applications-expanded-panel/);
+  assert.match(css, /record-drawer/);
+  assert.match(app, /applications-mobile-cards/);
+  assert.match(css, /responsive-record-cards/);
   assert.match(server, /\/api\/applications/);
   assert.match(server, /\/dashboard\/applications/);
   assert.match(vercel, /\/dashboard\/applications\/\?/);

@@ -25,27 +25,21 @@ const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 6500;
 const contentScriptTabIds = new Set();
 let lastActiveWebTab = { tabId: 0, windowId: 0, url: "", updatedAt: 0 };
 let pendingManualSelectionMemory = null;
-// Approved-direct RoleSift/local preview overlay only. Third-party scans must use
-// the popup's SAFE_CURRENT_JOB_SCRIPT_FILES route and never this legacy stack.
+// Approved-direct RoleSift/local preview overlay only.
 const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/domainPolicy.js",
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/lib/scanContext.js",
-  "src/content/extractors/linkedinJobs.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
   "src/content/extractors/universalJobPosting.js",
   "src/content/extractors/genericSelection.js",
   "src/content/index.js"
 ];
-const SAFE_CURRENT_JOB_SCRIPT_FILES = [
-  "src/lib/domainPolicy.js",
-  "src/lib/jobMetadata.js",
-  "src/lib/shared.js",
-  "src/lib/scanContext.js",
-  "src/content/currentJobScan.js"
-];
+// Legacy third-party DOM extraction is intentionally unreachable under the
+// restricted/unknown paste-only policy and is excluded from release packages.
+const SAFE_CURRENT_JOB_SCRIPT_FILES = [];
 const STORAGE_KEYS = {
   profile: "rolesift_profile",
   credits: "rolesift_credits",
@@ -75,6 +69,7 @@ const LEGACY_STORAGE_KEYS = {
 
 setTrustedStorageAccessLevel().catch(() => {});
 clearScannerLocalResultCache().catch(() => {});
+clearPendingManualSelection().catch(() => {});
 configureSidePanel().catch(() => {});
 trackActiveWebTabs();
 
@@ -106,8 +101,11 @@ function createScanSelectionContextMenu() {
     title: "RoleSift: Scan selected job text",
     contexts: ["selection"],
     documentUrlPatterns: [
-      "http://*/*",
-      "https://*/*"
+      "http://localhost/*",
+      "http://127.0.0.1/*",
+      "https://rolesift.com/*",
+      "https://www.rolesift.com/*",
+      "https://*.rolesift.com/*"
     ]
   }, () => {
     const createError = chrome.runtime.lastError;
@@ -125,10 +123,12 @@ function isDuplicateContextMenuError(error) {
   return /duplicate id|already exists/i.test(String(error?.message || error || ""));
 }
 
-chrome.contextMenus.onClicked.addListener((info, tab) => {
+chrome.contextMenus?.onClicked?.addListener?.((info, tab) => {
   if (info.menuItemId !== SCAN_SELECTION_CONTEXT_MENU_ID || !tab?.id) return;
   if (!canUseDirectScanForUrl(tab.url || info.pageUrl || "")) {
-    preserveManualSelectionForFallback(info, tab)
+    // Do not read, retain, or transmit selected text from restricted or unknown
+    // pages. The side panel opens a normal empty paste field instead.
+    clearPendingManualSelection()
       .then(() => openManualScanSurface(tab))
       .catch(() => openManualScanSurface(tab).catch(() => {}));
     return;
@@ -162,6 +162,9 @@ async function consumePendingManualSelection() {
   const pending = stored?.[PENDING_MANUAL_SELECTION_KEY] || pendingManualSelectionMemory;
   await clearPendingManualSelection();
   if (!pending || Date.now() - Number(pending.createdAt || 0) > PENDING_MANUAL_SELECTION_TTL_MS) {
+    return { ok: true, selection: null };
+  }
+  if (!canUseDirectScanForUrl(pending.sourceUrl || "")) {
     return { ok: true, selection: null };
   }
   const activeTab = await getActiveWebTabContext().catch(() => null);
@@ -458,6 +461,8 @@ async function handleMessage(message, sender = {}) {
     const contextUrl = manualPaste
       ? message.scanContext?.canonicalUrl || message.scanContext?.url || job.sourceUrl || job.applicationUrl || ""
       : job.sourceUrl || job.applicationUrl || message.scanContext?.canonicalUrl || message.scanContext?.url || "";
+    const sourcePolicyFailure = validateExtensionScanSourcePolicy(job, contextUrl, sourceRoute, authorization.context);
+    if (sourcePolicyFailure) return sourcePolicyFailure;
     const scanContext = ScanContext.create({
       tabId: scanTarget.tabId,
       frameId: scanTarget.frameId,
@@ -486,6 +491,27 @@ async function handleMessage(message, sender = {}) {
   }
 
   return { ok: false, error: `Unhandled message type: ${message.type}` };
+}
+
+function validateExtensionScanSourcePolicy(job = {}, sourceUrl = "", sourceRoute = "", senderContext = {}) {
+  const policy = DomainPolicy.getScanModeForUrl(sourceUrl || "");
+  const sourceMode = DomainPolicy.normalizeSourceMode(job.sourceMode || job.source_mode || "");
+  const inputMode = deriveScanInputMode(job).mode;
+  const manualSubmission = senderContext?.kind === "popup" &&
+    sourceMode === DomainPolicy.SOURCE_MODES.manualPaste &&
+    inputMode === "manual_paste" &&
+    /manual_paste/i.test(String(sourceRoute || ""));
+
+  if (manualSubmission) return null;
+  if (policy.scanMode === DomainPolicy.SCAN_MODES.approvedDirectScan &&
+      sourceMode === DomainPolicy.SOURCE_MODES.approvedDirectScan) return null;
+
+  return {
+    ok: false,
+    code: "DIRECT_SCAN_SOURCE_NOT_APPROVED",
+    error: "Direct capture is not approved for this source. Paste the full job description instead.",
+    cost: 0
+  };
 }
 
 async function recordScannerFailureEvent(input = {}) {
@@ -1093,6 +1119,7 @@ async function extractLiveVisibleJobScanContexts(expected = {}, tab = {}, option
   const matchesVisibleContext = options.matchesVisibleContext || ScanContext.matches;
   if (!chrome.scripting?.executeScript || !tab?.id) return [];
   const targetUrl = expected.canonicalUrl || tab.url || tab.pendingUrl || "";
+  if (!canUseDirectScanForUrl(targetUrl)) return [];
   const topFrameContexts = await extractLiveVisibleJobScanContextsForTarget(expected, tab, targetUrl, {
     allFrames: false,
     extractTimeoutMs: SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS
