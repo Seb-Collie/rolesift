@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -32,10 +33,17 @@ function main() {
 
     replayDatabaseName = createDisposableReplay();
     const replayUrl = databaseUrlForName(new URL(adminDbUrl), replayDatabaseName);
+    seedReplayMigrationHistory(replayUrl);
     runNpm("verify:supabase", "catalog verifier on replay", {
       ROLESIFT_VERIFY_CATALOG_ONLY: "1",
       ROLESIFT_VERIFY_SUPABASE_TARGET: "disposable replay catalog",
       SUPABASE_DB_URL: replayUrl
+    });
+    console.log("\n== staged post-deployment readiness on replay ==");
+    run("node", ["scripts/check-migration-deployment-readiness.js", "--stage", "post-deployment"], {
+      label: "staged post-deployment readiness on replay",
+      stdio: "inherit",
+      env: { SUPABASE_DB_URL: replayUrl }
     });
     runNpm("test:beta-credit:postgres", "beta-credit compatibility on replay", {
       SUPABASE_DB_URL: replayUrl
@@ -53,6 +61,33 @@ function main() {
       dropReplayDatabase(replayDatabaseName);
     }
   }
+}
+
+function seedReplayMigrationHistory(replayUrl) {
+  const versions = fs.readdirSync(path.join(root, "supabase/migrations"))
+    .filter((name) => /^\d+_.+\.sql$/.test(name))
+    .map((name) => name.slice(0, name.indexOf("_")))
+    .sort();
+  assert.ok(versions.length > 0, "Disposable replay requires migration files.");
+  const values = versions.map((version) => `(${quoteLiteral(version)})`).join(",\n");
+
+  run(psqlBin, [
+    "-X",
+    "-q",
+    "-v",
+    "ON_ERROR_STOP=1",
+    `--dbname=${replayUrl}`,
+    "-c",
+    `
+      create schema if not exists supabase_migrations;
+      create table if not exists supabase_migrations.schema_migrations (
+        version text primary key
+      );
+      insert into supabase_migrations.schema_migrations (version)
+      values ${values}
+      on conflict (version) do nothing;
+    `
+  ], { label: "seed disposable migration history" });
 }
 
 function bootstrapSupabaseRoles() {
@@ -165,6 +200,10 @@ function databaseUrlForName(adminUrl, name) {
 
 function quoteIdent(value) {
   return `"${String(value).replaceAll('"', '""')}"`;
+}
+
+function quoteLiteral(value) {
+  return `'${String(value).replaceAll("'", "''")}'`;
 }
 
 function isLocalPostgresUrl(value) {

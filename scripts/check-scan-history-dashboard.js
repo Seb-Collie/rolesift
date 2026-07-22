@@ -187,6 +187,9 @@ function testOwnerScopedPaths() {
   const pagedListPath = __test.scanHistoryListPath("user-123", 50, { offset: 100 });
   assert.match(pagedListPath, /limit=50&offset=100/, "scan history should support bounded pagination offsets");
 
+  const lookaheadPath = __test.scanHistoryListPath("user-123", 51, { offset: 100, allowLookahead: true });
+  assert.match(lookaheadPath, /limit=51&offset=100/, "scan history pagination should fetch one lookahead row at the maximum page size");
+
   const detailPath = __test.scanHistoryDetailPath("user-123", "scan_12345678");
   assert.match(detailPath, /user_id=eq\.user-123/);
   assert.match(detailPath, /id=eq\.scan_12345678/);

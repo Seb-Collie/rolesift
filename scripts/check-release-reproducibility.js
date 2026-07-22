@@ -12,7 +12,7 @@ const zipPath = path.join(root, "dist", "rolesift-release.zip");
 
 const first = buildAndHash();
 const second = buildAndHash();
-assert.equal(second, first, "Release ZIP must be byte-for-byte reproducible from the same source commit");
+assert.equal(second, first, "Release ZIP must be byte-for-byte reproducible from the same source state");
 console.log(`Release package reproducibility passed: ${first}`);
 
 function buildAndHash() {

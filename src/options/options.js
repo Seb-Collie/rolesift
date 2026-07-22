@@ -309,7 +309,7 @@ async function sendRuntimeMessage(message) {
   const key = "rolesift_options_preview";
   const saved = JSON.parse(localStorage.getItem(key) || "{}");
   const profile = { ...RoleSiftShared.DEFAULT_PROFILE, ...(saved.profile || {}) };
-  const credits = saved.credits || { ...RoleSiftShared.DEFAULT_CREDITS, remaining: 47, plan: "pro" };
+  const credits = saved.credits || { ...RoleSiftShared.DEFAULT_CREDITS };
   const permissions = { ...RoleSiftShared.DEFAULT_PERMISSIONS, ...(saved.permissions || {}) };
   const auth = saved.auth || { authenticated: false };
 
@@ -335,9 +335,11 @@ async function sendRuntimeMessage(message) {
     return { ok: true };
   }
   if (message.type === "START_EXTENSION_AUTH_FLOW") {
-    const nextAuth = { authenticated: true, displayName: "" };
-    localStorage.setItem(key, JSON.stringify({ profile, credits, permissions, auth: nextAuth }));
-    return { ok: true, auth: nextAuth };
+    return {
+      ok: false,
+      auth: { authenticated: false },
+      error: "Open this page from the installed RoleSift extension to log in."
+    };
   }
   if (message.type === "AUTH_LOGOUT") {
     const nextAuth = { authenticated: false };

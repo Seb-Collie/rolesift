@@ -84,8 +84,16 @@ async function handleDashboardSummary(req, res) {
     const statusCode = error.statusCode === 401 || error.statusCode === 403 ? error.statusCode : 500;
     sendJson(res, statusCode, {
       ok: false,
-      error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "DASHBOARD_SUMMARY_ERROR"),
-      message: statusCode === 401 ? "Log in to view dashboard data." : error.message || "Could not load dashboard data."
+      error: statusCode === 401
+        ? "AUTHENTICATION_REQUIRED"
+        : statusCode === 403
+          ? error.code || "ACCOUNT_ACCESS_DENIED"
+          : "DASHBOARD_SUMMARY_ERROR",
+      message: statusCode === 401
+        ? "Log in to view dashboard data."
+        : statusCode === 403
+          ? error.message || "This account cannot access dashboard data."
+          : "Could not load dashboard data."
     });
   }
 }
@@ -167,7 +175,7 @@ async function handleScanHistory(req, res) {
       ok: true,
       history_available: history.available,
       scans: history.scans,
-      has_more: history.scans.length === request.limit,
+      has_more: history.hasMore,
       next_offset: request.offset + history.scans.length,
       insights: buildScanHistoryInsights(history.scans)
     });
@@ -175,12 +183,18 @@ async function handleScanHistory(req, res) {
     const statusCode = [400, 401, 403, 404, 503].includes(error.statusCode) ? error.statusCode : 500;
     sendJson(res, statusCode, {
       ok: false,
-      error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_HISTORY_ERROR"),
+      error: statusCode === 401
+        ? "AUTHENTICATION_REQUIRED"
+        : statusCode >= 500 && statusCode !== 503
+          ? "SCAN_HISTORY_ERROR"
+          : error.code || "SCAN_HISTORY_ERROR",
       message: statusCode === 401
         ? "Log in to view scan history."
         : statusCode === 403
-          ? error.message
-          : error.message || "Could not load scan history."
+          ? error.message || "This account cannot access scan history."
+          : [400, 404, 503].includes(statusCode)
+            ? error.message || "Could not load scan history."
+            : "Could not load scan history."
     });
   }
 }
@@ -356,16 +370,18 @@ async function readValidationEvents(accessToken, userId) {
 
 async function readScanHistory(accessToken, userId, limit = MAX_HISTORY_ROWS, options = {}) {
   try {
+    const pageSize = clampLimit(limit);
     const rows = await supabaseRest(
       accessToken,
-      scanHistoryListPath(userId, limit, { includeScoreFallbackJson: true, ...options })
+      scanHistoryListPath(userId, pageSize + 1, { includeScoreFallbackJson: true, ...options, allowLookahead: true })
     );
     return {
       available: true,
-      scans: rows.map((row) => sanitizeScanResult(row, { detail: false })).filter(Boolean)
+      scans: rows.slice(0, pageSize).map((row) => sanitizeScanResult(row, { detail: false })).filter(Boolean),
+      hasMore: rows.length > pageSize
     };
   } catch (error) {
-    if (isMissingTableError(error)) return { available: false, scans: [] };
+    if (isMissingTableError(error)) return { available: false, scans: [], hasMore: false };
     throw error;
   }
 }
@@ -416,7 +432,10 @@ function scanHistoryListPath(userId, limit = MAX_HISTORY_ROWS, options = {}) {
       ? SCAN_HISTORY_SCORE_SELECT
       : SCAN_HISTORY_BASE_SELECT;
   const offset = clampOffset(options.offset);
-  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${clampLimit(limit)}${offset ? `&offset=${offset}` : ""}`;
+  const boundedLimit = options.allowLookahead
+    ? Math.max(1, Math.min(MAX_HISTORY_ROWS + 1, Math.round(Number(limit) || MAX_HISTORY_ROWS)))
+    : clampLimit(limit);
+  return `scan_results?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${select}&order=created_at.desc&limit=${boundedLimit}${offset ? `&offset=${offset}` : ""}`;
 }
 
 function scanHistoryDetailPath(userId, scanId) {

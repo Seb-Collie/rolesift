@@ -9952,6 +9952,12 @@ details.faq-group[open] > .faq-group-title .faq-group-toggle::after {
   outline: none !important;
 }
 
+.faq-item > summary:focus-visible {
+  border-radius: 8px !important;
+  outline: 3px solid rgba(52, 101, 232, 0.45) !important;
+  outline-offset: 3px !important;
+}
+
 .faq-item > summary::-webkit-details-marker {
   display: none !important;
 }
@@ -15605,7 +15611,7 @@ body.landing-page {
   border: 1px solid #e5e7eb;
   border-radius: 16px;
   background: #ffffff;
-  transition: all .3s ease;
+  transition: border-color .3s ease, box-shadow .3s ease, transform .3s ease;
   box-shadow: none;
 }
 
@@ -15913,7 +15919,7 @@ body.landing-page {
   border: 1px solid #e5e7eb;
   border-radius: 16px;
   background: #ffffff;
-  transition: all 0.3s ease;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
 
 .pricing-card:hover {
@@ -15988,7 +15994,7 @@ body.landing-page {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.3s ease;
+  transition: background-color 0.3s ease, color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease;
 }
 
 .button.primary {
@@ -17552,7 +17558,7 @@ body.dashboard-app-page .dashboard-card {
   border-radius: 18px !important;
   padding: 36px 32px !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
-  transition: all 0.2s ease !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
 }
 
 .compare-card:hover {
@@ -17637,7 +17643,7 @@ body.dashboard-app-page .dashboard-card {
   border-radius: 18px !important;
   padding: 36px 32px !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
-  transition: all 0.2s ease !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
 }
 
 .scan-depth-grid article:hover {
@@ -17798,7 +17804,7 @@ body.dashboard-app-page .dashboard-card {
   border-radius: 18px !important;
   padding: 36px 32px !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
-  transition: all 0.2s ease !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
 }
 
 .trust-grid article:hover {
@@ -17942,7 +17948,7 @@ body.dashboard-app-page .dashboard-card {
   border-radius: 14px !important;
   border: 1px solid #e5e7eb !important;
   background: #ffffff !important;
-  transition: all 0.2s ease !important;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease !important;
 }
 
 .decision-route-list > div:hover {

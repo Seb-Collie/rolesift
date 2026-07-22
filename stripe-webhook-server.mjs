@@ -1,72 +1,46 @@
-import express from "express";
 import dotenv from "dotenv";
 import { createRequire } from "node:module";
-import { Readable } from "node:stream";
+import http from "node:http";
 
 dotenv.config({ path: ".env.local" });
 
 const require = createRequire(import.meta.url);
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 
-const app = express();
 const PORT = Number(process.env.STRIPE_WEBHOOK_PORT || 4242);
 const HOST = process.env.STRIPE_WEBHOOK_HOST || "127.0.0.1";
 
 logStartupEnvStatus();
 
-app.post(
-  "/webhook",
-  express.raw({ type: "application/json", limit: "1mb" }),
-  async (req, res) => {
-    try {
-      await handleStripeWebhook(toNodeWebhookRequest(req), toExpressResponseAdapter(res));
-    } catch (error) {
-      if (!res.headersSent) {
-        res.status(error.statusCode || 500).json({ received: false });
-      }
-    }
+const server = http.createServer(async (req, res) => {
+  const pathname = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`).pathname;
+  if (pathname !== "/webhook") {
+    sendJson(res, 404, { received: false });
+    return;
   }
-);
+  if (req.method !== "POST") {
+    res.setHeader("Allow", "POST");
+    sendJson(res, 405, { received: false });
+    return;
+  }
 
-app.listen(PORT, HOST, () => {
+  try {
+    await handleStripeWebhook(req, res);
+  } catch (error) {
+    if (!res.headersSent) sendJson(res, Number(error?.statusCode || 500), { received: false });
+  }
+});
+
+server.listen(PORT, HOST, () => {
   console.log(`Stripe webhook server running on http://${HOST}:${PORT}/webhook`);
 });
 
-function toNodeWebhookRequest(req) {
-  const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || "");
-  const rawReq = Readable.from([body]);
-  rawReq.method = req.method;
-  rawReq.url = req.originalUrl || req.url || "/webhook";
-  rawReq.headers = req.headers || {};
-  rawReq.socket = req.socket;
-  return rawReq;
-}
-
-function toExpressResponseAdapter(res) {
-  let statusCode = 200;
-  return {
-    get headersSent() {
-      return res.headersSent;
-    },
-    setHeader(name, value) {
-      res.setHeader(name, value);
-    },
-    getHeader(name) {
-      return res.getHeader(name);
-    },
-    writeHead(nextStatusCode, headers = {}) {
-      statusCode = nextStatusCode;
-      for (const [name, value] of Object.entries(headers)) {
-        res.setHeader(name, value);
-      }
-      return this;
-    },
-    end(body) {
-      if (!res.headersSent) {
-        res.status(statusCode).send(body);
-      }
-    }
-  };
+function sendJson(res, statusCode, payload) {
+  res.writeHead(statusCode, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store"
+  });
+  res.end(JSON.stringify(payload));
 }
 
 function logStartupEnvStatus() {

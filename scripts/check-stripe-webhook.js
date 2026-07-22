@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require("assert");
+const fs = require("fs");
 const { Readable } = require("stream");
 const path = require("path");
 
@@ -17,6 +18,15 @@ main().catch((error) => {
 });
 
 async function main() {
+  await test("standalone webhook listener preserves raw bodies without Express", async () => {
+    const serverSource = fs.readFileSync(path.join(ROOT, "stripe-webhook-server.mjs"), "utf8");
+    const packageJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    assert.match(serverSource, /http\.createServer/);
+    assert.match(serverSource, /handleStripeWebhook\(req, res\)/);
+    assert.doesNotMatch(serverSource, /express/i);
+    assert.equal(packageJson.dependencies?.express, undefined);
+  });
+
   await test("valid signature syncs the authoritative active subscription", async () => {
     const harness = createHarness({
       subscriptions: [

@@ -54,12 +54,13 @@ async function handleAuthRoute(req, res, action) {
     const result = await proxyAuthRequest(req, action, body);
     sendJson(res, 200, result);
   } catch (error) {
+    const statusCode = authErrorStatusCode(error);
     const payload = {
       ok: false,
-      error: error.code || error.message || "Auth request failed."
+      error: authErrorCode(error, statusCode)
     };
-    if (error.code) payload.message = error.message || "Auth request failed.";
-    sendJson(res, error.statusCode || 400, payload);
+    if (error.code || statusCode >= 500) payload.message = authErrorMessage(error, statusCode);
+    sendJson(res, statusCode, payload);
   }
 }
 
@@ -849,6 +850,21 @@ function badRequest(message, code = "") {
   return error;
 }
 
+function authErrorStatusCode(error) {
+  const statusCode = Number(error?.statusCode || 500);
+  return [400, 401, 403, 409, 413, 429, 502, 503, 504].includes(statusCode) ? statusCode : 500;
+}
+
+function authErrorCode(error, statusCode) {
+  if (statusCode >= 500) return error?.code || "AUTH_SERVICE_ERROR";
+  return error?.code || error?.message || "Auth request failed.";
+}
+
+function authErrorMessage(error, statusCode) {
+  if (statusCode >= 500) return "Authentication is temporarily unavailable. Please try again.";
+  return error?.message || "Auth request failed.";
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let total = 0;
@@ -897,4 +913,13 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleAuthRoute, createUserProfileIfMissing, proxyAuthRequest };
+module.exports = {
+  handleAuthRoute,
+  createUserProfileIfMissing,
+  proxyAuthRequest,
+  __test: {
+    authErrorCode,
+    authErrorMessage,
+    authErrorStatusCode
+  }
+};

@@ -15,6 +15,7 @@ const root = path.resolve(__dirname, "..");
 const ENTITLEMENTS_VERSION = "20260720193000";
 const WRITE_REVOCATION_VERSION = "20260720200000";
 const STRIPE_RECONCILIATION_VERSION = "20260720213000";
+const PRIORITY_PRIVILEGE_VERSION = "20260722190000";
 const results = [];
 
 main();
@@ -44,9 +45,11 @@ function runStaticChecks() {
   const first = "20260720193000_isolate_scan_credit_entitlements.sql";
   const second = "20260720200000_broker_user_writes_and_delete_account.sql";
   const third = "20260720213000_stripe_reconciliation_controls.sql";
-  check(migrations.includes(first) && migrations.includes(second) && migrations.includes(third), "Required migration files exist");
+  const fourth = "20260722190000_restrict_priority_plan_authenticated_privileges.sql";
+  check(migrations.includes(first) && migrations.includes(second) && migrations.includes(third) && migrations.includes(fourth), "Required migration files exist");
   check(migrations.indexOf(first) < migrations.indexOf(second), "Entitlement isolation precedes write revocation");
   check(migrations.indexOf(second) < migrations.indexOf(third), "Write revocation precedes Stripe reconciliation controls");
+  check(migrations.indexOf(third) < migrations.indexOf(fourth), "Priority Plan privilege normalization follows staged service controls");
 
   const entitlements = read(`supabase/migrations/${first}`);
   check(/create or replace function public\.reserve_scan_credits\([\s\S]*target_billing_fingerprint text[\s\S]*\)/.test(entitlements), "Old reserve_scan_credits call signature is retained");
@@ -72,6 +75,10 @@ function runStaticChecks() {
   check(/stripe_reconciliation_leases/.test(reconciliation) && /stripe_reconciliation_audit/.test(reconciliation), "Stripe reconciliation lease and audit state are migrated");
   check(/revoke all on public\.stripe_reconciliation_(?:leases|audit) from public, anon, authenticated/.test(reconciliation), "Stripe reconciliation state is service-only");
   check(/sync_stripe_subscription_entitlement/.test(reconciliation), "Atomic Stripe entitlement sync is migrated");
+
+  const priorityPrivileges = read(`supabase/migrations/${fourth}`);
+  check(/revoke all privileges on table[\s\S]*priority_plan_settings[\s\S]*priority_plan_roles[\s\S]*priority_plan_events[\s\S]*from authenticated/.test(priorityPrivileges), "Priority Plan authenticated privileges are reset");
+  check(/grant select on table[\s\S]*priority_plan_settings[\s\S]*priority_plan_roles[\s\S]*priority_plan_events[\s\S]*to authenticated/.test(priorityPrivileges), "Priority Plan authenticated access is restored as SELECT only");
 }
 
 function runDatabaseStageChecks(stage) {
@@ -87,6 +94,7 @@ function runDatabaseStageChecks(stage) {
   const entitlementsApplied = versions.has(ENTITLEMENTS_VERSION);
   const revocationApplied = versions.has(WRITE_REVOCATION_VERSION);
   const reconciliationApplied = versions.has(STRIPE_RECONCILIATION_VERSION);
+  const priorityPrivilegesApplied = versions.has(PRIORITY_PRIVILEGE_VERSION);
 
   if (stage === "after-entitlements") {
     check(entitlementsApplied, "Entitlement isolation is applied");
@@ -107,6 +115,7 @@ function runDatabaseStageChecks(stage) {
 
   if (stage === "post-deployment") {
     check(entitlementsApplied && revocationApplied && reconciliationApplied, "All three staged migrations are recorded as applied");
+    check(priorityPrivilegesApplied, "Priority Plan privilege normalization is recorded as applied");
     const catalog = readJson(dbUrl, `
       select jsonb_build_object(
         'deletion_table', to_regclass('public.account_deletion_requests') is not null,
@@ -124,7 +133,17 @@ function runDatabaseStageChecks(stage) {
         'authenticated_reconciliation_sync', case
           when to_regprocedure('public.sync_stripe_subscription_entitlement(uuid,text,text,text,text,text,timestamp with time zone)') is null then true
           else has_function_privilege('authenticated', 'public.sync_stripe_subscription_entitlement(uuid,text,text,text,text,text,timestamp with time zone)', 'execute')
-        end
+        end,
+        'priority_authenticated_select_only',
+          has_table_privilege('authenticated', 'public.priority_plan_settings', 'select')
+          and not has_table_privilege('authenticated', 'public.priority_plan_settings', 'references')
+          and not has_table_privilege('authenticated', 'public.priority_plan_settings', 'trigger')
+          and has_table_privilege('authenticated', 'public.priority_plan_roles', 'select')
+          and not has_table_privilege('authenticated', 'public.priority_plan_roles', 'references')
+          and not has_table_privilege('authenticated', 'public.priority_plan_roles', 'trigger')
+          and has_table_privilege('authenticated', 'public.priority_plan_events', 'select')
+          and not has_table_privilege('authenticated', 'public.priority_plan_events', 'references')
+          and not has_table_privilege('authenticated', 'public.priority_plan_events', 'trigger')
       );
     `);
     check(catalog.deletion_table === true, "Deletion checkpoint table exists");
@@ -135,6 +154,7 @@ function runDatabaseStageChecks(stage) {
     check(catalog.reconciliation_lease_table === true && catalog.reconciliation_audit_table === true, "Stripe reconciliation state tables exist");
     check(catalog.reconciliation_sync_rpc === true, "Stripe reconciliation entitlement sync RPC exists");
     check(catalog.authenticated_reconciliation_sync === false, "Authenticated users cannot execute Stripe entitlement sync");
+    check(catalog.priority_authenticated_select_only === true, "Priority Plan authenticated grants are SELECT only");
     return;
   }
 

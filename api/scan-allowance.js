@@ -79,10 +79,15 @@ async function handleScanAllowance(req, res) {
       allowed: allowance.allowed
     });
   } catch (error) {
-    sendJson(res, error.statusCode || 500, {
+    const statusCode = [401, 403].includes(Number(error.statusCode)) ? Number(error.statusCode) : 500;
+    sendJson(res, statusCode, {
       ok: false,
-      error: error.statusCode === 401 ? "AUTHENTICATION_REQUIRED" : "SCAN_ALLOWANCE_ERROR",
-      message: error.message || "Could not load scan allowance."
+      error: statusCode === 401 ? "AUTHENTICATION_REQUIRED" : statusCode === 403 ? error.code || "ACCOUNT_ACCESS_DENIED" : "SCAN_ALLOWANCE_ERROR",
+      message: statusCode === 401
+        ? "Log in to view scan allowance."
+        : statusCode === 403
+          ? error.message || "This account cannot access scan allowance."
+          : "Could not load scan allowance."
     });
   }
 }

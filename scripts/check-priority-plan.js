@@ -187,11 +187,14 @@ function testStableIdentityAndOwnerPaths() {
   assert.match(pathValue, new RegExp(`id=eq\\.${uuid(91)}`));
   assert.match(pathValue, /deleted_at=is\.null/);
   assert.equal(__test.parsePriorityPlanRequest(`/api/priority-plan?id=${uuid(91)}`).id, uuid(91));
+  assert.equal(__test.priorityErrorCode({ code: "INTERNAL_DB_HOST" }, 500), "PRIORITY_PLAN_ERROR");
+  assert.equal(__test.priorityErrorMessage(new Error("internal database detail"), 500), "Could not update your Priority Plan.");
 }
 
 function testStaticSecurityAndMigrationContract() {
   const api = read("api/priority-plan.js");
   const migration = read("supabase/migrations/20260721100000_create_priority_plan.sql");
+  const privilegeMigration = read("supabase/migrations/20260722190000_restrict_priority_plan_authenticated_privileges.sql");
   const server = read("server.js");
   const vercel = read("vercel.json");
   const html = read("site/priority-plan.html");
@@ -208,6 +211,8 @@ function testStaticSecurityAndMigrationContract() {
   assert.match(migration, /priority_plan_roles_user_stable_job_active_uidx/);
   assert.match(migration, /priority_plan_roles_select_own/);
   assert.match(migration, /revoke insert, update, delete, truncate on public\.priority_plan_roles from authenticated/);
+  assert.match(privilegeMigration, /revoke all privileges on table[\s\S]*public\.priority_plan_settings[\s\S]*public\.priority_plan_roles[\s\S]*public\.priority_plan_events[\s\S]*from authenticated/);
+  assert.match(privilegeMigration, /grant select on table[\s\S]*public\.priority_plan_settings[\s\S]*public\.priority_plan_roles[\s\S]*public\.priority_plan_events[\s\S]*to authenticated/);
   assert.match(server, /\/api\/priority-plan/);
   assert.match(server, /\/dashboard\/priority-plan/);
   assert.match(vercel, /\/dashboard\/priority-plan/);
