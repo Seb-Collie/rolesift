@@ -24,8 +24,40 @@ async function main() {
   checkPasteScannerContract();
   checkMobileNavigationFocus();
   checkLocalXlsxAndCsp();
+  checkSafePublicFallbacks();
   await checkGeneratedWorkbook();
   console.log("Launch safety checks passed.");
+}
+
+function checkSafePublicFallbacks() {
+  const image = require("../api/generate-image");
+  assert.equal(
+    image.__test.safeErrorMessage(new Error("connect ECONNREFUSED internal-image-host"), 500),
+    "Image generation is temporarily unavailable."
+  );
+
+  const options = read("src/options/options.js");
+  assert.doesNotMatch(options, /remaining:\s*47|plan:\s*["']pro["']/, "public options fallback must not fabricate a paid account");
+  assert.doesNotMatch(options, /START_EXTENSION_AUTH_FLOW[\s\S]{0,300}authenticated:\s*true/, "public options fallback must not simulate successful authentication");
+
+  const siteRoot = path.join(root, "site");
+  const productionPages = fs.readdirSync(siteRoot).filter((name) => name.endsWith(".html") && !name.startsWith("dev-"));
+  for (const name of productionPages) {
+    const html = fs.readFileSync(path.join(siteRoot, name), "utf8");
+    assert.ok((html.match(/<footer\b/g) || []).length <= 1, `${name} should expose at most one footer landmark`);
+    const skipTarget = html.match(/class="skip-link" href="#([^"]+)"/)?.[1];
+    assert.ok(skipTarget, `${name} should include a keyboard skip link`);
+    assert.match(html, new RegExp(`id=["']${skipTarget}["']`), `${name} skip link should reference an existing target`);
+    for (const imageTag of html.match(/<img\b[^>]*>/g) || []) {
+      if (!/\bsrc=/.test(imageTag)) continue;
+      assert.match(imageTag, /\bwidth="\d+"/, `${name} static images should reserve intrinsic width`);
+      assert.match(imageTag, /\bheight="\d+"/, `${name} static images should reserve intrinsic height`);
+    }
+  }
+
+  const css = read("site/site.css");
+  assert.doesNotMatch(css, /transition:\s*all\b/, "site transitions should name the properties they animate");
+  assert.match(css, /\.faq-item > summary:focus-visible[\s\S]*outline:\s*3px solid/, "FAQ disclosures should retain a visible keyboard focus ring");
 }
 
 function checkAdminTestCreditConfig() {

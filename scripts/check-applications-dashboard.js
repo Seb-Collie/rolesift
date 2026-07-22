@@ -85,6 +85,9 @@ function testApplicationPaths() {
   const pagedListPath = __test.applicationsListPath(userId, 20, 40);
   assert.match(pagedListPath, /limit=20&offset=40/);
 
+  const lookaheadPath = __test.applicationsListPath(userId, 101, 0, { allowLookahead: true });
+  assert.match(lookaheadPath, /limit=101&offset=0/, "applications pagination should fetch one lookahead row at the maximum page size");
+
   const byScanPath = __test.applicationByScanPath(userId, scanId);
   assert.match(byScanPath, /user_id=eq\.11111111-1111-4111-8111-111111111111/);
   assert.match(byScanPath, /scan_result_id=eq\.33333333-3333-4333-8333-333333333333/);

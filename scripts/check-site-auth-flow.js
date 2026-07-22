@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { __test: authRouteTest } = require("../api/auth-routes");
 
 const root = path.resolve(__dirname, "..");
 const files = {
@@ -36,7 +37,20 @@ async function main() {
   assertHomeKeepsPublicLandingShell();
   assertTopNavigationExposureControls();
   assertPasswordRecoveryMarkupAndRoutes();
+  assertAuthErrorsAreSanitized();
   console.log("PASS site auth flow checks");
+}
+
+function assertAuthErrorsAreSanitized() {
+  const internal = new Error("connect ECONNREFUSED internal-database:5432");
+  assert.equal(authRouteTest.authErrorStatusCode(internal), 500);
+  assert.equal(authRouteTest.authErrorCode(internal, 500), "AUTH_SERVICE_ERROR");
+  assert.doesNotMatch(authRouteTest.authErrorMessage(internal, 500), /ECONNREFUSED|internal-database/);
+
+  const invalid = new Error("Request body must be valid JSON.");
+  invalid.statusCode = 400;
+  assert.equal(authRouteTest.authErrorStatusCode(invalid), 400);
+  assert.equal(authRouteTest.authErrorMessage(invalid, 400), invalid.message);
 }
 
 async function assertPasswordRecoveryUsesLocalAuthBroker() {

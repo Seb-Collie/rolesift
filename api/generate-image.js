@@ -298,7 +298,10 @@ function safeErrorMessage(error, statusCode) {
   if (statusCode === 403) return error.message || "Image generation is restricted to internal admins.";
   if (statusCode === 429) return error.message || "Too many image generation attempts. Please wait before trying again.";
   if (statusCode < 500) return error.message || "Image generation request could not be processed.";
-  return error.message || "Image generation is temporarily unavailable.";
+  if (["IMAGE_BACKEND_NOT_CONFIGURED", "OPENAI_IMAGE_TIMEOUT", "OPENAI_IMAGE_NETWORK_ERROR", "OPENAI_IMAGE_EMPTY_RESPONSE", "OPENAI_IMAGE_BAD_RESPONSE", "OPENAI_IMAGE_AUTH_FAILED", "OPENAI_IMAGE_MODEL_NOT_FOUND", "OPENAI_IMAGE_PROVIDER_UNAVAILABLE"].includes(String(error?.code || ""))) {
+    return error.message || "Image generation is temporarily unavailable.";
+  }
+  return "Image generation is temporarily unavailable.";
 }
 
 function logSafeImageError(error) {
@@ -332,5 +335,6 @@ function sendJson(res, statusCode, payload) {
 module.exports = {
   handleGenerateImage,
   validateImagePayload,
-  openAIImageModel
+  openAIImageModel,
+  __test: { safeErrorMessage }
 };

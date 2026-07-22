@@ -149,7 +149,7 @@ async function getApplicationsContext(req) {
 async function readApplications(accessToken, userId, limit = MAX_APPLICATION_ROWS, offset = 0) {
   try {
     const pageSize = clampLimit(limit);
-    const rows = await supabaseRest(accessToken, applicationsListPath(userId, pageSize + 1, offset));
+    const rows = await supabaseRest(accessToken, applicationsListPath(userId, pageSize + 1, offset, { allowLookahead: true }));
     const hasMore = rows.length > pageSize;
     const applications = rows.slice(0, pageSize).map(sanitizeApplication).filter(Boolean);
     return {
@@ -395,8 +395,11 @@ function sanitizeApplication(row) {
   };
 }
 
-function applicationsListPath(userId, limit = MAX_APPLICATION_ROWS, offset = 0) {
-  return `applications?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${APPLICATION_SELECT}&order=created_at.desc&limit=${clampLimit(limit)}&offset=${clampOffset(offset)}`;
+function applicationsListPath(userId, limit = MAX_APPLICATION_ROWS, offset = 0, options = {}) {
+  const boundedLimit = options.allowLookahead
+    ? Math.max(1, Math.min(MAX_APPLICATION_ROWS + 1, Math.round(Number(limit) || MAX_APPLICATION_ROWS)))
+    : clampLimit(limit);
+  return `applications?user_id=eq.${encodeValue(userId)}&deleted_at=is.null&select=${APPLICATION_SELECT}&order=created_at.desc&limit=${boundedLimit}&offset=${clampOffset(offset)}`;
 }
 
 function applicationByScanPath(userId, scanResultId) {

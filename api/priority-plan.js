@@ -96,8 +96,8 @@ async function handlePriorityPlan(req, res) {
     const statusCode = priorityStatusCode(error);
     sendJson(res, statusCode, {
       ok: false,
-      error: error.code || (statusCode === 401 ? "AUTHENTICATION_REQUIRED" : statusCode === 424 ? "PRIORITY_PLAN_MIGRATION_REQUIRED" : "PRIORITY_PLAN_ERROR"),
-      message: statusCode === 401 ? "Log in to use your Priority Plan." : statusCode === 424 ? "Priority Plan storage is being prepared. Apply the latest database migration and retry." : error.message || "Could not update your Priority Plan."
+      error: priorityErrorCode(error, statusCode),
+      message: priorityErrorMessage(error, statusCode)
     });
   }
 }
@@ -529,6 +529,20 @@ function priorityStatusCode(error) {
   return [400, 401, 403, 404, 409, 413, 429, 502, 503, 504].includes(status) ? status : 500;
 }
 
+function priorityErrorCode(error, statusCode) {
+  if (statusCode === 401) return "AUTHENTICATION_REQUIRED";
+  if (statusCode === 424) return "PRIORITY_PLAN_MIGRATION_REQUIRED";
+  if (statusCode >= 500) return "PRIORITY_PLAN_ERROR";
+  return error?.code || "PRIORITY_PLAN_ERROR";
+}
+
+function priorityErrorMessage(error, statusCode) {
+  if (statusCode === 401) return "Log in to use your Priority Plan.";
+  if (statusCode === 424) return "Priority Plan storage is being prepared. Apply the latest database migration and retry.";
+  if (statusCode >= 500) return "Could not update your Priority Plan.";
+  return error?.message || "Could not update your Priority Plan.";
+}
+
 function httpError(statusCode, code, message) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -616,6 +630,8 @@ module.exports = {
     canonicalJobUrl,
     effortEstimateFromScan,
     parsePriorityPlanRequest,
+    priorityErrorCode,
+    priorityErrorMessage,
     priorityCandidateScans,
     priorityRoleByIdPath,
     stableJobKeyFromScan,

@@ -87,12 +87,14 @@ function writeReleaseMetadata(inventory) {
   const zip = fs.readFileSync(zipPath);
   const buildInfo = fs.readFileSync(path.join(extensionDir, "src", "lib", "buildInfo.js"), "utf8");
   const commit = buildInfo.match(/"sourceCommit":\s*"([^"]+)"/)?.[1] || "unknown";
+  const sourceDirty = buildInfo.match(/"sourceDirty":\s*(true|false)/)?.[1] === "true";
   const metadata = {
     schemaVersion: 1,
     package: path.basename(zipPath),
     version: manifest.version,
     extensionId: extensionIdFromManifestKey(manifest.key),
     sourceCommit: commit,
+    sourceDirty,
     node: process.version,
     platform: `${process.platform}-${process.arch}`,
     sha256: crypto.createHash("sha256").update(zip).digest("hex"),

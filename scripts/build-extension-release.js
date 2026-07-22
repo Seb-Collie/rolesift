@@ -140,9 +140,10 @@ function writePackagedBuildInfo() {
     packageName: packageJson.name || "rolesift-extension",
     packageVersion: packageJson.version || "",
     buildName: "release",
-    buildId: `release-${packageJson.version}-${buildMetadata.commit.slice(0, 12)}`,
+    buildId: `release-${packageJson.version}-${buildMetadata.commit.slice(0, 12)}${buildMetadata.dirty ? "-dirty" : ""}`,
     buildTimestamp: buildMetadata.timestamp.toISOString(),
     sourceCommit: buildMetadata.commit,
+    sourceDirty: buildMetadata.dirty,
     popupBundleVersion: "popup-v27",
     debugDiagnosticsEnabled: false
   }, null, 2)};
@@ -159,6 +160,7 @@ function resolveBuildMetadata() {
   const sourceDateEpoch = Number.parseInt(process.env.SOURCE_DATE_EPOCH || "", 10);
   const commitResult = spawnSync("git", ["rev-parse", "HEAD"], { cwd: rootDir, encoding: "utf8" });
   const timeResult = spawnSync("git", ["show", "-s", "--format=%ct", "HEAD"], { cwd: rootDir, encoding: "utf8" });
+  const statusResult = spawnSync("git", ["status", "--porcelain", "--untracked-files=normal"], { cwd: rootDir, encoding: "utf8" });
   const commit = commitResult.status === 0 ? commitResult.stdout.trim() : "unknown";
   const commitEpoch = Number.parseInt(timeResult.status === 0 ? timeResult.stdout.trim() : "", 10);
   const epoch = Number.isFinite(sourceDateEpoch) && sourceDateEpoch >= 315532800
@@ -166,7 +168,8 @@ function resolveBuildMetadata() {
     : Number.isFinite(commitEpoch) && commitEpoch >= 315532800
       ? commitEpoch
       : 315532800;
-  return { commit, timestamp: new Date(epoch * 1000) };
+  const dirty = statusResult.status !== 0 || Boolean(statusResult.stdout.trim());
+  return { commit, dirty, timestamp: new Date(epoch * 1000) };
 }
 
 function normalizePackageTimestamps(directory, timestamp) {
