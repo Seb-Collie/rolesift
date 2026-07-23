@@ -56,7 +56,7 @@ Expected negative-path diagnostics were emitted by timeout/network/semantic-inva
 
 Before the scanner fix, the freshly built 0.1.38 release package loaded under production extension ID `bcfdfkgonaljdogklcbopkpfflbicdol` in a clean Chrome session. The signed-out popup rendered at 400×600 with no console errors. Screenshot: `screenshots/exact-package-signed-out.png`.
 
-The final rebuilt archive is:
+The provisional pre-commit archive inspected during the audit was:
 
 - Version: 0.1.38
 - SHA-256: `c306a327324d8e2cca97ebb09b74f804dc98ff3449f282a8c8968fd57beb6a26`
@@ -65,15 +65,16 @@ The final rebuilt archive is:
 - Reproducible: yes
 - Source dirty: yes
 
-The environment safety reviewer denied the final exact-package browser rerun and the isolated signed-in visual harness. The final archive therefore has automated package proof but not a new post-fix interactive acceptance record.
+After the audit, the reviewed source was committed and rebuilt. The current `dist/rolesift-release-metadata.json` is the authoritative record for that clean candidate and must show `sourceDirty: false` before upload.
+
+The environment safety reviewer denied the post-fix exact-package browser rerun and the isolated signed-in visual harness. The clean archive therefore has automated package proof but not a new post-fix interactive acceptance record.
 
 ## Remaining Store gates
 
-1. Commit the reviewed source and rebuild until release metadata says `sourceDirty: false`.
-2. Configure and monitor `ROLESIFT_SUPPORT_EMAIL`; production currently returns an empty support address.
-3. Deploy the corrected public privacy/security copy and verify it unauthenticated.
-4. Complete the Store privacy, permission, screenshots, regions, visibility, and rollout review against the exact ZIP.
-5. Run the final exact-package signed-in manual paste pass with a disposable account.
-6. Upload only the clean `dist/rolesift-release.zip` and submit 0.1.38 for review.
+1. Configure and monitor `ROLESIFT_SUPPORT_EMAIL`; production currently returns an empty support address.
+2. Deploy the corrected public privacy/security copy and verify it unauthenticated.
+3. Complete the Store privacy, permission, screenshots, regions, visibility, and rollout review against the exact ZIP.
+4. Run the final exact-package signed-in manual paste pass with a disposable account.
+5. Upload only the clean `dist/rolesift-release.zip` and submit 0.1.38 for review.
 
 No upload was attempted with the dirty or incompletely accepted archive.
