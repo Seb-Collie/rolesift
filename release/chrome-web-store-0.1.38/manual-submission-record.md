@@ -23,6 +23,16 @@ Do not rebuild the archive merely because later audit-evidence commits exist. Th
 
 Live check on 23 July 2026: the support email was empty and the public privacy notice still described opened/selected job-page capture. Uploading the ZIP as a saved draft is safe, but do not submit that draft for review until both are corrected.
 
+## Latest external check
+
+Read-only check on 23 July 2026:
+
+- `https://rolesift.com/api/supabase-config`: HTTP 200; `supportEmail` is empty.
+- `https://rolesift.com/site/privacy-policy.html`: HTTP 200; still describes opened/selected job-page capture and does not state the 0.1.38 paste-only restricted-site policy.
+- Public Chrome Web Store item: HTTP 200; still shows version 0.1.4 and does not mention 0.1.38.
+
+This proves that 0.1.38 has not been accidentally published. It cannot prove whether an authenticated dashboard draft has been uploaded or submitted for review.
+
 ## Dashboard submission evidence
 
 - [ ] Existing public item selected; no new item was created.
