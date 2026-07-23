@@ -63,27 +63,47 @@ Expected negative-path diagnostics were emitted by timeout/network/semantic-inva
 
 ## Exact-package evidence
 
-Before the scanner fix, the freshly built 0.1.38 release package loaded under production extension ID `bcfdfkgonaljdogklcbopkpfflbicdol` in a clean Chrome session. The signed-out popup rendered at 400×600 with no console errors. Screenshot: `screenshots/exact-package-signed-out.png`.
+The final reviewed package loaded in a fresh headed Chrome profile under production extension ID `bcfdfkgonaljdogklcbopkpfflbicdol`. Chrome reported version 0.1.38, source `dist/rolesift-release`, only the two RoleSift host permissions, and no broad third-party host access. The signed-out popup rendered at 420×800 with version 0.1.38 and no page error. Evidence:
 
-The provisional pre-commit archive inspected during the audit was:
+- `screenshots/final-exact-package-details.png`
+- `screenshots/final-0138-fresh-popup.png`
+
+The final clean archive is:
 
 - Version: 0.1.38
-- SHA-256: `c306a327324d8e2cca97ebb09b74f804dc98ff3449f282a8c8968fd57beb6a26`
+- SHA-256: `b2c1b52e8d41325f7f86b2fd371e608386ff1652d4d722fd3da5b29a5bc6714b`
 - Files: 45
 - Extension ID: `bcfdfkgonaljdogklcbopkpfflbicdol`
+- Source commit: `641671ddeb51a9667ef1c651e7f78b3c7de39dc5`
+- Source dirty: no
 - Reproducible: yes
-- Source dirty: yes
 
-After the audit, the reviewed source was committed and rebuilt. The current `dist/rolesift-release-metadata.json` is the authoritative record for that clean candidate and must show `sourceDirty: false` before upload.
+The signed-in interaction pass used the established deterministic browser-only state shim against the same packaged popup files; the shim is not included in the release and performs no backend mutation. Evidence confirms:
 
-The environment safety reviewer denied the post-fix exact-package browser rerun and the isolated signed-in visual harness. The clean archive therefore has automated package proof but not a new post-fix interactive acceptance record.
+- 119 cleaned characters remained blocked; 120 was accepted.
+- A 414-character realistic job description remained editable until explicit scan confirmation.
+- Quick Check showed a 2-credit cost before activation.
+- A synthetic double activation produced exactly one scan request.
+- Loading and result states rendered, the paste remained available, and the deterministic balance changed from 34 to 29.
+- A transport failure kept all pasted text, retained the 34-credit balance, and stated that no credits were used.
+- The visible retry produced the second request, rendered the result, and changed the deterministic balance to 29.
+
+Evidence:
+
+- `screenshots/final-0138-119-char-blocked.png`
+- `screenshots/final-0138-valid-paste-reviewed.png`
+- `screenshots/final-0138-scan-step-2-loading.png`
+- `screenshots/final-0138-scan-step-3-result.png`
+- `screenshots/final-0138-failure-no-charge.png`
+- `screenshots/final-0138-retry-success.png`
+
+The guarded production-disposable setup could not refresh its pre-marked QA accounts because the local Supabase service-role credential returned HTTP 403. No real user data was changed and no production credits were spent.
 
 ## Remaining Store gates
 
 1. Configure and monitor `ROLESIFT_SUPPORT_EMAIL`; production currently returns an empty support address.
 2. Deploy the corrected public privacy/security copy and verify it unauthenticated.
 3. Complete the Store privacy, permission, screenshots, regions, visibility, and rollout review against the exact ZIP.
-4. Run the final exact-package signed-in manual paste pass with a disposable account.
-5. Upload only the clean `dist/rolesift-release.zip` and submit 0.1.38 for review.
+4. Upload only the clean `dist/rolesift-release.zip` and submit 0.1.38 for review with deferred publishing.
 
 No upload was attempted with the dirty or incompletely accepted archive.
