@@ -10,7 +10,7 @@ RoleSift should ship to a private tester group or unlisted selective-access rele
 - Short description: `Scan graduate and early-career job listings with Quick Check, Profile Match, and Application Strategy.`
 - Distribution: unlisted selective-access release or private tester group.
 - Privacy policy URL: `https://rolesift.com/site/privacy-policy.html`
-- Support/contact: `https://rolesift.com/site/contact-support.html`; the public address is supplied by validated `ROLESIFT_SUPPORT_EMAIL` configuration.
+- Support/contact: `https://rolesift.com/site/contact-support.html`; public email: `support@rolesift.com`.
 - Private install URL: Chrome Web Store private/unlisted link coming soon.
 - Supported browser for this release: desktop Google Chrome.
 - Not claimed for this release: Edge, Brave, Opera, other Chromium-based browsers, Firefox, Safari, or mobile browsers until installation, auth, and scan QA are completed there.
@@ -70,8 +70,8 @@ Provide testers with:
 5. supported page examples;
 6. known limitation: PDF CV upload is best-effort; paste/TXT is most reliable;
 7. known browser scope: install and scan QA must use desktop Google Chrome;
-8. access request route: `/site/contact-support.html#request-access` or the configured support address with subject `RoleSift private beta access request`;
-9. issue report route: `/site/contact-support.html` or the configured support address with subject `RoleSift beta issue report`, with secrets and private CV details redacted.
+8. access request route: `/site/contact-support.html#request-access` or `support@rolesift.com` with subject `RoleSift private beta access request`;
+9. issue report route: `/site/contact-support.html` or `support@rolesift.com` with subject `RoleSift beta issue report`, with secrets and private CV details redacted.
 
 ## Pre-Submission Checks
 

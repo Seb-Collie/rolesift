@@ -16,7 +16,7 @@ Package-content check on 23 July 2026: Chrome for Testing loaded the generated `
 
 ## Mandatory gates before clicking Submit for review
 
-- [ ] `ROLESIFT_SUPPORT_EMAIL` is a monitored RoleSift-domain mailbox and the live `/api/supabase-config` response exposes it.
+- [ ] The live `/api/supabase-config` response exposes the monitored support mailbox `support@rolesift.com`.
 - [ ] `ROLESIFT_PRIVACY_CONTROLLER_NAME` contains the controller's full legal name and the live public config exposes it.
 - [ ] `ROLESIFT_PRIVACY_CONTROLLER_ADDRESS` contains the controller's postal address and the live public config exposes it.
 - [ ] `https://rolesift.com/site/privacy-policy.html` describes restricted/unknown third-party sites as paste-only, the approved RoleSift direct-scan flow, and the absence of optional third-party host access.
@@ -26,6 +26,8 @@ Package-content check on 23 July 2026: Chrome for Testing loaded the generated `
 - [ ] Listing, privacy, data-use, regions, and visibility fields have been reviewed against the exact ZIP.
 
 Live check on 23 July 2026: the support email and both controller fields were empty in public config, while the public privacy notice was dated 4 May 2026 and exposed a personal Gmail address. Uploading the ZIP as a saved draft is safe, but do not submit it for review until the privacy website and production configuration are corrected.
+
+Source update on 24 July 2026: support, privacy, terms, trust/security, cancellation, refund, Chrome Store checklist, and configuration guidance now identify `support@rolesift.com`. Production still requires deployment and a fresh live check before this gate can be marked complete.
 
 ## Safe production-policy update
 

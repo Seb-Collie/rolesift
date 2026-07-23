@@ -15,7 +15,7 @@ PUBLIC_PAID_CHECKOUT_ENABLED=false
 STRIPE_RECONCILIATION_READY=false
 APP_BASE_URL=<production-https-origin>
 SITE_URL=<production-https-origin>
-ROLESIFT_SUPPORT_EMAIL=<monitored-rolesift-support-address>
+ROLESIFT_SUPPORT_EMAIL=support@rolesift.com
 ```
 
 Stripe keys and Price IDs may remain unset. If existing paying users must manage a historical subscription, keep the server-only Stripe/Supabase credentials needed by the portal and webhook, while checkout stays disabled.
@@ -41,10 +41,9 @@ APP_BASE_URL=<production-https-origin>
 SITE_URL=<production-https-origin>
 ROLESIFT_CHECKOUT_SUCCESS_URL=<optional-same-origin-success-url>
 ROLESIFT_CHECKOUT_CANCEL_URL=<optional-same-origin-cancel-url>
-ROLESIFT_SUPPORT_EMAIL=<monitored-rolesift-support-address>
+ROLESIFT_SUPPORT_EMAIL=support@rolesift.com
 ```
 
 Do not set legacy `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. Do not expose `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `BILLING_MODE`, or migration policy values to client bundles.
 
 Changing only one checkout flag is intentionally invalid and fails closed.
-

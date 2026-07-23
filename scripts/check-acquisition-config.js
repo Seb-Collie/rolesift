@@ -32,6 +32,9 @@ const privateBeta = getAcquisitionConfig({
 assert.equal(privateBeta.valid, true);
 assert.equal(privateBeta.inviteRequired, true);
 assert.equal(privateBeta.paidCheckoutEnabled, false);
+assert.equal(privateBeta.configuredSupportEmail, "support@rolesift.com");
+assert.equal(privateBeta.supportEmailProductionReady, true);
+assert.equal(getAcquisitionConfig({ ROLESIFT_SUPPORT_EMAIL: "   " }).configuredSupportEmail, "support@rolesift.com");
 
 const publicFree = getAcquisitionConfig({
   ROLESIFT_ACQUISITION_MODE: "public_free",
@@ -139,9 +142,10 @@ assert.match(siteCss, /\[hidden\]:not\(#rolesift-force-visible\)\s*\{[\s\S]*?dis
 
 for (const file of ["site/contact.html", "site/contact-support.html", "site/privacy-policy.html"]) {
   assert.doesNotMatch(read(file), /sebcolliedog@gmail\.com/i, `${file} must not expose a personal support address.`);
+  assert.match(read(file), /support@rolesift\.com/i, `${file} must identify the monitored RoleSift support address.`);
 }
 
-console.log("Acquisition modes and support configuration: 22 checks passed.");
+console.log("Acquisition modes and support configuration: 28 checks passed.");
 
 function read(relativePath) {
   return fs.readFileSync(path.join(process.cwd(), relativePath), "utf8");

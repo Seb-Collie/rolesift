@@ -1141,7 +1141,7 @@ Private QA install guide for desktop Google Chrome:
 Access and support during private QA:
 
 - If an invited tester is blocked on `/site/private-beta.html`, send them to `/site/contact-support.html#request-access`.
-- Configure the monitored support address with `ROLESIFT_SUPPORT_EMAIL`; public-production preflight requires a RoleSift-domain address.
+- The monitored support address defaults to `support@rolesift.com`. Set `ROLESIFT_SUPPORT_EMAIL` only when intentionally overriding it with another monitored RoleSift-domain address.
 - Access requests should include the tester's RoleSift email, whether they already have an invite code, and confirmation they are testing in desktop Google Chrome.
 - Issue reports should include Chrome version, extension version, affected job site URL, expected result, actual result, and redacted screenshots only when helpful.
 
@@ -1178,7 +1178,7 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
 - Single purpose: "RoleSift reviews job listings and helps signed-in users decide whether a role is worth applying to."
 - Privacy policy URL: `/site/privacy-policy.html` on the production HTTPS domain.
 - Terms URL: `/site/terms.html`.
-- Contact/support URL: `/site/contact-support.html`; the runtime support address comes from validated `ROLESIFT_SUPPORT_EMAIL` public configuration.
+- Contact/support URL: `/site/contact-support.html`; the support address is `support@rolesift.com` unless a different monitored RoleSift-domain address is supplied through validated `ROLESIFT_SUPPORT_EMAIL` public configuration.
 - Refund/cancellation URL: `/site/cancellation-refund.html`.
 - Security/trust URL: `/site/trust-security.html`.
 - Screenshots: popup logged out, popup logged in with plan/credits, overlay scan result, extension options/backend URL, pricing/account state.

@@ -21,6 +21,8 @@ PUBLIC_PAID_CHECKOUT_ENABLED=false
 ROLESIFT_SUPPORT_EMAIL=support@rolesift.com
 ```
 
+The application also defaults an unset or blank support value to `support@rolesift.com`, so legal and support pages never expose an empty mailbox. Keep the variable explicit in Vercel production so the deployed configuration is easy to audit.
+
 Then run:
 
 ```bash
@@ -60,4 +62,4 @@ Before a public mode switch, record completion outside the repository:
 - Document holiday/absence cover and escalation to the founder.
 - Never request passwords, card numbers, API keys, national ID numbers, or full unredacted CVs.
 
-`node scripts/public-launch-preflight.js --public-production` fails when the support address is missing, malformed, placeholder-like, or outside the `rolesift.com` domain. It validates configuration only; it cannot prove inbox ownership or delivery.
+`node scripts/public-launch-preflight.js --public-production` accepts the built-in `support@rolesift.com` default and fails when an explicit override is malformed, placeholder-like, or outside the `rolesift.com` domain. It validates configuration only; it cannot prove inbox ownership or delivery.

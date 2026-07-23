@@ -12,6 +12,7 @@ const ACQUISITION_MODES = Object.freeze([
 ]);
 const DEFAULT_ACQUISITION_MODE = "private_beta";
 const RECOMMENDED_MONITORED_LAUNCH_MODE = "public_free";
+const DEFAULT_SUPPORT_EMAIL = "support@rolesift.com";
 
 function getAcquisitionConfig(env = process.env) {
   const requestedMode = clean(env.ROLESIFT_ACQUISITION_MODE) || DEFAULT_ACQUISITION_MODE;
@@ -36,7 +37,8 @@ function getAcquisitionConfig(env = process.env) {
     errors.push("BILLING_MODE=live requires ROLESIFT_ACQUISITION_MODE=public_paid so checkout is never tester-allowlisted.");
   }
 
-  const configuredSupportEmail = normalizeSupportEmail(env.ROLESIFT_SUPPORT_EMAIL);
+  const configuredSupportEmail =
+    normalizeSupportEmail(env.ROLESIFT_SUPPORT_EMAIL) || DEFAULT_SUPPORT_EMAIL;
   const privacyControllerName = cleanPublicText(env.ROLESIFT_PRIVACY_CONTROLLER_NAME);
   const privacyControllerAddress = cleanPublicText(env.ROLESIFT_PRIVACY_CONTROLLER_ADDRESS);
   const privacyControllerConfigured = isValidPrivacyControllerValue(privacyControllerName) &&
@@ -180,6 +182,7 @@ function clean(value) {
 module.exports = {
   ACQUISITION_MODES,
   DEFAULT_ACQUISITION_MODE,
+  DEFAULT_SUPPORT_EMAIL,
   RECOMMENDED_MONITORED_LAUNCH_MODE,
   getAcquisitionConfig,
   requireValidAcquisitionConfig,
