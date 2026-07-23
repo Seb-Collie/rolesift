@@ -238,7 +238,7 @@ async function saveJobFitProfile(req, input = {}) {
   assertNoRawCvFields(input);
 
   if (input.consent_confirmed !== true && input.consentConfirmed !== true) {
-    const error = new Error("Consent is required before saving a job-fit profile.");
+    const error = new Error("Confirmation is required before saving a job-fit profile.");
     error.statusCode = 400;
     throw error;
   }

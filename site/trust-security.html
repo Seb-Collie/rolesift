@@ -57,7 +57,7 @@
               <li><a href="#data-minimisation">03. Data minimisation</a></li>
               <li><a href="#raise-a-concern">04. How to raise a concern</a></li>
           </ol>
-          <div class="legal-doc-toc-meta">Last updated 4 May 2026</div>
+          <div class="legal-doc-toc-meta">Last updated 23 July 2026</div>
         </aside>
         <article class="legal-doc-content">
           <header class="legal-doc-header">
@@ -65,7 +65,7 @@
             <h1>RoleSift treats CV and job data as sensitive.</h1>
             <p class="legal-doc-lede">You control what job text and profile context you submit. Use a redacted CV or short profile summary where possible, and do not paste passwords, API keys, banking details, National Insurance numbers, passport details, medical information, or other unnecessary sensitive information into RoleSift.</p>
             <div class="legal-doc-meta">
-              <span>Last updated 4 May 2026</span>
+              <span>Last updated 23 July 2026</span>
               <span class="legal-doc-meta-sep">·</span>
               <span>Applies to all RoleSift users</span>
             </div>
@@ -79,8 +79,9 @@
             <span class="legal-doc-section-num">02</span>
             <h2>Data and security boundaries</h2>
             <div class="legal-doc-items">
-              <div class="legal-doc-item"><span class="legal-doc-item-label">CV and job data</span><p>Profile setup asks for processing consent before sending CV/profile text to OpenAI API server-side for extraction, and storage consent before saving the reviewed structured job-fit profile. The current setup flow does not save the original CV/profile text or uploaded file to your profile.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">CV and job data</span><p>Profile setup asks you to confirm the CV extraction you request and separately confirm before saving your reviewed structured profile. If AI extraction is available, CV/profile text is sent to OpenAI API server-side. RoleSift does not save the original CV/profile text or uploaded file.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Server-side AI calls</span><p>AI analysis runs through RoleSift backend endpoints. The Chrome extension and browser frontend do not call OpenAI directly and do not contain OpenAI API keys.</p></div>
+              <div class="legal-doc-item"><span class="legal-doc-item-label">OpenAI data controls</span><p>OpenAI states that API content is not used to train its models unless the customer opts in. RoleSift does not opt submitted API content into model training. Default OpenAI abuse-monitoring logs may retain submitted content for up to 30 days.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Account authentication</span><p>Supabase handles signup, login, email confirmation, and authenticated API tokens. Protected endpoints derive account identity server-side rather than trusting client-supplied user IDs.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">Payments</span><p>Stripe handles checkout and payment details. RoleSift stores plan and subscription status needed to provide access, not full card numbers.</p></div>
               <div class="legal-doc-item"><span class="legal-doc-item-label">User control</span><p>Signed-in users can export account-associated data, delete scan history, and clear profile/preferences from Settings where those controls are available. Billing and immutable credit records may be retained where required.</p></div>

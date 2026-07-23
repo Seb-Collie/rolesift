@@ -3448,7 +3448,7 @@
       }
       if (step === 4) {
         const consent = document.getElementById("jobFitProfileConsent");
-        if (!consent?.checked) return { valid: false, message: "Please check the consent box before saving your profile." };
+        if (!consent?.checked) return { valid: false, message: "Please confirm the structured-profile save before continuing." };
       }
       return { valid: true };
     }
@@ -4113,7 +4113,7 @@
     }
     const consent = document.getElementById("jobFitProfileConsent");
     if (!consent?.checked) {
-      renderJobFitProfileStatus("Please confirm you agree to save your reviewed structured profile before continuing.", true);
+      renderJobFitProfileStatus("Please confirm that you choose to save your reviewed structured profile before continuing.", true);
       return;
     }
     const cvFacts = state.cvFacts || collectJobFitProfileReview();

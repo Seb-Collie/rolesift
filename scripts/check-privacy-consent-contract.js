@@ -44,6 +44,15 @@ assert.ok(setup.includes(contract.CV_PROCESSING_CONFIRMATION_TEXT));
 assert.ok(setup.includes(contract.PROFILE_STORAGE_CONFIRMATION_TEXT));
 assert.match(setup, /not used to train its models unless the customer opts in/);
 assert.match(setup, /up to 30 days/);
+for (const alignedSurface of [
+  "site/dev-setup.html",
+  "site/trust-security.html",
+  "site/security.html",
+  "src/options/options.html"
+]) {
+  const surface = read(alignedSurface);
+  assert.doesNotMatch(surface, /processing consent|storage consent|save it with consent/i, `${alignedSurface} must use the current confirmation language`);
+}
 
 const popup = read("src/popup/popup.html");
 const popupJs = read("src/popup/popup.js");
