@@ -16,13 +16,16 @@ const {
   shouldUseProfileAI
 } = require("./profile-extraction-ai");
 const { allowedCorsOrigin } = require("./cors");
+const {
+  PRIVACY_NOTICE_VERSION,
+  CV_PROCESSING_CONFIRMATION_TYPE,
+  CV_PROCESSING_CONFIRMATION_TEXT
+} = require("./privacy-contract");
 
 const MAX_BODY_BYTES = 8_000_000;
 const MIN_PASTED_CV_CHARS = 80;
 const MIN_UPLOADED_CV_CHARS = 500;
 const MIN_PARTIAL_UPLOADED_CV_CHARS = 250;
-const CV_PROCESSING_CONSENT_TEXT = "I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.";
-const CONSENT_VERSION = "2026-05-05";
 const PROFILE_EXTRACTION_ROUTE_VERSION = "pdf-extraction-debug-v3";
 
 async function handleExtractProfile(req, res) {
@@ -141,10 +144,10 @@ async function handleExtractProfile(req, res) {
       extracted
     });
     await recordConsent(req, {
-      consentType: "cv_processing_consent",
-      consentVersion: body.consent_version || body.consentVersion || CONSENT_VERSION,
-      consentText: body.consent_text || body.consentText || CV_PROCESSING_CONSENT_TEXT,
-      source: input.source
+      consentType: CV_PROCESSING_CONFIRMATION_TYPE,
+      consentVersion: PRIVACY_NOTICE_VERSION,
+      consentText: CV_PROCESSING_CONFIRMATION_TEXT,
+      source: "profile_extraction"
     });
     sendJson(res, 200, {
       ok: true,

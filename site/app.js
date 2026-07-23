@@ -204,17 +204,19 @@
     configured: false,
     signupEnabled: false,
     inviteRequired: true,
-    supportEmail: ""
+    supportEmail: "",
+    privacyControllerName: "",
+    privacyControllerAddress: ""
   };
 
   function initCookieSettingsModal() {
     const STORAGE_KEY = "rolesift_cookie_prefs_v1";
-    const defaults = { necessary: true, analytics: true, marketing: true };
+    const defaults = { necessary: true, analytics: false, marketing: false };
 
     const readPrefs = () => {
       try {
-        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-        return raw && typeof raw === "object" ? Object.assign({}, defaults, raw) : Object.assign({}, defaults);
+        JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        return Object.assign({}, defaults);
       } catch (e) {
         return Object.assign({}, defaults);
       }
@@ -252,29 +254,27 @@
             </div>
             <div class="cookie-row">
               <div class="cookie-row-info">
-                <strong>Analytics</strong>
-                <span>Helps us understand product usage.</span>
+                <strong>Analytics — not in use</strong>
+                <span>RoleSift does not currently set optional analytics cookies.</span>
               </div>
-              <label class="cookie-toggle">
-                <input type="checkbox" data-cookie-pref="analytics">
+              <label class="cookie-toggle is-locked" aria-label="Analytics cookies are not in use">
+                <input type="checkbox" data-cookie-pref="analytics" disabled>
                 <span class="cookie-toggle-track"></span>
               </label>
             </div>
             <div class="cookie-row">
               <div class="cookie-row-info">
-                <strong>Marketing</strong>
-                <span>Enables ad measurement and personalisation.</span>
+                <strong>Marketing — not in use</strong>
+                <span>RoleSift does not currently set advertising or marketing cookies.</span>
               </div>
-              <label class="cookie-toggle">
-                <input type="checkbox" data-cookie-pref="marketing">
+              <label class="cookie-toggle is-locked" aria-label="Marketing cookies are not in use">
+                <input type="checkbox" data-cookie-pref="marketing" disabled>
                 <span class="cookie-toggle-track"></span>
               </label>
             </div>
           </div>
           <div class="cookie-modal-actions">
-            <button type="button" class="cookie-btn cookie-btn-primary" data-cookie-save>Save settings</button>
-            <button type="button" class="cookie-btn cookie-btn-ghost" data-cookie-reject>Reject non-essential</button>
-            <button type="button" class="cookie-btn cookie-btn-ghost" data-cookie-accept>Accept all</button>
+            <button type="button" class="cookie-btn cookie-btn-primary" data-cookie-save>Close settings</button>
           </div>
         </div>
       `;
@@ -290,28 +290,15 @@
       });
     };
 
-    const collectFromToggles = () => {
-      const prefs = readPrefs();
-      modalEl.querySelectorAll("[data-cookie-pref]").forEach((input) => {
-        prefs[input.getAttribute("data-cookie-pref")] = !!input.checked;
-      });
-      prefs.necessary = true;
-      return prefs;
-    };
-
     const open = () => {
       if (!modalEl) {
         modalEl = buildModal();
         modalEl.addEventListener("click", (e) => {
           const t = e.target;
           if (t.matches("[data-cookie-close]")) close();
-          else if (t.matches("[data-cookie-save]")) { savePrefs(collectFromToggles()); close(); }
-          else if (t.matches("[data-cookie-reject]")) {
-            const p = { necessary: true, analytics: false, marketing: false };
-            setToggles(p); savePrefs(p); close();
-          } else if (t.matches("[data-cookie-accept]")) {
-            const p = { necessary: true, analytics: true, marketing: true };
-            setToggles(p); savePrefs(p); close();
+          else if (t.matches("[data-cookie-save]")) {
+            savePrefs({ necessary: true, analytics: false, marketing: false });
+            close();
           }
         });
         document.addEventListener("keydown", (e) => {
@@ -329,16 +316,14 @@
       document.body.style.overflow = "";
     };
 
-    // Intercept all cookie-preferences links in footer
-    const wire = () => {
-      document.querySelectorAll('.site-footer-bottom-links a[href*="cookie-policy"], a[data-cookie-settings]').forEach((link) => {
-        link.addEventListener("click", (e) => {
-          e.preventDefault();
-          open();
-        });
-      });
-    };
-    wire();
+    // Footer markup is parsed after app.js on several pages, so delegate this
+    // handler instead of binding only to links that already exist.
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest("a[data-cookie-settings]");
+      if (!link) return;
+      event.preventDefault();
+      open();
+    });
   }
 
   function initBackToTop() {
@@ -1082,7 +1067,9 @@
       configured: false,
       signupEnabled: false,
       inviteRequired: true,
-      supportEmail: ""
+      supportEmail: "",
+      privacyControllerName: "",
+      privacyControllerAddress: ""
     };
     try {
       if (window.RoleSiftAuth?.getConfig) {
@@ -1094,7 +1081,9 @@
           configured: Boolean(config?.acquisitionConfigured),
           signupEnabled: Boolean(config?.signupEnabled),
           inviteRequired: config?.inviteRequired !== false,
-          supportEmail: String(config?.supportEmail || "")
+          supportEmail: String(config?.supportEmail || ""),
+          privacyControllerName: String(config?.privacyControllerName || ""),
+          privacyControllerAddress: String(config?.privacyControllerAddress || "")
         };
       }
     } catch {
@@ -1104,6 +1093,14 @@
 
   function applyPublicAcquisitionState() {
     document.documentElement.dataset.acquisitionMode = publicAcquisitionConfig.mode;
+    document.querySelectorAll("[data-privacy-controller-name]").forEach((element) => {
+      element.textContent = publicAcquisitionConfig.privacyControllerName ||
+        "Privacy controller legal name not configured; external beta signup remains disabled.";
+    });
+    document.querySelectorAll("[data-privacy-controller-address]").forEach((element) => {
+      element.textContent = publicAcquisitionConfig.privacyControllerAddress ||
+        "Privacy controller postal address not configured; external beta signup remains disabled.";
+    });
     document.querySelectorAll("[data-support-email]").forEach((element) => {
       const email = publicAcquisitionConfig.supportEmail;
       if (!email) {
@@ -2374,8 +2371,7 @@
     try {
       const body = {
         processing_consent: true,
-        consent_version: "2026-05-05",
-        consent_text: "I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile."
+        privacy_notice_version_presented: "2026-07-23"
       };
       if (filePayload) {
         body.file = filePayload;
@@ -2428,9 +2424,7 @@
         },
         body: JSON.stringify({
           consent_confirmed: true,
-          consent_version: "2026-05-05",
-          consent_text: "I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
-          source_context: "profile_setup",
+          privacy_notice_version_presented: "2026-07-23",
           source: "cv_extraction",
           profile_json: profileJson
         })
@@ -3121,6 +3115,8 @@
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
     const inviteCodeInput = document.getElementById("signupInviteCode");
+    const termsAcceptedInput = document.getElementById("signupTermsAccepted");
+    const ageConfirmedInput = document.getElementById("signupAgeConfirmed");
     const inviteCodeField = document.getElementById("signupInviteCodeField");
     const signupIntro = document.getElementById("signupAcquisitionIntro");
     if (inviteCodeInput) {
@@ -3134,7 +3130,7 @@
         : "Create a free RoleSift account with an email you can access. Confirm your email before using the free scan allowance.";
     }
     if (!publicAcquisitionConfig.configured || !publicAcquisitionConfig.signupEnabled) {
-      [emailInput, passwordInput, inviteCodeInput, document.getElementById("createAccountButton")].forEach((element) => {
+      [emailInput, passwordInput, inviteCodeInput, termsAcceptedInput, ageConfirmedInput, document.getElementById("createAccountButton")].forEach((element) => {
         if (element) element.disabled = true;
       });
       const unavailableButton = document.getElementById("createAccountButton");
@@ -3172,7 +3168,15 @@
           return;
         }
         if (status) status.textContent = "Creating account...";
-        const result = await window.RoleSiftAuth.signUp(emailInput.value.trim(), passwordInput.value, publicAcquisitionConfig.inviteRequired ? accessCode : "");
+        const result = await window.RoleSiftAuth.signUp(
+          emailInput.value.trim(),
+          passwordInput.value,
+          publicAcquisitionConfig.inviteRequired ? accessCode : "",
+          {
+            termsAccepted: termsAcceptedInput?.checked === true,
+            ageConfirmed: ageConfirmedInput?.checked === true
+          }
+        );
         const inviteStatus = result?.inviteCodeStatus || null;
         const confirmationNeeded = !result?.access_token || result?.profileStatus?.reason === "email_confirmation_required_profile_pending";
         if (confirmationNeeded) {
@@ -3205,7 +3209,9 @@
     const emailInput = document.getElementById("signupEmail");
     const passwordInput = document.getElementById("signupPassword");
     const inviteCodeInput = document.getElementById("signupInviteCode");
-    [button, emailInput, passwordInput].forEach((element) => {
+    const termsAcceptedInput = document.getElementById("signupTermsAccepted");
+    const ageConfirmedInput = document.getElementById("signupAgeConfirmed");
+    [button, emailInput, passwordInput, termsAcceptedInput, ageConfirmedInput].forEach((element) => {
       if (element) element.disabled = isLoading;
     });
     if (inviteCodeInput) inviteCodeInput.disabled = isLoading || !publicAcquisitionConfig.inviteRequired;

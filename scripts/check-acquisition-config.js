@@ -80,6 +80,8 @@ const publicShape = publicAcquisitionConfig({
   PAID_CHECKOUT_ENABLED: "false",
   PUBLIC_PAID_CHECKOUT_ENABLED: "false",
   ROLESIFT_SUPPORT_EMAIL: "support@rolesift.com",
+  ROLESIFT_PRIVACY_CONTROLLER_NAME: "RoleSift Test Operator Ltd",
+  ROLESIFT_PRIVACY_CONTROLLER_ADDRESS: "1 Test Street, London, SW1A 1AA",
   STRIPE_SECRET_KEY: "must-not-leak"
 });
 assert.deepEqual(Object.keys(publicShape).sort(), [
@@ -88,6 +90,8 @@ assert.deepEqual(Object.keys(publicShape).sort(), [
   "billingMode",
   "inviteRequired",
   "paidCheckoutEnabled",
+  "privacyControllerAddress",
+  "privacyControllerName",
   "signupEnabled",
   "supportEmail"
 ].sort());
@@ -100,7 +104,9 @@ const production = validatePublicProductionConfig({
   ROLESIFT_ACQUISITION_MODE: "public_free",
   PAID_CHECKOUT_ENABLED: "false",
   PUBLIC_PAID_CHECKOUT_ENABLED: "false",
-  ROLESIFT_SUPPORT_EMAIL: "support@rolesift.com"
+  ROLESIFT_SUPPORT_EMAIL: "support@rolesift.com",
+  ROLESIFT_PRIVACY_CONTROLLER_NAME: "RoleSift Test Operator Ltd",
+  ROLESIFT_PRIVACY_CONTROLLER_ADDRESS: "1 Test Street, London, SW1A 1AA"
 });
 assert.equal(production.ok, true);
 assert.equal(validatePublicProductionConfig({

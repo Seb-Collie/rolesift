@@ -22,6 +22,7 @@ const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
 const scanButton = document.getElementById("scanButton");
+const privacyNoticeButton = document.getElementById("privacyNoticeButton");
 const backToLinkedInListButton = document.getElementById("backToLinkedInListButton");
 const manualFallbackToggle = document.getElementById("manualFallbackToggle");
 const scannerDebugPanel = document.getElementById("scannerDebugPanel");
@@ -1184,6 +1185,9 @@ function bindPopupControls() {
   });
 
   scanButton.addEventListener("click", () => startSelectedScan());
+  privacyNoticeButton?.addEventListener("click", () => {
+    chrome.tabs.create({ url: `${appBaseUrl()}/site/privacy-policy.html` });
+  });
   backToLinkedInListButton?.addEventListener("click", () => {
     const url = currentTabContext?.backToListUrl || pendingBackToLinkedInListUrl || "";
     backToLinkedInJobList(url).catch((error) => {

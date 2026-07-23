@@ -468,6 +468,38 @@ button:focus-visible {
   font-weight: 950;
 }
 
+.scan-privacy-disclosure {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  background: #f8fafc;
+  color: #475569;
+}
+
+.scan-privacy-disclosure strong {
+  display: block;
+  color: #172033;
+  font-size: 11px;
+}
+
+.scan-privacy-disclosure p {
+  margin: 4px 0 6px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.scan-privacy-disclosure button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #315fce;
+  font-size: 10px;
+  font-weight: 900;
+  text-decoration: underline;
+}
+
 .primary-cta:hover:not(:disabled) {
   border-color: #111827;
   box-shadow: 0 12px 24px rgba(15, 23, 42, .14);

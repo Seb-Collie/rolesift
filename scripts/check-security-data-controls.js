@@ -79,7 +79,7 @@ function checkAccountDeletion() {
   assert.match(migration, /delete from auth\.users where id = deletion_request\.subject_id/);
   assert.match(migration, /revoke all on public\.account_deletion_requests from public, anon, authenticated/);
   assert.match(migration, /revoke all on function public\.finalize_rolesift_account_auth_deletion\(uuid, text\) from public, anon, authenticated/);
-  assert.match(privacyNotice, /Last updated 20 July 2026/);
+  assert.match(privacyNotice, /Last updated 23 July 2026/);
   assert.match(privacyNotice, /delete the full RoleSift account through Settings/i);
   assert.match(privacyNotice, /does not promise deletion of records Stripe or another provider must retain/i);
   assert.match(support, /For account deletion, use the self-service control in Settings first/);

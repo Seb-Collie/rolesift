@@ -1901,7 +1901,9 @@ async function run() {
       const response = await harness.postAuth("signup", {
         email: "signup-recovery@example.com",
         password: "correct-horse-battery-staple",
-        inviteCode: " access20 "
+        inviteCode: " access20 ",
+        termsAccepted: true,
+        ageConfirmed: true
       });
       expectStatus(response, 200);
       if (!response.json?.ok || response.json?.user?.id !== createdUserId) {
@@ -3721,7 +3723,9 @@ async function startSmokeServer(port) {
       NODE_ENV: "production",
       HOST: DEFAULT_HOST,
       PORT: String(port),
-      ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true"
+      ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true",
+      ROLESIFT_PRIVACY_CONTROLLER_NAME: "RoleSift Smoke Test Operator",
+      ROLESIFT_PRIVACY_CONTROLLER_ADDRESS: "1 Smoke Test Street, London, SW1A 1AA"
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
