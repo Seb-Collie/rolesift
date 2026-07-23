@@ -5,10 +5,10 @@
 - Public item ID: `bcfdfkgonaljdogklcbopkpfflbicdol`
 - File: `dist/rolesift-release.zip`
 - Version: `0.1.38`
-- Source commit: `ed1947e941e6dcbeeb1a6b9a581553e8fd69bf46`
+- Source commit: `9a8de3887b3d3005bea5e60d4e12c858fb00f7b9`
 - Source dirty when built: `false`
 - File count: `45`
-- SHA-256: `bca7f94a9f8b20423e75a430a68bcb4b83a7381c48f560ccc65f08146a67603c`
+- SHA-256: `4e296d4708aa097757f5d8c3116a92f9385ec74286c6c6055dadb753e2ad8fbe`
 
 Do not rebuild the archive merely because later audit-evidence commits exist. The metadata and hash above identify the privacy-remediated candidate. Exact-package Chrome acceptance is still required before submission.
 
@@ -49,7 +49,7 @@ Previously prepared narrow wording hotfix:
 - Diff: three static HTML files, six insertions, six deletions
 - Validation: clean whitespace check; no stale opened/selected-page or context-menu/third-party-host wording remains in the three policy pages
 
-That earlier hotfix is no longer sufficient for the full privacy remediation. The complete source fix is commit `ed1947e941e6dcbeeb1a6b9a581553e8fd69bf46`; it must be isolated and previewed against production commit `f54f4511ecfd87756fe5ff2abffda2968d8b7b57` before promotion so unrelated billing and database work is excluded.
+That earlier hotfix is no longer sufficient for the full privacy remediation. The complete source state is commit `9a8de3887b3d3005bea5e60d4e12c858fb00f7b9` (privacy implementation commits `ed1947e` and `9a8de38`); it must be isolated and previewed against production commit `f54f4511ecfd87756fe5ff2abffda2968d8b7b57` before promotion so unrelated billing and database work is excluded.
 
 ## Latest external check
 
