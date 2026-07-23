@@ -10,6 +10,7 @@ const {
   readStoredStripeSubscriptionRow,
   rejectClientSuppliedBillingFields
 } = require("./create-checkout-session");
+const { getPaidPlanEntitlement } = require("./billing-config");
 
 async function handleCreateBillingPortalSession(req, res) {
   setCorsHeaders(req, res);
@@ -45,7 +46,12 @@ async function handleCreateBillingPortalSession(req, res) {
 
     const storedSubscription = await readStoredStripeSubscriptionRow(user.id, { required: true });
     const customerId = cleanStripeCustomerId(storedSubscription?.stripe_customer_id);
-    if (!customerId) {
+    const payingAccount = Boolean(
+      customerId &&
+      storedSubscription?.stripe_subscription_id &&
+      getPaidPlanEntitlement(storedSubscription?.plan)
+    );
+    if (!payingAccount) {
       const error = new Error("No Stripe billing profile found for this account.");
       error.statusCode = 409;
       error.code = "STRIPE_CUSTOMER_NOT_FOUND";

@@ -11,6 +11,7 @@ const {
 } = require("../api/acquisition-config");
 
 const paidEnv = {
+  BILLING_MODE: "live",
   ROLESIFT_ACQUISITION_MODE: "public_paid",
   PAID_CHECKOUT_ENABLED: "true",
   PUBLIC_PAID_CHECKOUT_ENABLED: "true",
@@ -47,6 +48,9 @@ assert.equal(publicPaid.valid, true);
 assert.equal(publicPaid.inviteRequired, false);
 assert.equal(publicPaid.paidCheckoutEnabled, true);
 
+assert.equal(getAcquisitionConfig({ BILLING_MODE: "invalid" }).billingMode, "beta");
+assert.equal(getAcquisitionConfig({}).billingMode, "beta");
+
 assert.equal(getAcquisitionConfig({ ROLESIFT_ACQUISITION_MODE: "surprise" }).valid, false);
 assert.equal(getAcquisitionConfig({
   ROLESIFT_ACQUISITION_MODE: "private_beta",
@@ -81,6 +85,7 @@ const publicShape = publicAcquisitionConfig({
 assert.deepEqual(Object.keys(publicShape).sort(), [
   "acquisitionConfigured",
   "acquisitionMode",
+  "billingMode",
   "inviteRequired",
   "paidCheckoutEnabled",
   "signupEnabled",

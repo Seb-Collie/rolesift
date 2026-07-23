@@ -579,7 +579,7 @@ STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
 ```
 
-`ROLESIFT_ACQUISITION_MODE` is the authoritative server-side launch mode. It accepts `private_beta`, `public_free`, or `public_paid` and safely defaults to `private_beta` when unset. `public_free` with both checkout flags disabled is the recommended monitored-launch configuration. `public_paid` is rejected unless both checkout flags, every Stripe plan price, the webhook secret, billing portal configuration, and `STRIPE_RECONCILIATION_READY=true` are present and consistent. The public `/api/supabase-config` response exposes only the validated mode, invite/signup gates, checkout availability, and configured public support address.
+`BILLING_MODE` is the authoritative server-side billing switch. It accepts `beta` or `live` and safely resolves missing or invalid values to `beta`. In beta mode the UI says `Available at launch.` and the checkout API rejects purchase attempts even if legacy checkout flags are accidentally enabled. `ROLESIFT_ACQUISITION_MODE` separately controls acquisition; it accepts `private_beta`, `public_free`, or `public_paid` and safely defaults to `private_beta` when unset. `public_paid` is rejected unless `BILLING_MODE=live`, both checkout flags, every Stripe plan price, the webhook secret, billing portal configuration, and `STRIPE_RECONCILIATION_READY=true` are present and consistent. The public `/api/supabase-config` response exposes only validated public state, including `billingMode`, acquisition gates, checkout availability, and the configured support address.
 
 Run the redaction-safe launch checks before changing production configuration:
 
@@ -608,7 +608,7 @@ For Vercel/production webhook testing, configure Stripe to send events to:
 https://YOUR_DEPLOYMENT_DOMAIN/api/stripe-webhook
 ```
 
-That route verifies `STRIPE_WEBHOOK_SECRET`, handles `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`, then upserts `public.subscriptions` and synchronizes `public.profiles.plan` using server-only Supabase credentials.
+That route verifies `STRIPE_WEBHOOK_SECRET` from the raw request body and handles Checkout completion, subscription create/update/delete, paid and failed invoices, scheduled cancellations, plan changes, and refund/dispute review. It fetches authoritative Stripe state before updating entitlements. Paid recurring invoices are recorded exactly once in the immutable billing ledger and subscription/profile changes are applied through service-role-only transactional RPCs.
 
 `/api/supabase-config` returns only public browser config fields:
 
@@ -616,6 +616,7 @@ That route verifies `STRIPE_WEBHOOK_SECRET`, handles `checkout.session.completed
 supabaseUrl
 supabaseAnonKey
 paidCheckoutEnabled
+billingMode
 acquisitionMode
 acquisitionConfigured
 signupEnabled

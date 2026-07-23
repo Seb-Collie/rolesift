@@ -1347,7 +1347,8 @@ async function pasteFromClipboardFallback() {
     if (manualJobText) manualJobText.value = text;
     renderScanSelection();
     if (text.length >= MIN_MANUAL_SCAN_TEXT_CHARS) {
-      await startManualScan(selectedScanType);
+      statusEl.textContent = "Clipboard text is ready. Review the job description, scan depth, and credit cost, then click Scan.";
+      manualJobText?.focus();
       return;
     }
     statusEl.textContent = "Clipboard text was too short. Paste the full job description to scan.";

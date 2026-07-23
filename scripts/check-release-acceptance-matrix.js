@@ -34,6 +34,35 @@ const releaseGuide = read("release/chrome-web-store-0.1.38/upload-and-verificati
 assert.match(releaseGuide, /fixture\/unpacked evidence, never Store acceptance/i);
 assert.match(releaseGuide, /fresh Chrome profile/i);
 
+const releaseManifest = JSON.parse(read("manifest.release.json"));
+const permissionExplanations = read("release/chrome-web-store-0.1.38/permission-explanations.md");
+for (const permission of releaseManifest.permissions || []) {
+  assert.match(
+    permissionExplanations,
+    new RegExp(`\`${permission}\``),
+    `Store permission explanations must cover requested permission ${permission}`
+  );
+}
+for (const absentPermission of ["tabs", "contextMenus", "clipboardRead", "clipboardWrite"]) {
+  assert.doesNotMatch(
+    permissionExplanations,
+    new RegExp(`^- \`${absentPermission}\`:`, "m"),
+    `Store permission explanations must not claim absent permission ${absentPermission}`
+  );
+}
+for (const hostPermission of releaseManifest.host_permissions || []) {
+  assert.match(
+    permissionExplanations,
+    new RegExp(hostPermission.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    `Store permission explanations must cover requested host ${hostPermission}`
+  );
+}
+assert.doesNotMatch(
+  permissionExplanations,
+  /Optional `http:\/\/\*\/\*`|Optional `https:\/\/\*\/\*`/,
+  "Store permission explanations must not claim broad optional host access"
+);
+
 const rls = read("scripts/test-supabase-rls-postgres.js");
 assert.match(rls, /user_a|user a/i);
 assert.match(rls, /user_b|user b/i);

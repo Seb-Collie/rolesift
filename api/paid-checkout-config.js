@@ -1,6 +1,9 @@
-const PAID_CHECKOUT_DISABLED_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+const { getBillingMode } = require("./billing-config");
+
+const PAID_CHECKOUT_DISABLED_MESSAGE = "Available at launch.";
 
 function paidCheckoutDisabledMessage(env = process.env) {
+  if (getBillingMode(env) === "beta") return PAID_CHECKOUT_DISABLED_MESSAGE;
   const mode = String(env.ROLESIFT_ACQUISITION_MODE || "private_beta").trim().toLowerCase();
   if (mode === "public_free") return "Paid checkout is disabled for the monitored free launch.";
   if (mode === "public_paid") return "Paid checkout is temporarily unavailable because billing readiness could not be verified.";

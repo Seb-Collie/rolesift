@@ -113,6 +113,14 @@ function seedRows() {
     ) values
       ('${userA}', 'invite_code_credit_grant', 7, 'rls-test'),
       ('${userB}', 'invite_code_credit_grant', 9, 'rls-test');
+
+    insert into public.billing_credit_ledger (
+      user_id, event_type, stripe_event_id, stripe_invoice_id,
+      stripe_customer_id, stripe_subscription_id, stripe_price_id,
+      plan, credits_granted
+    ) values
+      ('${userA}', 'invoice_paid', 'evt_rls_a', 'in_rls_a', 'cus_rls_a', 'sub_rls_a', 'price_rls_a', 'starter', 30),
+      ('${userB}', 'invoice_paid', 'evt_rls_b', 'in_rls_b', 'cus_rls_b', 'sub_rls_b', 'price_rls_b', 'plus', 60);
   `);
 }
 
@@ -136,6 +144,8 @@ function testSelectIsolation() {
     asAuthenticatedUser(userA, `select count(*) from public.scan_credit_events where user_id = '${userB}';`),
     "0"
   );
+  assert.equal(asAuthenticatedUser(userA, `select count(*) from public.billing_credit_ledger where user_id = '${userA}';`), "1");
+  assert.equal(asAuthenticatedUser(userA, `select count(*) from public.billing_credit_ledger where user_id = '${userB}';`), "0");
 
   assert.equal(
     asAuthenticatedUser(userA, `select count(*) from public.application_playbook_steps where context_id = '${applicationA}';`),
@@ -168,6 +178,17 @@ function testDeleteIsolation() {
 }
 
 function testWriteGrants() {
+  expectSqlFailure(
+    roleSql(
+      "authenticated",
+      userA,
+      `insert into public.billing_credit_ledger (
+        user_id, event_type, plan, credits_granted
+      ) values ('${userA}', 'invoice_paid', 'starter', 30);`
+    ),
+    /permission denied for table billing_credit_ledger/i
+  );
+
   expectSqlFailure(
     roleSql(
       "authenticated",

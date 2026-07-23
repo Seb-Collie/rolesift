@@ -45,6 +45,12 @@ async function redeemInviteCodeForUser(userOrId, rawCode) {
     });
     return formatInviteRedemption(rows[0] || null);
   } catch (error) {
+    if (/INVITE_ACCOUNT_NOT_VERIFIED/i.test(String(error?.message || ""))) {
+      return inviteStatus("account_not_verified", "Confirm your email before applying this access code.");
+    }
+    if (/INVITE_ACCOUNT_ALREADY_REDEEMED/i.test(String(error?.message || ""))) {
+      return inviteStatus("account_already_redeemed", "This account has already redeemed an access code.");
+    }
     if (isMissingInviteSchemaError(error) || isServiceRoleUnavailable(error)) {
       return inviteStatus("not_applied", "Access code verification is temporarily unavailable.");
     }

@@ -3,6 +3,7 @@ const {
   duplicateStripePlanPriceIds,
   stripeSecretKeyMode
 } = require("./stripe-plan-prices");
+const { getBillingModeConfig } = require("./billing-config");
 
 const ACQUISITION_MODES = Object.freeze([
   "private_beta",
@@ -18,6 +19,7 @@ function getAcquisitionConfig(env = process.env) {
   const mode = modeKnown ? requestedMode : DEFAULT_ACQUISITION_MODE;
   const backendCheckoutEnabled = canonicalCheckoutEnabled(env);
   const publicCheckoutEnabled = truthyEnv(env.PUBLIC_PAID_CHECKOUT_ENABLED);
+  const billing = getBillingModeConfig(env);
   const errors = [];
 
   if (!modeKnown) {
@@ -25,9 +27,13 @@ function getAcquisitionConfig(env = process.env) {
   }
 
   if (mode === "public_paid") {
+    if (billing.mode !== "live") errors.push("public_paid requires BILLING_MODE=live.");
     validatePaidMode(env, { backendCheckoutEnabled, publicCheckoutEnabled }, errors);
   } else if (backendCheckoutEnabled || publicCheckoutEnabled) {
     errors.push(`${mode} requires PAID_CHECKOUT_ENABLED=false and PUBLIC_PAID_CHECKOUT_ENABLED=false.`);
+  }
+  if (billing.mode === "live" && mode !== "public_paid") {
+    errors.push("BILLING_MODE=live requires ROLESIFT_ACQUISITION_MODE=public_paid so checkout is never tester-allowlisted.");
   }
 
   const configuredSupportEmail = normalizeSupportEmail(env.ROLESIFT_SUPPORT_EMAIL);
@@ -36,11 +42,13 @@ function getAcquisitionConfig(env = process.env) {
     errors,
     requestedMode,
     mode,
+    billingMode: billing.mode,
+    billingModeInputValid: billing.valid,
     recommendedMode: RECOMMENDED_MONITORED_LAUNCH_MODE,
     public: mode !== "private_beta",
     signupEnabled: errors.length === 0,
     inviteRequired: mode === "private_beta",
-    paidCheckoutEnabled: errors.length === 0 && mode === "public_paid",
+    paidCheckoutEnabled: errors.length === 0 && mode === "public_paid" && billing.checkoutAvailable,
     configuredSupportEmail,
     supportEmailValid: isValidSupportEmail(configuredSupportEmail),
     supportEmailProductionReady: isProductionSupportEmail(configuredSupportEmail)
@@ -61,6 +69,7 @@ function publicAcquisitionConfig(env = process.env) {
   const config = getAcquisitionConfig(env);
   return {
     acquisitionMode: config.mode,
+    billingMode: config.billingMode,
     acquisitionConfigured: config.valid,
     signupEnabled: config.signupEnabled,
     inviteRequired: config.inviteRequired,

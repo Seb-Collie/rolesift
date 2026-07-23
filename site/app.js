@@ -17,7 +17,7 @@
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
-  const PRIVATE_BETA_CHECKOUT_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+  const PRIVATE_BETA_CHECKOUT_MESSAGE = "Available at launch.";
   const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = PRIVATE_BETA_CHECKOUT_MESSAGE;
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
@@ -200,6 +200,7 @@
   let publicPaidCheckoutEnabled = false;
   let publicAcquisitionConfig = {
     mode: "private_beta",
+    billingMode: "beta",
     configured: false,
     signupEnabled: false,
     inviteRequired: true,
@@ -942,7 +943,7 @@
       if (key === "free") {
         return disabledPlanAction(publicAcquisitionConfig.inviteRequired ? "Access code required" : "Signup unavailable", "blocked-plan-card");
       }
-      return disabledPlanAction("Checkout opens after testing", "blocked-plan-card");
+      return disabledPlanAction("Available at launch", "blocked-plan-card");
     }
 
     if (pricingAccountState.status === "logged_out") {
@@ -1077,6 +1078,7 @@
     publicPaidCheckoutEnabled = false;
     publicAcquisitionConfig = {
       mode: "private_beta",
+      billingMode: "beta",
       configured: false,
       signupEnabled: false,
       inviteRequired: true,
@@ -1088,6 +1090,7 @@
         publicPaidCheckoutEnabled = Boolean(config?.paidCheckoutEnabled);
         publicAcquisitionConfig = {
           mode: String(config?.acquisitionMode || "private_beta"),
+          billingMode: String(config?.billingMode || "beta"),
           configured: Boolean(config?.acquisitionConfigured),
           signupEnabled: Boolean(config?.signupEnabled),
           inviteRequired: config?.inviteRequired !== false,
@@ -2613,6 +2616,7 @@
   }
 
   function paidCheckoutUnavailableMessage() {
+    if (publicAcquisitionConfig.billingMode === "beta") return PRIVATE_BETA_CHECKOUT_MESSAGE;
     if (!publicAcquisitionConfig.configured) return "Purchasing is unavailable while launch configuration is being verified.";
     if (publicAcquisitionConfig.mode === "public_free") return "Free accounts are open. Paid checkout is disabled for the monitored launch.";
     return PRIVATE_BETA_CHECKOUT_MESSAGE;

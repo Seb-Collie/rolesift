@@ -17,16 +17,14 @@ const {
   normalizeStripePlanKey
 } = require("./stripe-plan-prices");
 const { getAcquisitionConfig } = require("./acquisition-config");
+const {
+  EXPECTED_STRIPE_PLAN_PRICE_DETAILS,
+  getBillingMode
+} = require("./billing-config");
 const { isAccountDeletionAccepted } = require("./account-deletion");
 
 const MAX_BODY_BYTES = 10_000;
 const CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS = 30 * 60;
-const CHECKOUT_IDEMPOTENCY_WINDOW_MS = CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS * 1000;
-const EXPECTED_STRIPE_PLAN_PRICE_DETAILS = Object.freeze({
-  starter: { currency: "gbp", unitAmount: 499, interval: "month" },
-  plus: { currency: "gbp", unitAmount: 899, interval: "month" },
-  pro: { currency: "gbp", unitAmount: 1499, interval: "month" }
-});
 const FORBIDDEN_CLIENT_BILLING_FIELDS = new Set([
   "price",
   "priceid",
@@ -102,26 +100,6 @@ async function handleCreateCheckoutSession(req, res) {
     await assertStripePriceMode(stripe, priceId, plan);
     const customerIds = await resolveStripeCustomerIdsForUser(stripe, user, storedSubscription);
     await assertNoExistingActiveStripeSubscriptions(stripe, customerIds);
-    const openSession = await findOpenCheckoutSession(stripe, {
-      customerIds,
-      userId: user.id,
-      plan,
-      priceId
-    });
-    if (openSession?.url) {
-      await assertAccountDeletionAllowsCheckout(user.id);
-      sendJson(res, 200, {
-        ok: true,
-        url: openSession.url,
-        sessionId: openSession.id,
-        plan,
-        planName: STRIPE_PLAN_NAMES[plan],
-        currentPlan: normalizeCheckoutPlan(currentPlan),
-        reused: true
-      });
-      return;
-    }
-
     const checkoutParams = {
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
@@ -152,9 +130,9 @@ async function handleCreateCheckoutSession(req, res) {
     }
 
     await assertAccountDeletionAllowsCheckout(user.id);
-    const session = await stripe.checkout.sessions.create(checkoutParams, {
-      idempotencyKey: buildCheckoutIdempotencyKey(user.id, plan, customerId)
-    });
+    // A deliberate purchase attempt always gets a fresh Checkout Session.
+    // Customer creation remains idempotent, but Checkout URLs are never reused.
+    const session = await stripe.checkout.sessions.create(checkoutParams);
 
     sendJson(res, 200, {
       ok: true,
@@ -186,7 +164,7 @@ async function assertAccountDeletionAllowsCheckout(userId) {
 
 function isCheckoutEnabled() {
   const acquisition = getAcquisitionConfig();
-  return acquisition.valid && acquisition.paidCheckoutEnabled && isPaidCheckoutEnabled();
+  return getBillingMode() === "live" && acquisition.valid && acquisition.paidCheckoutEnabled && isPaidCheckoutEnabled();
 }
 
 function getStripeClient() {
@@ -303,22 +281,6 @@ function stripeModeVerificationError() {
   return error;
 }
 
-function buildCheckoutIdempotencyKey(userId, plan, customerId = "") {
-  const bucket = Math.floor(Date.now() / CHECKOUT_IDEMPOTENCY_WINDOW_MS);
-  const normalizedPlan = validatePlan(plan);
-  const digest = crypto
-    .createHash("sha256")
-    .update([
-      "rolesift_checkout_v1",
-      String(userId || ""),
-      normalizedPlan,
-      String(customerId || "new"),
-      String(bucket)
-    ].join(":"))
-    .digest("hex");
-  return `rolesift_checkout_v1_${normalizedPlan}_${bucket}_${digest}`.slice(0, 255);
-}
-
 function buildCustomerIdempotencyKey(userId) {
   const digest = crypto
     .createHash("sha256")
@@ -402,60 +364,6 @@ async function findStripeCustomersForUser(stripe, userId) {
     }
     return [];
   }
-}
-
-async function findOpenCheckoutSession(stripe, { customerIds, userId, plan, priceId }) {
-  const ids = Array.isArray(customerIds) ? customerIds.filter(Boolean) : [];
-  if (!ids.length) return null;
-  if (!stripe?.checkout?.sessions?.list) {
-    if (isStripeLiveModeExpected()) {
-      throw checkoutStateError("STRIPE_CHECKOUT_LOCK_UNAVAILABLE", "Could not verify pending Stripe Checkout sessions.", 503);
-    }
-    return null;
-  }
-
-  for (const customerId of ids) {
-    let startingAfter = "";
-    do {
-      let page = null;
-      try {
-        page = await stripe.checkout.sessions.list({
-          customer: customerId,
-          status: "open",
-          limit: 100,
-          expand: ["data.line_items"],
-          ...(startingAfter ? { starting_after: startingAfter } : {})
-        });
-      } catch {
-        if (isStripeLiveModeExpected()) {
-          throw checkoutStateError("STRIPE_CHECKOUT_LOCK_UNAVAILABLE", "Could not verify pending Stripe Checkout sessions.", 503);
-        }
-        return null;
-      }
-      const sessions = Array.isArray(page?.data) ? page.data : [];
-      const session = sessions.find((item) => isMatchingOpenCheckoutSession(item, userId, plan, priceId));
-      if (session) return session;
-      startingAfter = page?.has_more && sessions.length
-        ? cleanStripeId(sessions[sessions.length - 1].id)
-        : "";
-    } while (startingAfter);
-  }
-
-  return null;
-}
-
-function isMatchingOpenCheckoutSession(session, userId, plan, priceId) {
-  if (!session?.url || cleanStripeId(session.id) === "") return false;
-  if (String(session.status || "").trim().toLowerCase() !== "open") return false;
-  if (String(session.mode || "subscription").trim().toLowerCase() !== "subscription") return false;
-  if (String(session.client_reference_id || "").trim() !== String(userId || "").trim()) return false;
-  if (normalizeStripePlanKey(session.metadata?.rolesift_plan) !== validatePlan(plan)) return false;
-  const sessionPriceId = cleanStripeId(
-    session.line_items?.data?.[0]?.price?.id ||
-    session.metadata?.stripe_price_id ||
-    session.metadata?.price_id
-  );
-  return Boolean(sessionPriceId) && sessionPriceId === cleanStripeId(priceId);
 }
 
 async function assertNoExistingActiveStripeSubscriptions(stripe, customerIds) {
@@ -725,10 +633,8 @@ function sendJson(res, statusCode, payload) {
 
 module.exports = {
   handleCreateCheckoutSession,
-  buildCheckoutIdempotencyKey,
   cleanStripeId,
   cleanStripeCustomerId,
-  findOpenCheckoutSession,
   findStripeCustomersForUser,
   buildTrustedStripeReturnUrl,
   getStripeClient,

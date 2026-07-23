@@ -409,6 +409,7 @@ async function main() {
       assert.equal(response.statusCode, 200);
       assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
       assert.equal(harness.db.subscriptions.get(USER_ID).status, "past_due");
+      assert.equal(harness.db.billingGrants.size, 0);
     } finally {
       harness.restore();
     }
@@ -430,6 +431,134 @@ async function main() {
       assert.equal(response.statusCode, 200);
       assert.equal(harness.db.profiles.get(USER_ID).plan, "pro");
       assert.equal(harness.db.subscriptions.get(USER_ID).plan, "pro");
+      assert.equal(harness.db.billingGrants.get("in_paid").credits_granted, 100);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("invoice.paid grants recurring credits once across distinct Stripe event IDs", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_credit_once", { customer: "cus_credit_once", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const invoice = {
+        id: "in_credit_once",
+        customer: "cus_credit_once",
+        subscription: "sub_credit_once",
+        paid: true,
+        status: "paid",
+        lines: { data: [{ price: { id: "price_plus" } }] }
+      };
+      const first = await harness.post(event("evt_credit_once_a", "invoice.paid", invoice));
+      const second = await harness.post(event("evt_credit_once_b", "invoice.payment_succeeded", invoice));
+
+      assert.equal(first.statusCode, 200);
+      assert.equal(second.statusCode, 200);
+      assert.equal(harness.db.billingGrants.size, 1);
+      assert.equal(harness.db.billingGrants.get("in_credit_once").credits_granted, 60);
+      assert.equal(harness.db.billingGrants.get("in_credit_once").plan, "plus");
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("an older paid invoice cannot overwrite the current subscription plan", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_current_plus", { customer: "cus_current_plus", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_old_starter_invoice", "invoice.paid", {
+        id: "in_old_starter",
+        customer: "cus_current_plus",
+        subscription: "sub_current_plus",
+        paid: true,
+        status: "paid",
+        lines: { data: [{ price: { id: "price_starter" } }] }
+      }));
+
+      assert.equal(response.statusCode, 200);
+      assert.equal(harness.db.subscriptions.get(USER_ID).plan, "plus");
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+      assert.equal(harness.db.billingGrants.get("in_old_starter").plan, "starter");
+      assert.equal(harness.db.billingGrants.get("in_old_starter").credits_granted, 30);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("scheduled cancellation preserves paid access and records period-end intent", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_scheduled_cancel", {
+          customer: "cus_scheduled_cancel",
+          status: "active",
+          plan: "plus",
+          userId: USER_ID,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: 9000
+        })
+      ]
+    });
+    try {
+      const response = await harness.post(event("evt_scheduled_cancel", "customer.subscription.updated", {
+        id: "sub_scheduled_cancel",
+        customer: "cus_scheduled_cancel",
+        metadata: { supabase_user_id: USER_ID }
+      }));
+      assert.equal(response.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+      assert.equal(harness.db.subscriptions.get(USER_ID).cancel_at_period_end, true);
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("upgrade and downgrade events reconcile to current Stripe price", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_change", { customer: "cus_change", status: "active", plan: "plus", userId: USER_ID })
+      ]
+    });
+    try {
+      const trigger = { id: "sub_change", customer: "cus_change", metadata: { supabase_user_id: USER_ID } };
+      const upgraded = await harness.post(event("evt_upgrade", "customer.subscription.updated", trigger));
+      assert.equal(upgraded.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+
+      harness.stripeSubscriptions.set("sub_change", subscription("sub_change", {
+        customer: "cus_change", status: "active", plan: "starter", userId: USER_ID
+      }));
+      const downgraded = await harness.post(event("evt_downgrade", "customer.subscription.updated", trigger));
+      assert.equal(downgraded.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "starter");
+      assert.equal(harness.db.subscriptions.get(USER_ID).stripe_price_id, "price_starter");
+    } finally {
+      harness.restore();
+    }
+  });
+
+  await test("refund events revoke access for manual review under the documented policy", async () => {
+    const harness = createHarness({
+      subscriptions: [
+        subscription("sub_refund", { customer: "cus_refund", status: "active", plan: "plus", userId: USER_ID })
+      ],
+      invoices: [{ id: "in_refund", customer: "cus_refund", subscription: "sub_refund" }]
+    });
+    try {
+      const response = await harness.post(event("evt_refund", "charge.refunded", {
+        id: "ch_refund",
+        customer: "cus_refund",
+        invoice: "in_refund",
+        refunded: true
+      }));
+      assert.equal(response.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
+      assert.equal(harness.db.subscriptions.get(USER_ID).status, "refund_review");
     } finally {
       harness.restore();
     }
@@ -544,9 +673,11 @@ function createHarness(options = {}) {
     profileWrites: 0,
     subscriptionWrites: 0,
     subscriptionRetrieves: 0,
-    priceRetrieves: 0
+    priceRetrieves: 0,
+    billingGrants: new Map()
   };
   const subscriptions = new Map((options.subscriptions || []).map((item) => [item.id, item]));
+  const invoices = new Map((options.invoices || []).map((item) => [item.id, item]));
   const subscriptionRetrieveFailures = [...(options.subscriptionRetrieveFailures || [])];
   const priceLivemodeById = options.priceLivemodeById || {};
 
@@ -592,6 +723,23 @@ function createHarness(options = {}) {
         };
       }
     },
+    invoices: {
+      async retrieve(id) {
+        if (invoices.has(id)) return invoices.get(id);
+        const error = new Error("No such invoice.");
+        error.statusCode = 404;
+        throw error;
+      }
+    },
+    charges: {
+      async retrieve(id) {
+        const charge = (options.charges || []).find((item) => item.id === id);
+        if (charge) return charge;
+        const error = new Error("No such charge.");
+        error.statusCode = 404;
+        throw error;
+      }
+    },
     prices: {
       async retrieve(id) {
         const cleanId = String(id || "");
@@ -631,6 +779,7 @@ function createHarness(options = {}) {
 
   return {
     db,
+    stripeSubscriptions: subscriptions,
     async post(stripeEvent, requestOptions = {}) {
       return invokeWebhook(handleStripeWebhook, stripeEvent, requestOptions);
     },
@@ -683,6 +832,41 @@ async function fakeSupabaseFetch(url, request, db, options) {
     return restResponse(201, []);
   }
 
+  if (resource === "rpc/sync_stripe_subscription_state" && method === "POST") {
+    syncSubscriptionRpc(db, body);
+    return restResponse(200, null);
+  }
+
+  if (resource === "rpc/apply_stripe_invoice_payment" && method === "POST") {
+    syncSubscriptionRpc(db, body);
+    const existing = db.billingGrants.get(body.target_stripe_invoice_id);
+    if (!existing) {
+      db.billingGrants.set(body.target_stripe_invoice_id, {
+        invoice_id: body.target_stripe_invoice_id,
+        credits_granted: body.target_credits_granted,
+        plan: body.target_invoice_plan
+      });
+    }
+    return restResponse(200, [{
+      grant_inserted: !existing,
+      ledger_id: existing ? "ledger_existing" : `ledger_${db.billingGrants.size}`
+    }]);
+  }
+
+  if (resource === "rpc/record_stripe_billing_review" && method === "POST") {
+    db.subscriptionWrites += 1;
+    db.subscriptions.set(body.target_user_id, {
+      user_id: body.target_user_id,
+      stripe_customer_id: body.target_stripe_customer_id,
+      stripe_subscription_id: body.target_stripe_subscription_id,
+      status: body.target_event_type,
+      plan: body.target_plan
+    });
+    db.profileWrites += 1;
+    db.profiles.set(body.target_user_id, { user_id: body.target_user_id, plan: "free" });
+    return restResponse(200, true);
+  }
+
   if (resource === "profiles" && method === "POST") {
     db.profileWrites += 1;
     db.profiles.set(body.user_id, { ...body });
@@ -690,6 +874,24 @@ async function fakeSupabaseFetch(url, request, db, options) {
   }
 
   return restResponse(404, { message: `Unhandled Supabase test path: ${pathAndQuery}` });
+}
+
+function syncSubscriptionRpc(db, body) {
+  db.subscriptionWrites += 1;
+  db.subscriptions.set(body.target_user_id, {
+    user_id: body.target_user_id,
+    stripe_customer_id: body.target_stripe_customer_id,
+    stripe_subscription_id: body.target_stripe_subscription_id,
+    stripe_price_id: body.target_stripe_price_id,
+    status: body.target_status,
+    plan: body.target_stored_plan,
+    current_period_start: body.target_current_period_start,
+    current_period_end: body.target_current_period_end,
+    cancel_at_period_end: Boolean(body.target_cancel_at_period_end),
+    beta_migration_policy: body.target_beta_migration_policy
+  });
+  db.profileWrites += 1;
+  db.profiles.set(body.target_user_id, { user_id: body.target_user_id, plan: body.target_access_plan });
 }
 
 function restResponse(status, data) {
@@ -757,6 +959,8 @@ function subscription(id, options = {}) {
     customer: options.customer,
     status: options.status || "active",
     current_period_end: options.currentPeriodEnd || 2000,
+    current_period_start: options.currentPeriodStart || 1000,
+    cancel_at_period_end: Boolean(options.cancelAtPeriodEnd),
     created: options.created || 1000,
     metadata: options.userId ? { supabase_user_id: options.userId } : {},
     items: {

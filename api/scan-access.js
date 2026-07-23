@@ -1,9 +1,9 @@
 const { extractBearerToken, getSupabasePublicConfig, requireSupabaseUser } = require("./supabase-auth");
 const {
-  PLAN_CONFIG: SHARED_PLAN_CONFIG,
   normalizePlanKey,
   planDisplayName: sharedPlanDisplayName
 } = require("../src/lib/shared");
+const { PLAN_ENTITLEMENTS } = require("./billing-config");
 const { requireValidAcquisitionConfig } = require("./acquisition-config");
 const { ACTIVE_SUBSCRIPTION_STATUSES } = require("./stripe-subscription-policy");
 
@@ -17,8 +17,8 @@ const SCAN_CREDIT_COSTS = {
 const BETA_PRO_PLAN = "beta_pro";
 const PRIVATE_BETA_PLAN = "beta";
 const BETA_PRO_TRIAL_DAYS = 7;
-const BETA_PRO_WEEKLY_CREDITS = 50;
-const BETA_PRO_APPLICATION_STRATEGY_CAP = 2;
+const BETA_PRO_WEEKLY_CREDITS = PLAN_ENTITLEMENTS.beta_pro.recurringCreditAllowance;
+const BETA_PRO_APPLICATION_STRATEGY_CAP = PLAN_ENTITLEMENTS.beta_pro.applicationStrategyScansAllowed;
 const PRIVATE_BETA_QUICK_SCAN_COST = SCAN_CREDIT_COSTS.quick;
 const PRIVATE_BETA_PROFILE_MATCH_SCAN_COST = SCAN_CREDIT_COSTS.full_cv;
 const PRIVATE_BETA_DEEP_SCAN_COST = SCAN_CREDIT_COSTS.deep;
@@ -26,46 +26,39 @@ const INVITE_ACCESS_LABEL = "Invite Access";
 const EARLY_ACCESS_PRO_LABEL = "Early Access Pro";
 
 const PLAN_LIMITS = {
-  free: { creditsAllowed: SHARED_PLAN_CONFIG.free.lifetimeCredits, window: "lifetime" },
-  beta: { creditsAllowed: 0, window: "private_beta" },
-  starter: { creditsAllowed: SHARED_PLAN_CONFIG.starter.weeklyCredits, window: "week" },
-  beta_pro: { creditsAllowed: BETA_PRO_WEEKLY_CREDITS, window: "week" },
-  plus: { creditsAllowed: SHARED_PLAN_CONFIG.plus.weeklyCredits, window: "week" },
-  pro: { creditsAllowed: SHARED_PLAN_CONFIG.pro.weeklyCredits, window: "week" }
+  free: planLimit("free"),
+  beta: planLimit("beta"),
+  starter: planLimit("starter"),
+  beta_pro: planLimit("beta_pro"),
+  plus: planLimit("plus"),
+  pro: planLimit("pro")
 };
 
 const PLAN_SCAN_RULES = {
-  free: {
-    allowedScanTypes: ["quick"],
-    deepScansAllowed: 0,
-    requiresConfirmedEmail: true
-  },
-  beta: {
-    allowedScanTypes: ["quick"],
-    deepScansAllowed: 0,
-    requiresConfirmedEmail: false
-  },
-  starter: {
-    allowedScanTypes: ["quick", "full"],
-    deepScansAllowed: 0,
-    requiresConfirmedEmail: false
-  },
-  beta_pro: {
-    allowedScanTypes: ["quick", "full", "deep"],
-    deepScansAllowed: BETA_PRO_APPLICATION_STRATEGY_CAP,
-    requiresConfirmedEmail: false
-  },
-  plus: {
-    allowedScanTypes: ["quick", "full", "deep"],
-    deepScansAllowed: 2,
-    requiresConfirmedEmail: false
-  },
-  pro: {
-    allowedScanTypes: ["quick", "full", "deep"],
-    deepScansAllowed: null,
-    requiresConfirmedEmail: false
-  }
+  free: planScanRules("free"),
+  beta: planScanRules("beta"),
+  starter: planScanRules("starter"),
+  beta_pro: planScanRules("beta_pro"),
+  plus: planScanRules("plus"),
+  pro: planScanRules("pro")
 };
+
+function planLimit(plan) {
+  const entitlement = PLAN_ENTITLEMENTS[plan];
+  return {
+    creditsAllowed: entitlement.recurringCreditAllowance,
+    window: entitlement.creditWindow
+  };
+}
+
+function planScanRules(plan) {
+  const entitlement = PLAN_ENTITLEMENTS[plan];
+  return {
+    allowedScanTypes: [...entitlement.allowedScanTypes],
+    deepScansAllowed: entitlement.applicationStrategyScansAllowed,
+    requiresConfirmedEmail: entitlement.requiresConfirmedEmail
+  };
+}
 
 const SCAN_DATABASE_TIMEOUT_MS = 6_000;
 
@@ -91,7 +84,7 @@ async function getUserSubscription(userId, accessToken) {
   try {
     const rows = await supabaseRest(
       accessToken,
-      `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end&limit=1`
+      `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end,cancel_at_period_end,stripe_price_id,last_paid_invoice_id,beta_migration_policy,beta_migration_status&limit=1`
     );
     return rows[0] || null;
   } catch (error) {
@@ -380,6 +373,7 @@ async function getCreditAllowance(userOrId, accessToken) {
     planLabel: planDisplayName(currentPlan),
     subscriptionStatus: subscription?.status || "none",
     subscriptionPlan: normalizePlan(subscription?.plan || "free"),
+    subscriptionCancelAtPeriodEnd: Boolean(subscription?.cancel_at_period_end),
     privateBetaRequired: acquisition.inviteRequired,
     privateBetaApproved: !acquisition.inviteRequired || planResolution.betaAccess.active || currentPlan === BETA_PRO_PLAN || isActiveSubscription(subscription),
     privateBetaBlocked: acquisition.inviteRequired && currentPlan === "free" && !planResolution.betaAccess.active && !isActiveSubscription(subscription),
@@ -452,6 +446,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}
     planLabel: INVITE_ACCESS_LABEL,
     subscriptionStatus: planResolution.subscription?.status || "none",
     subscriptionPlan: normalizePlan(planResolution.subscription?.plan || "free"),
+    subscriptionCancelAtPeriodEnd: Boolean(planResolution.subscription?.cancel_at_period_end),
     privateBetaRequired: acquisition.inviteRequired,
     privateBetaApproved: true,
     privateBetaBlocked: false,

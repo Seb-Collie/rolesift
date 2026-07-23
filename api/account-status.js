@@ -74,6 +74,7 @@ async function handleAccountStatus(req, res) {
       planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource || "free",
       subscription_status: allowance.subscriptionStatus || "none",
+      subscription_cancel_at_period_end: Boolean(allowance.subscriptionCancelAtPeriodEnd),
       billing_plan: allowance.subscriptionPlan || "free",
       billing_plan_label: planDisplayName(allowance.subscriptionPlan || "free"),
       subscription_status_label: subscription.label,

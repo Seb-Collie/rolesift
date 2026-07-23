@@ -639,6 +639,21 @@ function assertLegacyPopupCopyMatchesSafeScanMode() {
   assert.match(popupSource, /LINKEDIN_JOB_DESCRIPTION_UNAVAILABLE/, "sidebar should handle LinkedIn DOM-unavailable failures explicitly");
   assert.match(popupSource, /Paste job description/, "LinkedIn unavailable fallback should make manual paste the primary action");
   assert.match(popupSource, /clipboardPasteAvailable/, "sidebar should expose whether clipboard paste is available");
+  const clipboardFallbackStart = popupSource.indexOf("async function pasteFromClipboardFallback()");
+  const clipboardFallbackEnd = popupSource.indexOf("\nasync function loadInitialState()", clipboardFallbackStart);
+  assert.notEqual(clipboardFallbackStart, -1, "sidebar should retain the clipboard-to-manual-form fallback");
+  assert.notEqual(clipboardFallbackEnd, -1, "clipboard fallback should have a bounded source block for regression checks");
+  const clipboardFallbackSource = popupSource.slice(clipboardFallbackStart, clipboardFallbackEnd);
+  assert.doesNotMatch(
+    clipboardFallbackSource,
+    /startManualScan\s*\(/,
+    "clipboard paste must not start or charge for a scan before the user reviews the text, tier, and credit cost"
+  );
+  assert.match(
+    clipboardFallbackSource,
+    /Review the job description, scan depth, and credit cost, then click Scan/,
+    "clipboard paste should explain the explicit confirmation step"
+  );
   assert.equal((privateManifest.permissions || []).includes("clipboardRead"), false, "private test build should not add clipboardRead permission silently");
   assert.equal((publicManifest.permissions || []).includes("clipboardRead"), false, "public build should not add clipboardRead permission silently");
   assert.match(popupSource, /Open full job page/, "sidebar should offer a user-triggered full LinkedIn job page action");

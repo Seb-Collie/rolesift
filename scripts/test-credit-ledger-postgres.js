@@ -11,6 +11,13 @@ const psqlBin = String(process.env.PSQL_BIN || "psql").trim();
 const lifecycleUser = crypto.randomUUID();
 const concurrentUser = crypto.randomUUID();
 const transitionUser = crypto.randomUUID();
+const inviteUserA = crypto.randomUUID();
+const inviteUserB = crypto.randomUUID();
+const inviteUserC = crypto.randomUUID();
+const unverifiedInviteUser = crypto.randomUUID();
+const inviteCodeA = `RACEA_${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+const inviteCodeB = `RACEB_${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+const cappedInviteCode = `CAP1_${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
 
 main().catch((error) => {
   console.error(`Credit-ledger Postgres tests failed: ${safeMessage(error)}`);
@@ -27,11 +34,18 @@ async function main() {
 
     seedUser(concurrentUser, "starter", 2);
     await testConcurrentReservationsCannotOverspend();
+    await testConcurrentInviteRedemptions();
     testBetaToPaidEntitlementIsolation();
     testServiceOnlyFunctions();
     console.log("Credit-ledger lifecycle and concurrency tests passed.");
   } finally {
-    runSql(`delete from auth.users where id in ('${lifecycleUser}', '${concurrentUser}', '${transitionUser}');`, { allowFailure: true });
+    runSql(`
+      delete from auth.users where id in (
+        '${lifecycleUser}', '${concurrentUser}', '${transitionUser}',
+        '${inviteUserA}', '${inviteUserB}', '${inviteUserC}', '${unverifiedInviteUser}'
+      );
+      delete from public.invite_codes where code in ('${inviteCodeA}', '${inviteCodeB}', '${cappedInviteCode}');
+    `, { allowFailure: true });
   }
 }
 
@@ -155,6 +169,51 @@ async function testConcurrentReservationsCannotOverspend() {
     from public.scan_credit_events
     where user_id = '${concurrentUser}' and event_type = 'scan_credit_debit';
   `).map(Number), [-30, -2]);
+}
+
+async function testConcurrentInviteRedemptions() {
+  runSql(`
+    insert into auth.users (id, email, email_confirmed_at) values
+      ('${inviteUserA}', 'invite-race-a-${inviteUserA}@example.test', now()),
+      ('${inviteUserB}', 'invite-race-b-${inviteUserB}@example.test', now()),
+      ('${inviteUserC}', 'invite-race-c-${inviteUserC}@example.test', now());
+    insert into auth.users (id, email) values
+      ('${unverifiedInviteUser}', 'invite-unverified-${unverifiedInviteUser}@example.test');
+    insert into public.invite_codes (code, credits_granted, max_redemptions) values
+      ('${inviteCodeA}', 11, 5),
+      ('${inviteCodeB}', 13, 5),
+      ('${cappedInviteCode}', 17, 1);
+  `);
+
+  const unverifiedAttempt = await executePsqlAsync(`
+    select status from public.redeem_invite_code('${unverifiedInviteUser}', '${inviteCodeA}');
+  `);
+  assert.notEqual(unverifiedAttempt.code, 0, "an unverified account must not redeem a code");
+  assert.match(unverifiedAttempt.stderr, /INVITE_ACCOUNT_NOT_VERIFIED/);
+  assert.equal(Number(scalar(`select count(*) from public.invite_code_redemptions where user_id = '${unverifiedInviteUser}';`)), 0);
+
+  const sameAccountAttempts = await Promise.all([inviteCodeA, inviteCodeB].map((code) => executePsqlAsync(`
+    select status from public.redeem_invite_code('${inviteUserA}', '${code}');
+  `)));
+  assert.equal(sameAccountAttempts.filter((result) => result.code === 0).length, 1,
+    "one verified account may redeem exactly one code under a race");
+  assert.equal(sameAccountAttempts.filter((result) => result.code !== 0).length, 1,
+    "the second code for the same account must be rejected");
+  assert.match(sameAccountAttempts.find((result) => result.code !== 0).stderr, /INVITE_ACCOUNT_ALREADY_REDEEMED/);
+  assert.equal(Number(scalar(`select count(*) from public.invite_code_redemptions where user_id = '${inviteUserA}';`)), 1);
+
+  const capAttempts = await Promise.all([inviteUserB, inviteUserC].map((userId) => executePsqlAsync(`
+    select status from public.redeem_invite_code('${userId}', '${cappedInviteCode}');
+  `)));
+  assert.equal(capAttempts.filter((result) => result.code === 0).length, 2,
+    "both capped-code calls return controlled RPC results");
+  assert.deepEqual(capAttempts.map((result) => result.stdout.trim()).sort(), ["fully_redeemed", "redeemed"]);
+  assert.equal(Number(scalar(`
+    select count(*) from public.invite_code_redemptions redemption
+    join public.invite_codes code on code.id = redemption.code_id
+    where code.code = '${cappedInviteCode}';
+  `)), 1);
+  assert.equal(Number(scalar(`select current_redemptions from public.invite_codes where code = '${cappedInviteCode}';`)), 1);
 }
 
 function testBetaToPaidEntitlementIsolation() {

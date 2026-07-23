@@ -62,6 +62,13 @@ are used.
 15. API allowance responses expose plan used/remaining and one-time remaining
     separately. The database remains authoritative at reservation time; UI or
     cached allowance values cannot bypass the locked transaction.
+16. Recurring Stripe invoice grants are recorded separately in the immutable
+    `billing_credit_ledger`. A unique invoice index and transactional
+    `apply_stripe_invoice_payment` RPC ensure that webhook retries or distinct
+    paid-event IDs for one invoice activate and record its allowance once.
+17. Refunds and disputes revoke paid access pending manual review and append a
+    review record; they never rewrite either immutable ledger. The explicit
+    beta-to-paid migration policy defaults to preserving beta access.
 
 ## Regression coverage
 

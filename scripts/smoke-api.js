@@ -2101,12 +2101,12 @@ async function run() {
     }
   });
 
-  await test("POST /api/create-checkout-session blocks paid checkout when launch switch is disabled", async () => {
+  await test("POST /api/create-checkout-session rejects direct checkout in beta billing mode", async () => {
     const { PAID_CHECKOUT_DISABLED_MESSAGE } = require("../api/paid-checkout-config");
-    const harness = loadCheckoutWithMockAuth();
+    const harness = loadCheckoutWithMockAuth({ billingMode: "beta" });
     const env = preserveEnv(stripeBillingEnvKeys());
     try {
-      process.env.PAID_CHECKOUT_ENABLED = "false";
+      process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.PUBLIC_PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
@@ -2273,10 +2273,9 @@ async function run() {
     }
   });
 
-  await test("POST /api/create-checkout-session reuses stored Stripe customer and idempotency key", async () => {
+  await test("POST /api/create-checkout-session reuses the customer but creates a fresh session per purchase attempt", async () => {
     const harness = loadCheckoutWithMockAuth({
-      userId: "smoke-checkout-reuse",
-      reuseIdempotentSessions: true
+      userId: "smoke-checkout-reuse"
     });
     const env = preserveEnv(stripeBillingEnvKeys());
     const fetchMock = mockStripeSubscriptionLookup({
@@ -2302,27 +2301,21 @@ async function run() {
       const second = await harness.postCheckout({ plan: "plus" });
       expectStatus(first, 200);
       expectStatus(second, 200);
-      if (first.json?.sessionId !== second.json?.sessionId) {
-        throw new Error(`Expected repeated checkout to reuse Stripe idempotency result: ${JSON.stringify({ first: first.json, second: second.json })}`);
+      if (first.json?.sessionId === second.json?.sessionId) {
+        throw new Error(`Expected each purchase attempt to create a fresh Stripe session: ${JSON.stringify({ first: first.json, second: second.json })}`);
       }
       if (harness.stripeCalls.checkoutSessions.length !== 2) {
         throw new Error(`Expected two checkout create attempts, received ${harness.stripeCalls.checkoutSessions.length}.`);
       }
       const firstCall = harness.stripeCalls.checkoutSessions[0];
-      const secondCall = harness.stripeCalls.checkoutSessions[1];
       if (firstCall.params.customer !== "cus_smoke_existing") {
         throw new Error(`Expected checkout to reuse stored customer, received ${JSON.stringify(firstCall.params)}.`);
       }
       if (Object.prototype.hasOwnProperty.call(firstCall.params, "customer_email")) {
         throw new Error("Checkout must not send customer_email when a stored customer is reused.");
       }
-      const firstKey = firstCall.requestOptions.idempotencyKey || "";
-      const secondKey = secondCall.requestOptions.idempotencyKey || "";
-      if (!firstKey || firstKey !== secondKey || !firstKey.startsWith("rolesift_checkout_v1_plus_")) {
-        throw new Error(`Expected deterministic user+plan+customer idempotency key, received ${JSON.stringify({ firstKey, secondKey })}.`);
-      }
-      if (firstKey.includes("smoke-checkout-reuse") || firstKey.includes("cus_smoke_existing")) {
-        throw new Error("Checkout idempotency key must not expose raw user or customer IDs.");
+      if (Object.keys(firstCall.requestOptions).length || Object.keys(harness.stripeCalls.checkoutSessions[1].requestOptions).length) {
+        throw new Error("Fresh Checkout Session creation must not use a deterministic cross-attempt idempotency key.");
       }
       if (fetchMock.calls.length !== 2) {
         throw new Error(`Expected checkout to read stored customer each time, received ${fetchMock.calls.length} lookup(s).`);
@@ -2334,7 +2327,7 @@ async function run() {
     }
   });
 
-  await test("POST /api/create-checkout-session reuses an open Stripe checkout session", async () => {
+  await test("POST /api/create-checkout-session never reuses an open Stripe checkout session", async () => {
     const harness = loadCheckoutWithMockAuth({
       userId: "smoke-checkout-open-session",
       checkoutOpenSessions: [
@@ -2374,14 +2367,14 @@ async function run() {
 
       const response = await harness.postCheckout({ plan: "plus" });
       expectStatus(response, 200);
-      if (response.json?.sessionId !== "cs_smoke_open" || response.json?.reused !== true) {
-        throw new Error(`Expected existing open checkout session to be reused, received ${JSON.stringify(response.json)}.`);
+      if (response.json?.sessionId === "cs_smoke_open" || response.json?.reused === true) {
+        throw new Error(`Expected a fresh checkout session, received ${JSON.stringify(response.json)}.`);
       }
-      if (harness.stripeCalls.checkoutSessions.length !== 0) {
-        throw new Error("Open checkout session reuse must not create a second Stripe Checkout session.");
+      if (harness.stripeCalls.checkoutSessions.length !== 1) {
+        throw new Error("A deliberate purchase attempt must create one new Stripe Checkout session.");
       }
-      if (harness.stripeCalls.checkoutSessionLists.length !== 1) {
-        throw new Error(`Expected one open checkout session lookup, received ${harness.stripeCalls.checkoutSessionLists.length}.`);
+      if (harness.stripeCalls.checkoutSessionLists.length !== 0) {
+        throw new Error("Checkout must not search for and reuse open sessions.");
       }
     } finally {
       fetchMock.restore();
@@ -3464,6 +3457,8 @@ function markReservationLedgerEntry(reservationLedger, eventId, updates) {
 }
 
 function loadCheckoutWithMockAuth(options = {}) {
+  const originalBillingMode = process.env.BILLING_MODE;
+  process.env.BILLING_MODE = options.billingMode || "live";
   const scanAccessPath = require.resolve(path.join("..", "api", "scan-access"));
   const acquisitionPath = require.resolve(path.join("..", "api", "acquisition-config"));
   const accountDeletionPath = require.resolve(path.join("..", "api", "account-deletion"));
@@ -3647,6 +3642,8 @@ function loadCheckoutWithMockAuth(options = {}) {
     postCheckout: (body) => invokePostHandler(handleCreateCheckoutSession, "/api/create-checkout-session", body),
     postPortal: (body) => invokePostHandler(handleCreateBillingPortalSession, "/api/create-billing-portal-session", body),
     restore() {
+      if (originalBillingMode === undefined) delete process.env.BILLING_MODE;
+      else process.env.BILLING_MODE = originalBillingMode;
       restoreRequireCache(scanAccessPath, originalScanAccess);
       restoreRequireCache(acquisitionPath, originalAcquisition);
       restoreRequireCache(accountDeletionPath, originalAccountDeletion);
@@ -4041,6 +4038,7 @@ function normalizeCheckoutPlan(plan) {
 
 function stripeBillingEnvKeys() {
   return [
+    "BILLING_MODE",
     "NODE_ENV",
     "VERCEL_ENV",
     "APP_BASE_URL",

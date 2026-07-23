@@ -13,6 +13,7 @@ const {
   isPublicPaidCheckoutEnabled
 } = require("../api/paid-checkout-config");
 const { getAcquisitionConfig } = require("../api/acquisition-config");
+const { getBillingModeConfig } = require("../api/billing-config");
 
 try {
   require("dotenv").config({ path: ".env.local", override: false });
@@ -141,6 +142,7 @@ function main() {
   auditDirectDbEnv();
   auditStripePlanPrices();
   auditPaidCheckoutLaunchSwitch();
+  auditBillingMode();
   auditAcquisitionMode();
   const source = scanSource();
   auditFrontendSecretUsage(source);
@@ -150,6 +152,19 @@ function main() {
   printResults();
 
   process.exitCode = results.some((result) => result.status === "FAIL") ? 1 : 0;
+}
+
+function auditBillingMode() {
+  const config = getBillingModeConfig(process.env);
+  const explicit = Boolean(envValue("BILLING_MODE"));
+  record(
+    config.valid && explicit ? "PASS" : "WARN",
+    "Billing mode configuration",
+    config.valid && explicit
+      ? `${config.mode} is explicitly configured.`
+      : `BILLING_MODE is ${explicit ? "invalid" : "unset"} and safely resolves to beta.`,
+    config.valid && explicit ? "" : "Set BILLING_MODE=beta explicitly until the paid launch checklist is complete."
+  );
 }
 
 function auditAcquisitionMode() {

@@ -43,6 +43,16 @@ const REQUIRED_TABLES = [
     ]
   },
   {
+    name: "billing_credit_ledger",
+    migration: "20260722210000_complete_billing_lifecycle.sql",
+    columns: [
+      "id", "user_id", "event_type", "stripe_event_id", "stripe_invoice_id",
+      "stripe_customer_id", "stripe_subscription_id", "stripe_price_id",
+      "plan", "credits_granted", "credit_window", "period_start",
+      "period_end", "beta_migration_policy", "metadata", "created_at"
+    ]
+  },
+  {
     name: "scan_events",
     migration: "20260516100000_create_scan_events.sql",
     columns: [
@@ -198,10 +208,12 @@ const REQUIRED_TABLES = [
   },
   {
     name: "subscriptions",
-    migration: "20260501000000_create_rolesift_user_data.sql, 20260508020000_rename_paid_plans_starter_plus_pro.sql",
+    migration: "20260501000000_create_rolesift_user_data.sql, 20260508020000_rename_paid_plans_starter_plus_pro.sql, 20260722210000_complete_billing_lifecycle.sql",
     columns: [
       "id", "user_id", "stripe_customer_id", "stripe_subscription_id",
-      "status", "plan", "current_period_end"
+      "stripe_price_id", "status", "plan", "current_period_start",
+      "current_period_end", "cancel_at_period_end", "last_paid_invoice_id",
+      "last_payment_failed_at", "beta_migration_policy", "beta_migration_status"
     ]
   },
   {
@@ -240,6 +252,7 @@ const ANON_BLOCKED_TABLES = [
   "profiles",
   "job_fit_profiles",
   "scan_credit_events",
+  "billing_credit_ledger",
   "scan_events",
   "scan_results",
   "applications",
@@ -466,6 +479,7 @@ const EXPECTED_POLICIES = [
   ["job_fit_profiles", "job_fit_profiles_update_own"],
   ["job_fit_profiles", "job_fit_profiles_delete_own"],
   ["scan_credit_events", "scan_credit_events_select_own"],
+  ["billing_credit_ledger", "billing_credit_ledger_select_own"],
   ["subscriptions", "subscriptions_select_own"],
   ["scan_results", "scan_results_select_own"],
   ["scan_results", "scan_results_delete_own"],
@@ -494,6 +508,9 @@ const EXPECTED_INDEXES = [
   ["scan_credit_events", "scan_credit_events_beta_user_request_uidx"],
   ["scan_credit_events", "scan_credit_events_new_terminal_reservation_uidx"],
   ["scan_credit_events", "scan_credit_events_user_bucket_window_idx"],
+  ["billing_credit_ledger", "billing_credit_ledger_invoice_paid_uidx"],
+  ["billing_credit_ledger", "billing_credit_ledger_stripe_event_uidx"],
+  ["billing_credit_ledger", "billing_credit_ledger_user_created_idx"],
   ["scan_results", "scan_results_user_lookup_idx"],
   ["scan_results", "scan_results_private_history_idx"],
   ["scan_results", "scan_results_source_policy_idx"],
@@ -526,7 +543,8 @@ const EXPECTED_INDEXES = [
 ];
 
 const EXPECTED_TRIGGERS = [
-  ["scan_credit_events", "set_scan_credit_event_allocations"]
+  ["scan_credit_events", "set_scan_credit_event_allocations"],
+  ["billing_credit_ledger", "reject_billing_credit_ledger_update"]
 ];
 
 const EXPECTED_CONSTRAINTS = [
@@ -952,6 +970,7 @@ const EXPECTED_PROFILE_UPDATE_COLUMNS = new Set();
 
 const PROTECTED_WRITE_TABLES = new Set([
   "scan_credit_events",
+  "billing_credit_ledger",
   "scan_events",
   "applications",
   "priority_plan_settings",
@@ -976,6 +995,7 @@ const EXPECTED_AUTHENTICATED_TABLE_PRIVILEGES = new Map([
   ["profiles", ["DELETE", "SELECT"]],
   ["job_fit_profiles", ["DELETE", "SELECT"]],
   ["scan_credit_events", ["SELECT"]],
+  ["billing_credit_ledger", ["SELECT"]],
   ["scan_events", []],
   ["scan_results", ["DELETE", "SELECT"]],
   ["applications", ["SELECT"]],
@@ -1515,6 +1535,29 @@ function runCatalogChecks(catalog) {
     "release_stripe_reconciliation_lease",
     "sync_stripe_subscription_entitlement"
   ]) checkServiceRoleOnlyFunction(functions, functionName, "20260720213000_stripe_reconciliation_controls.sql");
+  checkFunctionSignature(functions, "sync_stripe_subscription_state", "target_cancel_at_period_end boolean", "20260722210000_complete_billing_lifecycle.sql");
+  checkFunctionDefinitionContains(functions, "sync_stripe_subscription_state", [
+    "insert into public.subscriptions",
+    "on conflict (user_id) do update",
+    "insert into public.profiles"
+  ], "20260722210000_complete_billing_lifecycle.sql");
+  checkFunctionSignature(functions, "apply_stripe_invoice_payment", "target_stripe_invoice_id text", "20260722210000_complete_billing_lifecycle.sql");
+  checkFunctionDefinitionContains(functions, "apply_stripe_invoice_payment", [
+    "perform public.sync_stripe_subscription_state",
+    "insert into public.billing_credit_ledger",
+    "on conflict (stripe_invoice_id)"
+  ], "20260722210000_complete_billing_lifecycle.sql");
+  checkFunctionSignature(functions, "record_stripe_billing_review", "target_event_type text", "20260722210000_complete_billing_lifecycle.sql");
+  checkFunctionDefinitionContains(functions, "record_stripe_billing_review", [
+    "perform public.sync_stripe_subscription_state",
+    "insert into public.billing_credit_ledger"
+  ], "20260722210000_complete_billing_lifecycle.sql");
+  checkTriggerOnlyFunction(functions, "reject_billing_credit_ledger_mutation", "20260722210000_complete_billing_lifecycle.sql");
+  for (const functionName of [
+    "sync_stripe_subscription_state",
+    "apply_stripe_invoice_payment",
+    "record_stripe_billing_review"
+  ]) checkServiceRoleOnlyFunction(functions, functionName, "20260722210000_complete_billing_lifecycle.sql");
   for (const fn of EXPECTED_PRIVACY_FUNCTIONS) {
     checkFunctionSignature(functions, fn.name, fn.arg, fn.migration);
     checkFunctionDefinitionContains(functions, fn.name, fn.definitionSnippets, fn.migration);
@@ -1952,6 +1995,10 @@ function catalogQuery() {
     "claim_stripe_reconciliation_lease",
     "release_stripe_reconciliation_lease",
     "sync_stripe_subscription_entitlement",
+    "reject_billing_credit_ledger_mutation",
+    "sync_stripe_subscription_state",
+    "apply_stripe_invoice_payment",
+    "record_stripe_billing_review",
     ...EXPECTED_PRIVACY_FUNCTIONS.map((fn) => fn.name)
   ]);
   return `

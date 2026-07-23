@@ -1,21 +1,8 @@
-const STRIPE_PLAN_PRICE_ENV = Object.freeze({
-  starter: "STRIPE_STARTER_PRICE_ID",
-  plus: "STRIPE_PLUS_PRICE_ID",
-  pro: "STRIPE_PRO_PLAN_PRICE_ID"
-});
-
-const STRIPE_PLAN_NAMES = Object.freeze({
-  starter: "Starter",
-  plus: "Plus",
-  pro: "Pro"
-});
-
-const STRIPE_PLAN_ORDER = Object.freeze({
-  free: 0,
-  starter: 1,
-  plus: 2,
-  pro: 3
-});
+const {
+  STRIPE_PLAN_PRICE_ENV,
+  STRIPE_PLAN_NAMES,
+  STRIPE_PLAN_ORDER
+} = require("./billing-config");
 
 const LEGACY_STRIPE_PRICE_ENV = Object.freeze([
   "STRIPE_PRO_PRICE_ID",

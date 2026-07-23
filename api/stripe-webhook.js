@@ -9,9 +9,14 @@ const {
 } = require("./stripe-plan-prices");
 const {
   ACTIVE_SUBSCRIPTION_STATUSES,
+  evaluateSubscriptionEntitlement,
   selectAuthoritativeSubscription: selectSubscriptionByPolicy,
   subscriptionStatus
 } = require("./stripe-subscription-policy");
+const {
+  getBetaUserMigrationPolicy,
+  getPaidPlanEntitlement
+} = require("./billing-config");
 
 const MAX_WEBHOOK_BYTES = 1_000_000;
 const WEBHOOK_PROCESSING_STALE_MS = 10 * 60_000;
@@ -22,9 +27,18 @@ const SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
   "customer.subscription.updated",
   "customer.subscription.deleted"
 ]);
-const INVOICE_SUBSCRIPTION_SYNC_EVENT_TYPES = new Set([
+const INVOICE_PAID_EVENT_TYPES = new Set([
+  "invoice.paid",
   "invoice.payment_succeeded",
+]);
+const INVOICE_FAILED_EVENT_TYPES = new Set([
   "invoice.payment_failed"
+]);
+const BILLING_REVIEW_EVENT_TYPES = new Set([
+  "charge.refunded",
+  "refund.created",
+  "refund.updated",
+  "charge.dispute.created"
 ]);
 
 let StripeConstructor = null;
@@ -102,15 +116,23 @@ async function handleStripeWebhook(req, res) {
 
 async function handleStripeEvent(event) {
   if (event.type === "checkout.session.completed") {
-    return handleCheckoutSessionCompleted(event.data.object);
+    return handleCheckoutSessionCompleted(event.data.object, event);
   }
 
   if (SUBSCRIPTION_SYNC_EVENT_TYPES.has(event.type)) {
-    return handleSubscriptionEvent(event.data.object);
+    return handleSubscriptionEvent(event.data.object, event);
   }
 
-  if (INVOICE_SUBSCRIPTION_SYNC_EVENT_TYPES.has(event.type)) {
-    return handleInvoicePaymentEvent(event.data.object);
+  if (INVOICE_PAID_EVENT_TYPES.has(event.type)) {
+    return handleInvoicePaymentEvent(event.data.object, event, { paid: true });
+  }
+
+  if (INVOICE_FAILED_EVENT_TYPES.has(event.type)) {
+    return handleInvoicePaymentEvent(event.data.object, event, { paid: false });
+  }
+
+  if (BILLING_REVIEW_EVENT_TYPES.has(event.type)) {
+    return handleBillingReviewEvent(event);
   }
 
   // Other signed Stripe events are tracked as skipped because app subscription access is derived
@@ -124,7 +146,7 @@ async function handleStripeEvent(event) {
   };
 }
 
-async function handleCheckoutSessionCompleted(session) {
+async function handleCheckoutSessionCompleted(session, event) {
   const userId = cleanUserId(session.metadata?.supabase_user_id || session.client_reference_id);
   if (!userId || !session.subscription) {
     return skippedWebhookResult("checkout_session_missing_user_or_subscription", {
@@ -139,22 +161,24 @@ async function handleCheckoutSessionCompleted(session) {
     subscriptionId: cleanStripeId(session.subscription),
     customerId: cleanStripeId(session.customer),
     objectId: cleanStripeId(session.id),
+    event,
     unresolvedReason: "checkout_session_subscription_unresolved"
   });
 }
 
-async function handleSubscriptionEvent(subscription) {
+async function handleSubscriptionEvent(subscription, event) {
   const userId = cleanUserId(subscription.metadata?.supabase_user_id);
   return syncAuthoritativeSubscriptionState({
     userId,
     subscriptionId: cleanStripeId(subscription.id),
     customerId: cleanStripeId(subscription.customer),
     objectId: cleanStripeId(subscription.id),
+    event,
     unresolvedReason: "subscription_unresolved"
   });
 }
 
-async function handleInvoicePaymentEvent(invoice) {
+async function handleInvoicePaymentEvent(invoice, event, options = {}) {
   const subscriptionId = subscriptionIdFromInvoice(invoice);
   if (!subscriptionId) {
     return skippedWebhookResult("invoice_missing_subscription", {
@@ -167,11 +191,25 @@ async function handleInvoicePaymentEvent(invoice) {
     subscriptionId,
     customerId: cleanStripeId(invoice.customer),
     objectId: cleanStripeId(invoice.id),
+    event,
+    invoice,
+    paidInvoice: options.paid === true,
+    paymentFailed: options.paid === false,
     unresolvedReason: "invoice_subscription_unresolved"
   });
 }
 
-async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, customerId, objectId, unresolvedReason }) {
+async function syncAuthoritativeSubscriptionState({
+  userId,
+  subscriptionId,
+  customerId,
+  objectId,
+  event,
+  invoice,
+  paidInvoice = false,
+  paymentFailed = false,
+  unresolvedReason
+}) {
   // Treat webhook events as signed triggers, not mutable subscription snapshots.
   // Fetching current Stripe state keeps out-of-order deliveries from moving app access backwards.
   let seedSubscription;
@@ -228,11 +266,39 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
   }
 
   const storedPlan = selectedPlan || "free";
-  await upsertSubscriptionForUser(resolvedUserId, storedPlan, selectedSubscription);
+  const entitlement = evaluateSubscriptionEntitlement(selectedSubscription, { plan: storedPlan });
+  let creditGrant = null;
+  if (paidInvoice) {
+    assertPaidInvoice(invoice);
+    const invoicePlan = planFromStripeInvoice(invoice) || selectedPlan;
+    const paidEntitlement = getPaidPlanEntitlement(invoicePlan);
+    if (!paidEntitlement) {
+      throw retryableSubscriptionResolutionError("invoice_price_unmapped", {
+        userId: resolvedUserId,
+        objectId,
+        subscriptionId: cleanStripeId(selectedSubscription.id),
+        customerId: resolvedCustomerId
+      });
+    }
+    creditGrant = await applyPaidInvoiceForUser({
+      event,
+      invoice,
+      userId: resolvedUserId,
+      storedPlan: selectedPlan,
+      invoicePlan,
+      accessPlan: entitlement.accessPlan,
+      subscription: selectedSubscription,
+      creditsGranted: paidEntitlement.recurringCreditAllowance
+    });
+  } else {
+    await syncSubscriptionForUser(resolvedUserId, storedPlan, entitlement.accessPlan, selectedSubscription, {
+      paymentFailedAt: paymentFailed ? new Date().toISOString() : null
+    });
+  }
   return {
     status: "succeeded",
     userId: resolvedUserId,
-    plan: ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? storedPlan : "free",
+    plan: entitlement.accessPlan,
     ...stripeObjectContext(selectedSubscription, {
       userId: resolvedUserId,
       objectId,
@@ -241,40 +307,156 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
     metadata: {
       selectedSubscriptionStatus: status,
       selectedSubscriptionPlan: storedPlan,
-      selectedSubscriptionId: cleanStripeId(selectedSubscription.id)
+      selectedSubscriptionId: cleanStripeId(selectedSubscription.id),
+      scheduledCancellation: Boolean(selectedSubscription.cancel_at_period_end),
+      invoiceCreditGrantInserted: creditGrant?.grantInserted,
+      invoiceCreditsGranted: creditGrant?.creditsGranted
     }
   };
 }
 
-async function upsertSubscriptionForUser(userId, plan, subscription) {
-  const status = String(subscription.status || "").trim();
-  const payload = {
-    user_id: userId,
-    stripe_customer_id: asStripeId(subscription.customer),
-    stripe_subscription_id: subscription.id,
-    status,
-    plan,
-    current_period_end: unixToIso(subscription.current_period_end || subscription.items?.data?.[0]?.current_period_end)
-  };
-
-  await supabaseServiceFetch("subscriptions?on_conflict=user_id", {
+async function syncSubscriptionForUser(userId, storedPlan, accessPlan, subscription, options = {}) {
+  await supabaseServiceFetch("rpc/sync_stripe_subscription_state", {
     method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
-    body: payload
+    prefer: "return=minimal",
+    body: subscriptionStateRpcBody({
+      userId,
+      storedPlan,
+      accessPlan,
+      subscription,
+      paymentFailedAt: options.paymentFailedAt || null
+    })
   });
-
-  await upsertProfilePlan(userId, ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? plan : "free");
 }
 
-async function upsertProfilePlan(userId, plan) {
-  await supabaseServiceFetch("profiles?on_conflict=user_id", {
+async function applyPaidInvoiceForUser({ event, invoice, userId, storedPlan, invoicePlan, accessPlan, subscription, creditsGranted }) {
+  const rows = await supabaseServiceFetch("rpc/apply_stripe_invoice_payment", {
     method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
+    prefer: "return=representation",
     body: {
-      user_id: userId,
-      plan
+      ...subscriptionStateRpcBody({ userId, storedPlan, accessPlan, subscription }),
+      target_invoice_plan: invoicePlan,
+      target_stripe_event_id: cleanStripeId(event?.id),
+      target_stripe_invoice_id: cleanStripeId(invoice?.id),
+      target_credits_granted: Math.max(0, Number(creditsGranted || 0))
     }
   });
+  const result = Array.isArray(rows) ? rows[0] || {} : rows || {};
+  return {
+    grantInserted: result.grant_inserted === true,
+    creditsGranted: Math.max(0, Number(creditsGranted || 0)),
+    ledgerId: cleanStripeId(result.ledger_id)
+  };
+}
+
+function subscriptionStateRpcBody({ userId, storedPlan, accessPlan, subscription, paymentFailedAt = null }) {
+  return {
+    target_user_id: userId,
+    target_stripe_customer_id: cleanStripeId(subscription?.customer),
+    target_stripe_subscription_id: cleanStripeId(subscription?.id),
+    target_stripe_price_id: priceIdFromStripeSubscription(subscription),
+    target_status: subscriptionStatus(subscription),
+    target_stored_plan: storedPlan,
+    target_access_plan: accessPlan,
+    target_current_period_start: unixToIso(subscriptionPeriodStart(subscription)),
+    target_current_period_end: unixToIso(subscriptionPeriodEnd(subscription)),
+    target_cancel_at_period_end: Boolean(subscription?.cancel_at_period_end),
+    target_beta_migration_policy: getBetaUserMigrationPolicy(),
+    ...(paymentFailedAt ? { target_payment_failed_at: paymentFailedAt } : {})
+  };
+}
+
+function assertPaidInvoice(invoice) {
+  const status = String(invoice?.status || "").trim().toLowerCase();
+  if (invoice?.paid !== false && (!status || status === "paid")) return;
+  const error = new Error("Stripe invoice is not marked paid.");
+  error.statusCode = 400;
+  error.code = "STRIPE_INVOICE_NOT_PAID";
+  throw error;
+}
+
+async function handleBillingReviewEvent(event) {
+  const reviewType = event.type === "charge.dispute.created" ? "dispute_review" : "refund_review";
+  const charge = await chargeForBillingReviewEvent(event);
+  const invoiceId = cleanStripeId(charge?.invoice);
+  if (!invoiceId) {
+    return skippedWebhookResult("billing_review_missing_invoice", {
+      objectId: cleanStripeId(event?.data?.object?.id),
+      customerId: cleanStripeId(charge?.customer)
+    });
+  }
+  const invoice = await retrieveStripeInvoice(invoiceId);
+  const subscriptionId = subscriptionIdFromInvoice(invoice || {});
+  if (!subscriptionId) {
+    return skippedWebhookResult("billing_review_missing_subscription", {
+      objectId: cleanStripeId(event?.data?.object?.id),
+      customerId: cleanStripeId(charge?.customer),
+      invoiceId
+    });
+  }
+  const subscription = await retrieveStripeSubscription(subscriptionId);
+  if (!subscription) {
+    throw retryableSubscriptionResolutionError("billing_review_subscription_unresolved", {
+      objectId: cleanStripeId(event?.data?.object?.id),
+      subscriptionId,
+      customerId: cleanStripeId(charge?.customer)
+    });
+  }
+  const customerId = cleanStripeId(subscription.customer || charge?.customer);
+  const subscriptions = await listStripeSubscriptionsForCustomer(customerId, subscription);
+  const selectedSubscription = selectSubscriptionByPolicy(subscriptions, planFromStripeSubscription);
+  const plan = planFromStripeSubscription(selectedSubscription);
+  const userId = cleanUserId(
+    selectedSubscription?.metadata?.supabase_user_id ||
+    subscription?.metadata?.supabase_user_id
+  );
+  if (!selectedSubscription || !plan || !userId) {
+    return skippedWebhookResult("billing_review_missing_user_or_plan", {
+      objectId: cleanStripeId(event?.data?.object?.id),
+      subscriptionId,
+      customerId
+    });
+  }
+
+  await supabaseServiceFetch("rpc/record_stripe_billing_review", {
+    method: "POST",
+    prefer: "return=representation",
+    body: {
+      target_user_id: userId,
+      target_event_type: reviewType,
+      target_stripe_event_id: cleanStripeId(event.id),
+      target_stripe_invoice_id: invoiceId,
+      target_stripe_customer_id: customerId,
+      target_stripe_subscription_id: cleanStripeId(selectedSubscription.id),
+      target_stripe_price_id: priceIdFromStripeSubscription(selectedSubscription),
+      target_plan: plan,
+      target_beta_migration_policy: getBetaUserMigrationPolicy()
+    }
+  });
+  return {
+    status: "succeeded",
+    userId,
+    plan: "free",
+    objectId: cleanStripeId(event?.data?.object?.id),
+    subscriptionId: cleanStripeId(selectedSubscription.id),
+    customerId,
+    metadata: { reviewType, accessRevokedPendingReview: true }
+  };
+}
+
+async function chargeForBillingReviewEvent(event) {
+  const object = event?.data?.object || {};
+  if (event.type === "charge.refunded") return object;
+  const chargeId = cleanStripeId(object.charge);
+  if (!chargeId) return null;
+  try {
+    return await getStripeClient().charges.retrieve(chargeId);
+  } catch (error) {
+    throw retryableSubscriptionResolutionError("billing_review_charge_unresolved", {
+      objectId: cleanStripeId(object.id),
+      customerId: cleanStripeId(object.customer)
+    }, error);
+  }
 }
 
 async function claimStripeWebhookEvent(event) {
@@ -447,6 +629,17 @@ async function retrieveStripeSubscription(subscriptionId) {
   if (!cleanSubscriptionId) return null;
   try {
     return await getStripeClient().subscriptions.retrieve(cleanSubscriptionId);
+  } catch (error) {
+    if (error?.statusCode === 404) return null;
+    throw error;
+  }
+}
+
+async function retrieveStripeInvoice(invoiceId) {
+  const cleanInvoiceId = cleanStripeId(invoiceId);
+  if (!cleanInvoiceId) return null;
+  try {
+    return await getStripeClient().invoices.retrieve(cleanInvoiceId);
   } catch (error) {
     if (error?.statusCode === 404) return null;
     throw error;
@@ -691,19 +884,32 @@ function getRequiredEnv(name) {
 }
 
 function planFromStripeSubscription(subscription) {
-  const priceId = String(subscription?.items?.data?.[0]?.price?.id || "").trim();
+  const priceId = priceIdFromStripeSubscription(subscription);
   if (!priceId) return "";
   return stripePlanFromPriceId(priceId);
 }
 
-function cleanUserId(value) {
-  return String(value || "").trim();
+function planFromStripeInvoice(invoice) {
+  const line = (Array.isArray(invoice?.lines?.data) ? invoice.lines.data : [])
+    .find((item) => cleanStripeId(item?.price?.id || item?.pricing?.price_details?.price));
+  const priceId = cleanStripeId(line?.price?.id || line?.pricing?.price_details?.price);
+  return priceId ? stripePlanFromPriceId(priceId) : "";
 }
 
-function asStripeId(value) {
-  if (!value) return null;
-  if (typeof value === "string") return value;
-  return value.id || null;
+function priceIdFromStripeSubscription(subscription) {
+  return cleanStripeId(subscription?.items?.data?.[0]?.price?.id);
+}
+
+function subscriptionPeriodStart(subscription) {
+  return Number(subscription?.current_period_start || subscription?.items?.data?.[0]?.current_period_start || 0) || 0;
+}
+
+function subscriptionPeriodEnd(subscription) {
+  return Number(subscription?.current_period_end || subscription?.items?.data?.[0]?.current_period_end || 0) || 0;
+}
+
+function cleanUserId(value) {
+  return String(value || "").trim();
 }
 
 function unixToIso(value) {

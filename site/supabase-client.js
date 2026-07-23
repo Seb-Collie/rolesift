@@ -22,6 +22,7 @@
             supabaseUrl: response.ok ? data.supabaseUrl || "" : "",
             supabaseAnonKey: response.ok ? data.supabaseAnonKey || "" : "",
             paidCheckoutEnabled: Boolean(data.paidCheckoutEnabled),
+            billingMode: data.billingMode || "beta",
             acquisitionMode: data.acquisitionMode || "private_beta",
             acquisitionConfigured: Boolean(data.acquisitionConfigured),
             signupEnabled: Boolean(data.signupEnabled),
@@ -33,6 +34,7 @@
         .catch(() => ({
           configured: false,
           paidCheckoutEnabled: false,
+          billingMode: "beta",
           acquisitionMode: "private_beta",
           acquisitionConfigured: false,
           signupEnabled: false,
