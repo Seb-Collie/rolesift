@@ -12,6 +12,8 @@
 
 Do not rebuild the archive merely because later audit-evidence commits exist. The metadata and hash above identify the privacy-remediated candidate. Exact-package Chrome acceptance is still required before submission.
 
+Package-content check on 23 July 2026: Chrome for Testing loaded the generated `dist/rolesift-release` contents at the fixed public extension ID, showed `v0.1.38`, and confirmed the pre-scan disclosure and Privacy Notice control are present. Stable Google Chrome blocked command-line loading of the unpacked directory, so the remaining exact-ZIP acceptance step is the user's normal manual Chrome upload/install workflow.
+
 ## Mandatory gates before clicking Submit for review
 
 - [ ] `ROLESIFT_SUPPORT_EMAIL` is a monitored RoleSift-domain mailbox and the live `/api/supabase-config` response exposes it.
