@@ -5,23 +5,25 @@
 - Public item ID: `bcfdfkgonaljdogklcbopkpfflbicdol`
 - File: `dist/rolesift-release.zip`
 - Version: `0.1.38`
-- Source commit: `641671ddeb51a9667ef1c651e7f78b3c7de39dc5`
+- Source commit: `ed1947e941e6dcbeeb1a6b9a581553e8fd69bf46`
 - Source dirty when built: `false`
 - File count: `45`
-- SHA-256: `b2c1b52e8d41325f7f86b2fd371e608386ff1652d4d722fd3da5b29a5bc6714b`
+- SHA-256: `bca7f94a9f8b20423e75a430a68bcb4b83a7381c48f560ccc65f08146a67603c`
 
-Do not rebuild the archive merely because later audit-evidence commits exist. The metadata and hash above identify the browser-accepted candidate.
+Do not rebuild the archive merely because later audit-evidence commits exist. The metadata and hash above identify the privacy-remediated candidate. Exact-package Chrome acceptance is still required before submission.
 
 ## Mandatory gates before clicking Submit for review
 
 - [ ] `ROLESIFT_SUPPORT_EMAIL` is a monitored RoleSift-domain mailbox and the live `/api/supabase-config` response exposes it.
+- [ ] `ROLESIFT_PRIVACY_CONTROLLER_NAME` contains the controller's full legal name and the live public config exposes it.
+- [ ] `ROLESIFT_PRIVACY_CONTROLLER_ADDRESS` contains the controller's postal address and the live public config exposes it.
 - [ ] `https://rolesift.com/site/privacy-policy.html` describes restricted/unknown third-party sites as paste-only, the approved RoleSift direct-scan flow, and the absence of optional third-party host access.
 - [ ] The Store privacy URL is reachable while signed out.
 - [ ] Permission explanations match `manifest.release.json`.
 - [ ] The five 1280×800 PNGs under `chrome-web-store-assets/screenshots/store-ready/` have been reviewed at 100%.
 - [ ] Listing, privacy, data-use, regions, and visibility fields have been reviewed against the exact ZIP.
 
-Live check on 23 July 2026: the support email was empty and the public privacy notice still described opened/selected job-page capture. Uploading the ZIP as a saved draft is safe, but do not submit that draft for review until both are corrected.
+Live check on 23 July 2026: the support email and both controller fields were empty in public config, while the public privacy notice was dated 4 May 2026 and exposed a personal Gmail address. Uploading the ZIP as a saved draft is safe, but do not submit it for review until the privacy website and production configuration are corrected.
 
 ## Safe production-policy update
 
@@ -40,21 +42,21 @@ The safe release path is a production patch based on `f54f4511ecfd87756fe5ff2abf
 - `site/security.html`
 - `site/trust-security.html`
 
-Prepared local hotfix:
+Previously prepared narrow wording hotfix:
 
 - Branch: `agent/store-policy-hotfix`
 - Commit: `498b039dde4c636612d3c62800c0d3da191e13a3`
 - Diff: three static HTML files, six insertions, six deletions
 - Validation: clean whitespace check; no stale opened/selected-page or context-menu/third-party-host wording remains in the three policy pages
 
-The hotfix contains only the paste/direct-scan and permission-policy text changes. It excludes the scanner branch's unrelated footer, accessibility, image-dimension, API, billing, and database changes. Create and inspect a preview first, then promote that exact preview only after authorization. Separately configure `ROLESIFT_SUPPORT_EMAIL` in Production and confirm the public config endpoint returns the chosen monitored RoleSift-domain mailbox.
+That earlier hotfix is no longer sufficient for the full privacy remediation. The complete source fix is commit `ed1947e941e6dcbeeb1a6b9a581553e8fd69bf46`; it must be isolated and previewed against production commit `f54f4511ecfd87756fe5ff2abffda2968d8b7b57` before promotion so unrelated billing and database work is excluded.
 
 ## Latest external check
 
 Read-only check on 23 July 2026:
 
-- `https://rolesift.com/api/supabase-config`: HTTP 200; `supportEmail` is empty.
-- `https://rolesift.com/site/privacy-policy.html`: HTTP 200; still describes opened/selected job-page capture and does not state the 0.1.38 paste-only restricted-site policy.
+- `https://rolesift.com/api/supabase-config`: HTTP 200; `supportEmail`, `privacyControllerName`, and `privacyControllerAddress` are empty while invite-only signup remains enabled.
+- `https://rolesift.com/site/privacy-policy.html`: HTTP 200; dated 4 May 2026, exposes a personal Gmail address, and still describes stale opened/selected job-page capture.
 - Public Chrome Web Store item: HTTP 200; still shows version 0.1.4 and does not mention 0.1.38.
 
 This proves that 0.1.38 has not been accidentally published. It cannot prove whether an authenticated dashboard draft has been uploaded or submitted for review.

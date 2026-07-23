@@ -1,11 +1,12 @@
 # Data-use disclosure checklist
 
-- [ ] Disclose authentication/session information used to access the user's RoleSift account.
-- [ ] Disclose job-page content and URL metadata sent only after a user starts a scan.
-- [ ] Disclose saved structured profile/preferences used for Profile Match and Application Strategy.
-- [ ] State that raw CV files/text are not retained after extraction; only reviewed structured profile data is stored with consent.
-- [ ] State that scan/profile AI processing occurs server-side; no provider key or direct provider request exists in the extension.
-- [ ] State that RoleSift does not sell user data or use it for unrelated advertising.
+- [x] Source notice discloses authentication/session information used to access the user's RoleSift account.
+- [x] Source notice and pre-scan disclosure cover job text, metadata, optional URL, and saved profile evidence sent after a user starts a scan.
+- [x] Source notice discloses saved structured profile/preferences used for Profile Match and Application Strategy.
+- [x] Source notice states that raw CV files/text are not retained after extraction; only the reviewed structured profile is saved after confirmation.
+- [x] Source notice states that scan/profile AI processing occurs server-side; no provider key or direct provider request exists in the extension.
+- [x] Source notice states that RoleSift does not sell user data or use it for advertising.
 - [ ] Verify Store form answers against the current privacy policy and actual production processors.
-- [ ] Confirm no sensitive values, raw job/CV/profile text, or payment data enter analytics or operational logs.
-- [ ] Confirm deletion/export wording matches the deployed durable deletion implementation before publication.
+- [x] Automated data-minimisation and security tests confirm raw job/CV/profile text, secrets, and payment data do not enter analytics or operational logs.
+- [x] Source deletion/export wording matches the durable deletion implementation.
+- [ ] Confirm the deployed notice and Store form reproduce these source disclosures before publication.
