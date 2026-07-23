@@ -8,7 +8,7 @@
     <rect x="64" y="56" width="1152" height="58" rx="24" fill="#f1f5f9"/>
     <circle cx="94" cy="86" r="8" fill="#ef4444"/><circle cx="120" cy="86" r="8" fill="#f59e0b"/><circle cx="146" cy="86" r="8" fill="#22c55e"/>
     <rect x="184" y="72" width="620" height="30" rx="15" fill="#ffffff" stroke="#d1d5db" stroke-width="1"/>
-    <text x="210" y="93" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="500" fill="#64748b" text-anchor="start">linkedin.com/jobs/view/graduate-analyst-role</text>
+    <text x="210" y="93" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="500" fill="#64748b" text-anchor="start">linkedin.com/jobs/view/junior-data-analyst-role</text>
     
     
     <rect x="94" y="148" width="620" height="88" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
@@ -16,10 +16,10 @@
     <text x="124" y="216" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="500" fill="#5b6472" text-anchor="start">Civic Data Lab · London · Graduate</text>
     <rect x="94" y="256" width="620" height="410" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
     <text x="124" y="300" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="800" fill="#111827" text-anchor="start">About the role</text>
-    <text x="124" y="342" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Support client projects with research, analysis,</text>
-<text x="124" y="374" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">stakeholder communication and clear reporting.</text>
-<text x="124" y="406" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Useful experience includes Excel, presentations,</text>
-<text x="124" y="438" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">commercial awareness and structured problem solving.</text>
+    <text x="124" y="342" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Build recurring reports, investigate data quality</text>
+<text x="124" y="374" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">issues and explain findings to service teams.</text>
+<text x="124" y="406" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Useful experience includes Excel, dashboards</text>
+<text x="124" y="438" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">and basic SQL for querying structured datasets.</text>
 <text x="124" y="470" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">Graduate applicants are welcome.</text>
   
     <rect x="740" y="136" width="440" height="560" rx="22" fill="#ffffff" stroke="#dbe4f0" stroke-width="2"/>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800">
   <rect width="1280" height="800" fill="#f6f8fb"/>
-  <text x="64" y="52" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="900" fill="#111827" text-anchor="start">Quick Check: 20-second triage</text>
+  <text x="64" y="52" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="900" fill="#111827" text-anchor="start">Quick Check: fast role triage</text>
   <text x="64" y="84" font-family="Inter, Arial, sans-serif" font-size="19" font-weight="500" fill="#5b6472" text-anchor="start">A compact verdict, the main signals, and the next action.</text>
   
     <rect x="64" y="56" width="1152" height="688" rx="24" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>

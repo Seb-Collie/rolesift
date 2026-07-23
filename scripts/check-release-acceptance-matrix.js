@@ -6,6 +6,28 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const storeScreenshotNames = [
+  "01-before-decision",
+  "02-scan-mode-selection",
+  "03-quick-check-result",
+  "04-profile-match-result",
+  "05-application-strategy-result"
+];
+
+function pngDimensions(file) {
+  const buffer = fs.readFileSync(file);
+  assert.ok(buffer.length >= 24, `${file} is too small to be a PNG`);
+  assert.deepEqual(
+    [...buffer.subarray(0, 8)],
+    [137, 80, 78, 71, 13, 10, 26, 10],
+    `${file} must have a valid PNG signature`
+  );
+  assert.equal(buffer.toString("ascii", 12, 16), "IHDR", `${file} must start with a PNG IHDR chunk`);
+  return {
+    width: buffer.readUInt32BE(16),
+    height: buffer.readUInt32BE(20)
+  };
+}
 
 const requiredCoverage = {
   signup: ["scripts/check-acquisition-config.js", "scripts/check-invite-codes.js"],
@@ -62,6 +84,26 @@ assert.doesNotMatch(
   /Optional `http:\/\/\*\/\*`|Optional `https:\/\/\*\/\*`/,
   "Store permission explanations must not claim broad optional host access"
 );
+
+const screenshotRoot = path.join(root, "chrome-web-store-assets", "screenshots");
+const storeReadyRoot = path.join(screenshotRoot, "store-ready");
+const storeReadyPngs = fs.readdirSync(storeReadyRoot).filter((file) => file.endsWith(".png")).sort();
+assert.deepEqual(
+  storeReadyPngs,
+  storeScreenshotNames.map((name) => `${name}.png`),
+  "Store-ready directory must contain only the five named screenshot PNGs"
+);
+for (const name of storeScreenshotNames) {
+  const svg = read(`chrome-web-store-assets/screenshots/${name}.svg`);
+  assert.match(svg, /<svg\b[^>]*\bwidth="1280"[^>]*\bheight="800"[^>]*\bviewBox="0 0 1280 800"/);
+  assert.doesNotMatch(svg, /\b20-second\b/i, `${name} must not make an unverified timing claim`);
+  const dimensions = pngDimensions(path.join(storeReadyRoot, `${name}.png`));
+  assert.deepEqual(dimensions, { width: 1280, height: 800 }, `${name}.png must be 1280 x 800`);
+}
+const pasteFlowScreenshot = read("chrome-web-store-assets/screenshots/01-before-decision.svg");
+assert.match(pasteFlowScreenshot, /Paste the full job description/);
+assert.match(pasteFlowScreenshot, /Direct capture isn’t available on this site/);
+assert.match(pasteFlowScreenshot, /Nothing runs until you click Scan/);
 
 const rls = read("scripts/test-supabase-rls-postgres.js");
 assert.match(rls, /user_a|user a/i);

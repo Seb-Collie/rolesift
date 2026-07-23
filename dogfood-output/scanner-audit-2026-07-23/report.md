@@ -25,6 +25,14 @@ The permission explanation, single-purpose text, public privacy/security copy, a
 
 Severity: high for Store submission accuracy; no scanner runtime impact.
 
+### Fixed: Store screenshot candidates contradicted paste-only policy
+
+The draft artwork showed a restricted LinkedIn page without explaining that the user must copy and paste its job description. It also contained an unverified “20-second” timing claim, two job-title/body mismatches, invalid legacy raster dimensions, and an overlapping 10-credit label.
+
+The first candidate frame now shows the restricted-site copy/paste handoff, the second explicitly follows pasted text, the timing claim and example text are corrected, and five PNG candidates export at the required 1280×800 dimensions. The release-acceptance test checks their exact filenames, PNG headers, dimensions, paste-flow copy, and absence of the timing claim. These remain illustrative candidates until the final exact-package fresh-profile visual review; the release checklist prevents treating them as final acceptance evidence.
+
+Severity: high for Store submission accuracy; no scanner runtime impact.
+
 ## Manual paste acceptance evidence
 
 - Text under 120 cleaned characters stays blocked.
@@ -48,6 +56,7 @@ Severity: high for Store submission accuracy; no scanner runtime impact.
 - `npm run package:extension:release`: pass.
 - `npm run validate:extension:release`: pass.
 - `npm run test:release-reproducibility`: pass.
+- Five Store screenshot candidates: 1280×800 PNG validation pass.
 - `git diff --check`: pass.
 
 Expected negative-path diagnostics were emitted by timeout/network/semantic-invalid fixtures; those tests passed by failing closed and refunding or avoiding reservation.
