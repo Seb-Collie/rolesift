@@ -23,6 +23,25 @@ Do not rebuild the archive merely because later audit-evidence commits exist. Th
 
 Live check on 23 July 2026: the support email was empty and the public privacy notice still described opened/selected job-page capture. Uploading the ZIP as a saved draft is safe, but do not submit that draft for review until both are corrected.
 
+## Safe production-policy update
+
+Read-only Vercel inspection on 23 July 2026 identified:
+
+- Production project: `rolesift` (`prj_SuAVIlx9U54lkPR2f8gvzBeiEDZt`)
+- Current production deployment: `dpl_9XbJzDRpweRzrw8NLFVpcmY5Zqv9`
+- Current production source commit: `f54f4511ecfd87756fe5ff2abffda2968d8b7b57`
+- Current production branch: `main`
+
+Do not deploy the scanner branch wholesale to fix the privacy notice. That branch also contains billing code and the unapplied `20260722210000_complete_billing_lifecycle.sql` migration.
+
+The safe release path is a production patch based on `f54f4511ecfd87756fe5ff2abffda2968d8b7b57` that changes only the extension-data wording in:
+
+- `site/privacy-policy.html`
+- `site/security.html`
+- `site/trust-security.html`
+
+Copy only the paste/direct-scan and permission-policy text changes. Exclude the branch's unrelated footer, accessibility, image-dimension, API, billing, and database changes. Create and inspect a preview first, then promote that exact preview only after authorization. Separately configure `ROLESIFT_SUPPORT_EMAIL` in Production and confirm the public config endpoint returns the chosen monitored RoleSift-domain mailbox.
+
 ## Latest external check
 
 Read-only check on 23 July 2026:
