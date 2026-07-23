@@ -21,4 +21,5 @@ Files in this folder:
 - `privacy-policy-checklist.md`
 - `screenshot-checklist.md`
 - `upload-and-verification.md`
+- `manual-submission-record.md`
 - `emergency-rollback.md`
