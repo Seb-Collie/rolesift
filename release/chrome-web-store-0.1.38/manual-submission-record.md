@@ -40,7 +40,14 @@ The safe release path is a production patch based on `f54f4511ecfd87756fe5ff2abf
 - `site/security.html`
 - `site/trust-security.html`
 
-Copy only the paste/direct-scan and permission-policy text changes. Exclude the branch's unrelated footer, accessibility, image-dimension, API, billing, and database changes. Create and inspect a preview first, then promote that exact preview only after authorization. Separately configure `ROLESIFT_SUPPORT_EMAIL` in Production and confirm the public config endpoint returns the chosen monitored RoleSift-domain mailbox.
+Prepared local hotfix:
+
+- Branch: `agent/store-policy-hotfix`
+- Commit: `498b039dde4c636612d3c62800c0d3da191e13a3`
+- Diff: three static HTML files, six insertions, six deletions
+- Validation: clean whitespace check; no stale opened/selected-page or context-menu/third-party-host wording remains in the three policy pages
+
+The hotfix contains only the paste/direct-scan and permission-policy text changes. It excludes the scanner branch's unrelated footer, accessibility, image-dimension, API, billing, and database changes. Create and inspect a preview first, then promote that exact preview only after authorization. Separately configure `ROLESIFT_SUPPORT_EMAIL` in Production and confirm the public config endpoint returns the chosen monitored RoleSift-domain mailbox.
 
 ## Latest external check
 
