@@ -31,9 +31,10 @@
         "src/assets/brand/rolesift-logo-dark.png"
       ],
       "matches": [
-        "https://rolesift.com/*",
-        "https://www.rolesift.com/*"
-      ]
+        "http://*/*",
+        "https://*/*"
+      ],
+      "use_dynamic_url": true
     }
   ],
   "background": {

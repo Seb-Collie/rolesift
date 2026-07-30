@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="RoleSift currently supports Google Chrome. Install the Chrome extension from the Chrome Web Store and scan supported job listings from your browser.">
+    <meta name="description" content="Set up the invited RoleSift beta extension in desktop Google Chrome, connect your account, and complete a first Quick Check.">
     <title>RoleSift Extension Setup</title>
     <link rel="stylesheet" href="site.css">
     <link rel="icon" type="image/png" sizes="48x48" href="/favicons/rolesift-icon-v2-48.png">
@@ -30,7 +30,7 @@
           </div>
           <div class="nav-actions" data-auth-nav>
             <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
-            <a class="nav-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+            <a class="nav-cta" href="/site/download-extension.html#private-beta-install" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
           </div>
         </div>
         <button class="mobile-menu-toggle" type="button" aria-controls="mobileNavMenu" aria-expanded="false" aria-label="Open navigation menu" data-mobile-menu-toggle>
@@ -42,7 +42,7 @@
           <a class="nav-link" href="/site/pricing.html" data-analytics-event="nav_pricing_clicked">Pricing</a>
           <div class="mobile-nav-actions" data-mobile-auth-nav>
             <a class="nav-login" href="/site/login.html" data-analytics-event="nav_login_clicked">Log in</a>
-            <a class="nav-cta mobile-primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
+            <a class="nav-cta mobile-primary" href="/site/download-extension.html#private-beta-install" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="nav_add_to_chrome_clicked">Add to Chrome</a>
           </div>
         </div>
       </nav>
@@ -50,60 +50,73 @@
 
     <main id="main-content" class="guide-shell">
       <section class="guide-hero">
-        <span class="eyebrow">Chrome extension setup</span>
-        <h1>Add RoleSift to Chrome.</h1>
-        <p>RoleSift currently supports Google Chrome. Install the extension and use RoleSift on supported job pages to answer a before-scan decision question, choose a scan level, and review a result from your account.</p>
+        <span class="eyebrow">Invited beta extension setup</span>
+        <h1>Set up RoleSift in Chrome.</h1>
+        <p>For this invite-only beta, install the exact extension package supplied with your invitation. Confirm the version, connect the extension to your RoleSift account, and run your first Quick Check from the extension.</p>
         <div class="hero-actions">
-          <a class="button primary" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" aria-label="Add RoleSift to Chrome from the Chrome Web Store" data-analytics-event="chrome_extension_install_clicked">Add RoleSift to Chrome</a>
+          <a class="button primary" href="#private-beta-install" data-extension-install-link data-analytics-event="beta_extension_setup_clicked">Follow beta install steps</a>
           <a class="button secondary light" href="dashboard.html">Return to dashboard</a>
           <a class="button secondary light" href="feedback.html">Give feedback</a>
         </div>
       </section>
 
+      <section id="private-beta-install" class="guide-card" tabindex="-1">
+        <h2>Install the invited beta package</h2>
+        <ol>
+          <li>In your RoleSift invitation, download the beta extension package. Use only that supplied package for this test.</li>
+          <li>Unzip it into a folder you will keep until the beta ends.</li>
+          <li>In desktop Google Chrome, open <code>chrome://extensions</code>, turn on <strong>Developer mode</strong>, and choose <strong>Load unpacked</strong>.</li>
+          <li>Select the unzipped folder that contains <code>manifest.json</code>, then pin RoleSift from Chrome’s Extensions menu.</li>
+          <li>Open RoleSift and confirm the footer shows <strong>v0.1.38</strong>. If it shows another version, remove it and load the supplied beta package again.</li>
+        </ol>
+        <p class="dashboard-note">If your invitation does not include the beta package or its download link, stop here and contact <a href="mailto:support@rolesift.com" data-support-email>support@rolesift.com</a>. Do not substitute a different Store version.</p>
+      </section>
+
       <section class="guide-grid">
         <article>
           <span>1</span>
-          <h2>Install the extension</h2>
-          <p>Install RoleSift from the Chrome Web Store, then keep the same Chrome profile active when using the website and extension.</p>
+          <h2>Confirm your profile</h2>
+          <p>Finish and save the reviewed structured profile on the website first. Every scan, including Quick Check, is blocked until profile setup is complete.</p>
         </article>
         <article>
           <span>2</span>
-          <h2>Log in to RoleSift</h2>
-          <p>Open RoleSift in the browser, log in, and keep the same Chrome profile active. The extension uses your RoleSift session to check plan, credits, and saved profile status.</p>
+          <h2>Connect the extension</h2>
+          <p>Open the RoleSift extension and choose <strong>Log in / Create account</strong>. Complete the secure Chrome login window, then return to the extension. Website login alone does not connect it.</p>
         </article>
         <article>
           <span>3</span>
-          <h2>Complete profile setup</h2>
-          <p>Quick Check can scan opened job description text. Profile Match and Application Strategy need your reviewed structured job-fit profile from setup.</p>
+          <h2>Choose compact or side panel</h2>
+          <p>The toolbar opens the compact extension. Choose <strong>Open side panel</strong> when you want the expanded surface to remain beside the job.</p>
         </article>
         <article>
           <span>4</span>
-          <h2>Open a supported job page</h2>
-          <p>On LinkedIn Jobs and similar sites, manually open the full job description first. On other normal web pages, open or select the active job posting text before using the extension.</p>
+          <h2>Add the job description</h2>
+          <p>On LinkedIn and other third-party job boards, copy the full description and paste it into RoleSift. Direct capture runs only when the extension explicitly says a RoleSift-approved job page was detected.</p>
         </article>
         <article>
           <span>5</span>
-          <h2>Choose the scan level</h2>
-          <p>Answer whether you would apply before seeing the result, then explicitly choose Quick Check, Profile Match, or Application Strategy. The extension shows the credit cost before scanning.</p>
+          <h2>Confirm the first scan</h2>
+          <p>Answer the before-scan question, choose <strong>Quick Check — 2 credits</strong>, review the data notice, then choose <strong>Scan this job</strong>. Profile Match costs 5 credits and Application Strategy costs 10.</p>
         </article>
         <article>
           <span>6</span>
-          <h2>Review the result</h2>
-          <p>Use the result to decide whether the role deserves more time before tailoring.</p>
-          <a href="setup.html">Open profile setup</a>
+          <h2>Review and recover</h2>
+          <p>Use the verdict, blocker, evidence, and next action to decide whether the role deserves more time. If login is cancelled or expires, choose Log in again. If a scan fails, RoleSift explains whether credits were used and keeps pasted text available for retry.</p>
+          <a href="setup.html">Review profile setup</a>
         </article>
       </section>
 
       <section class="guide-card">
         <h2>Extension permissions explained</h2>
         <ul>
-          <li><strong>Storage</strong> keeps local extension settings, backend URL, cached result metadata, and session state.</li>
-          <li><strong>Active tab</strong> lets RoleSift interact with the current tab only after you click the extension.</li>
-          <li><strong>Scripting</strong> lets RoleSift inject the overlay if the content script is not already loaded.</li>
-          <li><strong>Context menus</strong> adds “Scan selected job text” for pages where automatic extraction is not available.</li>
-          <li><strong>Host permissions</strong> are limited to supported job pages and the RoleSift web app/backend.</li>
+          <li><strong>Storage</strong> keeps the minimum extension session, preferences, account-status cache, and safe result handoff state across Chrome restarts.</li>
+          <li><strong>Identity</strong> runs the secure, user-initiated Chrome login callback without exposing your RoleSift session to ordinary webpages.</li>
+          <li><strong>Active tab</strong> identifies the tab covered by your extension action so RoleSift can choose direct capture or the manual-paste route.</li>
+          <li><strong>Scripting</strong> runs the packaged extractor only after an explicit scan on a RoleSift-approved direct-scan page.</li>
+          <li><strong>Side panel</strong> keeps the expanded RoleSift surface beside the page when you choose Open side panel.</li>
+          <li><strong>RoleSift site access</strong> connects the extension to RoleSift login, account, profile, credit, scan, privacy, and support services. The beta package does not have always-on access to third-party job boards.</li>
         </ul>
-        <p class="dashboard-note">Do not paste sensitive personal data into feedback. The extension should not expose API keys or call OpenAI directly from browser code.</p>
+        <p class="dashboard-note">RoleSift sends job text only after you confirm a scan. Do not paste unnecessary sensitive personal data. The extension does not contain AI-provider keys or call OpenAI directly.</p>
       </section>
     </main>
 
@@ -118,7 +131,7 @@
                 <img src="/site/assets/brand/rolesift-logo-dark.png" width="2658" height="984" alt="RoleSift" class="footer-brand-logo">
               </a>
               <p class="footer-tagline">AI job-fit scanner for students and graduates.</p>
-              <a class="footer-cta" href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer" data-analytics-event="footer_add_to_chrome_clicked">Add to Chrome</a>
+              <a class="footer-cta" href="/site/download-extension.html#private-beta-install" target="_blank" rel="noopener noreferrer" data-analytics-event="footer_add_to_chrome_clicked">Add to Chrome</a>
               <div class="footer-socials" aria-label="Social links">
                 <a href="https://www.linkedin.com/company/rolesift/" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn">
                   <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3V9zm7 0h3.8v1.7h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5.4c0-1.3-.02-2.96-1.8-2.96-1.8 0-2.08 1.4-2.08 2.86V21h-4V9z"/></svg>
@@ -137,7 +150,7 @@
               <h4>Product</h4>
               <a href="/site/features.html">Features</a>
               <a href="/site/pricing.html#scan-types">Scan types</a>
-              <a href="https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol" target="_blank" rel="noopener noreferrer">Chrome Extension</a>
+              <a href="/site/download-extension.html#private-beta-install" target="_blank" rel="noopener noreferrer">Chrome Extension</a>
               <a href="/site/index.html#how-it-works">How it works</a>
             </div>
     

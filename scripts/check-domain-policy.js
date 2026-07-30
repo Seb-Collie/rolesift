@@ -22,9 +22,30 @@ function main() {
   assertSubdomainHandlingIsSafe();
   assertManifestsDoNotAutoInjectRestrictedDomains();
   assertManifestsUseActiveTabScriptingOnlyForRestrictedHosts();
+  assertOverlayBrandAssetsAreAvailableWithoutPermanentHostAccess();
   assertRestrictedAndUnknownUiCannotInjectCaptureHelpers();
 
   console.log("PASS domain policy checks");
+}
+
+function assertOverlayBrandAssetsAreAvailableWithoutPermanentHostAccess() {
+  const expectedResources = new Set([
+    "src/assets/brand/rolesift-icon-128.png",
+    "src/assets/brand/rolesift-logo.png",
+    "src/assets/brand/rolesift-logo-light.png",
+    "src/assets/brand/rolesift-logo-dark.png"
+  ]);
+  ["manifest.json", "manifest.private-test.json", "manifest.release.json"].forEach((manifestName) => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "..", manifestName), "utf8"));
+    const resourceRule = (manifest.web_accessible_resources || []).find((entry) =>
+      (entry.resources || []).includes("src/assets/brand/rolesift-logo.png")
+    );
+    assert.ok(resourceRule, `${manifestName} must expose the overlay brand assets`);
+    assert.deepEqual(new Set(resourceRule.resources || []), expectedResources, `${manifestName} must expose only the expected brand assets in this rule`);
+    assert.equal(resourceRule.use_dynamic_url, true, `${manifestName} must use a per-session dynamic URL for web-accessible brand assets`);
+    assert.equal((resourceRule.matches || []).includes("http://*/*"), true, `${manifestName} must render the overlay brand on user-invoked HTTP job pages`);
+    assert.equal((resourceRule.matches || []).includes("https://*/*"), true, `${manifestName} must render the overlay brand on user-invoked HTTPS job pages`);
+  });
 }
 
 function assertRestrictedAndUnknownUiCannotInjectCaptureHelpers() {

@@ -2,6 +2,7 @@ const { getSupabasePublicConfig } = require("./supabase-auth");
 
 const INVITE_CODE_GRANT_EVENT = "invite_code_credit_grant";
 const MAX_INVITE_CODE_LENGTH = 64;
+const INVALID_INVITE_MESSAGE = "Invalid or expired access code. Check the code or request a fresh invitation; contact support if it still fails.";
 
 async function verifyInviteCodeAvailable(rawCode) {
   const code = normalizeInviteCode(rawCode);
@@ -9,7 +10,7 @@ async function verifyInviteCodeAvailable(rawCode) {
     return inviteStatus("required", "Enter your access code to create a RoleSift account.");
   }
   if (!isValidInviteCodeFormat(code)) {
-    return inviteStatus("invalid", "Invalid or expired access code.");
+    return inviteStatus("invalid", INVALID_INVITE_MESSAGE);
   }
 
   try {
@@ -71,15 +72,15 @@ function isValidInviteCodeFormat(code) {
 }
 
 function formatInviteAvailability(row) {
-  if (!row) return inviteStatus("invalid", "Invalid or expired access code.");
-  if (row.is_active !== true) return inviteStatus("inactive", "This access code is not active.");
+  if (!row) return inviteStatus("invalid", INVALID_INVITE_MESSAGE);
+  if (row.is_active !== true) return inviteStatus("inactive", "This access code is not active. Request a fresh invitation or contact support.");
   if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
-    return inviteStatus("expired", "Invalid or expired access code.");
+    return inviteStatus("expired", INVALID_INVITE_MESSAGE);
   }
   const currentRedemptions = Math.max(0, Math.floor(Number(row.current_redemptions || 0)));
   const maxRedemptions = Math.max(0, Math.floor(Number(row.max_redemptions || 0)));
   if (maxRedemptions > 0 && currentRedemptions >= maxRedemptions) {
-    return inviteStatus("fully_redeemed", "This code has reached its usage limit.");
+    return inviteStatus("fully_redeemed", "This code has reached its usage limit. Request a fresh invitation or contact support.");
   }
   return inviteStatus("available", "Access code accepted.", { ok: true });
 }
@@ -104,15 +105,15 @@ function formatInviteRedemption(row) {
     });
   }
   if (status === "expired") {
-    return inviteStatus("expired", "Invalid or expired access code.", { creditsGranted: 0 });
+    return inviteStatus("expired", INVALID_INVITE_MESSAGE, { creditsGranted: 0 });
   }
   if (status === "inactive") {
-    return inviteStatus("inactive", "This access code is not active.", { creditsGranted: 0 });
+    return inviteStatus("inactive", "This access code is not active. Request a fresh invitation or contact support.", { creditsGranted: 0 });
   }
   if (status === "fully_redeemed") {
-    return inviteStatus("fully_redeemed", "This code has reached its usage limit.", { creditsGranted: 0 });
+    return inviteStatus("fully_redeemed", "This code has reached its usage limit. Request a fresh invitation or contact support.", { creditsGranted: 0 });
   }
-  return inviteStatus("invalid", "Invalid or expired access code.", { creditsGranted: 0 });
+  return inviteStatus("invalid", INVALID_INVITE_MESSAGE, { creditsGranted: 0 });
 }
 
 function inviteStatus(status, message, extra = {}) {

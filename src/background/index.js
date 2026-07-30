@@ -206,9 +206,13 @@ async function sendSelectionToTab(tabId, message) {
 }
 
 async function configureSidePanel() {
+  await chrome.action?.setPopup?.({ popup: "src/popup/popup.html" });
+  await chrome.sidePanel?.setOptions?.({
+    path: "src/popup/popup.html?surface=sidepanel",
+    enabled: true
+  });
   if (!chrome.sidePanel?.setPanelBehavior) return;
-  await chrome.action?.setPopup?.({ popup: "" });
-  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
 }
 
 async function openManualScanSurface(tab = {}) {

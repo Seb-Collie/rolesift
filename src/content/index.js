@@ -380,6 +380,9 @@
       state.panelOpen = true;
       state.panelExpanded = message.type === "OPEN_OVERLAY_AND_START_SCAN" ? true : state.panelExpanded;
       state.scanType = normalizeScanType(message.scanType || state.scanType);
+      if (["yes", "maybe", "no"].includes(String(message.decisionBefore || "").toLowerCase())) {
+        state.validation.decisionBefore = String(message.decisionBefore).toLowerCase();
+      }
       state.validation.feedbackStatus = state.validation.decisionBefore
         ? `Confirm ${scanDisplayLabel(state.scanType)} to start.`
         : "Answer the before-scan question, then confirm the scan level.";

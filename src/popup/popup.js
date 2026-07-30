@@ -1,3 +1,8 @@
+const popupSurface = new URLSearchParams(window.location?.search || "").get("surface") === "sidepanel"
+  ? "sidepanel"
+  : "popup";
+if (document.documentElement) document.documentElement.dataset.surface = popupSurface;
+
 const accountNameEl = document.getElementById("accountName");
 const accountStateEl = document.getElementById("accountState");
 const planBadgeEl = document.getElementById("planBadge");
@@ -11,6 +16,7 @@ const pricingButton = document.getElementById("pricingButton");
 const dashboardButton = document.getElementById("dashboardButton");
 const editProfileButton = document.getElementById("editProfileButton");
 const statusPill = document.getElementById("statusPill");
+const expandButton = document.getElementById("expandButton");
 const signedOutPanel = document.getElementById("signedOutPanel");
 const connectionPanel = document.getElementById("connectionPanel");
 const connectionTitle = connectionPanel?.querySelector("h2");
@@ -114,6 +120,7 @@ let accountStatusCached = false;
 let requiresLogin = false;
 let requiresBackend = false;
 let selectedScanType = "full";
+let selectedDecisionBefore = "";
 let scanSelectionBlockStatusActive = false;
 let currentTabContext = { detected: false };
 let activeTabId = 0;
@@ -1169,6 +1176,19 @@ function recordResponseScannerDebug(response = {}) {
 }
 
 function bindPopupControls() {
+  expandButton?.addEventListener("click", () => {
+    try {
+      if (!chrome.sidePanel?.open) throw new Error("Chrome side panel is unavailable.");
+      const openRequest = chrome.sidePanel.open({ windowId: chrome.windows.WINDOW_ID_CURRENT });
+      Promise.resolve(openRequest)
+        .then(() => window.close())
+        .catch((error) => {
+          statusEl.textContent = error?.message || "Could not open the side panel. Try again from the extension popup.";
+        });
+    } catch (error) {
+      statusEl.textContent = error?.message || "Could not open the side panel. Try again from the extension popup.";
+    }
+  });
   document.getElementById("optionsButton").addEventListener("click", () => {
     chrome.runtime.openOptionsPage();
   });
@@ -1247,6 +1267,24 @@ function bindPopupControls() {
           : (currentIndex + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + choices.length) % choices.length;
       const nextChoice = choices[nextIndex];
       selectScanType(nextChoice.dataset.scan);
+      nextChoice.focus();
+    });
+  });
+  document.querySelectorAll("[data-decision-before]").forEach((button) => {
+    button.addEventListener("click", () => selectDecisionBefore(button.dataset.decisionBefore));
+    button.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      const choices = Array.from(document.querySelectorAll("[data-decision-before]"));
+      if (!choices.length) return;
+      event.preventDefault();
+      const currentIndex = Math.max(0, choices.indexOf(button));
+      const nextIndex = event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? choices.length - 1
+          : (currentIndex + (["ArrowRight", "ArrowDown"].includes(event.key) ? 1 : -1) + choices.length) % choices.length;
+      const nextChoice = choices[nextIndex];
+      selectDecisionBefore(nextChoice.dataset.decisionBefore);
       nextChoice.focus();
     });
   });
@@ -1751,6 +1789,7 @@ async function refreshActiveTabContext(reason = "refresh") {
   }
   currentTabContext = nextContext;
   activeContextSignature = nextSignature;
+  if (nextSignature !== previousSignature && !scanInFlight) selectedDecisionBefore = "";
   renderPopupState();
   if (nextSignature !== previousSignature) {
     statusEl.textContent = nextContext.detected ? "Updated to the active job posting." : "";
@@ -1966,6 +2005,23 @@ function selectScanType(scanType) {
   renderScanSelection();
 }
 
+function selectDecisionBefore(value) {
+  const nextValue = ["yes", "maybe", "no"].includes(String(value || "").toLowerCase())
+    ? String(value).toLowerCase()
+    : "";
+  selectedDecisionBefore = nextValue;
+  statusEl.textContent = nextValue ? "Decision recorded for this scan. Choose a scan depth and confirm Scan." : "";
+  renderScanSelection();
+}
+
+function renderDecisionBefore() {
+  document.querySelectorAll("[data-decision-before]").forEach((button) => {
+    const selected = button.dataset.decisionBefore === selectedDecisionBefore;
+    button.setAttribute("aria-checked", selected ? "true" : "false");
+    button.tabIndex = selected || (!selectedDecisionBefore && button.dataset.decisionBefore === "yes") ? 0 : -1;
+  });
+}
+
 function scanSelectionBlockStatusText(block = {}) {
   return [block.message, block.helpText]
     .map((value) => RoleSiftShared.cleanText(value || ""))
@@ -1974,6 +2030,7 @@ function scanSelectionBlockStatusText(block = {}) {
 }
 
 function renderScanSelection() {
+  renderDecisionBefore();
   document.querySelectorAll("[data-scan]").forEach((button) => {
     const isSelected = normalizeScanType(button.dataset.scan) === selectedScanType;
     button.classList.toggle("primary", isSelected);
@@ -1990,13 +2047,13 @@ function renderScanSelection() {
     const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
     if (manualMode) {
       scanButton.textContent = manualScanInProgress ? "Scanning…" : `Scan pasted job — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
+      scanButton.disabled = !selectedDecisionBefore || accountBlocked || Boolean(scanBlocked) || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
     } else if (safeCurrentJobMode) {
       scanButton.textContent = currentJobScanInProgress ? "Scanning…" : `Scan this job — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || currentJobScanInProgress;
+      scanButton.disabled = !selectedDecisionBefore || accountBlocked || Boolean(scanBlocked) || currentJobScanInProgress;
     } else {
       scanButton.textContent = `${manualMode ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
-      scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress;
+      scanButton.disabled = !selectedDecisionBefore || accountBlocked || Boolean(scanBlocked) || manualScanInProgress;
     }
   }
 }
@@ -2225,6 +2282,12 @@ function handleScanClick(scanType) {
     return;
   }
 
+  if (!selectedDecisionBefore) {
+    statusEl.textContent = "Answer the before-scan question, then confirm the scan.";
+    document.querySelector('[data-decision-before="yes"]')?.focus();
+    return;
+  }
+
   if (shouldUseManualScanMode(currentTabContext)) {
     startManualScan(scanType).catch((error) => {
       activeManualScanRequestId = "";
@@ -2249,7 +2312,7 @@ function handleScanClick(scanType) {
 
   scanTypeButton?.classList.add("is-loading");
   setDirectScanLaunchBusy(true, scanType);
-  sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType })
+  sendToActiveTab({ type: "OPEN_OVERLAY_AND_START_SCAN", scanType, decisionBefore: selectedDecisionBefore })
     .catch((error) => {
       statusEl.textContent = error?.message || "Open a specific job advert and try again.";
     })

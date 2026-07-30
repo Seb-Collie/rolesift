@@ -11,10 +11,21 @@
       : "";
   }
 
+  function configRequestSignal(timeoutMs = 8000) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(timeoutMs);
+    }
+    if (typeof AbortController === "undefined") return undefined;
+    const controller = new AbortController();
+    window.setTimeout(() => controller.abort(), timeoutMs);
+    return controller.signal;
+  }
+
   async function getConfig() {
     if (!configPromise) {
       configPromise = fetch(`${normalizeBaseUrl()}/api/supabase-config`, {
-        headers: { "Accept": "application/json" }
+        headers: { "Accept": "application/json" },
+        signal: configRequestSignal()
       })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}));

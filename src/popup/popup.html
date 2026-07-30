@@ -19,6 +19,7 @@
         </div>
         <div class="top-actions">
           <span id="statusPill" class="ready-badge" aria-label="Extension status">Checking</span>
+          <button id="expandButton" class="icon-button surface-expand" type="button" aria-label="Open RoleSift in the Chrome side panel">Open side panel</button>
           <button id="logoutButton" class="icon-button" type="button" hidden>Log out</button>
           <button id="optionsButton" class="icon-button" type="button" aria-label="Open extension settings">Settings</button>
         </div>
@@ -121,6 +122,16 @@
           </div>
         </section>
 
+        <section class="pre-scan-decision" aria-labelledby="preScanDecisionHeading">
+          <h2 id="preScanDecisionHeading">Before seeing the result, would you apply to this job?</h2>
+          <div class="decision-choices" role="radiogroup" aria-label="Would you apply before seeing the result?">
+            <button type="button" role="radio" aria-checked="false" tabindex="0" data-decision-before="yes">Yes</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-decision-before="maybe">Maybe</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-decision-before="no">No</button>
+          </div>
+          <p id="preScanDecisionHelp">Choose one answer, then choose a scan depth. Nothing starts until you confirm Scan.</p>
+        </section>
+
         <div class="scan-heading">
           <span class="eyebrow">Scan depth</span>
           <strong>Choose how seriously you are considering this role.</strong>
@@ -158,7 +169,7 @@
         </div>
       </section>
 
-      <p id="authStatus" class="status" hidden></p>
+      <p id="authStatus" class="status" role="status" aria-live="polite" hidden></p>
       <p id="status" class="status" aria-live="polite"></p>
       <p class="trust-line">Decision aid, not a hiring guarantee.</p>
       <p id="versionLine" class="version-line">v0.1.15</p>

@@ -1,5 +1,7 @@
 # Data-use disclosure checklist
 
+Dashboard-ready wording for every permission, host, remote-code, data-category, processor, and Limited Use field is in `permission-explanations.md`.
+
 - [x] Source notice discloses authentication/session information used to access the user's RoleSift account.
 - [x] Source notice and pre-scan disclosure cover job text, metadata, optional URL, and saved profile evidence sent after a user starts a scan.
 - [x] Source notice discloses saved structured profile/preferences used for Profile Match and Application Strategy.

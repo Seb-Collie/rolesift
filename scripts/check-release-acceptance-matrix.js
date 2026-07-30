@@ -109,4 +109,4 @@ const rls = read("scripts/test-supabase-rls-postgres.js");
 assert.match(rls, /user_a|user a/i);
 assert.match(rls, /user_b|user b/i);
 
-console.log(`Release acceptance matrix coverage passed (${Object.keys(requiredCoverage).length} areas).`);
+console.log(`Release acceptance contract inventory passed (${Object.keys(requiredCoverage).length} areas); browser and Postgres scenarios must still be executed separately.`);

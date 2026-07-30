@@ -528,7 +528,6 @@
     initDecisionTimeline();
     initTrackerDemoFilters();
     initLegalDocToc();
-    hydrateChromeStoreLinks();
     initDropdowns();
     syncTopNavigationActiveState();
     initDashboardShell();
@@ -537,6 +536,7 @@
     window.addEventListener("hashchange", syncTopNavigationActiveState);
     await refreshPublicCheckoutConfig();
     applyPublicAcquisitionState();
+    hydrateChromeStoreLinks();
     renderPlanCards();
     initPricingCalculator();
     renderCostMath();
@@ -745,7 +745,21 @@
   function hydrateChromeStoreLinks() {
     const support = getChromeInstallSupport();
     document.documentElement.dataset.extensionInstallTarget = support.canInstall ? "chrome-desktop" : support.mobile ? "mobile" : "non-chrome";
-    document.querySelectorAll('a[href*="chromewebstore.google.com/detail/rolesift"]').forEach((link) => {
+    document.querySelectorAll([
+      'a[href*="chromewebstore.google.com/detail/rolesift"]',
+      'a[href="/site/download-extension.html#private-beta-install"]',
+      "a[data-extension-install-link]"
+    ].join(",")).forEach((link) => {
+      if (publicAcquisitionConfig.inviteRequired) {
+        link.setAttribute("href", "/site/download-extension.html#private-beta-install");
+        link.removeAttribute("target");
+        link.removeAttribute("rel");
+        if (/add (rolesift )?to chrome|install (it|rolesift)|start with a quick check/i.test(link.textContent || "")) {
+          link.textContent = "Set up beta extension";
+        }
+        link.removeAttribute("aria-label");
+        return;
+      }
       link.setAttribute("href", CHROME_WEB_STORE_URL);
       link.setAttribute("target", "_blank");
       link.setAttribute("rel", "noopener noreferrer");
@@ -3136,7 +3150,7 @@
       const unavailableButton = document.getElementById("createAccountButton");
       if (unavailableButton) unavailableButton.textContent = "Signup unavailable";
       const unavailableStatus = document.getElementById("signupStatus");
-      if (unavailableStatus) unavailableStatus.textContent = "Account creation is temporarily unavailable because launch configuration could not be verified.";
+      if (unavailableStatus) unavailableStatus.textContent = "Account creation is temporarily unavailable because RoleSift could not verify beta configuration. Refresh this page or try again in a few minutes; no account was created.";
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -3398,14 +3412,45 @@
       savedJobFitProfileUpdatedAt: "",
       cvReplaceMode: new URLSearchParams(window.location.search).get("updateCv") === "1",
       lastCvSaveWasReplacement: false,
-      extractionRequestId: 0
+      extractionRequestId: 0,
+      profileSaved: false,
+      hasUnsavedExtraction: false
     };
+
+    const hasUnsavedExtractedProfile = () => Boolean(
+      state.hasUnsavedExtraction
+      && state.cvFacts
+      && !document.getElementById("jobFitProfileReview")?.hidden
+    );
+    window.addEventListener("beforeunload", (event) => {
+      if (!hasUnsavedExtractedProfile()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+
+    if (!state.token) {
+      const authGate = document.createElement("section");
+      authGate.className = "setup-card setup-auth-gate";
+      authGate.innerHTML = `
+        <h1 class="setup-step-title">Log in before setting up your profile</h1>
+        <p>Your profile is saved to your RoleSift account. Log in first so you do not enter details that cannot be saved.</p>
+        <div class="setup-actions">
+          <a class="button primary" href="/site/login.html?from=setup.html">Log in to continue</a>
+          <a class="button secondary" href="/site/create-account.html">Join with an access code</a>
+        </div>
+      `;
+      progress?.insertAdjacentElement("beforebegin", authGate);
+      if (progress) progress.hidden = true;
+      setup.querySelectorAll("[data-setup-step]").forEach((step) => {
+        step.hidden = true;
+      });
+      renderSetupStatus("Log in or join with an access code before entering profile details.", true);
+      return;
+    }
 
     initProfilePreferenceControls(setup);
 
-    if (!state.token) {
-      renderSetupStatus("Log in to load and save your profile.", true);
-    } else {
+    {
       const loaded = await fetchProfileSettings(state.token);
       if (loaded?.ok) {
         state.data = loaded.settings || {};
@@ -3418,6 +3463,7 @@
       const savedJobFit = await fetchJobFitProfile(state.token);
       if (savedJobFit?.ok && savedJobFit.profile?.profile_json) {
         state.hasSavedJobFitProfile = true;
+        state.profileSaved = true;
         state.savedJobFitProfileUpdatedAt = savedJobFit.profile.updated_at || "";
         state.jobFitProfile = normalizeJobFitProfileShape(savedJobFit.profile.profile_json);
         state.cvFacts = cvFactsFromProfile(state.jobFitProfile);
@@ -3836,6 +3882,7 @@
       ...jobPreferencesFromProfile(extracted.profile || {})
     };
     state.jobFitProfile = buildCombinedJobFitProfile(state.cvFacts, state.jobPreferences);
+    state.hasUnsavedExtraction = true;
     renderCvExtractionFallbackActions(false);
     renderJobFitProfileReview(state.cvFacts, extracted.warnings || extracted.quality?.warnings || [], {
       lowQuality: Boolean(extracted.profile_quality?.lowQuality || extracted.quality?.status === "low" || extracted.extraction_text_quality?.status === "partial")
@@ -3858,6 +3905,7 @@
     state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
     state.jobFitProfile = null;
     state.cvFacts = null;
+    state.hasUnsavedExtraction = false;
     renderCvExtractionFallbackActions(false);
     renderCvExtractionDebugPanel(null);
     const review = document.getElementById("jobFitProfileReview");
@@ -3874,6 +3922,7 @@
     state.extractionRequestId = (Number(state.extractionRequestId || 0) + 1);
     state.jobFitProfile = null;
     state.cvFacts = null;
+    state.hasUnsavedExtraction = false;
     renderCvExtractionDebugPanel(null);
     const review = document.getElementById("jobFitProfileReview");
     if (review) review.hidden = true;
@@ -4148,6 +4197,7 @@
     state.jobPreferences = jobPreferencesFromProfile(state.jobFitProfile);
     state.hasSavedJobFitProfile = true;
     state.profileSaved = true;
+    state.hasUnsavedExtraction = false;
     state.savedJobFitProfileUpdatedAt = saved.profile?.updated_at || new Date().toISOString();
     state.cvReplaceMode = false;
     state.lastCvSaveWasReplacement = replacingExistingCv;
@@ -4692,6 +4742,7 @@
     status.textContent = message;
     status.classList.toggle("error", Boolean(isError));
     status.classList.toggle("success", !isError);
+    if (isError) status.focus({ preventScroll: false });
   }
 
   function initProfileInfoForm(user) {
