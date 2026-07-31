@@ -90,6 +90,22 @@ assert.equal(getAcquisitionConfig({
   NODE_ENV: "production"
 }).valid, false, "Production public_paid must reject a test Stripe key.");
 
+const vercelPreview = getAcquisitionConfig({
+  NODE_ENV: "production",
+  VERCEL_ENV: "preview",
+  ROLESIFT_ACQUISITION_MODE: "private_beta",
+  PAID_CHECKOUT_ENABLED: "false",
+  PUBLIC_PAID_CHECKOUT_ENABLED: "false"
+});
+assert.equal(vercelPreview.valid, true, "Vercel previews must not require production-only launch metadata.");
+assert.equal(getAcquisitionConfig({
+  NODE_ENV: "production",
+  VERCEL_ENV: "production",
+  ROLESIFT_ACQUISITION_MODE: "private_beta",
+  PAID_CHECKOUT_ENABLED: "false",
+  PUBLIC_PAID_CHECKOUT_ENABLED: "false"
+}).valid, false, "Vercel production must keep the strict launch metadata check.");
+
 const publicShape = publicAcquisitionConfig({
   ROLESIFT_ACQUISITION_MODE: "public_free",
   ROLESIFT_ROLEPATH_ENABLED: "true",

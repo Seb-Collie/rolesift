@@ -162,7 +162,10 @@ function isProductionSupportEmail(value) {
 }
 
 function isProductionRuntime(env = process.env) {
-  return clean(env.NODE_ENV) === "production" || clean(env.VERCEL_ENV) === "production";
+  const vercelEnvironment = clean(env.VERCEL_ENV);
+  // Vercel sets NODE_ENV=production for Preview builds, so its deployment environment is authoritative.
+  if (vercelEnvironment) return vercelEnvironment === "production";
+  return clean(env.NODE_ENV) === "production";
 }
 
 function cleanPublicText(value) {
