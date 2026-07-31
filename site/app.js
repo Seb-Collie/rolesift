@@ -11049,6 +11049,12 @@
     return { redirectUri, state };
   }
 
+  function hasInvalidExtensionAuthRequest() {
+    const params = new URLSearchParams(window.location.search);
+    const attempted = params.get("source") === "extension" || params.has("extension_redirect_uri") || params.has("extension_state");
+    return attempted && !extensionAuthRequestFromUrl();
+  }
+
   function normalizeSafeExtensionRedirectUri(value) {
     try {
       const url = new URL(value);
@@ -11090,6 +11096,9 @@
 
   async function completeExtensionAuthIfRequested(status, options = {}) {
     const request = extensionAuthRequestFromUrl();
+    if (!request && hasInvalidExtensionAuthRequest()) {
+      throw new Error("This RoleSift extension build is not approved for secure login. Reload the private-test extension and try again.");
+    }
     if (!request || !window.RoleSiftAuth) return false;
     const sessionBeforeRefresh = window.RoleSiftAuth.getSession?.();
     if (options.existingSessionOnly && !sessionBeforeRefresh?.access_token) return false;

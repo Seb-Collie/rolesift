@@ -673,7 +673,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 1. Open `chrome://extensions`.
 2. Enable `Developer mode`.
 3. Click `Load unpacked`.
-4. Select this `rolesift-extension` folder.
+4. Select this `rolesift-extension` folder. Its public manifest key fixes the unpacked development ID to the private-QA identity required by secure extension login.
 5. Visit a page and open RoleSift:
    - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use private scan mode with no page overlay, no auto-scan, no auto-expand, and no bulk/search-results scanning.
    - Approved RoleSift-owned, employer-submitted, API/partner, or explicitly allowlisted domains can use direct scan.

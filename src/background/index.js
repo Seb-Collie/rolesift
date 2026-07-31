@@ -15,6 +15,10 @@ const ACCOUNT_STATUS_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const ACCOUNT_STATUS_BOOTSTRAP_WAIT_MS = 1200;
 const EXTENSION_AUTH_FLOW_KEY = "rolesift_extension_auth_flow";
 const EXTENSION_AUTH_FLOW_MAX_AGE_MS = 10 * 60 * 1000;
+const EXTENSION_AUTH_ALLOWED_RUNTIME_IDS = new Set([
+  "bcfdfkgonaljdogklcbopkpfflbicdol",
+  "acbejamelfjgaknicnlfpdnlbffggfgi"
+]);
 const SCAN_SELECTION_CONTEXT_MENU_ID = "rolesift-scan-selection";
 const PENDING_MANUAL_SELECTION_KEY = "rolesift_pending_manual_selection";
 const PENDING_MANUAL_SELECTION_TTL_MS = 2 * 60 * 1000;
@@ -1373,6 +1377,14 @@ async function startExtensionAuthFlow(message = {}) {
       ok: false,
       code: "AUTH_FLOW_UNAVAILABLE",
       error: "Secure extension login is unavailable in this browser. Open RoleSift in the browser and log in there."
+    };
+  }
+
+  if (!EXTENSION_AUTH_ALLOWED_RUNTIME_IDS.has(String(chrome.runtime?.id || "").toLowerCase())) {
+    return {
+      ok: false,
+      code: "AUTH_EXTENSION_ID_UNRECOGNIZED",
+      error: "This unpacked RoleSift build cannot use secure login. Reload the approved private-test build from dist/rolesift-private-test."
     };
   }
 
