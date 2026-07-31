@@ -82,6 +82,7 @@ async function main() {
   assertInvalidAuthMessagesFailClosed();
   assertLegacyPasswordAuthRemoved();
   assertSecureChromeIdentityFlowPresent();
+  assertMissingRuntimeReceiverHasRecoveryCopy();
   assertAccountStatusRefreshAfterLogin();
   assertOverlayReceivesAsyncAccountStatusRefresh();
   assertLogoutAndInvalidSessionClearing();
@@ -105,6 +106,24 @@ async function main() {
   await assertSecureAuthHelpers();
 
   console.log("Extension message boundary checks passed.");
+}
+
+function assertMissingRuntimeReceiverHasRecoveryCopy() {
+  assert.match(
+    popupSource,
+    /function isExtensionRuntimeUnavailableError[\s\S]*receiving end does not exist[\s\S]*could not establish connection/,
+    "the scanner should recognize Chrome's missing background receiver errors"
+  );
+  assert.match(
+    popupSource,
+    /EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE = "RoleSift was updated or its background service stopped\. Close this scanner panel and open it again\."/,
+    "the scanner should replace Chrome's raw runtime error with recovery guidance"
+  );
+  assert.match(
+    popupSource,
+    /runtimeError\.code = EXTENSION_RUNTIME_UNAVAILABLE_CODE/,
+    "the scanner should expose a stable code for unavailable extension runtime errors"
+  );
 }
 
 function assertScanContextTargetBinding() {

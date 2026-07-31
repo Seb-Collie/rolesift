@@ -13,8 +13,11 @@ const fields = [
 ];
 
 let developerBackendControlsEnabled = false;
+const EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE = "RoleSift was updated or its background service stopped. Close this settings page, reopen the scanner, and try again.";
 
-init();
+init().catch((error) => {
+  renderAuthStatus(null, extensionRuntimeErrorMessage(error));
+});
 
 async function init() {
   developerBackendControlsEnabled = extensionDeveloperBackendControlsEnabled();
@@ -165,7 +168,7 @@ async function runAuthAction(type) {
     const response = await sendRuntimeMessage(message);
     renderAuthStatus(response?.auth, response?.ok ? authSuccessMessage(type, response.auth) : response?.error || "Auth failed.");
   } catch (error) {
-    renderAuthStatus(null, error.message || "Auth failed.");
+    renderAuthStatus(null, extensionRuntimeErrorMessage(error));
   } finally {
     setAuthLoading(false, type);
   }
@@ -301,6 +304,14 @@ function showStatus(message) {
 
 function hasChromeRuntime() {
   return typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage;
+}
+
+function extensionRuntimeErrorMessage(error) {
+  const message = String(error?.message || error || "");
+  if (/receiving end does not exist|could not establish connection|extension context (?:was )?invalidated|message port closed before a response was received/i.test(message)) {
+    return EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE;
+  }
+  return message || "Auth failed.";
 }
 
 async function sendRuntimeMessage(message) {

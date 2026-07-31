@@ -74,6 +74,8 @@ const LINKEDIN_ABOUT_JOB_SELECTED_PATHS = new Set(["linkedin_about_the_job_ancho
 const LINKEDIN_DIRECT_JOB_HANDOFF_KEY = "rolesift_linkedin_direct_job_handoff";
 const MIN_MANUAL_SCAN_TEXT_CHARS = 120;
 const MAX_MANUAL_SCAN_TEXT_CHARS = 30_000;
+const EXTENSION_RUNTIME_UNAVAILABLE_CODE = "EXTENSION_RUNTIME_UNAVAILABLE";
+const EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE = "RoleSift was updated or its background service stopped. Close this scanner panel and open it again.";
 const SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS = 4500;
 const SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS = 9500;
 const SCAN_LONG_RUNNING_NOTICE_MS = 12000;
@@ -1479,11 +1481,29 @@ async function refreshAccountStatus() {
 }
 
 async function sendRuntimeMessageWithTimeout(message, timeoutMs = 4000) {
-  return promiseWithTimeout(chrome.runtime.sendMessage(message), timeoutMs, {
-    ok: false,
-    code: "REQUEST_TIMEOUT",
-    error: "RoleSift took too long to respond."
-  });
+  try {
+    return await promiseWithTimeout(chrome.runtime.sendMessage(message), timeoutMs, {
+      ok: false,
+      code: "REQUEST_TIMEOUT",
+      error: "RoleSift took too long to respond."
+    });
+  } catch (error) {
+    if (!isExtensionRuntimeUnavailableError(error)) throw error;
+    const runtimeError = new Error(EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE);
+    runtimeError.code = EXTENSION_RUNTIME_UNAVAILABLE_CODE;
+    throw runtimeError;
+  }
+}
+
+function isExtensionRuntimeUnavailableError(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+  return (
+    message.includes("receiving end does not exist") ||
+    message.includes("could not establish connection") ||
+    message.includes("extension context invalidated") ||
+    message.includes("extension context was invalidated") ||
+    message.includes("the message port closed before a response was received")
+  );
 }
 
 async function loadActiveTabScanContext() {
@@ -6056,6 +6076,7 @@ function accountStatusErrorMessage() {
 
 function accountStatusErrorCopy(code = "", message = "", suffix = "") {
   const cleanCode = String(code || "").toUpperCase();
+  if (cleanCode === EXTENSION_RUNTIME_UNAVAILABLE_CODE) return EXTENSION_RUNTIME_UNAVAILABLE_MESSAGE;
   if (cleanCode === "AUTHENTICATION_REQUIRED") return "Sign in to RoleSift to load your plan and credits.";
   if (cleanCode === "REQUEST_TIMEOUT") return "RoleSift account status took too long to respond. Try again in a moment.";
   if (cleanCode === "NON_JSON_RESPONSE") return "RoleSift returned a webpage instead of account data. Check the API base URL in Settings.";
