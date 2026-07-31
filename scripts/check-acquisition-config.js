@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {
   getAcquisitionConfig,
+  isRolePathEnabled,
   publicAcquisitionConfig,
   validatePublicProductionConfig,
   isProductionSupportEmail
@@ -31,6 +32,11 @@ const privateBeta = getAcquisitionConfig({
 assert.equal(privateBeta.valid, true);
 assert.equal(privateBeta.inviteRequired, true);
 assert.equal(privateBeta.paidCheckoutEnabled, false);
+assert.equal(privateBeta.rolePathEnabled, false);
+assert.equal(isRolePathEnabled({
+  ROLESIFT_ACQUISITION_MODE: "private_beta",
+  ROLESIFT_ROLEPATH_ENABLED: "true"
+}), false, "Private beta must override an accidental RolePath enable flag.");
 
 const publicFree = getAcquisitionConfig({
   ROLESIFT_ACQUISITION_MODE: "public_free",
@@ -41,6 +47,11 @@ assert.equal(publicFree.valid, true);
 assert.equal(publicFree.inviteRequired, false);
 assert.equal(publicFree.signupEnabled, true);
 assert.equal(publicFree.paidCheckoutEnabled, false);
+assert.equal(publicFree.rolePathEnabled, false, "RolePath must fail closed when its flag is absent.");
+assert.equal(isRolePathEnabled({
+  ROLESIFT_ACQUISITION_MODE: "public_free",
+  ROLESIFT_ROLEPATH_ENABLED: "true"
+}), true, "RolePath can be explicitly restored after private beta.");
 
 const publicPaid = getAcquisitionConfig(paidEnv);
 assert.equal(publicPaid.valid, true);
@@ -73,6 +84,7 @@ assert.equal(getAcquisitionConfig({
 
 const publicShape = publicAcquisitionConfig({
   ROLESIFT_ACQUISITION_MODE: "public_free",
+  ROLESIFT_ROLEPATH_ENABLED: "true",
   PAID_CHECKOUT_ENABLED: "false",
   PUBLIC_PAID_CHECKOUT_ENABLED: "false",
   ROLESIFT_SUPPORT_EMAIL: "support@rolesift.com",
@@ -83,10 +95,12 @@ assert.deepEqual(Object.keys(publicShape).sort(), [
   "acquisitionMode",
   "inviteRequired",
   "paidCheckoutEnabled",
+  "rolePathEnabled",
   "signupEnabled",
   "supportEmail"
 ].sort());
 assert.equal(JSON.stringify(publicShape).includes("must-not-leak"), false);
+assert.equal(publicShape.rolePathEnabled, true);
 assert.equal(isProductionSupportEmail("support@rolesift.com"), true);
 assert.equal(isProductionSupportEmail("personal@gmail.com"), false);
 assert.equal(isProductionSupportEmail("support@example.com"), false);

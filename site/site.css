@@ -25,6 +25,10 @@
   --shadow-brand: 0 24px 70px rgba(21, 42, 102, .14);
 }
 
+[hidden]:not(#rolesift-force-visible) {
+  display: none !important;
+}
+
 /* RoleSift Priority Plan */
 .priority-plan-page {
   background: #f5f7fb;

@@ -28,7 +28,7 @@ const { handleScannerEvent } = require("./api/scanner-event");
 const { handleStripeWebhook } = require("./api/stripe-webhook");
 const { getSupabasePublicConfig, sendSupabaseConfig } = require("./api/supabase-auth");
 const { recordOperationalError } = require("./api/monitoring");
-const { getAcquisitionConfig, requireValidAcquisitionConfig } = require("./api/acquisition-config");
+const { getAcquisitionConfig, isRolePathEnabled, requireValidAcquisitionConfig } = require("./api/acquisition-config");
 
 requireValidAcquisitionConfig();
 logStartupEnvStatus();
@@ -125,7 +125,16 @@ async function routeRequest(req, res, url) {
     return;
   }
 
-  if (url.pathname === "/dashboard/playbook" || url.pathname === "/dashboard/playbook/") {
+  if (
+    url.pathname === "/dashboard/playbook" ||
+    url.pathname === "/dashboard/playbook/" ||
+    url.pathname === "/site/playbook.html"
+  ) {
+    if (!isRolePathEnabled()) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+      res.end("Not found");
+      return;
+    }
     serveStatic("/site/playbook.html", req, res);
     return;
   }

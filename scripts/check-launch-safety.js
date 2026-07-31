@@ -18,6 +18,7 @@ async function main() {
   checkAtomicScanRepair();
   checkTimeoutBudget();
   checkServerEntitlementGates();
+  checkRolePathBetaGate();
   checkAdminTestCreditConfig();
   checkDeletedCacheFilter();
   checkSignupRecovery();
@@ -27,6 +28,59 @@ async function main() {
   checkSafePublicFallbacks();
   await checkGeneratedWorkbook();
   console.log("Launch safety checks passed.");
+}
+
+function checkRolePathBetaGate() {
+  const acquisition = require("../api/acquisition-config");
+  assert.equal(acquisition.isRolePathEnabled({
+    ROLESIFT_ACQUISITION_MODE: "private_beta",
+    ROLESIFT_ROLEPATH_ENABLED: "true"
+  }), false, "Private beta must override an accidental RolePath enable flag.");
+  assert.equal(acquisition.isRolePathEnabled({
+    ROLESIFT_ACQUISITION_MODE: "public_free"
+  }), false, "RolePath must fail closed when not explicitly enabled.");
+  assert.equal(acquisition.isRolePathEnabled({
+    ROLESIFT_ACQUISITION_MODE: "public_free",
+    ROLESIFT_ROLEPATH_ENABLED: "true"
+  }), true, "RolePath must remain reversibly available after beta.");
+
+  const api = read("api/application-playbook.js");
+  const handlerStart = api.indexOf("async function handleApplicationPlaybook");
+  const handlerEnd = api.indexOf("async function readOwnedPlaybookContext", handlerStart);
+  const handler = api.slice(handlerStart, handlerEnd);
+  const gateIndex = handler.indexOf("if (!isRolePathEnabled())");
+  const rateLimitIndex = handler.indexOf("enforceRateLimit");
+  const authIndex = handler.indexOf("getAuthenticatedUser");
+  assert.ok(gateIndex >= 0 && gateIndex < rateLimitIndex, "RolePath API must fail before rate limiting.");
+  assert.ok(gateIndex >= 0 && gateIndex < authIndex, "RolePath API must fail before authentication or data access.");
+
+  const vercel = JSON.parse(read("vercel.json"));
+  const route = (src) => vercel.routes.find((entry) => entry.src === src);
+  assert.equal(route("/dashboard/playbook/?")?.dest, "/api/index.js");
+  assert.equal(route("/site/playbook.html")?.dest, "/api/index.js");
+
+  const app = read("site/app.js");
+  assert.match(app, /rolePathEnabled:\s*false/);
+  assert.match(app, /rolePathUiEnabled\(\) \? `<article class="dashboard-card wide">[\s\S]*?RolePath/);
+  assert.match(app, /data-rolepath-entry/);
+
+  const features = read("site/features.html");
+  assert.match(features, /<article class="feature-tile" data-rolepath-entry hidden>[\s\S]*?<h3>RolePath<\/h3>/);
+  assert.match(features, /<div class="flow-card-intro" data-rolepath-entry hidden>[\s\S]*?stroke="url\(#playbookgrad\)"/);
+  assert.doesNotMatch(features, /<div class="flow-card-intro" data-rolepath-entry hidden>[\s\S]*?stroke="url\(#scangrad\)"/);
+  assert.match(features, /application-playbook-preview[^>]*data-rolepath-entry hidden/);
+  const productionHtml = fs.readdirSync(path.join(root, "site"))
+    .filter((name) => name.endsWith(".html") && !name.startsWith("dev-"));
+  for (const name of productionHtml) {
+    const html = read(path.join("site", name));
+    const previewLinks = html.match(/<a[^>]*href="\/site\/features\.html#playbook-preview"[^>]*>/g) || [];
+    for (const link of previewLinks) {
+      assert.match(link, /data-rolepath-entry/);
+      assert.match(link, /\shidden(?:\s|>)/);
+    }
+  }
+  assert.ok(fs.existsSync(path.join(root, "site", "playbook.html")), "RolePath production source must be preserved.");
+  assert.ok(fs.existsSync(path.join(root, "site", "dev-playbook.html")), "RolePath developer preview must be preserved.");
 }
 
 function checkSafePublicFallbacks() {

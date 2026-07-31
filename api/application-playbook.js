@@ -2,6 +2,7 @@ const { getAuthenticatedUser } = require("./scan-access");
 const { getSupabasePublicConfig } = require("./supabase-auth");
 const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
+const { isRolePathEnabled } = require("./acquisition-config");
 const { sanitizeCompanyName, sanitizeJobTitle } = require("../src/lib/jobMetadata");
 const {
   APPLICATION_PLAYBOOK_ACTION_LABELS,
@@ -63,6 +64,11 @@ const APPLICATION_SELECT = [
 const STEP_STATUS_SELECT = "id,context_type,context_id,step_key,status,updated_at";
 
 async function handleApplicationPlaybook(req, res) {
+  if (!isRolePathEnabled()) {
+    sendJson(res, 404, { ok: false, error: "ROLEPATH_DISABLED", message: "Not found." });
+    return;
+  }
+
   setCorsHeaders(req, res);
 
   if (req.method === "OPTIONS") {
