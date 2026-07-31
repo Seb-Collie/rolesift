@@ -20,6 +20,7 @@ function getAcquisitionConfig(env = process.env) {
   const mode = modeKnown ? requestedMode : DEFAULT_ACQUISITION_MODE;
   const backendCheckoutEnabled = canonicalCheckoutEnabled(env);
   const publicCheckoutEnabled = truthyEnv(env.PUBLIC_PAID_CHECKOUT_ENABLED);
+  const rolePathRequested = truthyEnv(env.ROLESIFT_ROLEPATH_ENABLED);
   const billing = getBillingModeConfig(env);
   const errors = [];
 
@@ -58,6 +59,7 @@ function getAcquisitionConfig(env = process.env) {
     signupEnabled: errors.length === 0,
     inviteRequired: mode === "private_beta",
     paidCheckoutEnabled: errors.length === 0 && mode === "public_paid" && billing.checkoutAvailable,
+    rolePathEnabled: errors.length === 0 && mode !== "private_beta" && rolePathRequested,
     configuredSupportEmail,
     supportEmailValid: isValidSupportEmail(configuredSupportEmail),
     supportEmailProductionReady: isProductionSupportEmail(configuredSupportEmail),
@@ -86,6 +88,7 @@ function publicAcquisitionConfig(env = process.env) {
     signupEnabled: config.signupEnabled,
     inviteRequired: config.inviteRequired,
     paidCheckoutEnabled: config.paidCheckoutEnabled,
+    rolePathEnabled: config.rolePathEnabled,
     supportEmail: config.supportEmailValid ? config.configuredSupportEmail : "",
     privacyControllerName: config.privacyControllerConfigured ? config.privacyControllerName : "",
     privacyControllerAddress: config.privacyControllerConfigured ? config.privacyControllerAddress : ""
@@ -139,6 +142,10 @@ function canonicalCheckoutEnabled(env = process.env) {
   return truthyEnv(env.ROLESIFT_ENABLE_STRIPE_CHECKOUT);
 }
 
+function isRolePathEnabled(env = process.env) {
+  return getAcquisitionConfig(env).rolePathEnabled === true;
+}
+
 function normalizeSupportEmail(value) {
   return clean(value).toLowerCase();
 }
@@ -189,6 +196,7 @@ module.exports = {
   publicAcquisitionConfig,
   validatePublicProductionConfig,
   canonicalCheckoutEnabled,
+  isRolePathEnabled,
   normalizeSupportEmail,
   isValidSupportEmail,
   isProductionSupportEmail,

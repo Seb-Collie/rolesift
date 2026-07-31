@@ -204,10 +204,15 @@
     configured: false,
     signupEnabled: false,
     inviteRequired: true,
+    rolePathEnabled: false,
     supportEmail: "",
     privacyControllerName: "",
     privacyControllerAddress: ""
   };
+
+  function rolePathUiEnabled() {
+    return publicAcquisitionConfig.rolePathEnabled === true || currentFileName().startsWith("dev-");
+  }
 
   function initCookieSettingsModal() {
     const STORAGE_KEY = "rolesift_cookie_prefs_v1";
@@ -1081,6 +1086,7 @@
       configured: false,
       signupEnabled: false,
       inviteRequired: true,
+      rolePathEnabled: false,
       supportEmail: "",
       privacyControllerName: "",
       privacyControllerAddress: ""
@@ -1095,6 +1101,7 @@
           configured: Boolean(config?.acquisitionConfigured),
           signupEnabled: Boolean(config?.signupEnabled),
           inviteRequired: config?.inviteRequired !== false,
+          rolePathEnabled: Boolean(config?.rolePathEnabled),
           supportEmail: String(config?.supportEmail || ""),
           privacyControllerName: String(config?.privacyControllerName || ""),
           privacyControllerAddress: String(config?.privacyControllerAddress || "")
@@ -1107,6 +1114,10 @@
 
   function applyPublicAcquisitionState() {
     document.documentElement.dataset.acquisitionMode = publicAcquisitionConfig.mode;
+    document.documentElement.dataset.rolePathEnabled = String(rolePathUiEnabled());
+    document.querySelectorAll("[data-rolepath-entry]").forEach((element) => {
+      element.hidden = !rolePathUiEnabled();
+    });
     document.querySelectorAll("[data-privacy-controller-name]").forEach((element) => {
       element.textContent = publicAcquisitionConfig.privacyControllerName ||
         "Privacy controller legal name not configured; external beta signup remains disabled.";
@@ -1623,7 +1634,7 @@
       { label: "Scan History", href: routes.scanHistory, match: "scan-history.html", icon: SIDEBAR_ICONS.history },
       { label: "Priority Plan", href: routes.priorityPlan, match: "priority-plan.html", icon: SIDEBAR_ICONS.priorityPlan },
       { label: "Applications", href: routes.applications, match: "applications.html", icon: SIDEBAR_ICONS.applications },
-      { label: "RolePath", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook },
+      { label: "RolePath", href: routes.playbook, match: "playbook.html", icon: SIDEBAR_ICONS.playbook, rolePath: true },
       { label: "Profile", href: routes.setup, match: "setup.html", icon: SIDEBAR_ICONS.profile },
       { label: "Plans", href: routes.plans, match: "plans.html", icon: SIDEBAR_ICONS.pricing },
       { label: "Settings", href: routes.settings, match: "settings.html", icon: SIDEBAR_ICONS.settings },
@@ -1634,8 +1645,11 @@
 
   function dashboardSidebarItemMarkup(item) {
     const active = isCurrentPage(item.match) || isCurrentPage("dev-" + item.match);
+    const rolePathAttributes = item.rolePath
+      ? ` data-rolepath-entry${rolePathUiEnabled() ? "" : " hidden"}`
+      : "";
     return `
-      <a class="dashboard-sidebar-link ${active ? "active" : ""}" href="${item.href}" ${active ? 'aria-current="page"' : ""}>
+      <a class="dashboard-sidebar-link ${active ? "active" : ""}" href="${item.href}" ${active ? 'aria-current="page"' : ""}${rolePathAttributes}>
         <span class="dashboard-sidebar-link-icon">${item.icon || ""}</span>
         <span>${escapeHtml(item.label)}</span>
       </a>
@@ -1783,7 +1797,7 @@
       return `
         <a class="nav-login ${isCurrentPage("dashboard.html") ? "active" : ""}" href="${routes.dashboard}" data-analytics-event="nav_dashboard_clicked">Dashboard</a>
         <a class="nav-login ${isCurrentPage("scan-history.html") ? "active" : ""}" href="${routes.scanHistory}" data-analytics-event="nav_scan_history_clicked">Scan History</a>
-        <a class="nav-login ${isCurrentPage("playbook.html") ? "active" : ""}" href="${routes.playbook}" data-analytics-event="nav_playbook_clicked">RolePath</a>
+        ${rolePathUiEnabled() ? `<a class="nav-login ${isCurrentPage("playbook.html") ? "active" : ""}" href="${routes.playbook}" data-analytics-event="nav_playbook_clicked">RolePath</a>` : ""}
         <a class="nav-login ${isCurrentPage("settings.html") ? "active" : ""}" href="${routes.settings}" data-analytics-event="nav_settings_clicked">Settings</a>
         ${chromeInstallCtaMarkup(`nav-cta ${mobile ? "mobile-primary" : ""}`, "nav_add_to_chrome_clicked", "Add to Chrome")}
       `;
@@ -5279,7 +5293,7 @@
           </div>
           ${renderDashboardUpcomingDeadlines(recentApplications)}
         </article>
-        <article class="dashboard-card wide">
+        ${rolePathUiEnabled() ? `<article class="dashboard-card wide">
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.playbook}</span>RolePath</h2>
             <div class="dashboard-card-actions">
@@ -5287,7 +5301,7 @@
             </div>
           </div>
           ${renderDashboardRolePathTable(summary.recent_scans || [], recentApplications, summary.playbook_progress || {})}
-        </article>
+        </article>` : ""}
         <article class="dashboard-card">
           <div class="dashboard-card-header">
             <h2><span class="dashboard-card-icon">${SIDEBAR_ICONS.pricing}</span>Plan and credits</h2>
@@ -6785,6 +6799,11 @@
       `;
       bindApplicationRolePathControls(dashboard);
       await loadSelectedApplicationRolePath();
+      return;
+    }
+
+    if (!rolePathUiEnabled()) {
+      dashboard.innerHTML = "";
       return;
     }
 

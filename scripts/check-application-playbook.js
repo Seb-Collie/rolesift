@@ -2,17 +2,21 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const shared = require("../src/lib/applicationPlaybookShared");
-const { __test } = require("../api/application-playbook");
+const { handleApplicationPlaybook, __test } = require("../api/application-playbook");
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 
-run();
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
 
-function run() {
+async function run() {
   testSharedConfig();
   testSanitizers();
   testDashboardAssets();
   testMigration();
+  await testAvailabilityGate();
   console.log("Application Playbook checks passed.");
 }
 
@@ -103,10 +107,71 @@ function testDashboardAssets() {
   assert.match(app, /window\.__rolesiftPlaybookState\.token = ""/);
   assert.match(css, /playbook-selector-card/);
   assert.match(css, /playbook-step/);
-  assert.match(server, /\/dashboard\/playbook/);
+  assert.match(server, /isRolePathEnabled\(\)/);
   assert.match(server, /\/api\/application-playbook/);
-  assert.match(vercel, /\/dashboard\/playbook\/\?/);
+  assert.match(vercel, /\/dashboard\/playbook\/\?[^\n]*\/api\/index\.js/);
+  assert.match(vercel, /\/site\/playbook\.html[^\n]*\/api\/index\.js/);
+  assert.match(app, /rolePathUiEnabled\(\)/);
+  assert.match(app, /data-rolepath-entry/);
   assert.match(packageJson, /test:application-playbook/);
+}
+
+async function testAvailabilityGate() {
+  const envNames = [
+    "ROLESIFT_ACQUISITION_MODE",
+    "ROLESIFT_ROLEPATH_ENABLED",
+    "PAID_CHECKOUT_ENABLED",
+    "PUBLIC_PAID_CHECKOUT_ENABLED",
+    "ROLESIFT_RATE_LIMIT_STORE"
+  ];
+  const previous = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
+  try {
+    Object.assign(process.env, {
+      ROLESIFT_ACQUISITION_MODE: "private_beta",
+      ROLESIFT_ROLEPATH_ENABLED: "true",
+      PAID_CHECKOUT_ENABLED: "false",
+      PUBLIC_PAID_CHECKOUT_ENABLED: "false",
+      ROLESIFT_RATE_LIMIT_STORE: "memory"
+    });
+    const disabled = await invokePlaybookHandler();
+    assert.equal(disabled.statusCode, 404);
+    assert.equal(disabled.body.error, "ROLEPATH_DISABLED");
+
+    process.env.ROLESIFT_ACQUISITION_MODE = "public_free";
+    process.env.ROLESIFT_ROLEPATH_ENABLED = "true";
+    const enabled = await invokePlaybookHandler();
+    assert.equal(enabled.statusCode, 401, "enabled RolePath must proceed to its existing authentication gate");
+    assert.equal(enabled.body.error, "AUTHENTICATION_REQUIRED");
+  } finally {
+    for (const name of envNames) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  }
+}
+
+async function invokePlaybookHandler() {
+  const result = { statusCode: 0, headers: {}, body: null };
+  const req = {
+    method: "GET",
+    url: "/api/application-playbook?context_type=scan&context_id=33333333-3333-4333-8333-333333333333",
+    headers: {},
+    socket: { remoteAddress: "127.0.0.1" }
+  };
+  const res = {
+    setHeader(name, value) {
+      result.headers[name] = value;
+    },
+    writeHead(statusCode, headers = {}) {
+      result.statusCode = statusCode;
+      Object.assign(result.headers, headers);
+    },
+    end(body = "") {
+      result.body = body ? JSON.parse(body) : null;
+    }
+  };
+  await handleApplicationPlaybook(req, res);
+  return result;
 }
 
 function testMigration() {

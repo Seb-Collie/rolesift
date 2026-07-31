@@ -5,7 +5,7 @@
       "src": "api/index.js",
       "use": "@vercel/node",
       "config": {
-        "includeFiles": "{server.js,api/**}",
+        "includeFiles": "{server.js,api/**,site/playbook.html}",
         "maxDuration": 60
       }
     },
@@ -63,8 +63,9 @@
     { "src": "/dashboard/scans/?", "dest": "/site/scan-history.html" },
     { "src": "/dashboard/applications/?", "dest": "/site/applications.html" },
     { "src": "/dashboard/priority-plan/?", "dest": "/site/priority-plan.html" },
-    { "src": "/dashboard/playbook/?", "dest": "/site/playbook.html" },
+    { "src": "/dashboard/playbook/?", "dest": "/api/index.js" },
     { "src": "/site/dev-(.*)", "status": 404 },
+    { "src": "/site/playbook.html", "dest": "/api/index.js" },
     {
       "src": "/site/(.*\\.html)",
       "headers": {
