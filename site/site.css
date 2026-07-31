@@ -5500,6 +5500,25 @@ footer a:hover {
   font-weight: 900;
 }
 
+.auth-form .consent-check {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.auth-form .consent-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.auth-form .consent-check span {
+  min-width: 0;
+}
+
 .label-optional {
   color: #718096;
   font-size: 11px;

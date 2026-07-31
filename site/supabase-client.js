@@ -28,6 +28,8 @@
             signupEnabled: Boolean(data.signupEnabled),
             inviteRequired: data.inviteRequired !== false,
             supportEmail: String(data.supportEmail || ""),
+            privacyControllerName: String(data.privacyControllerName || ""),
+            privacyControllerAddress: String(data.privacyControllerAddress || ""),
             configured: Boolean(response.ok && data.supabaseUrl && data.supabaseAnonKey && data.acquisitionConfigured)
           };
         })
@@ -39,7 +41,9 @@
           acquisitionConfigured: false,
           signupEnabled: false,
           inviteRequired: true,
-          supportEmail: ""
+          supportEmail: "",
+          privacyControllerName: "",
+          privacyControllerAddress: ""
         }));
     }
     return configPromise;
@@ -67,7 +71,7 @@
     return data;
   }
 
-  async function signUp(email, password, inviteCode = "") {
+  async function signUp(email, password, inviteCode = "", confirmations = {}) {
     validateCredentials(email, password);
     const cleanInviteCode = normalizeInviteCode(inviteCode);
     const data = await localAuthFetch("/api/auth/signup", {
@@ -76,7 +80,9 @@
         email,
         password,
         redirectTo: "/site/confirm-email.html?confirmed=true",
-        inviteCode: cleanInviteCode || undefined
+        inviteCode: cleanInviteCode || undefined,
+        termsAccepted: confirmations.termsAccepted === true,
+        ageConfirmed: confirmations.ageConfirmed === true
       })
     });
     if (data.access_token) {

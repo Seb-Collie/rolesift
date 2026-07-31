@@ -8,6 +8,7 @@
     "node": "22.x"
   },
   "scripts": {
+    "pretest": "node scripts/check-privacy-consent-contract.js",
     "build": "npm run build:vercel",
     "build:vercel": "node scripts/build-vercel.js",
     "build:extension": "npm run build:extension:private",

@@ -3,6 +3,11 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { Readable } = require("node:stream");
+const {
+  PRIVACY_NOTICE_VERSION,
+  CV_PROCESSING_CONFIRMATION_TYPE,
+  CV_PROCESSING_CONFIRMATION_TEXT
+} = require("../api/privacy-contract");
 
 const root = path.resolve(__dirname, "..");
 
@@ -44,6 +49,12 @@ async function testEntitledUserCanExtractProfile() {
     assert.equal(harness.entitlementCalls[0][1], harness.user.accessToken);
     assert.equal(harness.aiCalls.length, 1);
     assert.equal(harness.consentCalls.length, 1);
+    assert.deepEqual(harness.consentCalls[0][1], {
+      consentType: CV_PROCESSING_CONFIRMATION_TYPE,
+      consentVersion: PRIVACY_NOTICE_VERSION,
+      consentText: CV_PROCESSING_CONFIRMATION_TEXT,
+      source: "profile_extraction"
+    }, "the server must record its canonical disclosure, not client-supplied evidence");
     console.log("PASS invited user retains the existing profile extraction flow");
   } finally {
     harness.restore();
@@ -169,6 +180,8 @@ async function invokeHandler(handler, body) {
 function validRequestBody() {
   return {
     processing_consent: true,
+    consent_version: "attacker-controlled-version",
+    consent_text: "attacker-controlled-text",
     cv_text: [
       "Computer Science student at Example University graduating in 2027.",
       "Built JavaScript and Node.js applications in team projects.",

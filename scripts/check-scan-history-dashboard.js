@@ -207,10 +207,13 @@ function testDashboardAssets() {
   const app = read("site/app.js");
   const css = read("site/site.css");
   const html = read("site/scan-history.html");
+  const devHtml = read("site/dev-scan-history.html");
   const server = read("server.js");
   const vercel = read("vercel.json");
 
   assert.match(html, /id="scanHistoryDashboard"/);
+  assert.match(devHtml, /insights:\s*\{\s*average_score:/, "dev fixture must use the production scan-history insight contract");
+  assert.doesNotMatch(devHtml, /average_overall_score/, "dev fixture must not drift to the obsolete average score key");
   assert.match(html, /class="skip-link" href="#scanHistoryDashboard"/);
   assert.match(app, /function renderScanHistoryDashboard/);
   assert.match(app, /function initDashboardShell/);

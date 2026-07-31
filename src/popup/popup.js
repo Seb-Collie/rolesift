@@ -22,6 +22,7 @@ const signedInSummary = document.getElementById("signedInSummary");
 const noJobPanel = document.getElementById("noJobPanel");
 const scanPanel = document.getElementById("scanPanel");
 const scanButton = document.getElementById("scanButton");
+const privacyNoticeButton = document.getElementById("privacyNoticeButton");
 const backToLinkedInListButton = document.getElementById("backToLinkedInListButton");
 const manualFallbackToggle = document.getElementById("manualFallbackToggle");
 const scannerDebugPanel = document.getElementById("scannerDebugPanel");
@@ -1184,6 +1185,9 @@ function bindPopupControls() {
   });
 
   scanButton.addEventListener("click", () => startSelectedScan());
+  privacyNoticeButton?.addEventListener("click", () => {
+    chrome.tabs.create({ url: `${appBaseUrl()}/site/privacy-policy.html` });
+  });
   backToLinkedInListButton?.addEventListener("click", () => {
     const url = currentTabContext?.backToListUrl || pendingBackToLinkedInListUrl || "";
     backToLinkedInJobList(url).catch((error) => {
@@ -1347,7 +1351,8 @@ async function pasteFromClipboardFallback() {
     if (manualJobText) manualJobText.value = text;
     renderScanSelection();
     if (text.length >= MIN_MANUAL_SCAN_TEXT_CHARS) {
-      await startManualScan(selectedScanType);
+      statusEl.textContent = "Clipboard text is ready. Review the job description, scan depth, and credit cost, then click Scan.";
+      manualJobText?.focus();
       return;
     }
     statusEl.textContent = "Clipboard text was too short. Paste the full job description to scan.";

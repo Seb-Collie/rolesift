@@ -112,12 +112,13 @@
           </div>
         </section>
         <section class="consent-panel" aria-labelledby="cvProcessingConsentHeading">
-          <h2 id="cvProcessingConsentHeading">CV/profile processing consent</h2>
-          <p>To extract your CV details, RoleSift will send the CV/profile text you submit to OpenAI API server-side. This is used to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleSift does not store the original CV/profile text after extraction.</p>
+          <h2 id="cvProcessingConsentHeading">Confirm CV/profile processing</h2>
+          <p>To extract your CV details, RoleSift processes the CV/profile text you submit. If AI extraction is available, RoleSift sends that text to OpenAI API from its server to identify factual job-fit evidence such as education, experience, skills, projects, leadership, and certifications. RoleSift does not save the original CV/profile text or file.</p>
+          <p class="dashboard-note">OpenAI states that API content is not used to train its models unless the customer opts in. Its default abuse-monitoring logs may retain submitted content for up to 30 days. See the <a href="/site/privacy-policy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a>.</p>
           <p class="dashboard-note">Do not include passport numbers, National Insurance numbers, full home address, banking details, medical information, disability information, ethnicity, religion, political opinions, trade union membership, or anything else not needed for job-fit scanning.</p>
           <label class="input-label consent-check">
             <input type="checkbox" id="cvProcessingConsent">
-            I understand that my CV/profile text will be sent to OpenAI API server-side to extract factual CV details for a structured job-fit profile.
+            I ask RoleSift to process the CV/profile text I provide for this extraction. If AI extraction is available, RoleSift will send that text to OpenAI API from its server to extract factual job-fit fields. RoleSift will not save the original text or file.
           </label>
         </section>
         <div class="cv-extract-block">
@@ -299,10 +300,10 @@
         </div>
         <section class="consent-panel" aria-labelledby="jobFitProfileStorageConsentHeading">
           <h3 id="jobFitProfileStorageConsentHeading">Save structured profile</h3>
-          <p>RoleSift will save your reviewed CV details and job search preferences as your structured job-fit profile for future scans. You can delete it later.</p>
+          <p>RoleSift will save your reviewed structured CV facts and job-search preferences to your account for future scans. The original CV text or file is not saved.</p>
           <label class="input-label consent-check">
             <input type="checkbox" id="jobFitProfileConsent">
-            I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.
+            I choose to save my reviewed structured CV facts and job-search preferences to my RoleSift account for future scans. RoleSift will not save the original CV text or file. I can delete the structured profile in Settings.
           </label>
           <p class="security-note" data-cv-replace-warning hidden>This will replace the CV used for future scans. Previous scan results will not be automatically recalculated.</p>
         </section>

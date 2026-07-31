@@ -1847,6 +1847,62 @@ async function run() {
     }
   });
 
+  await test("POST /api/auth/signup requires Terms and age confirmation before upstream calls", async () => {
+    const harness = loadAuthRoutesWithMockSupabase();
+    const originalFetch = global.fetch;
+    const env = preserveEnv([
+      "VERCEL_ENV",
+      "ROLESIFT_PRIVACY_CONTROLLER_NAME",
+      "ROLESIFT_PRIVACY_CONTROLLER_ADDRESS"
+    ]);
+    let upstreamCalls = 0;
+    try {
+      global.fetch = async () => {
+        upstreamCalls += 1;
+        throw new Error("Signup confirmation failures must not call an upstream service.");
+      };
+
+      const missingTerms = await harness.postAuth("signup", {
+        email: "missing-terms@example.com",
+        password: "correct-horse-battery-staple",
+        inviteCode: "ACCESS20",
+        ageConfirmed: true
+      });
+      expectStatus(missingTerms, 400);
+      expectError(missingTerms, "SIGNUP_TERMS_REQUIRED");
+
+      const missingAge = await harness.postAuth("signup", {
+        email: "missing-age@example.com",
+        password: "correct-horse-battery-staple",
+        inviteCode: "ACCESS20",
+        termsAccepted: true
+      });
+      expectStatus(missingAge, 400);
+      expectError(missingAge, "SIGNUP_AGE_CONFIRMATION_REQUIRED");
+
+      process.env.VERCEL_ENV = "production";
+      delete process.env.ROLESIFT_PRIVACY_CONTROLLER_NAME;
+      delete process.env.ROLESIFT_PRIVACY_CONTROLLER_ADDRESS;
+      const missingPrivacyController = await harness.postAuth("signup", {
+        email: "missing-controller@example.com",
+        password: "correct-horse-battery-staple",
+        inviteCode: "ACCESS20",
+        termsAccepted: true,
+        ageConfirmed: true
+      });
+      expectStatus(missingPrivacyController, 503);
+      expectError(missingPrivacyController, "SIGNUP_PRIVACY_CONFIGURATION_REQUIRED");
+
+      if (upstreamCalls !== 0) {
+        throw new Error(`Expected confirmation failures before upstream calls, received ${upstreamCalls}.`);
+      }
+    } finally {
+      global.fetch = originalFetch;
+      restoreEnv(env);
+      harness.restore();
+    }
+  });
+
   await test("POST /api/auth/signup preserves created account when invite redemption needs recovery", async () => {
     const harness = loadAuthRoutesWithMockSupabase();
     const env = preserveEnv([
@@ -1858,12 +1914,13 @@ async function run() {
     const createdUserId = "44444444-4444-4444-8444-444444444444";
     let signupCalls = 0;
     let redemptionCalls = 0;
+    let signupRequestBody = null;
     try {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "smoke-anon-key";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role-key";
 
-      global.fetch = async (url) => {
+      global.fetch = async (url, options = {}) => {
         const requestUrl = String(url || "");
         if (requestUrl.includes("/rest/v1/invite_codes?")) {
           return fetchResponse(200, [{
@@ -1877,6 +1934,7 @@ async function run() {
         }
         if (requestUrl.includes("/auth/v1/signup")) {
           signupCalls += 1;
+          signupRequestBody = JSON.parse(String(options.body || "{}"));
           return {
             ok: true,
             status: 200,
@@ -1901,7 +1959,9 @@ async function run() {
       const response = await harness.postAuth("signup", {
         email: "signup-recovery@example.com",
         password: "correct-horse-battery-staple",
-        inviteCode: " access20 "
+        inviteCode: " access20 ",
+        termsAccepted: true,
+        ageConfirmed: true
       });
       expectStatus(response, 200);
       if (!response.json?.ok || response.json?.user?.id !== createdUserId) {
@@ -1912,6 +1972,14 @@ async function run() {
       }
       if (signupCalls !== 1 || redemptionCalls !== 1) {
         throw new Error(`Expected one signup and one redemption attempt, received ${JSON.stringify({ signupCalls, redemptionCalls })}.`);
+      }
+      if (
+        signupRequestBody?.data?.terms_version !== "2026-07-31" ||
+        signupRequestBody?.data?.privacy_notice_version_presented !== "2026-07-31" ||
+        signupRequestBody?.data?.age_18_confirmed !== true ||
+        !signupRequestBody?.data?.terms_accepted_at
+      ) {
+        throw new Error(`Signup must record canonical confirmation metadata, received ${JSON.stringify(signupRequestBody?.data || {})}.`);
       }
     } finally {
       global.fetch = originalFetch;
@@ -3724,7 +3792,9 @@ async function startSmokeServer(port) {
       NODE_ENV: "production",
       HOST: DEFAULT_HOST,
       PORT: String(port),
-      ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true"
+      ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true",
+      ROLESIFT_PRIVACY_CONTROLLER_NAME: "RoleSift Smoke Test Operator",
+      ROLESIFT_PRIVACY_CONTROLLER_ADDRESS: "1 Smoke Test Street, London, SW1A 1AA"
     },
     stdio: ["ignore", "pipe", "pipe"]
   });

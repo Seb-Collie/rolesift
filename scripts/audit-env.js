@@ -93,7 +93,9 @@ const PUBLIC_ENV_ALLOWLIST = new Set([
   "NEXT_PUBLIC_SUPABASE_ANON_KEY",
   "PUBLIC_PAID_CHECKOUT_ENABLED",
   "ROLESIFT_ACQUISITION_MODE",
-  "ROLESIFT_SUPPORT_EMAIL"
+  "ROLESIFT_SUPPORT_EMAIL",
+  "ROLESIFT_PRIVACY_CONTROLLER_NAME",
+  "ROLESIFT_PRIVACY_CONTROLLER_ADDRESS"
 ]);
 
 const SERVER_ONLY_ENV = new Set([
@@ -185,6 +187,17 @@ function auditAcquisitionMode() {
         ? "A syntactically valid support address is configured, but it is not ready for public production."
         : "No validated support address is configured; private beta can continue but public-production preflight will fail.",
     config.supportEmailProductionReady ? "" : "Set ROLESIFT_SUPPORT_EMAIL to a monitored RoleSift-domain mailbox before public launch."
+  );
+
+  record(
+    config.privacyControllerConfigured ? "PASS" : config.public ? "FAIL" : "WARN",
+    "Privacy controller details",
+    config.privacyControllerConfigured
+      ? "The privacy controller's legal name and postal address are configured."
+      : "Privacy controller details are not configured; production signup fails closed when VERCEL_ENV=production.",
+    config.privacyControllerConfigured
+      ? ""
+      : "Set ROLESIFT_PRIVACY_CONTROLLER_NAME and ROLESIFT_PRIVACY_CONTROLLER_ADDRESS to the reviewed legal identity and postal address."
   );
 }
 

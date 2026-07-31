@@ -8,6 +8,11 @@ const {
   sanitizeCompactProfileSummary,
   sanitizeJobFitProfile
 } = require("./job-fit-profile-utils");
+const {
+  PRIVACY_NOTICE_VERSION,
+  PROFILE_STORAGE_CONFIRMATION_TYPE,
+  PROFILE_STORAGE_CONFIRMATION_TEXT
+} = require("./privacy-contract");
 
 const MAX_ENCRYPTED_TEXT_CHARS = 120_000;
 const MAX_TEXT_CHARS = 2_000;
@@ -239,10 +244,10 @@ async function saveJobFitProfile(req, input = {}) {
   }
 
   await recordConsent(req, {
-    consentType: "profile_storage_consent",
-    consentVersion: input.consent_version || input.consentVersion || "2026-05-05",
-    consentText: input.consent_text || input.consentText || "I agree that RoleSift can save my reviewed CV details and job search preferences as my structured job-fit profile for future scans. I can delete it later.",
-    source: input.source_context || input.sourceContext || "job_fit_profile_save"
+    consentType: PROFILE_STORAGE_CONFIRMATION_TYPE,
+    consentVersion: PRIVACY_NOTICE_VERSION,
+    consentText: PROFILE_STORAGE_CONFIRMATION_TEXT,
+    source: "job_fit_profile_save"
   });
 
   const profileJson = sanitizeJobFitProfile(input.profile_json || input.profileJson || input.profile || {});

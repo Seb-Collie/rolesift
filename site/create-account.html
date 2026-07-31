@@ -69,6 +69,15 @@
           <label id="signupInviteCodeField">Access code
             <input id="signupInviteCode" name="invite-code" type="text" inputmode="latin" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ACCESS20" required>
           </label>
+          <label class="consent-check">
+            <input id="signupAgeConfirmed" name="age-confirmed" type="checkbox" required>
+            <span>I confirm that I am at least 18 years old.</span>
+          </label>
+          <label class="consent-check">
+            <input id="signupTermsAccepted" name="terms-accepted" type="checkbox" required>
+            <span>I agree to the <a href="/site/terms.html" target="_blank" rel="noopener noreferrer">RoleSift Terms</a>.</span>
+          </label>
+          <p class="privacy-line">RoleSift uses your email and account information to create, secure, and operate your account. Read the <a href="/site/privacy-policy.html" target="_blank" rel="noopener noreferrer">Privacy Notice</a> before creating an account.</p>
           <button type="submit" id="createAccountButton">Create account</button>
         </form>
         <p class="auth-switch">Already have an account? <a href="login.html">Log in.</a></p>

@@ -32,20 +32,29 @@ function getAcquisitionConfig(env = process.env) {
   }
 
   const configuredSupportEmail = normalizeSupportEmail(env.ROLESIFT_SUPPORT_EMAIL);
+  const privacyControllerName = cleanPublicText(env.ROLESIFT_PRIVACY_CONTROLLER_NAME);
+  const privacyControllerAddress = cleanPublicText(env.ROLESIFT_PRIVACY_CONTROLLER_ADDRESS);
+  const privacyControllerConfigured = isValidPrivacyControllerValue(privacyControllerName) &&
+    isValidPrivacyControllerValue(privacyControllerAddress);
+  const acquisitionConfigured = errors.length === 0;
+  const signupEnabled = acquisitionConfigured && (!isProductionRuntime(env) || privacyControllerConfigured);
   return Object.freeze({
-    valid: errors.length === 0,
+    valid: acquisitionConfigured,
     errors,
     requestedMode,
     mode,
     recommendedMode: RECOMMENDED_MONITORED_LAUNCH_MODE,
     public: mode !== "private_beta",
-    signupEnabled: errors.length === 0,
+    signupEnabled,
     inviteRequired: mode === "private_beta",
-    paidCheckoutEnabled: errors.length === 0 && mode === "public_paid",
-    rolePathEnabled: errors.length === 0 && mode !== "private_beta" && rolePathRequested,
+    paidCheckoutEnabled: acquisitionConfigured && mode === "public_paid",
+    rolePathEnabled: acquisitionConfigured && mode !== "private_beta" && rolePathRequested,
     configuredSupportEmail,
     supportEmailValid: isValidSupportEmail(configuredSupportEmail),
-    supportEmailProductionReady: isProductionSupportEmail(configuredSupportEmail)
+    supportEmailProductionReady: isProductionSupportEmail(configuredSupportEmail),
+    privacyControllerName,
+    privacyControllerAddress,
+    privacyControllerConfigured
   });
 }
 
@@ -68,7 +77,9 @@ function publicAcquisitionConfig(env = process.env) {
     inviteRequired: config.inviteRequired,
     paidCheckoutEnabled: config.paidCheckoutEnabled,
     rolePathEnabled: config.rolePathEnabled,
-    supportEmail: config.supportEmailValid ? config.configuredSupportEmail : ""
+    supportEmail: config.supportEmailValid ? config.configuredSupportEmail : "",
+    privacyControllerName: config.privacyControllerConfigured ? config.privacyControllerName : "",
+    privacyControllerAddress: config.privacyControllerConfigured ? config.privacyControllerAddress : ""
   };
 }
 
@@ -78,6 +89,9 @@ function validatePublicProductionConfig(env = process.env) {
   if (!config.public) errors.push("Public production requires public_free or public_paid acquisition mode.");
   if (!config.supportEmailProductionReady) {
     errors.push("ROLESIFT_SUPPORT_EMAIL must be a monitored RoleSift-domain address for public production.");
+  }
+  if (!config.privacyControllerConfigured) {
+    errors.push("The privacy controller's full legal name and postal address must be configured for public production.");
   }
   return {
     ok: errors.length === 0,
@@ -140,6 +154,15 @@ function isProductionRuntime(env = process.env) {
   // Vercel sets NODE_ENV=production for Preview builds, so its deployment environment is authoritative.
   if (vercelEnvironment) return vercelEnvironment === "production";
   return clean(env.NODE_ENV) === "production";
+}
+
+function cleanPublicText(value) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, 500);
+}
+
+function isValidPrivacyControllerValue(value) {
+  const text = cleanPublicText(value);
+  return text.length >= 3 && !/(?:example|placeholder|changeme|invalid|todo|\[|\])/i.test(text);
 }
 
 function truthyEnv(value) {

@@ -5,6 +5,11 @@ const { enforceRateLimit } = require("./rate-limit");
 const { normalizeInviteCode, redeemInviteCodeForUser, verifyInviteCodeAvailable } = require("./invite-codes");
 const { allowedCorsOrigin } = require("./cors");
 const { requireValidAcquisitionConfig } = require("./acquisition-config");
+const {
+  PRIVACY_NOTICE_VERSION,
+  TERMS_VERSION,
+  MINIMUM_USER_AGE
+} = require("./privacy-contract");
 
 const MAX_AUTH_BODY_BYTES = 20_000;
 const EXTENSION_AUTH_CODE_TTL_MS = 2 * 60_000;
@@ -78,13 +83,34 @@ async function proxyAuthRequest(req, action, body) {
 
   if (action === "signup") {
     const acquisition = requireValidAcquisitionConfig();
+    if (!acquisition.signupEnabled) {
+      const error = new Error("RoleSift signup is unavailable until the production privacy-controller details are configured.");
+      error.statusCode = 503;
+      error.code = "SIGNUP_PRIVACY_CONFIGURATION_REQUIRED";
+      throw error;
+    }
     const credentials = validateCredentials(body);
+    if (body?.termsAccepted !== true && body?.terms_accepted !== true) {
+      throw badRequest("You must agree to the RoleSift Terms to create an account.", "SIGNUP_TERMS_REQUIRED");
+    }
+    if (body?.ageConfirmed !== true && body?.age_confirmed !== true) {
+      throw badRequest(`You must confirm that you are at least ${MINIMUM_USER_AGE} to create an account.`, "SIGNUP_AGE_CONFIRMATION_REQUIRED");
+    }
     if (acquisition.inviteRequired) {
       const codeAvailability = await verifyInviteCodeAvailable(inviteCode);
       if (!codeAvailability?.ok) throw accessCodeError(codeAvailability);
     }
     path = `/auth/v1/signup?redirect_to=${encodeURIComponent(buildEmailRedirectUrl(req, body?.redirectTo))}`;
-    requestBody = { email: credentials.email, password: credentials.password };
+    requestBody = {
+      email: credentials.email,
+      password: credentials.password,
+      data: {
+        terms_accepted_at: new Date().toISOString(),
+        terms_version: TERMS_VERSION,
+        privacy_notice_version_presented: PRIVACY_NOTICE_VERSION,
+        age_18_confirmed: true
+      }
+    };
   } else if (action === "login") {
     const credentials = validateCredentials(body);
     path = "/auth/v1/token?grant_type=password";
