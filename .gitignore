@@ -14,3 +14,7 @@ public/
 .vercel
 supabase/.temp/
 .claude/
+
+# Local QA output may contain private account or browser evidence.
+dogfood-output/
+artifacts/

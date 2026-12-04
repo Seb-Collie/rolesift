@@ -7,11 +7,11 @@ At the end of every session, commit ALL changes before stopping — even unfinis
 - Run `git status` before finishing any task. If anything is staged or unstaged, commit it.
 - Use `git stash` only as a last resort. Commits are permanent; stashes get lost.
 - Always push to `origin/main` after committing so changes are in the remote.
-- After committing in a worktree, copy changed files to the main repo (`/Users/tescocharlie/Downloads/rolesift/rolecheck/site/`) so they stay in sync.
+- After committing in a worktree, copy changed files to the main repo (`<repository-root>`) so they stay in sync.
 
 ## Repo layout
 
-- Main repo: `/Users/tescocharlie/Downloads/rolesift/rolecheck/`
+- Main repo: `<repository-root>`
 - Worktrees live under `.claude/worktrees/` — treat them as temporary, always commit out of them.
 - The production site files are in `site/`. The main JS bundle is `site/app.js`.
 
