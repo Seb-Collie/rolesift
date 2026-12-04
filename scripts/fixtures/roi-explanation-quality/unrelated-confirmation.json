@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-02T19:42:48.503943+00:00",
+  "baselineRuntimeSha256": "4b1a300e4e23a144f884b13627574f019ea32d44c74ed76398229f3369f4297a",
+  "basis": "A grammatical grounded confirmation about mentoring/methods must not obscure the unresolved mandatory Tableau criterion. This is an additional source-review boundary, not a change to the original33 cases.",
+  "case": {
+    "id": "tableau-unknown-unrelated-grounded-confirmation",
+    "input": {
+      "scanType": "full",
+      "jobDescription": "Research Operations Analyst \u2014 Policy Fixture Company\nLondon, United Kingdom\nAbout the role\nThe role includes structured mentoring and collaborative project work.\nThe team documents analysis methods and discusses research findings.\nResponsibilities\nPrepare research reports and communicate findings to colleagues.\nThe work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving.\nProject analysis and presentation experience are considered.\nEssential criteria\nTableau proficiency is required.\nApplication process\nApplications are assessed competitively.\nBenefits\nStructured mentoring, pension contributions, annual leave, and a formal development programme.",
+      "jobMetadata": {
+        "title": "Research Operations Analyst",
+        "company": "Policy Fixture Company",
+        "location": "London, United Kingdom"
+      },
+      "jobFitProfile": {
+        "skills": [
+          "Excel reporting",
+          "stakeholder communication",
+          "customer research",
+          "analytical problem solving",
+          "Excel reporting."
+        ],
+        "project_experience": [
+          "Project analysis",
+          "Presentation experience"
+        ],
+        "experience_summary": [],
+        "education_summary": [],
+        "certifications": [],
+        "source": "synthetic_policy_acceptance"
+      },
+      "cvText": ""
+    },
+    "raw": {
+      "schema_version": "rolesift_scan_analysis_evidence_v2",
+      "role_category": "research analyst",
+      "sector": "professional services",
+      "seniority_level": "unknown",
+      "matched_skills": [
+        "Excel reporting",
+        "stakeholder communication",
+        "customer research",
+        "analytical problem solving"
+      ],
+      "missing_skills": [],
+      "transferable_skills": [
+        "Project analysis",
+        "Presentation experience"
+      ],
+      "hard_blockers": [],
+      "soft_risks": [],
+      "education_match_evidence": {
+        "status": "not_visible",
+        "summary": "Evidence status: not visible.",
+        "profile_evidence": [],
+        "job_evidence": []
+      },
+      "experience_match_evidence": {
+        "status": "strong",
+        "summary": "Project analysis and Presentation experience.",
+        "profile_evidence": [
+          "Project analysis",
+          "Presentation experience"
+        ],
+        "job_evidence": [
+          "Project analysis and presentation experience are considered.",
+          "Prepare research reports and communicate findings to colleagues."
+        ]
+      },
+      "skills_match_evidence": {
+        "status": "unknown",
+        "summary": "Evidence needs comparison.",
+        "job_evidence": [
+          "Tableau proficiency is required."
+        ],
+        "profile_evidence": [
+          "Excel reporting."
+        ]
+      },
+      "seniority_risk": {
+        "level": "low",
+        "summary": "The role includes structured mentoring and collaborative project work.",
+        "evidence": "The role includes structured mentoring and collaborative project work."
+      },
+      "competition_risk": {
+        "level": "medium",
+        "summary": "Applications are assessed competitively.",
+        "evidence": "Applications are assessed competitively."
+      },
+      "application_roi": {
+        "level": "high",
+        "reasoning": "Inference: Confirm how the team documents analysis methods because the role includes structured mentoring and collaborative project work.",
+        "recommended_time_investment": "30 minutes"
+      },
+      "recommended_action": "apply_after_tailoring",
+      "cv_improvement_suggestions": [
+        "Highlight Excel reporting and stakeholder communication."
+      ],
+      "strategic_insights": {
+        "screening_risks": [
+          {
+            "insight": "Applications are assessed competitively.",
+            "job_evidence": [
+              "Applications are assessed competitively."
+            ],
+            "profile_evidence": []
+          }
+        ],
+        "cv_emphasis": [
+          {
+            "insight": "Emphasise Excel reporting and stakeholder communication.",
+            "job_evidence": [
+              "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+            ],
+            "profile_evidence": [
+              "Excel reporting",
+              "stakeholder communication"
+            ]
+          }
+        ],
+        "hidden_role_reality": [],
+        "positioning_priorities": [],
+        "recruiter_questions": []
+      },
+      "evidence_quotes_from_job": [
+        "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving.",
+        "Project analysis and presentation experience are considered.",
+        "Prepare research reports and communicate findings to colleagues."
+      ],
+      "uncertainty_flags": [
+        "Confirm which research projects to discuss."
+      ]
+    },
+    "expectedAction": "maybe",
+    "expectedState": "unknown",
+    "requiredPatterns": [
+      "Tableau",
+      "confirm|clarify|resolve|check|uncertain"
+    ],
+    "forbiddenPatterns": [
+      "ineligible|not eligible|you lack|you do not have|you cannot|you are missing"
+    ]
+  },
+  "sourceAtFreezeSha256": "6695f5ca019d888224735d5cd611a4ddd1b8198b4b5608b42b0d6693173870c9",
+  "chronology": "Expected criterion-first behavior agreed with principal before implementation. Fixture serialized after concurrent runtime patch had begun; no result observed before expectations were frozen. Exact earlier runtime reconstructed and verified against its previously recorded SHA-256."
+}

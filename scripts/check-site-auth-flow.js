@@ -33,6 +33,7 @@ async function main() {
   await assertPasswordRecoveryUsesLocalAuthBroker();
   await assertRequireAuthRedirectsWhenSignedOut();
   assertDashboardLogoutMarkupAndAccessibility();
+  assertSiteLogoutClearsUserBoundLocalData();
   assertSettingsRouteAndAccountCta();
   assertHomeKeepsPublicLandingShell();
   assertTopNavigationExposureControls();
@@ -51,6 +52,19 @@ function assertAuthErrorsAreSanitized() {
   invalid.statusCode = 400;
   assert.equal(authRouteTest.authErrorStatusCode(invalid), 400);
   assert.equal(authRouteTest.authErrorMessage(invalid, 400), invalid.message);
+
+  const previousRecoverySecret = process.env.AUTH_RECOVERY_STATE_SECRET;
+  try {
+    process.env.AUTH_RECOVERY_STATE_SECRET = "local-test-password-recovery-secret-32-chars";
+    const proof = authRouteTest.createPasswordRecoveryState("student@example.test", 1_000_000);
+    assert.equal(authRouteTest.verifyPasswordRecoveryState(proof, "student@example.test", 1_001_000).email, "student@example.test");
+    assert.throws(() => authRouteTest.verifyPasswordRecoveryState(proof, "attacker@example.test", 1_001_000), /invalid or expired/i);
+    assert.throws(() => authRouteTest.verifyPasswordRecoveryState(`${proof}tampered`, "student@example.test", 1_001_000), /invalid or expired/i);
+    assert.throws(() => authRouteTest.verifyPasswordRecoveryState(proof, "student@example.test", 3_000_000), /invalid or expired/i);
+  } finally {
+    if (previousRecoverySecret === undefined) delete process.env.AUTH_RECOVERY_STATE_SECRET;
+    else process.env.AUTH_RECOVERY_STATE_SECRET = previousRecoverySecret;
+  }
 }
 
 async function assertPasswordRecoveryUsesLocalAuthBroker() {
@@ -63,11 +77,18 @@ async function assertPasswordRecoveryUsesLocalAuthBroker() {
     storage: createLocalStorage()
   });
   await auth.requestPasswordRecovery("student@example.test");
-  await auth.resetPassword("recovery-token", "new-password-123");
+  await auth.resetPassword("recovery-token", "new-password-123", "signed-recovery-state");
   assert.equal(calls[0].url, "https://rolesift.test/api/auth/recover");
   assert.match(calls[0].options.body, /login\.html\?mode=reset/);
   assert.equal(calls[1].url, "https://rolesift.test/api/auth/reset-password");
   assert.equal(calls[1].options.headers.Authorization, "Bearer recovery-token");
+  assert.match(calls[1].options.body, /"recovery_state":"signed-recovery-state"/);
+
+  await assert.rejects(
+    () => auth.resetPassword("ordinary-session-token", "new-password-123", ""),
+    /secure recovery proof/i,
+    "an ordinary bearer token must not be enough to change a password through the recovery route"
+  );
 }
 
 function assertPasswordRecoveryMarkupAndRoutes() {
@@ -78,6 +99,8 @@ function assertPasswordRecoveryMarkupAndRoutes() {
   assert.match(source.server, /recover\|reset-password/);
   assert.match(source.app, /function passwordRecoveryStateFromUrl/);
   assert.match(source.app, /window\.__rolesiftPasswordRecoveryToken/);
+  assert.match(source.app, /window\.__rolesiftPasswordRecoveryState/);
+  assert.match(source.app, /searchParams\.delete\("recovery_state"\)/, "the browser URL must discard the signed recovery proof after capture");
 }
 
 async function assertSiteSignOutPostsLogoutAndClearsSession() {
@@ -176,6 +199,24 @@ function assertDashboardLogoutMarkupAndAccessibility() {
   assert.match(dashboardRenderer, /fetchDashboardSummary\(token\)/, "every authenticated account should use the standard dashboard data flow");
   assert.match(source.css, /button:focus-visible/, "site should retain visible button focus styles");
   assert.match(source.css, /\.dashboard-logout-button:disabled/, "dashboard logout disabled state should be styled");
+}
+
+function assertSiteLogoutClearsUserBoundLocalData() {
+  const userBoundKeys = source.app.match(/const SITE_USER_BOUND_STORAGE_KEYS = \[[\s\S]*?\n  \];/)?.[0] || "";
+  assert.match(userBoundKeys, /\.\.\.Object\.values\(STORAGE_KEYS\)/, "site logout should clear every current site storage key");
+  assert.match(userBoundKeys, /\.\.\.Object\.values\(LEGACY_STORAGE_KEYS\)/, "site logout should clear every legacy site storage key");
+  assert.match(userBoundKeys, /rolesift_supabase_session/, "site logout should clear the current Supabase session even if the auth helper is unavailable");
+  assert.match(userBoundKeys, /rolesift_profile_status/, "site logout should clear the current profile-status cache");
+  assert.match(userBoundKeys, /check_supabase_session/, "site logout should clear the legacy Supabase session");
+  assert.match(userBoundKeys, /check_profile_status/, "site logout should clear the legacy profile-status cache");
+  assert.match(userBoundKeys, /rolesift_internal_dev_name/, "site logout should clear stored internal-user names");
+  assert.match(userBoundKeys, /rolesift_internal_dev_password/, "site logout should clear stored internal-user passwords");
+
+  const clearAuthState = source.app.match(/function clearSiteAuthState\(\) \{[\s\S]*?\n  \}/)?.[0] || "";
+  assert.match(clearAuthState, /clearSiteUserBoundLocalData\(\)/, "every site logout path should clear local profile, draft, and legacy data");
+  assert.match(source.app, /function clearSiteUserBoundLocalData\(\)[\s\S]*SITE_USER_BOUND_STORAGE_KEYS[\s\S]*localStorage\.removeItem\(key\)/, "site logout cleanup should remove the complete user-bound key set");
+  assert.match(source.app, /window\.RoleSiftAuth\?\.clearSession\?\.\(\);[\s\S]*clearSiteUserBoundLocalData\(\);[\s\S]*account=deleted/, "account deletion should reuse complete local user-data cleanup");
+  assert.doesNotMatch(userBoundKeys, /rolesift_cookie_prefs_v1/, "logout should preserve non-user cookie preferences");
 }
 
 function assertSettingsRouteAndAccountCta() {

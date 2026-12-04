@@ -13,6 +13,7 @@ const {
   validJobText
 } = require("./smoke-api");
 const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
+const ScanLifecycle = require("../src/lib/scanLifecycle");
 
 const root = path.resolve(__dirname, "..");
 
@@ -23,6 +24,7 @@ main().catch((error) => {
 
 async function main() {
   assertDeadlineOrdering();
+  assertSettlementStateMachineContracts();
   await assertRateLimitErrorsIncludeCorrelation();
   await assertSlowTelemetryDoesNotBlockSavedResponse();
   await assertCacheFailureDoesNotStartPaidWork();
@@ -35,6 +37,64 @@ async function main() {
   await assertClientAmbiguousTimeoutDoesNotPromiseNoCharge();
   await assertClientResponseLessFailureIsNotPending();
   console.log("Scan timeout boundary checks passed.");
+}
+
+function assertSettlementStateMachineContracts() {
+  const pendingCases = [
+    { settlementState: "pending" },
+    { code: "SCAN_STATUS_PENDING" },
+    { code: "SCAN_REPAIR_PENDING" },
+    { code: "SCAN_ALREADY_IN_PROGRESS" }
+  ];
+  for (const response of pendingCases) {
+    assert.deepEqual(ScanLifecycle.settlementStatus(response), {
+      state: response.settlementState || "pending",
+      pending: true,
+      terminal: false
+    });
+  }
+
+  for (const code of ["RATE_LIMITED", "SCANNER_MAINTENANCE", "AUTHENTICATION_REQUIRED"]) {
+    assert.deepEqual(
+      ScanLifecycle.settlementStatus({
+        ok: false,
+        code,
+        settlement_state: "not_started",
+        pendingReconciliation: true,
+        requestId: "same-original-request"
+      }),
+      { state: "not_started", pending: true, terminal: false },
+      `${code} during same-ID reconciliation must preserve the older unknown settlement`
+    );
+  }
+
+  const terminalCases = [
+    { settlementState: "saved", code: "SCAN_RESULT_UNAVAILABLE" },
+    { settlement_state: "completed" },
+    { settlementState: "already_completed" },
+    { settlementState: "refunded" },
+    { settlement_state: "stale_refunded" },
+    { settlementState: "not_started" },
+    { ok: true, settlementState: "saved" },
+    { savedResultHandoff: { scanResultId: "saved-result" } }
+  ];
+  for (const response of terminalCases) {
+    const status = ScanLifecycle.settlementStatus(response);
+    assert.equal(status.pending, false, `${JSON.stringify(response)} must not remain pending`);
+    assert.equal(status.terminal, true, `${JSON.stringify(response)} must clear the pending registry`);
+  }
+
+  const unknown = ScanLifecycle.settlementStatus({ ok: false, code: "BACKEND_UNAVAILABLE" });
+  assert.deepEqual(unknown, { state: "", pending: false, terminal: false }, "an unknown settlement must remain recoverable rather than being falsely cleared");
+
+  const background = read("src/background/index.js");
+  const popup = read("src/popup/popup.js");
+  const content = read("src/content/index.js");
+  assert.ok(background.indexOf('"src/lib/scanLifecycle.js"') < background.indexOf('"src/content/index.js"'), "background injection must load the lifecycle classifier before the content script");
+  assert.ok(popup.indexOf('"src/lib/scanLifecycle.js"') < popup.indexOf('"src/content/index.js"'), "popup injection must load the lifecycle classifier before the content script");
+  assert.match(background, /const settlement = ScanLifecycle\.settlementStatus\(response\)[\s\S]*settlement\.pending[\s\S]*settlement\.terminal[\s\S]*clearPendingScan/, "background must use the shared classifier to remember or clear pending state");
+  assert.ok((popup.match(/RoleSiftScanLifecycle\.settlementStatus\(response\)/g) || []).length >= 2, "both popup scan paths must use the shared classifier");
+  assert.match(content, /RoleSiftScanLifecycle\.settlementStatus\(response\)[\s\S]*settlement\.terminal[\s\S]*pendingScanRequestId = ""/, "content overlay must clear every shared terminal settlement");
 }
 
 async function assertRateLimitErrorsIncludeCorrelation() {
@@ -130,6 +190,8 @@ async function assertAmbiguousReservationIsPending() {
 function assertDeadlineOrdering() {
   const backend = read("api/analyze-job.js");
   const client = read("src/lib/apiClient.js");
+  const popup = read("src/popup/popup.js");
+  const content = read("src/content/index.js");
   const serverBudget = numericConstant(backend, "SCAN_EXECUTION_BUDGET_MS");
   const refundBudget = numericConstant(backend, "REFUND_STAGE_TIMEOUT_MS");
   const clientBudget = numericConstant(client, "ANALYSIS_CLIENT_TIMEOUT_MS");
@@ -140,7 +202,30 @@ function assertDeadlineOrdering() {
   assert.match(backend, /boundedTimedStage/);
   assert.match(backend, /queueBestEffortTelemetry/);
   assert.match(backend, /settlement_state/);
+  assert.match(backend, /SCAN_RESULT_UNAVAILABLE[\s\S]*original credit settlement is final[\s\S]*0 additional credits/, "completed-without-result responses must state both result availability and incremental credit outcome");
   assert.match(client, /SCAN_STATUS_PENDING/);
+  assert.match(popup, /rememberPendingPopupScanRetry\(\{ requestId, scanType: normalizedScanType, mode: "manual_paste", job, scanContext \}\)/, "popup timeouts must persist the submitted request identity, immutable context, and manual payload for status recovery");
+  assert.match(popup, /type: "GET_PENDING_SCAN"[\s\S]*pendingPopupScanRetry = pending/, "popup reopen must hydrate the user-bound pending scan from background session storage");
+  assert.match(popup, /RoleSiftScanLifecycle\.settlementStatus\(response\)/, "all backend settlement codes must use the shared state classifier");
+  assert.match(popup, /retryPendingScan: reconciliationPending/, "backend pending or still-unconfirmed responses must retain the status-check action");
+  assert.doesNotMatch(popup, /pendingPopupScanRetry\?\.requestId === requestId\) pendingPopupScanRetry = null/, "a retry must keep durable pending state until a terminal response");
+  const background = read("src/background/index.js");
+  assert.match(background, /PENDING_SCAN_KEY = "rolesift_pending_scan"[\s\S]*PENDING_SCAN_TTL_MS = 15 \* 60 \* 1000/, "pending scans must be session scoped and expiry bounded");
+  assert.match(background, /existingPendingScan\.requestId !== submittedRequestId[\s\S]*code: "SCAN_STATUS_PENDING"/, "a different request must be blocked while settlement is unknown");
+  assert.match(background, /reconcilingPendingScan\?\.job \|\| message\.job[\s\S]*reconcilePending: Boolean\(reconcilingPendingScan\)/, "same-ID recovery must use the background-owned original job snapshot");
+  assert.match(background, /if \(!options\.reconcilePending\) \{[\s\S]*validateLiveScanContext\(scanContext\)/, "pending status recovery may bypass only pre-submit live-page validation and must still use terminal handoff checks");
+  assert.match(popup, /startManualScan\(pending\.scanType, \{ allowCachedReplay: true, requestId: pending\.requestId \}\)/, "manual-paste status checks must reuse the original request identity");
+  assert.match(content, /pendingScanRequestId = requestId/, "overlay timeouts must retain the submitted request identity");
+  assert.match(content, /RoleSiftScanLifecycle\.settlementStatus\(response\)[\s\S]*state\.errorCode = pendingSettlement \? "SCAN_STATUS_PENDING"/, "overlay pending variants must normalize through the shared state classifier");
+  assert.ok(content.indexOf("if (!response?.ok && responsePendingSettlement)") < content.indexOf("const liveRenderJob = detectJob"), "a global pending response must render before current-page context validation can discard it");
+  assert.match(content, /const pendingRequestId = state\.pendingScanRequestId[\s\S]*state\.pendingScanRequestId = pendingRequestId[\s\S]*Check that scan status before starting a scan for this job/, "navigation must preserve recovery for a prior-page pending scan");
+  assert.match(content, /runScan\(state\.scanType, \{ requestId \}\)/, "overlay status checks must reuse the original request identity");
+  assert.doesNotMatch(content.slice(content.indexOf('if (error?.code === "SCAN_TIMEOUT")'), content.indexOf("clearTrackedTimeout(longScanNoticeTimer);", content.indexOf('if (error?.code === "SCAN_TIMEOUT")'))), /cost:\s*0/, "an ambiguous overlay timeout must not claim zero cost");
+  assert.match(content, /aria-busy="\$\{state\.overlayState === "scanning" \? "true" : "false"\}"/, "the overlay must expose its busy state to assistive technology");
+  assert.match(content, /rc-loading-state" role="status" aria-live="polite" aria-atomic="true"/, "the overlay loading state must be announced");
+  assert.match(content, /rc-alert" role="alert" aria-live="assertive" aria-atomic="true"/, "the overlay error state must be announced");
+  assert.match(content, /Scan complete\. \$\{escapeHtml\(decisionLabel\(state\.result\)\)\} result ready\./, "the completed decision must be announced");
+  assert.match(content, /snapshot\.hadFocusInPanel \? app\.querySelector\("\[data-focus-fallback\]"\)/, "state rerenders must restore focus inside the overlay");
 }
 
 async function assertSlowTelemetryDoesNotBlockSavedResponse() {
@@ -180,6 +265,7 @@ async function assertProviderTimeoutRefundsExactlyOnce() {
     assert.equal(response.json.error, "OPENAI_TIMEOUT");
     assert.equal(response.json.settlement_state, "refunded");
     assert.equal(response.json.reconciliation_required, false);
+    assert.match(response.json.message, /credits were restored/i);
     assert.equal(harness.refundCalls.length, 1);
     assert.equal(harness.settlementCalls.length, 0);
     assert.equal(response.json.request_id, "provider-timeout-refund");
@@ -365,6 +451,7 @@ function createSuccessfulScanFetch(persistenceFetch) {
 function loadApiClient(fetchImpl) {
   const shared = require("../src/lib/shared");
   const domainPolicy = require("../src/lib/domainPolicy");
+  const scanContext = require("../src/lib/scanContext");
   const sandbox = {
     AbortController,
     URL,
@@ -372,6 +459,7 @@ function loadApiClient(fetchImpl) {
     fetch: fetchImpl,
     RoleSiftShared: shared,
     RoleSiftDomainPolicy: domainPolicy,
+    RoleSiftScanContext: scanContext,
     setTimeout: (callback) => setTimeout(callback, 1),
     clearTimeout
   };

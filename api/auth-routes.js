@@ -25,6 +25,8 @@ const ROLESIFT_ALLOWED_EXTENSION_IDS = [
 ];
 const ROLESIFT_EXTENSION_AUTH_PATH = "/auth-callback";
 const consumedExtensionAuthCodes = new Map();
+const PASSWORD_RECOVERY_STATE_TTL_MS = 30 * 60_000;
+const PASSWORD_RECOVERY_STATE_TYPE = "rolesift_password_recovery";
 
 async function handleAuthRoute(req, res, action) {
   setJsonHeaders(req, res);
@@ -132,7 +134,9 @@ async function proxyAuthRequest(req, action, body) {
     };
   } else if (action === "recover") {
     const email = validateEmail(body?.email);
-    const redirectTo = buildEmailRedirectUrl(req, body?.redirectTo || "/site/login.html?mode=reset");
+    const redirectUrl = new URL(buildEmailRedirectUrl(req, body?.redirectTo || "/site/login.html?mode=reset"));
+    redirectUrl.searchParams.set("recovery_state", createPasswordRecoveryState(email));
+    const redirectTo = redirectUrl.toString();
     path = `/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`;
     requestBody = { email };
   } else if (action === "logout") {
@@ -158,12 +162,13 @@ async function proxyAuthRequest(req, action, body) {
   if (authorization) headers.Authorization = authorization;
 
   let response;
+  let data;
   try {
-    response = await fetchSupabaseAuth(`${baseUrl}${path}`, {
+    ({ response, data } = await fetchSupabaseAuth(`${baseUrl}${path}`, {
       method: "POST",
       headers,
       body: JSON.stringify(requestBody)
-    });
+    }));
   } catch (cause) {
     if (cause?.code === "SUPABASE_AUTH_TIMEOUT") throw cause;
     const error = new Error("Could not reach Supabase Auth. Check NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and your network connection.");
@@ -171,12 +176,20 @@ async function proxyAuthRequest(req, action, body) {
     error.code = "SUPABASE_AUTH_UNAVAILABLE";
     throw error;
   }
-  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     const error = new Error(mapHttpAuthError(response.status, data.error || data.error_description || data.msg || data.message || "Supabase auth failed."));
     error.statusCode = response.status;
     throw error;
+  }
+
+  // The Auth REST API returns a bare user when email confirmation is required,
+  // and a session containing `user` when confirmation is disabled. Our clients
+  // consume the same user envelope in both cases; never invent a session.
+  if (action === "signup" && !data.user && typeof data.id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(data.id) &&
+      typeof data.email === "string" && data.email.toLowerCase() === requestBody.email && !data.access_token) {
+    data = { user: data };
   }
 
   if ((action === "signup" || action === "login" || action === "refresh") && data.access_token && data.user) {
@@ -209,7 +222,8 @@ async function proxyAuthRequest(req, action, body) {
 }
 
 async function resetAuthenticatedPassword(req, body = {}) {
-  await requireSupabaseUser(req);
+  const user = await requireSupabaseUser(req);
+  verifyPasswordRecoveryState(body.recovery_state || body.recoveryState, user.email);
   const accessToken = extractBearerToken(req);
   const password = String(body.password || body.new_password || body.newPassword || "");
   if (password.length < 8) throw badRequest("New password must be at least 8 characters.");
@@ -219,7 +233,7 @@ async function resetAuthenticatedPassword(req, body = {}) {
     error.statusCode = 503;
     throw error;
   }
-  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+  const { response, data } = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
     method: "PUT",
     headers: {
       "apikey": config.anonKey,
@@ -228,13 +242,66 @@ async function resetAuthenticatedPassword(req, body = {}) {
     },
     body: JSON.stringify({ password })
   });
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(mapHttpAuthError(response.status, data.error || data.error_description || data.msg || data.message || "Could not reset password."));
     error.statusCode = response.status;
     throw error;
   }
   return { ok: true, user: data.user || data };
+}
+
+function createPasswordRecoveryState(email, now = Date.now()) {
+  const payload = Buffer.from(JSON.stringify({
+    type: PASSWORD_RECOVERY_STATE_TYPE,
+    email: validateEmail(email),
+    iat: Math.floor(now / 1000),
+    exp: Math.floor((now + PASSWORD_RECOVERY_STATE_TTL_MS) / 1000),
+    nonce: crypto.randomBytes(16).toString("base64url")
+  })).toString("base64url");
+  const signature = crypto.createHmac("sha256", passwordRecoveryStateSecret()).update(payload).digest("base64url");
+  return `${payload}.${signature}`;
+}
+
+function verifyPasswordRecoveryState(value, authenticatedEmail, now = Date.now()) {
+  const [payload, signature, extra] = String(value || "").split(".");
+  if (!payload || !signature || extra) throw recoveryProofError();
+  const expected = crypto.createHmac("sha256", passwordRecoveryStateSecret()).update(payload).digest();
+  let supplied;
+  try {
+    supplied = Buffer.from(signature, "base64url");
+  } catch {
+    throw recoveryProofError();
+  }
+  if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) throw recoveryProofError();
+  let decoded;
+  try {
+    decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  } catch {
+    throw recoveryProofError();
+  }
+  const email = String(authenticatedEmail || "").trim().toLowerCase();
+  if (decoded?.type !== PASSWORD_RECOVERY_STATE_TYPE || decoded.email !== email || !decoded.exp || decoded.exp < Math.floor(now / 1000)) {
+    throw recoveryProofError();
+  }
+  return decoded;
+}
+
+function passwordRecoveryStateSecret() {
+  const secret = String(process.env.AUTH_RECOVERY_STATE_SECRET || process.env.EXTENSION_AUTH_CODE_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (secret.length < 32) {
+    const error = new Error("Password recovery state signing is not configured.");
+    error.statusCode = 503;
+    error.code = "AUTH_RECOVERY_STATE_UNAVAILABLE";
+    throw error;
+  }
+  return secret;
+}
+
+function recoveryProofError() {
+  const error = new Error("This password recovery link is invalid or expired. Request a new link.");
+  error.statusCode = 403;
+  error.code = "AUTH_RECOVERY_PROOF_INVALID";
+  return error;
 }
 
 async function updateAuthenticatedUser(req, body = {}) {
@@ -263,7 +330,7 @@ async function updateAuthenticatedUser(req, body = {}) {
     error.statusCode = 503;
     throw error;
   }
-  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+  const { response, data } = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
     method: "PUT",
     headers: {
       "apikey": config.anonKey,
@@ -272,7 +339,6 @@ async function updateAuthenticatedUser(req, body = {}) {
     },
     body: JSON.stringify(patch)
   });
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(mapHttpAuthError(response.status, data.error || data.error_description || data.msg || data.message || "Could not update account."));
     error.statusCode = response.status;
@@ -946,6 +1012,8 @@ module.exports = {
   __test: {
     authErrorCode,
     authErrorMessage,
-    authErrorStatusCode
+    authErrorStatusCode,
+    createPasswordRecoveryState,
+    verifyPasswordRecoveryState
   }
 };

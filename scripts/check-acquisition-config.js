@@ -12,6 +12,8 @@ const {
 } = require("../api/acquisition-config");
 
 const paidEnv = {
+  ROLESIFT_PRO_OFFER_READY: "true",
+  STRIPE_PRO_MONTHLY_PRICE_ID: "price_fixture_new_pro",
   ROLESIFT_ACQUISITION_MODE: "public_paid",
   PAID_CHECKOUT_ENABLED: "true",
   PUBLIC_PAID_CHECKOUT_ENABLED: "true",
@@ -155,7 +157,7 @@ assert.match(appSource, /supportUnavailable[\s\S]*?!publicAcquisitionConfig\.inv
 assert.match(siteCss, /\[hidden\]:not\(#rolesift-force-visible\)\s*\{[\s\S]*?display:\s*none\s*!important/);
 
 for (const file of ["site/contact.html", "site/contact-support.html", "site/privacy-policy.html"]) {
-  assert.doesNotMatch(read(file), /sebcolliedog@gmail\.com/i, `${file} must not expose a personal support address.`);
+  assert.doesNotMatch(read(file), /personal-fixture@gmail\.com/i, `${file} must not expose a personal support address.`);
 }
 
 console.log("Acquisition modes and support configuration: 22 checks passed.");

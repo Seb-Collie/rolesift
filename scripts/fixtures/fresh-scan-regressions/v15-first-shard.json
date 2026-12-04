@@ -1,0 +1,868 @@
+{
+  "source": "scan-policy-v15-0-output_file_id.jsonl",
+  "sourceSha256": "9c1344702a81244fe95da3e37c73347e5c193b9c19f313f66bf100c7e4ca5407",
+  "historicalGatePreserved": true,
+  "fixtures": [
+    {
+      "id": "dqv1:full:65:0",
+      "scanType": "full",
+      "case": {
+        "id": "dq-3a4a02162ac3a0080c14",
+        "index": 65,
+        "seed": 3962549646,
+        "scenario": "location_missing",
+        "archetype": "ambiguous",
+        "wording": "necessary",
+        "format": "reordered",
+        "metamorphicGroup": "group-00471",
+        "corpusVersion": "rolesift-decision-quality-v1",
+        "title": "Associate Product Manager",
+        "company": "Lumen Products",
+        "location": "London, United Kingdom",
+        "jobDescription": "Associate Product Manager — Lumen Products\nLondon, United Kingdom\nThis role requires attendance in the London office five days per week.\nBenefits\nStructured mentoring, hybrid working, pension, annual leave, and a formal development programme.\nThis associate product manager role supports customer and operational decisions through careful analysis, clear documentation, and collaboration with product and commercial teams. Applications are assessed competitively.\nRole context\nRelevant project or professional experience is considered. Relevant education or equivalent evidence is considered. The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving.",
+        "profileEvidenceText": "Customer operations specialist with product project experience. Relevant education and project evidence. Relevant project experience across 7 assessed projects. Excel reporting, stakeholder communication, customer research, and analytical problem solving.. Unable to relocate to or attend London.",
+        "scanType": "deep",
+        "expected": {
+          "action": "skip",
+          "mandatoryGap": true,
+          "payloadAccepted": true
+        },
+        "flags": [
+          "location",
+          "missing"
+        ],
+        "injectedFabrication": "",
+        "sourceIndex": 4715,
+        "heldOut": false
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "operations",
+        "sector": "product",
+        "seniority_level": "mid_level",
+        "matched_skills": [
+          "Excel reporting",
+          "stakeholder communication",
+          "customer research",
+          "analytical problem solving"
+        ],
+        "missing_skills": [],
+        "transferable_skills": [
+          "Customer operations specialist with product project experience",
+          "Relevant project experience across 7 assessed projects"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Onsite London attendance required",
+            "evidence": "This role requires attendance in the London office five days per week.",
+            "severity": "high"
+          },
+          {
+            "label": "Unable to attend London",
+            "evidence": "Unable to relocate to or attend London",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Competitive assessment",
+            "evidence": "Applications are assessed competitively.",
+            "severity": "medium"
+          },
+          {
+            "label": "Experience route is broad, but proof is limited",
+            "evidence": "Relevant project or professional experience is considered.",
+            "severity": "low"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "partial",
+          "summary": "Relevant education is mentioned in the profile, but completion details are not visible.",
+          "profile_evidence": [
+            "Relevant education and project evidence"
+          ],
+          "job_evidence": [
+            "Relevant education or equivalent evidence is considered."
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "partial",
+          "summary": "Profile shows product project experience and customer operations experience, but the listing does not specify exact depth needed.",
+          "profile_evidence": [
+            "Customer operations specialist with product project experience",
+            "Relevant project experience across 7 assessed projects"
+          ],
+          "job_evidence": [
+            "Relevant project or professional experience is considered."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "strong",
+          "summary": "The profile clearly matches the listed analysis, documentation, communication, and reporting work.",
+          "profile_evidence": [
+            "Excel reporting, stakeholder communication, customer research, and analytical problem solving"
+          ],
+          "job_evidence": [
+            "careful analysis, clear documentation, and collaboration with product and commercial teams.",
+            "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+          ]
+        },
+        "seniority_risk": {
+          "level": "medium",
+          "summary": "The role is associate-level and the profile is described as experienced, so fit depends on scope and evidence of product ownership.",
+          "evidence": "Associate Product Manager"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "The listing says applications are competitive, so stronger direct product evidence will matter.",
+          "evidence": "Applications are assessed competitively."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: London office five days per week conflicts with Unable to relocate to or attend London, so the location requirement is not workable despite relevant analysis, documentation, and communication evidence.",
+          "recommended_time_investment": "Do not invest heavily unless location is no longer a barrier."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "Show one product project where you used Excel reporting to support a decision.",
+          "Add a clear example of customer research that led to a change.",
+          "Make your stakeholder communication outcome and result explicit."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «job»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "This role requires attendance in the London office five days per week."
+              ],
+              "profile_evidence": [
+                "Unable to relocate to or attend London"
+              ]
+            },
+            {
+              "insight": "For «job», prepare an example from «profile» showing your own contribution and how it was checked.",
+              "job_evidence": [
+                "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+              ],
+              "profile_evidence": [
+                "Excel reporting, stakeholder communication, customer research, and analytical problem solving"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Turn «profile» into a bullet showing your method, checks and result; connect it to «job».",
+              "job_evidence": [
+                "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+              ],
+              "profile_evidence": [
+                "Excel reporting, stakeholder communication, customer research, and analytical problem solving"
+              ]
+            },
+            {
+              "insight": "Use «profile» as transferable evidence for «job»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Relevant project or professional experience is considered."
+              ],
+              "profile_evidence": [
+                "Relevant project experience across 7 assessed projects"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "London, United Kingdom",
+          "This role requires attendance in the London office five days per week.",
+          "Applications are assessed competitively.",
+          "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+        ],
+        "uncertainty_flags": [
+          "Education completion is not visible.",
+          "Exact product ownership scope is not visible."
+        ]
+      }
+    },
+    {
+      "id": "dqv1:full:81:1",
+      "scanType": "full",
+      "case": {
+        "id": "heldout-2",
+        "index": 81,
+        "heldOut": true,
+        "scenario": "heldout-2",
+        "archetype": "junior",
+        "format": "realistic_prose",
+        "wording": "independent",
+        "title": "Junior Web Developer",
+        "company": "Example Employer 2",
+        "location": "London, United Kingdom",
+        "jobDescription": "Junior Web Developer\nExample Employer 2\nLocation: London, United Kingdom\nAbout the role\nBuild accessible web interfaces and resolve customer defects. Essential: commercial React experience and JavaScript. Candidates must already have at least two years of commercial React experience. Personal projects cannot substitute for this requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "profileEvidenceText": "BSc Computer Science graduate. JavaScript and React personal projects for six months. No commercial development experience.",
+        "expected": {
+          "action": "skip",
+          "mandatoryGap": true,
+          "payloadAccepted": true
+        },
+        "flags": [],
+        "injectedFabrication": ""
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "web development",
+        "seniority_level": "entry_level",
+        "matched_skills": [
+          "JavaScript"
+        ],
+        "missing_skills": [
+          "commercial React experience"
+        ],
+        "transferable_skills": [
+          "JavaScript and React personal projects for six months"
+        ],
+        "hard_blockers": [
+          {
+            "label": "mandatory commercial React experience unmet",
+            "evidence": "Candidates must already have at least two years of commercial React experience.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "personal projects do not replace the mandatory React requirement",
+            "evidence": "Personal projects cannot substitute for this requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "review is against stated requirements",
+            "evidence": "Applications are reviewed against the requirements above.",
+            "severity": "medium"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "unknown",
+          "summary": "A BSc is shown, but the listing does not ask for a degree.",
+          "profile_evidence": [
+            "BSc Computer Science graduate"
+          ],
+          "job_evidence": [
+            "Junior Web Developer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "No commercial React experience is shown; only personal projects are visible.",
+          "profile_evidence": [
+            "No commercial development experience",
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Essential: commercial React experience",
+            "Candidates must already have at least two years of commercial React experience."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "partial",
+          "summary": "JavaScript matches; React is requested as commercial experience and is not evidenced commercially in the profile.",
+          "profile_evidence": [
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Essential: commercial React experience and JavaScript.",
+            "JavaScript."
+          ]
+        },
+        "seniority_risk": {
+          "level": "low",
+          "summary": "The title is junior and the profile is entry_level.",
+          "evidence": "Junior Web Developer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "The role is screened against strict requirements, including commercial React experience.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: junior role but commercial React experience is required and personal projects cannot substitute, so the application is unlikely to clear screening without that evidence.",
+          "recommended_time_investment": "Very little unless you can prove commercial React work."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "Add a clear commercial React example if one exists.",
+          "Show any paid or contract web work with React and your exact contribution.",
+          "Keep JavaScript project evidence separate from commercial experience claims.",
+          "If applying anyway, tailor only to accessible web interfaces and defect fixing."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «job»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Candidates must already have at least two years of commercial React experience."
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «profile» as transferable evidence for «job»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: commercial React experience"
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Junior Web Developer",
+          "Location: London, United Kingdom",
+          "Essential: commercial React experience and JavaScript.",
+          "Candidates must already have at least two years of commercial React experience.",
+          "Personal projects cannot substitute for this requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No commercial React work is visible.",
+          "No right-to-work or start-date evidence is visible."
+        ]
+      }
+    },
+    {
+      "id": "dqv1:full:91:0",
+      "scanType": "full",
+      "case": {
+        "id": "heldout-12",
+        "index": 91,
+        "heldOut": true,
+        "scenario": "heldout-12",
+        "archetype": "technical",
+        "format": "realistic_prose",
+        "wording": "independent",
+        "title": "Senior Cloud Engineer",
+        "company": "Example Employer 12",
+        "location": "London, United Kingdom",
+        "jobDescription": "Senior Cloud Engineer\nExample Employer 12\nLocation: London, United Kingdom\nAbout the role\nOwn production infrastructure and mentor engineers. Essential: five years of production AWS administration, including incident response. Academic coursework does not meet the experience requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "profileEvidenceText": "Computer science graduate with an AWS coursework project. No paid cloud infrastructure employment or production incident response experience.",
+        "expected": {
+          "action": "skip",
+          "mandatoryGap": true,
+          "payloadAccepted": true
+        },
+        "flags": [],
+        "injectedFabrication": ""
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud/infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [
+          "production AWS administration",
+          "incident response",
+          "production infrastructure ownership"
+        ],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Missing required production AWS experience",
+            "evidence": "Essential: five years of production AWS administration, including incident response.",
+            "severity": "high"
+          },
+          {
+            "label": "Senior-level experience not evidenced",
+            "evidence": "No paid cloud infrastructure employment or production incident response experience",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Coursework is not enough for this role",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "Onboarding is supported but does not remove the gap",
+            "evidence": "We offer structured onboarding and support from the team.",
+            "severity": "low"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "No education requirement is stated in the listing.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": []
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "The role wants five years of production AWS administration with incident response, but the profile shows no paid cloud infrastructure or production incident response experience.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "weak",
+          "summary": "The profile shows AWS coursework, but not the required production AWS administration or incident response work.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "high",
+          "summary": "The listing is for a senior cloud engineer role with substantial production experience.",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Senior role with a strong experience threshold will likely attract people with direct production AWS backgrounds.",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: senior cloud engineer role, five years of production AWS administration, including incident response, and academic coursework does not meet the experience requirement point to a poor fit for an unproven production background.",
+          "recommended_time_investment": "15-20 minutes if you want to test the market; otherwise save for later"
+        },
+        "recommended_action": "save_for_later",
+        "cv_improvement_suggestions": [
+          "Add any real production AWS administration examples if they exist.",
+          "State incident response involvement only if you have actually done it.",
+          "If applying, be explicit that the AWS evidence is coursework and not production experience.",
+          "Tailor only if you can show a direct, relevant production example."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «job»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «profile» as transferable evidence for «job»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement."
+        ],
+        "uncertainty_flags": [
+          "No right-to-work or location constraint is stated beyond London.",
+          "No explicit evidence of production AWS administration is visible in the profile."
+        ]
+      }
+    },
+    {
+      "id": "dqv1:deep:91:2",
+      "scanType": "deep",
+      "case": {
+        "id": "heldout-12",
+        "index": 91,
+        "heldOut": true,
+        "scenario": "heldout-12",
+        "archetype": "technical",
+        "format": "realistic_prose",
+        "wording": "independent",
+        "title": "Senior Cloud Engineer",
+        "company": "Example Employer 12",
+        "location": "London, United Kingdom",
+        "jobDescription": "Senior Cloud Engineer\nExample Employer 12\nLocation: London, United Kingdom\nAbout the role\nOwn production infrastructure and mentor engineers. Essential: five years of production AWS administration, including incident response. Academic coursework does not meet the experience requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "profileEvidenceText": "Computer science graduate with an AWS coursework project. No paid cloud infrastructure employment or production incident response experience.",
+        "expected": {
+          "action": "skip",
+          "mandatoryGap": true,
+          "payloadAccepted": true
+        },
+        "flags": [],
+        "injectedFabrication": ""
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [
+          "production AWS administration",
+          "incident response"
+        ],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "mandatory experience unmet: five years of production AWS administration, including incident response",
+            "evidence": "Essential: five years of production AWS administration, including incident response.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "academic coursework is not accepted as the required experience",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "senior ownership and mentoring expected",
+            "evidence": "Own production infrastructure and mentor engineers.",
+            "severity": "medium"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "No explicit education requirement is listed; the profile shows a computer science degree and AWS coursework, but that does not establish a required match.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": [
+            "Senior Cloud Engineer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "The role needs five years of production AWS administration with incident response, while the profile shows no paid cloud infrastructure employment or production incident response experience.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "weak",
+          "summary": "The profile shows AWS coursework exposure, but the job requires production AWS administration and incident response, which are not evidenced.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "high",
+          "summary": "This is a senior role with ownership and mentoring, but the profile evidence does not show the required senior production AWS background.",
+          "evidence": "Senior Cloud Engineer; Own production infrastructure and mentor engineers."
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "The listing is reviewed against the stated requirements, and the core requirement is a senior production AWS background with incident response.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: Essential five years of production AWS administration, including incident response; Academic coursework does not meet the experience requirement; Applications are reviewed against the requirements above.",
+          "recommended_time_investment": "15-30 minutes only if you want to confirm whether an equivalent route is accepted; otherwise skip."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "State the AWS coursework project clearly as academic evidence, not production experience.",
+          "If accurate, add any real incident response, on-call, or production support examples.",
+          "Add any cloud operations work that shows ownership, checking, and outcome.",
+          "Do not claim senior AWS administration unless you can evidence production scope and duration."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «job»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «profile» as transferable evidence for «job»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [
+            {
+              "insight": "For «job», clarify the deliverable, audience and success measure before judging the day-to-day fit.",
+              "job_evidence": [
+                "Own production infrastructure and mentor engineers."
+              ],
+              "profile_evidence": []
+            }
+          ],
+          "positioning_priorities": [
+            {
+              "insight": "First resolve «job» before heavy tailoring; ask what evidence or alternative route the employer accepts.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "recruiter_questions": [
+            {
+              "insight": "What evidence would satisfy «job» at this level?",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": []
+            },
+            {
+              "insight": "Are equivalent routes accepted for «job», and how are they assessed?",
+              "job_evidence": [
+                "Applications are reviewed against the requirements above."
+              ],
+              "profile_evidence": []
+            }
+          ]
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Own production infrastructure and mentor engineers.",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No explicit right-to-work or location eligibility issue is visible.",
+          "No evidence of production AWS administration in the profile.",
+          "No evidence of incident response experience in the profile."
+        ]
+      }
+    },
+    {
+      "id": "dqv1:deep:82:0",
+      "scanType": "deep",
+      "case": {
+        "id": "heldout-3",
+        "index": 82,
+        "heldOut": true,
+        "scenario": "heldout-3",
+        "archetype": "career_change",
+        "format": "realistic_prose",
+        "wording": "independent",
+        "title": "Trainee Data Consultant",
+        "company": "Example Employer 3",
+        "location": "London, United Kingdom",
+        "jobDescription": "Trainee Data Consultant\nExample Employer 3\nLocation: London, United Kingdom\nAbout the role\nWork with consultants to clean datasets and document client requirements. Essential: experience using Python OR R for data analysis; either language meets the requirement. No consultancy experience required.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "profileEvidenceText": "Retail supervisor changing careers. Used R and dplyr for an evening-course data analysis project. Wrote a report explaining missing data and summary statistics. No Python experience.",
+        "expected": {
+          "action": "apply",
+          "mandatoryGap": false,
+          "payloadAccepted": true
+        },
+        "flags": [],
+        "injectedFabrication": ""
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "consulting",
+        "sector": "consulting",
+        "seniority_level": "entry_level",
+        "matched_skills": [
+          "R",
+          "data analysis"
+        ],
+        "missing_skills": [
+          "Python"
+        ],
+        "transferable_skills": [
+          "Used R and dplyr for an evening-course data analysis project",
+          "Wrote a report explaining missing data and summary statistics"
+        ],
+        "hard_blockers": [],
+        "soft_risks": [
+          {
+            "label": "no consultancy experience shown",
+            "evidence": "No consultancy experience required.",
+            "severity": "low"
+          },
+          {
+            "label": "entry-level competition",
+            "evidence": "Applications are reviewed against the requirements above.",
+            "severity": "medium"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "partial",
+          "summary": "Relevant study/project evidence is shown, but no completed degree or formal qualification is visible.",
+          "profile_evidence": [
+            "Used R and dplyr for an evening-course data analysis project",
+            "Wrote a report explaining missing data and summary statistics"
+          ],
+          "job_evidence": [
+            "Essential: experience using Python OR R for data analysis",
+            "either language meets the requirement."
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "partial",
+          "summary": "Project-based data work is visible, but client-facing consulting experience is not shown.",
+          "profile_evidence": [
+            "Used R and dplyr for an evening-course data analysis project",
+            "Wrote a report explaining missing data and summary statistics"
+          ],
+          "job_evidence": [
+            "Work with consultants to clean datasets and document client requirements.",
+            "No consultancy experience required."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "strong",
+          "summary": "The listing accepts either Python or R, and the profile shows R plus data analysis/reporting evidence.",
+          "profile_evidence": [
+            "Used R and dplyr for an evening-course data analysis project",
+            "Wrote a report explaining missing data and summary statistics"
+          ],
+          "job_evidence": [
+            "Essential: experience using Python OR R for data analysis",
+            "either language meets the requirement."
+          ]
+        },
+        "seniority_risk": {
+          "level": "low",
+          "summary": "The role is trainee level and explicitly says no consultancy experience is required.",
+          "evidence": "Trainee Data Consultant"
+        },
+        "competition_risk": {
+          "level": "medium",
+          "summary": "Shortlisted against the listed requirements, so the main competition will likely be on evidence quality and clarity.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "high",
+          "reasoning": "Inference: Trainee Data Consultant with structured onboarding and a supported route through R data analysis is a good match for the profile's R and data analysis project evidence.",
+          "recommended_time_investment": "30-60 minutes"
+        },
+        "recommended_action": "apply_after_tailoring",
+        "cv_improvement_suggestions": [
+          "Add a bullet on the R project showing the steps you used to clean data and summarise findings.",
+          "Emphasise the report you wrote on missing data and summary statistics.",
+          "If true, mention any teamwork, stakeholder, or presentation element from the project.",
+          "Keep the CV focused on data cleaning, reporting and analysis, not retail duties unless they show transferable communication or organisation."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "For «job», prepare an example from «profile» showing your own contribution and how it was checked.",
+              "job_evidence": [
+                "Work with consultants to clean datasets and document client requirements."
+              ],
+              "profile_evidence": [
+                "Used R and dplyr for an evening-course data analysis project"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Turn «profile» into a bullet showing your method, checks and result; connect it to «job».",
+              "job_evidence": [
+                "Work with consultants to clean datasets and document client requirements."
+              ],
+              "profile_evidence": [
+                "Wrote a report explaining missing data and summary statistics"
+              ]
+            }
+          ],
+          "hidden_role_reality": [
+            {
+              "insight": "For «job», clarify the deliverable, audience and success measure before judging the day-to-day fit.",
+              "job_evidence": [
+                "Work with consultants to clean datasets and document client requirements."
+              ],
+              "profile_evidence": []
+            }
+          ],
+          "positioning_priorities": [
+            {
+              "insight": "Lead with «profile» for «job»; then add a different relevant example if available.",
+              "job_evidence": [
+                "Essential: experience using Python OR R for data analysis"
+              ],
+              "profile_evidence": [
+                "Used R and dplyr for an evening-course data analysis project"
+              ]
+            }
+          ],
+          "recruiter_questions": [
+            {
+              "insight": "What evidence would satisfy «job» at this level?",
+              "job_evidence": [
+                "Essential: experience using Python OR R for data analysis"
+              ],
+              "profile_evidence": []
+            },
+            {
+              "insight": "What support and review are provided for «job» during onboarding?",
+              "job_evidence": [
+                "We offer structured onboarding and support from the team."
+              ],
+              "profile_evidence": []
+            }
+          ]
+        },
+        "evidence_quotes_from_job": [
+          "Trainee Data Consultant",
+          "Location: London, United Kingdom",
+          "Work with consultants to clean datasets and document client requirements.",
+          "Essential: experience using Python OR R for data analysis",
+          "either language meets the requirement.",
+          "No consultancy experience required.",
+          "We offer structured onboarding and support from the team.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No Python experience is visible, but R is an accepted alternative.",
+          "No explicit consultancy or client-facing experience is visible.",
+          "Right-to-work for London is not provided."
+        ]
+      }
+    }
+  ]
+}

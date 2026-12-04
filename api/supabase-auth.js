@@ -51,7 +51,7 @@ async function requireSupabaseUser(req) {
     throw error;
   }
 
-  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
+  const { response, data: user } = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/user`, {
     method: "GET",
     headers: {
       "apikey": config.anonKey,
@@ -65,7 +65,6 @@ async function requireSupabaseUser(req) {
     throw error;
   }
 
-  const user = await response.json();
   if (!user?.id) {
     const error = new Error("Invalid auth user.");
     error.statusCode = 401;
@@ -97,7 +96,7 @@ async function verifySupabasePassword(user, password) {
     throw error;
   }
 
-  const response = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/token?grant_type=password`, {
+  const { response } = await fetchSupabaseAuth(`${config.url.replace(/\/$/, "")}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: {
       "apikey": config.anonKey,
@@ -141,7 +140,19 @@ async function fetchSupabaseAuth(url, options = {}) {
 
   try {
     return await Promise.race([
-      fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) }),
+      (async () => {
+        const response = await fetch(url, { ...options, ...(controller ? { signal: controller.signal } : {}) });
+        // Fetch settles at headers. Keep the same deadline active until the
+        // body finishes, including errors and empty logout responses.
+        let data;
+        try {
+          data = await response.json();
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          data = {};
+        }
+        return { response, data };
+      })(),
       timeoutPromise
     ]);
   } catch (error) {

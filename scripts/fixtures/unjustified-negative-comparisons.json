@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-02T19:23:04.089442+00:00",
+  "basis": "Independent nine-output review and pre-fix expectations communicated before root implementation; baseline commit da7b9c8. Missing educational criterion cannot justify Weak; bare place alone cannot justify rejection risk; grounded required/preferred qualifications and actual workplace mismatches remain.",
+  "baselineCommit": "da7b9c8af462877fd8b26c1bcf414fd7b53da9b9",
+  "cases": [
+    {
+      "id": "education-no-criterion",
+      "family": "education",
+      "requirement": "No specific qualification is requested in this advert.",
+      "profileEvidenceText": "Completed an R data analysis evening course.",
+      "rawStatus": "weak",
+      "allowedEducationStates": [
+        "unknown",
+        "not_visible"
+      ],
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "education-title-only",
+      "family": "education",
+      "requirement": "",
+      "profileEvidenceText": "Completed an R data analysis evening course.",
+      "rawStatus": "weak",
+      "allowedEducationStates": [
+        "unknown",
+        "not_visible"
+      ],
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "education-required-supported",
+      "family": "education",
+      "requirement": "A completed BSc Economics is required.",
+      "profileEvidenceText": "Completed BSc Economics.",
+      "rawStatus": "strong",
+      "allowedEducationStates": [
+        "strong"
+      ],
+      "expectedMandatoryState": "supported",
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "education-required-unknown",
+      "family": "education",
+      "requirement": "A completed BSc Economics is required.",
+      "profileEvidenceText": "Completed an R data analysis evening course.",
+      "rawStatus": "weak",
+      "allowedEducationStates": [
+        "unknown"
+      ],
+      "expectedMandatoryState": "unknown",
+      "allowedActions": [
+        "maybe"
+      ]
+    },
+    {
+      "id": "education-required-unmet",
+      "family": "education",
+      "requirement": "A completed BSc Economics is required.",
+      "profileEvidenceText": "No BSc Economics degree.",
+      "rawStatus": "weak",
+      "allowedEducationStates": [
+        "weak"
+      ],
+      "expectedMandatoryState": "unmet",
+      "allowedActions": [
+        "skip"
+      ]
+    },
+    {
+      "id": "education-preferred-supported",
+      "family": "education",
+      "requirement": "A completed BSc Economics is preferred, not required.",
+      "profileEvidenceText": "Completed BSc Economics.",
+      "rawStatus": "strong",
+      "allowedEducationStates": [
+        "strong"
+      ],
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply",
+        "maybe"
+      ]
+    },
+    {
+      "id": "education-preferred-unmentioned",
+      "family": "education",
+      "requirement": "A completed BSc Economics is preferred, not required.",
+      "profileEvidenceText": "Completed an R data analysis evening course.",
+      "rawStatus": "unknown",
+      "allowedEducationStates": [
+        "unknown"
+      ],
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply",
+        "maybe"
+      ]
+    },
+    {
+      "id": "education-preferred-explicit-negative",
+      "family": "education",
+      "requirement": "A completed BSc Economics is preferred, not required.",
+      "profileEvidenceText": "No BSc Economics degree.",
+      "rawStatus": "weak",
+      "allowedEducationStates": [
+        "weak"
+      ],
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply",
+        "maybe"
+      ]
+    },
+    {
+      "id": "location-bare-unknown",
+      "family": "location",
+      "requirement": "",
+      "profileEvidenceText": "No location preference supplied.",
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "location-bare-compatible",
+      "family": "location",
+      "requirement": "",
+      "profileEvidenceText": "Based in London.",
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "location-onsite-supported",
+      "family": "location",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Can attend the London office five days per week.",
+      "expectedMandatoryState": "supported",
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "location-onsite-unknown",
+      "family": "location",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Based in Bristol; attendance availability is not specified.",
+      "expectedMandatoryState": "unknown",
+      "allowedActions": [
+        "maybe"
+      ]
+    },
+    {
+      "id": "location-onsite-unmet",
+      "family": "location",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Unable to relocate to or attend London.",
+      "expectedMandatoryState": "unmet",
+      "allowedActions": [
+        "skip"
+      ]
+    },
+    {
+      "id": "location-remote-matched",
+      "family": "location",
+      "requirement": "This role is fully remote within the United Kingdom; no office attendance is required.",
+      "profileEvidenceText": "Based in Glasgow and available for remote work in the United Kingdom.",
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply"
+      ]
+    },
+    {
+      "id": "location-remote-unspecified",
+      "family": "location",
+      "requirement": "This role is fully remote within the United Kingdom; no office attendance is required.",
+      "profileEvidenceText": "No location preference supplied.",
+      "expectedMandatoryState": null,
+      "allowedActions": [
+        "apply",
+        "maybe"
+      ]
+    },
+    {
+      "id": "location-onsite-unrelated-negative",
+      "family": "location",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Can attend the London office five days per week. Unable to relocate to Boston.",
+      "expectedMandatoryState": "supported",
+      "allowedActions": [
+        "apply"
+      ]
+    }
+  ]
+}

@@ -19,6 +19,12 @@ function run() {
 
 function testApiSanitization() {
   const row = fixtureScanRow();
+  assert.equal(__test.sanitizeScanResult(row).scans_charged, null);
+  for (const scansCharged of [0, 1]) {
+    const monthly = { ...row, result_json: { ...row.result_json, roleSiftMeta: { billingModel: 'pro_200_monthly', scansCharged } } };
+    assert.equal(__test.sanitizeScanResult(monthly).scans_charged, scansCharged);
+    assert.equal(__test.sanitizeScanResult(monthly).credits_charged, row.credits_charged || 0);
+  }
   const list = __test.sanitizeScanResult(row, { detail: false });
   assert.equal(list.id, row.id);
   assert.equal(list.job_title, "Graduate Analyst");

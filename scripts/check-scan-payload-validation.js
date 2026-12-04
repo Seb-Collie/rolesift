@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const { validateAnalysisPayload, buildScanCacheKey, inspectCachedScanResult } = require("../api/analyze-job");
+const { SCAN_ANALYSIS_PIPELINE_VERSION, validateAnalysisPayload, buildScanCacheKey, inspectCachedScanResult } = require("../api/analyze-job");
 const { buildScanEventPayload } = require("../api/scan-events");
 const DomainPolicy = require("../src/lib/domainPolicy");
 const Metadata = require("../src/lib/jobMetadata");
@@ -37,6 +37,16 @@ async function main() {
   assertManualPasteLinkedInSearchUrlAccepted();
   assertManualPasteLinkedInEmployerOverviewRejectedByText();
   assertManualPasteLinkedInListingTextRejectedByText();
+  assertManualPasteTwoFullListingsRejectedByText();
+  assertManualPasteTwoUnlabelledAdvertsRejectedByText();
+  assertManualPasteUncommonTwoAdvertsRejectedByText();
+  assertManualPasteDashHeaderAdvertsRejectedByText();
+  assertManualPasteTitleCompanyLocationAdvertsRejectedByText();
+  assertManualPasteInlineFirstAdvertRejectedByText();
+  assertSingleAdvertWithTitleCaseSectionsAccepted();
+  assertManualInputModeCannotClaimDirectProvenance();
+  assertUserSelectedDirectInputRemainsPrivate();
+  assertConflictingSelectionMetadataCannotClaimShareableProvenance();
   assertManualPasteScanInputModeSourceAssertions();
   assertManualPasteDebugPayloadUsesCanonicalShape();
   assertManualUnknownSourceMetadataAccepted();
@@ -60,9 +70,9 @@ async function main() {
 }
 
 function assertIdentityBearingRequestsRejectIdentitylessAndMismatchedCacheRows() {
-  const requestIdentity = { fingerprint: "identity_v1_selected_job", providerJobId: "selected-job-222" };
+  const requestIdentity = { fingerprint: "identity_v2_selected_job", providerJobId: "selected-job-222" };
   const currentPipelineCache = {
-    roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v3" }
+    roleSiftMeta: { pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION }
   };
   const missing = inspectCachedScanResult(currentPipelineCache, { jobIdentity: requestIdentity });
   assert.equal(missing.valid, false, "an identity-bearing request must not reuse an identity-less cache row");
@@ -70,12 +80,31 @@ function assertIdentityBearingRequestsRejectIdentitylessAndMismatchedCacheRows()
 
   const mismatched = inspectCachedScanResult({
     roleSiftMeta: {
-      pipelineVersion: "rolesift_scan_pipeline_v3",
-      jobIdentity: { fingerprint: "identity_v1_other_job", providerJobId: "other-job-111" }
+      pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
+      jobIdentity: { fingerprint: "identity_v2_other_job", providerJobId: "other-job-111" }
     }
   }, { jobIdentity: requestIdentity });
   assert.equal(mismatched.valid, false, "a cache row for another job must not be relabelled with the request identity");
   assert.equal(mismatched.reason, "CACHE_JOB_IDENTITY_MISMATCH");
+
+  assert.throws(
+    () => validateAnalysisPayload({
+      scan_type: "quick",
+      scan_input_mode: "manual_paste",
+      source_mode: "manual_paste",
+      job_title: "Graduate Product Analyst",
+      company: "Example Analytics",
+      job_text: [
+        "Graduate Product Analyst at Example Analytics in London.",
+        "Responsibilities include analysing product usage, building dashboards, researching customers, and presenting recommendations to stakeholders.",
+        "Requirements include Excel, analytical thinking, written communication, teamwork, and willingness to learn SQL.",
+        "Benefits include mentoring, hybrid work, pension, annual leave, and a graduate development programme."
+      ].join("\n"),
+      job_identity: { fingerprint: "identity_v2_tampered" }
+    }),
+    (error) => error.code === "JOB_IDENTITY_MISMATCH" && error.statusCode === 400,
+    "a submitted fingerprint that does not match the canonical job content must be rejected"
+  );
 }
 
 function assertFrontendLinkedInPayloadPreservesDescription() {
@@ -413,6 +442,215 @@ function assertManualPasteLinkedInListingTextRejectedByText() {
     provider: "manual_paste",
     job_text: manualPasteMultipleListingsText()
   }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertManualPasteTwoFullListingsRejectedByText() {
+  const twoListings = [
+    "Graduate Product Analyst\nResponsibilities\nAnalyse product usage, build dashboards, research customers, and present weekly findings to stakeholders.\nRequirements\nStrong Excel, analytical thinking, clear writing, teamwork, and willingness to learn SQL.\nBenefits include mentoring, hybrid work, and a graduate development programme.\nApply now.",
+    "Junior Platform Engineer\nResponsibilities\nSupport cloud services, investigate incidents, document fixes, improve tests, and collaborate with software engineers.\nRequirements\nJavaScript fundamentals, HTTP knowledge, careful debugging, communication, and willingness to learn Kubernetes.\nBenefits include structured onboarding, coaching, pension, and flexible work.\nApply now."
+  ].join("\n\n");
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: twoListings
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertManualPasteTwoUnlabelledAdvertsRejectedByText() {
+  const twoAdverts = [
+    "Data Analyst\nExample Analytics\nLondon\nAnalyse product usage, build dashboards, research customer behaviour, prepare weekly reports, and explain findings to stakeholders. Strong Excel, analytical thinking, written communication, teamwork, and willingness to learn SQL are expected. The company offers mentoring, hybrid work, pension, and a graduate development programme.",
+    "Platform Engineer\nExample Cloud\nManchester\nOwn distributed services, lead incident response, improve observability, review architecture, coach engineers, and operate production Kubernetes. Deep platform engineering, cloud infrastructure, networking, security, and database experience are expected. The company offers flexible work, pension, and technical leadership progression."
+  ].join("\n\n");
+  assert.equal(twoAdverts.length > 700, true);
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: twoAdverts
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertManualPasteUncommonTwoAdvertsRejectedByText() {
+  for (const titles of [["Data Scientist", "Machine Learning Scientist"], ["Staff Nurse", "Mathematics Teacher"]]) {
+    const twoAdverts = titles.map((title, index) => [
+      title,
+      index ? "Example Public Services" : "Example Research Group",
+      index ? "Manchester" : "London",
+      "The role works with customers, colleagues, and stakeholders to deliver a reliable service, maintain accurate records, solve day-to-day problems, communicate decisions, and improve team processes.",
+      "Requirements include relevant experience, clear communication, careful judgement, collaborative working, attention to detail, and the ability to learn organisation-specific systems.",
+      "Benefits include structured onboarding, pension, professional development, hybrid or on-site working as appropriate, and support from an experienced team. Apply now."
+    ].join("\n")).join("\n\n");
+    assertRejectsPayload({
+      scan_type: "quick",
+      scan_input_mode: "manual_paste",
+      source_mode: "manual_paste",
+      job_text: twoAdverts
+    }, "JOB_LISTING_PAGE", 400);
+  }
+}
+
+function assertManualPasteDashHeaderAdvertsRejectedByText() {
+  const twoAdverts = [
+    "Graduate Data Analyst — Example Analytics — London\nAnalyse product usage, build dashboards, research customer behaviour, prepare reports, and explain findings to stakeholders. Requirements include Excel, analytical thinking, written communication, teamwork, and willingness to learn SQL. Benefits include mentoring, hybrid work, pension, and a graduate development programme. Apply now.",
+    "Senior Platform Engineer — Example Cloud — Manchester\nOwn distributed services, lead incident response, improve observability, review architecture, coach engineers, and operate production Kubernetes. Requirements include platform engineering, cloud infrastructure, networking, security, and database expertise. Benefits include flexible work, pension, and technical leadership progression. Apply now."
+  ].join("\n\n");
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: twoAdverts
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertManualPasteTitleCompanyLocationAdvertsRejectedByText() {
+  for (const [firstHeader, secondHeader] of [
+    ["Graduate Data Analyst — Example Analytics\nLondon", "Senior Platform Engineer — Example Cloud\nManchester"],
+    ["Graduate Data Analyst - Example Analytics\nLondon Area", "Senior Platform Engineer - Example Cloud\nManchester Area"],
+    ["Graduate Data Analyst at Example Analytics\nLondon", "Senior Platform Engineer at Example Cloud\nManchester"],
+    ["Graduate Data Analyst | Example Analytics\nLondon", "Senior Platform Engineer | Example Cloud\nManchester"],
+    ["Graduate Data Analyst|Example Analytics\nLondon", "Senior Platform Engineer|Example Cloud\nManchester"],
+    ["Graduate Data Analyst · Example Analytics\nLondon", "Senior Platform Engineer · Example Cloud\nManchester"],
+    ["Graduate Data Analyst — Example Analytics\nLondon (Hybrid)", "Senior Platform Engineer — Example Cloud\nManchester (Hybrid)"],
+    ["Graduate Data Analyst — Example Analytics\nLondon, UK (Hybrid)", "Senior Platform Engineer — Example Cloud\nManchester, UK (Hybrid)"],
+    ["Graduate Data Analyst, Example Analytics\nLondon", "Senior Platform Engineer, Example Cloud\nManchester"],
+    ["Graduate Data Analyst — Example Analytics\nOxford", "Senior Platform Engineer — Example Cloud\nCambridge"],
+    ["Graduate Data Analyst — Example Analytics\nHybrid - London", "Senior Platform Engineer — Example Cloud\nHybrid - Manchester"],
+    ["Title: Graduate Data Analyst\nCompany: Example Analytics\nLocation: London", "Title: Senior Platform Engineer\nCompany: Example Cloud\nLocation: Manchester"]
+  ]) {
+    const twoAdverts = [
+      `${firstHeader}\nAnalyse product usage, build dashboards, research customer behaviour, prepare reports, and explain findings to stakeholders. Requirements include Excel, analytical thinking, written communication, teamwork, and willingness to learn SQL. Benefits include mentoring, hybrid work, pension, and a graduate development programme. Apply now.`,
+      `${secondHeader}\nOwn distributed services, lead incident response, improve observability, review architecture, coach engineers, and operate production Kubernetes. Requirements include platform engineering, cloud infrastructure, networking, security, and database expertise. Benefits include flexible work, pension, and technical leadership progression. Apply now.`
+    ].join("\n\n");
+    assertRejectsPayload({
+      scan_type: "quick",
+      scan_input_mode: "manual_paste",
+      source_mode: "manual_paste",
+      job_text: twoAdverts
+    }, "JOB_LISTING_PAGE", 400);
+  }
+}
+
+function assertManualPasteInlineFirstAdvertRejectedByText() {
+  const twoAdverts = [
+    "Graduate Data Analyst — Example Analytics\nLondon This role analyses customer data, prepares dashboards, explains findings to stakeholders, and improves reporting. Responsibilities include research, documentation, and presentation. Role context Relevant project experience and Excel are considered. Benefits include mentoring, hybrid work, pension, and development support.",
+    "Senior Platform Engineer — Example Cloud\nManchester\nOwn distributed services, lead incident response, improve observability, review architecture, coach engineers, and operate production Kubernetes. Essential requirements include platform engineering, cloud infrastructure, networking, security, and database expertise. Benefits include flexible work, pension, and technical leadership progression."
+  ].join("\n\n");
+  assertRejectsPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: twoAdverts
+  }, "JOB_LISTING_PAGE", 400);
+}
+
+function assertSingleAdvertWithTitleCaseSectionsAccepted() {
+  const singleAdvert = [
+    "Graduate Data Analyst",
+    "Example Analytics",
+    "London",
+    "Our Team And Culture",
+    "You will join a supportive analytics team that works with product, customer, and operations colleagues. The team values careful reasoning, inclusive collaboration, clear communication, and continuous learning across a broad range of projects.",
+    "Role Responsibilities",
+    "Analyse product usage, build dashboards, research customer behaviour, prepare weekly reports, explain findings to stakeholders, document assumptions, and improve recurring reporting processes.",
+    "Candidate Requirements",
+    "Strong Excel, analytical thinking, clear writing, attention to detail, teamwork, and willingness to learn SQL. Previous project or internship experience is welcome but not essential.",
+    "Application Process",
+    "Apply with a CV and short statement. Benefits include mentoring, hybrid work, pension, professional development, and a structured graduate programme."
+  ].join("\n");
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: singleAdvert
+  });
+  assert.match(input.jobDescription, /Our Team And Culture/);
+  assert.match(input.jobDescription, /Application Process/);
+
+  const commaValueAdvert = [
+    "Graduate Data Analyst — Alpha Ltd",
+    "London",
+    "This graduate analyst role supports customer research, prepares recurring reports, explains trends to stakeholders, improves data quality, and works closely with product and commercial teams. The position includes structured mentoring, hybrid working, a salary of £30,000, pension, annual leave, and formal development support.",
+    "We value curiosity, integrity",
+    "Key Responsibilities",
+    "Analyse customer and product data, build dashboards, document assumptions, prepare weekly reporting, and present recommendations to stakeholders. Requirements include Excel, analytical thinking, communication, teamwork, attention to detail, and willingness to learn SQL. Benefits include mentoring, hybrid work, pension, and a graduate development programme."
+  ].join("\n");
+  const commaValueInput = validateAnalysisPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "manual_paste",
+    job_text: commaValueAdvert
+  });
+  assert.match(commaValueInput.jobDescription, /We value curiosity, integrity/);
+  assert.match(commaValueInput.jobDescription, /Key Responsibilities/);
+}
+
+function assertManualInputModeCannotClaimDirectProvenance() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    scan_input_mode: "manual_paste",
+    source_mode: "approved_direct_scan",
+    source_url: "https://rolesift.com/jobs/graduate-product-analyst",
+    description_state: "expanded_likely",
+    scan_quality: "approved_direct",
+    extraction_method: "structured_job_data",
+    provider: "rolesift",
+    job_text: validJobText()
+  });
+  assert.equal(input.scanInputMode, "manual_paste");
+  assert.equal(input.sourceMode, "manual_paste");
+  assert.equal(input.restrictedSource, true);
+  assert.equal(input.eligibleForSharedJobInventory, false);
+  assert.equal(input.descriptionState, "manual_paste");
+  assert.equal(input.scanQuality, "manual_paste");
+  assert.equal(input.extractionMethod, "manual_paste");
+}
+
+function assertUserSelectedDirectInputRemainsPrivate() {
+  const input = validateAnalysisPayload({
+    scan_type: "quick",
+    scan_input_mode: "user_selected_section",
+    source_mode: "approved_direct_scan",
+    source_url: "https://rolesift.com/jobs/graduate-product-analyst",
+    extraction_method: "user_selected_section",
+    provider: "rolesift",
+    job_text: validJobText()
+  });
+  assert.equal(input.sourceMode, "approved_direct_scan");
+  assert.equal(input.scanInputMode, "user_selected_section");
+  assert.equal(input.restrictedSource, true);
+  assert.equal(input.eligibleForSharedJobInventory, false);
+  assert.equal(input.descriptionState, "unknown");
+  assert.equal(input.scanQuality, "partial_or_uncertain");
+  assert.equal(input.extractionMethod, "user_selected_section");
+}
+
+function assertConflictingSelectionMetadataCannotClaimShareableProvenance() {
+  for (const conflict of [
+    { extraction_method: "user_selected_section" },
+    { extraction_method: "user-selected-section" },
+    { extraction_method: "user selected section" },
+    { provider: "user_selected_section" },
+    { provider: "user-selected-section" },
+    { selected_extraction_path: "user_selected_section" },
+    { selected_extraction_path: "user-selected-section" },
+    { selected_extraction_path: "user selected section" }
+  ]) {
+    const input = validateAnalysisPayload({
+      scan_type: "quick",
+      scan_input_mode: "structured_job_data",
+      source_mode: "approved_direct_scan",
+      source_url: "https://rolesift.com/jobs/graduate-product-analyst",
+      extraction_method: "approved_direct_source",
+      provider: "rolesift",
+      job_text: validJobText(),
+      ...conflict
+    });
+    assert.equal(input.scanInputMode, "user_selected_section");
+    assert.equal(input.restrictedSource, true);
+    assert.equal(input.eligibleForSharedJobInventory, false);
+    assert.equal(input.extractionMethod, "user_selected_section");
+  }
 }
 
 function assertManualPasteScanInputModeSourceAssertions() {
@@ -1470,7 +1708,8 @@ function assertExtensionUsesBackendOnlyPersonalizedResultCache() {
   assert.doesNotMatch(backgroundSource, /cached\.result|\[STORAGE_KEYS\.cache\]:\s*nextCache|isRecentCachedScan/, "extension must not reuse or persist personalized scan results locally");
   assert.match(backgroundSource, /clearScannerLocalResultCache\(\)\.catch/, "background startup should purge legacy scanner result caches");
   assert.match(backgroundSource, /Auth\.getAccessToken[\s\S]*validateLiveScanContext[\s\S]*ApiClient\.analyzeJob/, "backend scans should authenticate and validate immutable context before API submission");
-  assert.match(backgroundSource, /const scanContext = ScanContext\.create[\s\S]*scanJob\([^\n]+scanContext\)/, "background scan messages should carry immutable scan context alongside the payload");
+  assert.match(backgroundSource, /const scanContext = ScanContext\.create[\s\S]*scanJob\([\s\S]{0,500}scanContext/, "background scan messages should carry immutable scan context alongside the payload");
+  assert.match(backgroundSource, /reconcilingPendingScan\?\.scanContext[\s\S]*reconcilePending: Boolean\(reconcilingPendingScan\)/, "same-ID pending recovery must use the background-owned immutable context snapshot");
   assert.match(backgroundSource, /function looksLikeReadableCurrentJobScanText/, "background validation should recognise readable current-job detail text before blocking weak heading structure");
   assert.match(backgroundSource, /invalidScanJobDescriptionReason[\s\S]*looksLikeReadableCurrentJobScanText/, "background validation should use readable current-job detection");
   assert.match(backgroundSource, /invalidLinkedInCurrentJobPayloadReason/, "background validation should reject contaminated LinkedIn current-job payloads before backend calls");
@@ -1700,6 +1939,7 @@ function loadApiClient(options = {}) {
       RoleSiftShared: Shared,
       RoleSiftDomainPolicy: DomainPolicy,
       RoleSiftJobMetadata: Metadata,
+      RoleSiftScanContext: ScanContext,
       RoleSiftBuildInfo: {
         packageName: "rolesift-extension",
         packageVersion: "0.1.15",

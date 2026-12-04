@@ -1,0 +1,654 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-02T18:56:44.824Z",
+  "baselineRuntimeSha256": "705cd91d6136a312ac7605715a364d806142ce8eb6afa609c109078cc6698b35",
+  "runtimeAtFreezeSha256": "5c7c83de57b1a149043b0a4245e0c95d18820c1de5fc32a143b851c8b07e1032",
+  "sourceOutputSha256": "9c1344702a81244fe95da3e37c73347e5c193b9c19f313f66bf100c7e4ca5407",
+  "oracleSha256": "53a6bc012dba37c087b6c8548d46951cf79b611247ffe0b96db807d816295060",
+  "policy": "Only independently verified material unmet criterion + correctly covering high blocker + Skip/low ROI may use reduced skill-array density; at least one grounded skill signal and all other evidence/tier gates remain mandatory.",
+  "positives": [
+    {
+      "id": "dqv1:deep:83:0",
+      "expectedAction": "skip",
+      "expectedSemanticValid": true,
+      "context": {
+        "jobDescription": "Graduate Compliance Assistant\nExample Employer 4\nLocation: London, United Kingdom\nAbout the role\nMaintain compliance records and prepare evidence for audit. Essential: an active ICA Certificate in Compliance. Applicants who are studying towards the certificate are not eligible for this position.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "jobMetadata": {
+          "title": "Graduate Compliance Assistant",
+          "company": "Example Employer 4",
+          "location": "London, United Kingdom",
+          "sourceMode": "manual_paste",
+          "scanInputMode": "manual_paste",
+          "scanInputModeSource": "sourceMode",
+          "sourceDomain": "",
+          "sourceUrl": "",
+          "restrictedSource": true,
+          "eligibleForSharedJobInventory": false,
+          "descriptionState": "manual_paste",
+          "scanQuality": "manual_paste",
+          "extractionMethod": "manual_paste",
+          "providerJobId": "",
+          "jobIdentityFingerprint": "identity_v2_b1130b0a17d4d1799836d1cf92e52ca88a5e5cac7858f25622c322e8606a0303",
+          "jobIdentity": {
+            "version": 1,
+            "provider": "",
+            "providerJobId": "",
+            "canonicalUrl": "",
+            "title": "Graduate Compliance Assistant",
+            "company": "Example Employer 4",
+            "contentHash": "sha256_d6b44122022711e3dd60085d50486d001ddff8df1689d545f7e12ded9c038ad2_412",
+            "evidence": [],
+            "fingerprint": "identity_v2_b1130b0a17d4d1799836d1cf92e52ca88a5e5cac7858f25622c322e8606a0303"
+          },
+          "selectedExtractionPath": "",
+          "fallbackExtractorUsed": false,
+          "fallbackSourceType": "",
+          "broadDomFallbackUsed": false,
+          "extractionMode": "",
+          "aboutTheJobFound": false,
+          "aboutAnchorSearchAttempted": false,
+          "aboutTheJobAnchorPath": "",
+          "aboutTheJobAnchorPreview": "",
+          "aboutTheJobAnchorBoundingBox": {},
+          "aboutTheJobAnchorVisibility": "",
+          "aboutAnchorOnlyNodeTextLength": 0,
+          "aboutTheJobSelectedParentPath": "",
+          "aboutTheJobSelectedParentTextLength": 0,
+          "aboutTheJobParentCandidates": [],
+          "aboutTheJobContainerPath": "",
+          "aboutTheJobContainerTag": "",
+          "aboutTheJobContainerTextLength": 0,
+          "extractedAboutJobLength": 0,
+          "extractedAboutJobPreview": "",
+          "aboutJobStopBoundary": "",
+          "routeType": "",
+          "currentJobIdFromUrl": "",
+          "directJobUrl": "",
+          "directJobOpenRequired": false,
+          "directJobOpenIsOptional": false,
+          "directJobOpenReason": "",
+          "isDirectJobView": false,
+          "isCollectionOrSearchRoute": false,
+          "directJobLayoutMode": "",
+          "activeContainerType": "",
+          "publicGuestDirectJobEvidence": false,
+          "rightColumnRequired": false,
+          "rightColumnSkippedReason": "",
+          "aboutTheJobSearchScope": "",
+          "onlyFooterCandidatesDetected": false,
+          "zeroSizeCandidateCount": 0,
+          "initialCandidateCount": 0,
+          "initialOnlyFooterCandidatesDetected": false,
+          "initialDocumentContainsAboutJob": false,
+          "readinessWaitAttempted": false,
+          "readinessWaitReason": "",
+          "readinessWaitMaxMs": 0,
+          "readinessWaitElapsedMs": 0,
+          "readinessRetryCount": 0,
+          "readinessResolved": false,
+          "readinessResolvedReason": "",
+          "postWaitDocumentContainsAboutJob": false,
+          "postWaitCandidateCount": 0,
+          "postWaitOnlyFooterCandidatesDetected": false,
+          "postWaitActivePanelFound": false,
+          "postWaitAboutTheJobFound": false,
+          "postWaitCandidateClassifications": [],
+          "finalFailureAfterReadiness": false,
+          "finalAutoScanState": "",
+          "fallbackPrimaryAction": "",
+          "fallbackSecondaryAction": "",
+          "jobDescriptionUnavailableReason": "",
+          "clipboardPasteAvailable": false,
+          "manualPasteCtaShown": false,
+          "actionRequiredCode": "",
+          "activePanelFound": null,
+          "activeColumnFound": null,
+          "roleSpecSignalScore": 0,
+          "roleSpecSignals": [],
+          "employerOverviewScore": 0
+        },
+        "jobFitProfile": {
+          "version": "rolesift-compact-profile-summary-v1",
+          "educationBackground": "Business graduate; Six-month placement maintaining audit records and using Excel; Currently studying for the ICA Certificate in Compliance; has not passed the examination",
+          "seniorityLevel": "experienced",
+          "targetRoles": [
+            "Graduate Compliance Assistant"
+          ],
+          "targetIndustries": [],
+          "targetLocations": [
+            "London, United Kingdom"
+          ],
+          "workPreferences": {
+            "remote": false,
+            "hybrid": false,
+            "onsite": false,
+            "roleTypes": [],
+            "rightToWork": "",
+            "startDate": "",
+            "salaryExpectation": ""
+          },
+          "startDatePreferences": {
+            "availabilityType": "not_provided",
+            "earliestAvailableStartDate": "not_provided",
+            "preferredStartWindow": "not_provided",
+            "graduationOrCourseEndDate": "not_provided"
+          },
+          "keyExperience": [
+            "Business graduate",
+            "Six-month placement maintaining audit records and using Excel",
+            "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+          ],
+          "projectsCoursework": [
+            "Business graduate",
+            "Six-month placement maintaining audit records and using Excel",
+            "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+          ],
+          "skillsTools": [
+            "Business graduate",
+            "Six-month placement maintaining audit records and using Excel",
+            "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+          ],
+          "leadershipCommunity": [],
+          "strongestEvidence": [
+            "Business graduate",
+            "Six-month placement maintaining audit records and using Excel",
+            "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+          ],
+          "knownGaps": [],
+          "userConstraints": [],
+          "profileCompleteness": "medium",
+          "preferencesCompleteness": "partial",
+          "profileStatus": "complete",
+          "source": "structured_job_fit_profile",
+          "evidenceDetails": {
+            "educationSummary": [
+              "Business graduate",
+              "Six-month placement maintaining audit records and using Excel",
+              "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+            ],
+            "experienceEvidence": [
+              "Business graduate",
+              "Six-month placement maintaining audit records and using Excel",
+              "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+            ],
+            "projectEvidence": [
+              "Business graduate",
+              "Six-month placement maintaining audit records and using Excel",
+              "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+            ],
+            "commercialEvidence": [],
+            "leadershipEvidence": [],
+            "certifications": [],
+            "extractionCaveats": []
+          }
+        },
+        "profileEvidenceText": "Business graduate. Six-month placement maintaining audit records and using Excel. Currently studying for the ICA Certificate in Compliance; has not passed the examination.",
+        "profilePresent": true,
+        "scanType": "deep"
+      },
+      "structured": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "operations",
+        "sector": "compliance",
+        "seniority_level": "graduate",
+        "matched_skills": [],
+        "missing_skills": [
+          "Essential: an active ICA Certificate in Compliance."
+        ],
+        "transferable_skills": [
+          "Six-month placement maintaining audit records and using Excel"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Essential: an active ICA Certificate in Compliance.",
+            "evidence": "Essential: an active ICA Certificate in Compliance.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [],
+        "education_match_evidence": {
+          "status": "partial",
+          "summary": "Evidence status: partial. Profile evidence: Business graduate. Job evidence: Essential: an active ICA Certificate in Compliance..",
+          "profile_evidence": [
+            "Business graduate",
+            "Currently studying for the ICA Certificate in Compliance; has not passed the examination"
+          ],
+          "job_evidence": [
+            "Essential: an active ICA Certificate in Compliance."
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "partial",
+          "summary": "Evidence status: partial. Profile evidence: Six-month placement maintaining audit records and using Excel. Job evidence: Maintain compliance records and prepare evidence for audit..",
+          "profile_evidence": [
+            "Six-month placement maintaining audit records and using Excel"
+          ],
+          "job_evidence": [
+            "Maintain compliance records and prepare evidence for audit.",
+            "Essential: an active ICA Certificate in Compliance."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "weak",
+          "summary": "Evidence status: weak. Profile evidence: Six-month placement maintaining audit records and using Excel. Job evidence: Maintain compliance records and prepare evidence for audit..",
+          "profile_evidence": [
+            "Six-month placement maintaining audit records and using Excel"
+          ],
+          "job_evidence": [
+            "Maintain compliance records and prepare evidence for audit."
+          ]
+        },
+        "seniority_risk": {
+          "level": "low",
+          "summary": "Graduate Compliance Assistant",
+          "evidence": "Graduate Compliance Assistant"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Applications are reviewed against the requirements above.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: Graduate Compliance Assistant with active ICA Certificate in Compliance is the key gate, and studying towards the certificate is not eligible.",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "If accurate, add a clear status line for the ICA Certificate in Compliance once passed.",
+          "Keep the audit-records placement example concise and outcome-focused."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Essential: an active ICA Certificate in Compliance.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: an active ICA Certificate in Compliance."
+              ],
+              "profile_evidence": [
+                "Six-month placement maintaining audit records and using Excel"
+              ]
+            },
+            {
+              "insight": "For «Maintain compliance records and prepare evidence for audit.», prepare an example from «Six-month placement maintaining audit records and using Excel» showing your own contribution and how it was checked.",
+              "job_evidence": [
+                "Maintain compliance records and prepare evidence for audit."
+              ],
+              "profile_evidence": [
+                "Six-month placement maintaining audit records and using Excel"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Turn «Six-month placement maintaining audit records and using Excel» into a bullet showing your method, checks and result; connect it to «Maintain compliance records and prepare evidence for audit.».",
+              "job_evidence": [
+                "Maintain compliance records and prepare evidence for audit."
+              ],
+              "profile_evidence": [
+                "Six-month placement maintaining audit records and using Excel"
+              ]
+            }
+          ],
+          "hidden_role_reality": [
+            {
+              "insight": "For «Maintain compliance records and prepare evidence for audit.», clarify the deliverable, audience and success measure before judging the day-to-day fit.",
+              "job_evidence": [
+                "Maintain compliance records and prepare evidence for audit."
+              ],
+              "profile_evidence": []
+            }
+          ],
+          "positioning_priorities": [
+            {
+              "insight": "First resolve «Essential: an active ICA Certificate in Compliance.» before heavy tailoring; ask what evidence or alternative route the employer accepts.",
+              "job_evidence": [
+                "Essential: an active ICA Certificate in Compliance."
+              ],
+              "profile_evidence": [
+                "Currently studying for the ICA Certificate in Compliance"
+              ]
+            }
+          ],
+          "recruiter_questions": [
+            "What evidence would satisfy «Essential: an active ICA Certificate in Compliance.» at this level?",
+            "What support and review are provided for «We offer structured onboarding and support from the team.» during onboarding?"
+          ]
+        },
+        "evidence_quotes_from_job": [
+          "Graduate Compliance Assistant",
+          "Location: London, United Kingdom",
+          "Maintain compliance records and prepare evidence for audit.",
+          "Essential: an active ICA Certificate in Compliance.",
+          "Applicants who are studying towards the certificate are not eligible for this position.",
+          "We offer structured onboarding and support from the team.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No proof of an active ICA Certificate in Compliance is visible in the profile.",
+          "The profile shows current study, but the listing excludes applicants who are studying towards the certificate.",
+          "No explicit work-authorisation evidence is provided, but the role location is London, United Kingdom."
+        ]
+      }
+    },
+    {
+      "id": "dqv1:quick:85:0",
+      "expectedAction": "skip",
+      "expectedSemanticValid": true,
+      "context": {
+        "jobDescription": "London Onsite Support Analyst\nExample Employer 6\nLocation: London, United Kingdom\nAbout the role\nSupport staff with everyday technology issues and maintain asset records. Essential: attend the London office five days per week. This position cannot be performed remotely and relocation support is unavailable.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "jobMetadata": {
+          "title": "London Onsite Support Analyst",
+          "company": "Example Employer 6",
+          "location": "London, United Kingdom",
+          "sourceMode": "manual_paste",
+          "scanInputMode": "manual_paste",
+          "scanInputModeSource": "sourceMode",
+          "sourceDomain": "",
+          "sourceUrl": "",
+          "restrictedSource": true,
+          "eligibleForSharedJobInventory": false,
+          "descriptionState": "manual_paste",
+          "scanQuality": "manual_paste",
+          "extractionMethod": "manual_paste",
+          "providerJobId": "",
+          "jobIdentityFingerprint": "identity_v2_0f15987fec7d10861ecd4ba4d76f4c5842dc87f18ae629cf4a35acee911a056f",
+          "jobIdentity": {
+            "version": 1,
+            "provider": "",
+            "providerJobId": "",
+            "canonicalUrl": "",
+            "title": "London Onsite Support Analyst",
+            "company": "Example Employer 6",
+            "contentHash": "sha256_e12b0df44504e8df5457fdbc769f00ff3a2ceb5d9ce2842a139778a7d98a49a7_424",
+            "evidence": [],
+            "fingerprint": "identity_v2_0f15987fec7d10861ecd4ba4d76f4c5842dc87f18ae629cf4a35acee911a056f"
+          },
+          "selectedExtractionPath": "",
+          "fallbackExtractorUsed": false,
+          "fallbackSourceType": "",
+          "broadDomFallbackUsed": false,
+          "extractionMode": "",
+          "aboutTheJobFound": false,
+          "aboutAnchorSearchAttempted": false,
+          "aboutTheJobAnchorPath": "",
+          "aboutTheJobAnchorPreview": "",
+          "aboutTheJobAnchorBoundingBox": {},
+          "aboutTheJobAnchorVisibility": "",
+          "aboutAnchorOnlyNodeTextLength": 0,
+          "aboutTheJobSelectedParentPath": "",
+          "aboutTheJobSelectedParentTextLength": 0,
+          "aboutTheJobParentCandidates": [],
+          "aboutTheJobContainerPath": "",
+          "aboutTheJobContainerTag": "",
+          "aboutTheJobContainerTextLength": 0,
+          "extractedAboutJobLength": 0,
+          "extractedAboutJobPreview": "",
+          "aboutJobStopBoundary": "",
+          "routeType": "",
+          "currentJobIdFromUrl": "",
+          "directJobUrl": "",
+          "directJobOpenRequired": false,
+          "directJobOpenIsOptional": false,
+          "directJobOpenReason": "",
+          "isDirectJobView": false,
+          "isCollectionOrSearchRoute": false,
+          "directJobLayoutMode": "",
+          "activeContainerType": "",
+          "publicGuestDirectJobEvidence": false,
+          "rightColumnRequired": false,
+          "rightColumnSkippedReason": "",
+          "aboutTheJobSearchScope": "",
+          "onlyFooterCandidatesDetected": false,
+          "zeroSizeCandidateCount": 0,
+          "initialCandidateCount": 0,
+          "initialOnlyFooterCandidatesDetected": false,
+          "initialDocumentContainsAboutJob": false,
+          "readinessWaitAttempted": false,
+          "readinessWaitReason": "",
+          "readinessWaitMaxMs": 0,
+          "readinessWaitElapsedMs": 0,
+          "readinessRetryCount": 0,
+          "readinessResolved": false,
+          "readinessResolvedReason": "",
+          "postWaitDocumentContainsAboutJob": false,
+          "postWaitCandidateCount": 0,
+          "postWaitOnlyFooterCandidatesDetected": false,
+          "postWaitActivePanelFound": false,
+          "postWaitAboutTheJobFound": false,
+          "postWaitCandidateClassifications": [],
+          "finalFailureAfterReadiness": false,
+          "finalAutoScanState": "",
+          "fallbackPrimaryAction": "",
+          "fallbackSecondaryAction": "",
+          "jobDescriptionUnavailableReason": "",
+          "clipboardPasteAvailable": false,
+          "manualPasteCtaShown": false,
+          "actionRequiredCode": "",
+          "activePanelFound": null,
+          "activeColumnFound": null,
+          "roleSpecSignalScore": 0,
+          "roleSpecSignals": [],
+          "employerOverviewScore": 0
+        },
+        "jobFitProfile": {
+          "version": "rolesift-compact-profile-summary-v1",
+          "educationBackground": "Junior IT support technician in Glasgow with ticketing and Windows support experience; Available only for remote work and unable to relocate or commute to London",
+          "seniorityLevel": "entry_level",
+          "targetRoles": [
+            "London Onsite Support Analyst"
+          ],
+          "targetIndustries": [],
+          "targetLocations": [
+            "London, United Kingdom"
+          ],
+          "workPreferences": {
+            "remote": false,
+            "hybrid": false,
+            "onsite": false,
+            "roleTypes": [],
+            "rightToWork": "",
+            "startDate": "",
+            "salaryExpectation": ""
+          },
+          "startDatePreferences": {
+            "availabilityType": "not_provided",
+            "earliestAvailableStartDate": "not_provided",
+            "preferredStartWindow": "not_provided",
+            "graduationOrCourseEndDate": "not_provided"
+          },
+          "keyExperience": [
+            "Junior IT support technician in Glasgow with ticketing and Windows support experience",
+            "Available only for remote work and unable to relocate or commute to London"
+          ],
+          "projectsCoursework": [
+            "Junior IT support technician in Glasgow with ticketing and Windows support experience",
+            "Available only for remote work and unable to relocate or commute to London"
+          ],
+          "skillsTools": [
+            "Junior IT support technician in Glasgow with ticketing and Windows support experience",
+            "Available only for remote work and unable to relocate or commute to London"
+          ],
+          "leadershipCommunity": [],
+          "strongestEvidence": [
+            "Junior IT support technician in Glasgow with ticketing and Windows support experience",
+            "Available only for remote work and unable to relocate or commute to London"
+          ],
+          "knownGaps": [],
+          "userConstraints": [],
+          "profileCompleteness": "medium",
+          "preferencesCompleteness": "partial",
+          "profileStatus": "complete",
+          "source": "structured_job_fit_profile"
+        },
+        "profileEvidenceText": "Junior IT support technician in Glasgow with ticketing and Windows support experience. Available only for remote work and unable to relocate or commute to London.",
+        "profilePresent": true,
+        "scanType": "quick"
+      },
+      "structured": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "operations",
+        "sector": "IT support",
+        "seniority_level": "entry_level",
+        "matched_skills": [],
+        "missing_skills": [],
+        "transferable_skills": [
+          "ticketing and Windows support experience"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Essential: attend the London office five days per week.",
+            "evidence": "Essential: attend the London office five days per week.",
+            "severity": "high"
+          },
+          {
+            "label": "No relocation support",
+            "evidence": "relocation support is unavailable.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "Evidence status: not visible.",
+          "profile_evidence": [],
+          "job_evidence": []
+        },
+        "experience_match_evidence": {
+          "status": "partial",
+          "summary": "Evidence status: partial. Profile evidence: Junior IT support technician in Glasgow with ticketing and Windows support experience. Job evidence: Support staff with everyday technology issues and maintain asset records..",
+          "profile_evidence": [
+            "Junior IT support technician in Glasgow with ticketing and Windows support experience"
+          ],
+          "job_evidence": [
+            "Support staff with everyday technology issues and maintain asset records."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "partial",
+          "summary": "Evidence status: partial. Profile evidence: ticketing and Windows support experience. Job evidence: Support staff with everyday technology issues and maintain asset records..",
+          "profile_evidence": [
+            "ticketing and Windows support experience"
+          ],
+          "job_evidence": [
+            "Support staff with everyday technology issues and maintain asset records."
+          ]
+        },
+        "seniority_risk": {
+          "level": "unknown",
+          "summary": "The listing does not provide enough grounded evidence for this risk.",
+          "evidence": ""
+        },
+        "competition_risk": {
+          "level": "medium",
+          "summary": "Essential: attend the London office five days per week.",
+          "evidence": "Essential: attend the London office five days per week."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Essential: attend the London office five days per week.",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "If the onsite constraint changes, highlight ticketing and Windows support experience.",
+          "Add examples of handling everyday technology issues if accurate.",
+          "State London commute or relocation ability only if true."
+        ],
+        "strategic_insights": {
+          "screening_risks": [],
+          "cv_emphasis": [],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Essential: attend the London office five days per week.",
+          "cannot be performed remotely",
+          "relocation support is unavailable.",
+          "everyday technology issues",
+          "maintain asset records"
+        ],
+        "uncertainty_flags": [
+          "No education requirement is visible.",
+          "No right-to-work requirement is visible.",
+          "Profile says remote only and unable to relocate or commute to London."
+        ]
+      }
+    }
+  ],
+  "negativeControls": [
+    {
+      "id": "unknown",
+      "mutation": "oracle-state",
+      "oracleFixtureId": "tableau-unknown",
+      "expectedState": "unknown",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "pending",
+      "mutation": "oracle-state",
+      "oracleFixtureId": "degree-list-pending",
+      "expectedState": "pending",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "conflicting",
+      "mutation": "oracle-state",
+      "oracleFixtureId": "tableau-conflict",
+      "expectedState": "conflicting",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "invented-blocker",
+      "mutation": "invented-blocker",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "positive-action",
+      "mutation": "positive-action",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "high-roi",
+      "mutation": "high-roi",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "no-skill-signals",
+      "mutation": "no-skill-signals",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "no-high-blocker",
+      "mutation": "no-high-blocker",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "no-profile",
+      "mutation": "no-profile",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "low-job-evidence",
+      "mutation": "low-job-evidence",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "low-profile-evidence",
+      "mutation": "low-profile-evidence",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "low-quotes",
+      "mutation": "low-quotes",
+      "requiredReason": "INSUFFICIENT_EVIDENCE_DENSITY"
+    },
+    {
+      "id": "missing-deep-sections",
+      "mutation": "missing-deep-sections",
+      "base": "dqv1:deep:83:0",
+      "requiredReason": "MISSING_DEEP_TIER_INSIGHTS"
+    }
+  ]
+}

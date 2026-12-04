@@ -4,6 +4,32 @@ const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
 const SUPPORTED_CV_FILE_TYPES = [".pdf", ".docx", ".txt"];
 const MIN_USEFUL_PDF_CHARS = 250;
 const DEBUG_PREVIEW_CHARS = 500;
+const MAX_CV_EXTRACTED_TEXT_CHARS = 200_000;
+const MAX_DOCX_INFLATED_BYTES = 2 * 1024 * 1024;
+const MAX_DOCX_ARCHIVE_ENTRIES = 2_048;
+const MAX_PDF_PAGES = 50;
+const MAX_PDF_STREAMS = 256;
+const MAX_PDF_STREAM_INFLATED_BYTES = 4 * 1024 * 1024;
+const MAX_PDF_TOTAL_INFLATED_BYTES = 16 * 1024 * 1024;
+const MAX_PDF_TEXT_ITEMS_PER_PAGE = 5_000;
+const MAX_PDF_TOTAL_TEXT_ITEMS = 25_000;
+const MAX_COMPRESSION_RATIO = 100;
+const COMPRESSION_RATIO_MIN_OUTPUT_BYTES = 256 * 1024;
+const MAX_CV_EXTRACTION_TIME_MS = 8_000;
+const CV_EXTRACTION_LIMITS = Object.freeze({
+  maxExtractedTextChars: MAX_CV_EXTRACTED_TEXT_CHARS,
+  maxDocxInflatedBytes: MAX_DOCX_INFLATED_BYTES,
+  maxDocxArchiveEntries: MAX_DOCX_ARCHIVE_ENTRIES,
+  maxPdfPages: MAX_PDF_PAGES,
+  maxPdfStreams: MAX_PDF_STREAMS,
+  maxPdfStreamInflatedBytes: MAX_PDF_STREAM_INFLATED_BYTES,
+  maxPdfTotalInflatedBytes: MAX_PDF_TOTAL_INFLATED_BYTES,
+  maxPdfTextItemsPerPage: MAX_PDF_TEXT_ITEMS_PER_PAGE,
+  maxPdfTotalTextItems: MAX_PDF_TOTAL_TEXT_ITEMS,
+  maxCompressionRatio: MAX_COMPRESSION_RATIO,
+  compressionRatioMinOutputBytes: COMPRESSION_RATIO_MIN_OUTPUT_BYTES,
+  maxExtractionTimeMs: MAX_CV_EXTRACTION_TIME_MS
+});
 let pdfParseModulePromise = null;
 let pdfJsModulePromise = null;
 
@@ -19,6 +45,7 @@ const CV_SECTION_HINTS = [
 ];
 
 async function extractTextFromCvFile(file = {}) {
+  const extractionBudget = createCvExtractionBudget();
   const fileName = cleanFileName(file.name || file.file_name || file.filename || "");
   const mimeType = String(file.type || file.mime_type || file.mimeType || "").toLowerCase();
   const buffer = decodeBase64File(file.data_base64 || file.base64 || file.content_base64 || file.data || "");
@@ -27,6 +54,8 @@ async function extractTextFromCvFile(file = {}) {
 
   if (isTxt(fileName, mimeType)) {
     const rawText = buffer.toString("utf8");
+    assertExtractedTextWithinLimit(rawText, "plain-text");
+    assertWithinCvExtractionBudget(extractionBudget, "plain-text");
     const text = cleanExtractedText(rawText);
     const readability = assessExtractedTextReadability(text);
     validateReadableCvText({
@@ -51,7 +80,7 @@ async function extractTextFromCvFile(file = {}) {
     };
   }
   if (isPdf(fileName, mimeType)) {
-    const extracted = await extractTextFromPdf(buffer);
+    const extracted = await extractTextFromPdf(buffer, extractionBudget);
     return {
       text: extracted.text,
       diagnostics: extracted.diagnostics,
@@ -62,7 +91,7 @@ async function extractTextFromCvFile(file = {}) {
     };
   }
   if (isDocx(fileName, mimeType)) {
-    const extracted = extractTextFromDocx(buffer);
+    const extracted = extractTextFromDocx(buffer, extractionBudget);
     return {
       text: extracted.text,
       diagnostics: extracted.diagnostics,
@@ -134,17 +163,18 @@ function decodeBase64File(value) {
   return Buffer.from(base64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s/g, ""), "base64");
 }
 
-async function extractTextFromPdf(buffer) {
+async function extractTextFromPdf(buffer, extractionBudget = createCvExtractionBudget()) {
   const binary = buffer.toString("latin1");
   if (!binary.includes("%PDF")) {
     throw cvUploadError("CV_FILE_INVALID", "That file does not look like a PDF.", 400);
   }
+  validatePdfResourceEnvelope(binary, extractionBudget);
 
   const candidates = [];
-  const primary = await extractTextFromPdfWithParser(buffer);
+  const primary = await extractTextFromPdfWithParser(buffer, extractionBudget);
   if (primary.text) candidates.push(primary);
 
-  const fallbackParser = await extractTextFromPdfWithPdfJs(buffer);
+  const fallbackParser = await extractTextFromPdfWithPdfJs(buffer, extractionBudget);
   if (fallbackParser.text) candidates.push(fallbackParser);
   const parserAttempts = [
     ...parserAttemptsFromDiagnostics(primary.diagnostics),
@@ -169,7 +199,7 @@ async function extractTextFromPdf(buffer) {
   }
 
   try {
-    const fallback = extractTextFromPdfStreams(binary);
+    const fallback = extractTextFromPdfStreams(binary, extractionBudget);
     return {
       ...fallback,
       diagnostics: {
@@ -209,25 +239,39 @@ async function extractTextFromPdf(buffer) {
   }
 }
 
-async function extractTextFromPdfWithParser(buffer) {
+async function extractTextFromPdfWithParser(buffer, extractionBudget) {
   let parser = null;
   try {
     const { PDFParse } = await loadPdfParseModule();
     parser = new PDFParse({ data: buffer });
+    const info = await withCvExtractionDeadline(
+      () => parser.getInfo({ parsePageInfo: false }),
+      extractionBudget,
+      "pdf-parse-info"
+    );
+    assertPdfPageCount(Number(info?.total || 0), "pdf-parse");
     const candidates = [];
     for (const mode of pdfParseModes()) {
       try {
-        const result = await parser.getText(mode.params);
+        const result = await withCvExtractionDeadline(
+          () => parser.getText(mode.params),
+          extractionBudget,
+          `pdf-parse-${mode.name}`
+        );
         const rawText = String(result?.text || "");
+        assertPdfPageCount(Number(result?.total || result?.pages?.length || info?.total || 0), "pdf-parse");
+        assertExtractedTextWithinLimit(rawText, "pdf-parse");
         const candidate = pdfTextCandidate(rawText, {
           inputType: "pdf",
           parser: "pdf-parse",
           parserMode: mode.name,
           attemptedParsers: ["pdf-parse"],
-          pages: Number(result?.total || result?.pages?.length || 0) || null
+          pages: Number(result?.total || result?.pages?.length || info?.total || 0) || null,
+          extractionBudget
         });
         if (candidate.text) candidates.push(candidate);
-      } catch {
+      } catch (error) {
+        if (isCvResourceLimitError(error)) throw error;
         // Try the next text mode. The final error path below stays generic.
       }
     }
@@ -247,6 +291,7 @@ async function extractTextFromPdfWithParser(buffer) {
       warnings: ["RoleSift parsed this PDF with the primary PDF parser."]
     };
   } catch (error) {
+    if (isCvResourceLimitError(error)) throw error;
     return {
       text: "",
       diagnostics: {
@@ -267,37 +312,62 @@ function loadPdfParseModule() {
   return pdfParseModulePromise;
 }
 
-async function extractTextFromPdfWithPdfJs(buffer) {
+async function extractTextFromPdfWithPdfJs(buffer, extractionBudget) {
   let document = null;
+  let loadingTask = null;
   try {
     const pdfjs = await loadPdfJsModule();
-    const loadingTask = pdfjs.getDocument({
+    loadingTask = pdfjs.getDocument({
       data: new Uint8Array(buffer),
       disableWorker: true,
       isEvalSupported: false,
       useSystemFonts: true
     });
-    document = await loadingTask.promise;
+    document = await withCvExtractionDeadline(
+      () => loadingTask.promise,
+      extractionBudget,
+      "pdfjs-load"
+    );
+    assertPdfPageCount(document.numPages, "pdfjs-dist");
     const pageTexts = [];
+    let extractedTextChars = 0;
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
-      const textContent = await page.getTextContent({ disableNormalization: false });
-      pageTexts.push(pdfJsTextContentToText(textContent));
-      page.cleanup();
+      assertWithinCvExtractionBudget(extractionBudget, "pdfjs-page");
+      const page = await withCvExtractionDeadline(
+        () => document.getPage(pageNumber),
+        extractionBudget,
+        "pdfjs-page"
+      );
+      try {
+        const textContent = await withCvExtractionDeadline(
+          () => page.getTextContent({ disableNormalization: false }),
+          extractionBudget,
+          "pdfjs-text"
+        );
+        const pageText = pdfJsTextContentToText(textContent, extractionBudget);
+        extractedTextChars += pageText.length;
+        assertExtractedTextWithinLimit({ length: extractedTextChars }, "pdfjs-dist");
+        pageTexts.push(pageText);
+      } finally {
+        page.cleanup();
+      }
     }
     const rawText = pageTexts.join("\n\n");
+    assertExtractedTextWithinLimit(rawText, "pdfjs-dist");
     const candidate = pdfTextCandidate(rawText, {
       inputType: "pdf",
       parser: "pdfjs-dist",
       parserMode: "positioned-items",
       attemptedParsers: ["pdfjs-dist"],
-      pages: document.numPages || null
+      pages: document.numPages || null,
+      extractionBudget
     });
     return {
       ...candidate,
       warnings: ["RoleSift used a secondary PDF parser. Please review the extracted profile carefully."]
     };
   } catch (error) {
+    if (isCvResourceLimitError(error)) throw error;
     return {
       text: "",
       diagnostics: {
@@ -309,6 +379,8 @@ async function extractTextFromPdfWithPdfJs(buffer) {
   } finally {
     if (document) {
       await document.destroy().catch(() => {});
+    } else if (loadingTask?.destroy) {
+      await loadingTask.destroy().catch(() => {});
     }
   }
 }
@@ -320,8 +392,23 @@ function loadPdfJsModule() {
   return pdfJsModulePromise;
 }
 
-function pdfJsTextContentToText(textContent = {}) {
+function pdfJsTextContentToText(textContent = {}, extractionBudget = null) {
   const items = Array.isArray(textContent.items) ? textContent.items : [];
+  if (items.length > MAX_PDF_TEXT_ITEMS_PER_PAGE) {
+    throw cvResourceLimitError("pdf_text_items_per_page", "pdfjs-dist", {
+      observed: items.length,
+      limit: MAX_PDF_TEXT_ITEMS_PER_PAGE
+    });
+  }
+  if (extractionBudget) {
+    extractionBudget.pdfTextItems += items.length;
+    if (extractionBudget.pdfTextItems > MAX_PDF_TOTAL_TEXT_ITEMS) {
+      throw cvResourceLimitError("pdf_text_items_total", "pdfjs-dist", {
+        observed: extractionBudget.pdfTextItems,
+        limit: MAX_PDF_TOTAL_TEXT_ITEMS
+      });
+    }
+  }
   const positioned = items
     .filter((item) => typeof item?.str === "string" && item.str.trim())
     .map((item) => ({
@@ -397,12 +484,16 @@ function pdfParseModes() {
 }
 
 function pdfTextCandidate(rawText, extra = {}) {
+  assertWithinCvExtractionBudget(extra.extractionBudget, extra.parser || "pdf-parser");
+  assertExtractedTextWithinLimit(rawText, extra.parser || "pdf-parser");
+  const diagnosticsExtra = { ...extra };
+  delete diagnosticsExtra.extractionBudget;
   const text = cleanExtractedText(rawText);
   const readability = assessExtractedTextReadability(text);
   return {
     rawText,
     text,
-    diagnostics: extractionDiagnostics(rawText, text, readability, extra),
+    diagnostics: extractionDiagnostics(rawText, text, readability, diagnosticsExtra),
     parser: extra.parser || "pdf-parser",
     warnings: []
   };
@@ -429,28 +520,150 @@ function pdfTextCandidateScore(candidate = {}) {
     Math.round(Number(readability.noiseRatio || 0) * 1000);
 }
 
-function extractTextFromPdfStreams(binary) {
+function validatePdfResourceEnvelope(binary, extractionBudget) {
+  assertWithinCvExtractionBudget(extractionBudget, "pdf-resource-preflight");
+  assertPdfPageCount(declaredPdfPageCount(binary), "pdf-resource-preflight");
+
+  const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n?([\s\S]*?)\r?\n?endstream/g;
+  let match;
+  let streamCount = 0;
+  let totalInflatedBytes = 0;
+  while ((match = streamRegex.exec(binary))) {
+    streamCount += 1;
+    if (streamCount > MAX_PDF_STREAMS) {
+      throw cvResourceLimitError("pdf_stream_count", "pdf-resource-preflight", {
+        observed: streamCount,
+        limit: MAX_PDF_STREAMS
+      });
+    }
+    assertWithinCvExtractionBudget(extractionBudget, "pdf-resource-preflight");
+    const dictionary = match[1] || "";
+    const compressed = trimPdfStreamBytes(Buffer.from(match[2] || "", "latin1"));
+    if (!/\/FlateDecode\b/.test(dictionary)) {
+      if (compressed.length > MAX_PDF_STREAM_INFLATED_BYTES) {
+        throw cvResourceLimitError("pdf_stream_inflated_bytes", "pdf-resource-preflight", {
+          observed: compressed.length,
+          limit: MAX_PDF_STREAM_INFLATED_BYTES
+        });
+      }
+      totalInflatedBytes += compressed.length;
+      if (totalInflatedBytes > MAX_PDF_TOTAL_INFLATED_BYTES) {
+        throw cvResourceLimitError("pdf_total_inflated_bytes", "pdf-resource-preflight", {
+          observed: totalInflatedBytes,
+          limit: MAX_PDF_TOTAL_INFLATED_BYTES
+        });
+      }
+      continue;
+    }
+    const remaining = MAX_PDF_TOTAL_INFLATED_BYTES - totalInflatedBytes;
+    if (remaining <= 0) {
+      throw cvResourceLimitError("pdf_total_inflated_bytes", "pdf-resource-preflight", {
+        observed: totalInflatedBytes,
+        limit: MAX_PDF_TOTAL_INFLATED_BYTES
+      });
+    }
+    try {
+      const outputLimitReason = remaining < MAX_PDF_STREAM_INFLATED_BYTES
+        ? "pdf_total_inflated_bytes"
+        : "pdf_stream_inflated_bytes";
+      const inflated = inflateWithOutputLimit(
+        compressed,
+        Math.min(MAX_PDF_STREAM_INFLATED_BYTES, remaining),
+        outputLimitReason,
+        "pdf-resource-preflight"
+      );
+      assertCompressionRatio(compressed.length, inflated.length, "pdf-resource-preflight");
+      totalInflatedBytes += inflated.length;
+    } catch (error) {
+      if (isCvResourceLimitError(error)) throw error;
+      // Some valid PDFs apply another filter before FlateDecode. The main
+      // parsers retain their page, text, item, and deadline limits below.
+    }
+  }
+}
+
+function declaredPdfPageCount(binary) {
+  let count = (String(binary || "").match(/\/Type\s*\/Page\b/g) || []).length;
+  const pagesNodeRegex = /\/Type\s*\/Pages\b(?:(?!endobj)[\s\S]){0,1024}?\/Count\s+(\d+)/g;
+  let match;
+  while ((match = pagesNodeRegex.exec(String(binary || "")))) {
+    count = Math.max(count, Number(match[1] || 0));
+  }
+  return count;
+}
+
+function extractTextFromPdfStreams(binary, extractionBudget) {
   const chunks = [];
   const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n?([\s\S]*?)\r?\n?endstream/g;
   let match;
+  let streamCount = 0;
+  let totalInflatedBytes = 0;
+  let extractedTextChars = 0;
   while ((match = streamRegex.exec(binary))) {
+    streamCount += 1;
+    if (streamCount > MAX_PDF_STREAMS) {
+      throw cvResourceLimitError("pdf_stream_count", "rolesift-lightweight-pdf-streams", {
+        observed: streamCount,
+        limit: MAX_PDF_STREAMS
+      });
+    }
+    assertWithinCvExtractionBudget(extractionBudget, "rolesift-lightweight-pdf-streams");
     const dictionary = match[1] || "";
     let streamBuffer = Buffer.from(match[2] || "", "latin1");
     streamBuffer = trimPdfStreamBytes(streamBuffer);
     if (/\/FlateDecode\b/.test(dictionary)) {
       try {
-        streamBuffer = zlib.inflateSync(streamBuffer);
-      } catch {
+        const compressedBytes = streamBuffer.length;
+        const remaining = MAX_PDF_TOTAL_INFLATED_BYTES - totalInflatedBytes;
+        const outputLimitReason = remaining < MAX_PDF_STREAM_INFLATED_BYTES
+          ? "pdf_total_inflated_bytes"
+          : "pdf_stream_inflated_bytes";
+        streamBuffer = inflateWithOutputLimit(
+          streamBuffer,
+          Math.min(MAX_PDF_STREAM_INFLATED_BYTES, Math.max(0, remaining)),
+          outputLimitReason,
+          "rolesift-lightweight-pdf-streams"
+        );
+        assertCompressionRatio(compressedBytes, streamBuffer.length, "rolesift-lightweight-pdf-streams");
+        totalInflatedBytes += streamBuffer.length;
+        if (totalInflatedBytes > MAX_PDF_TOTAL_INFLATED_BYTES) {
+          throw cvResourceLimitError("pdf_total_inflated_bytes", "rolesift-lightweight-pdf-streams", {
+            observed: totalInflatedBytes,
+            limit: MAX_PDF_TOTAL_INFLATED_BYTES
+          });
+        }
+      } catch (error) {
+        if (isCvResourceLimitError(error)) throw error;
         continue;
+      }
+    } else {
+      if (streamBuffer.length > MAX_PDF_STREAM_INFLATED_BYTES) {
+        throw cvResourceLimitError("pdf_stream_inflated_bytes", "rolesift-lightweight-pdf-streams", {
+          observed: streamBuffer.length,
+          limit: MAX_PDF_STREAM_INFLATED_BYTES
+        });
+      }
+      totalInflatedBytes += streamBuffer.length;
+      if (totalInflatedBytes > MAX_PDF_TOTAL_INFLATED_BYTES) {
+        throw cvResourceLimitError("pdf_total_inflated_bytes", "rolesift-lightweight-pdf-streams", {
+          observed: totalInflatedBytes,
+          limit: MAX_PDF_TOTAL_INFLATED_BYTES
+        });
       }
     }
     const streamText = streamBuffer.toString("latin1");
     if (!looksLikePdfTextStream(streamText)) continue;
     const extracted = extractPdfVisibleStrings(streamText);
-    if (extracted) chunks.push(extracted);
+    if (extracted) {
+      extractedTextChars += extracted.length;
+      assertExtractedTextWithinLimit({ length: extractedTextChars }, "rolesift-lightweight-pdf-streams");
+      chunks.push(extracted);
+    }
   }
 
   const rawText = chunks.join("\n");
+  assertExtractedTextWithinLimit(rawText, "rolesift-lightweight-pdf-streams");
+  assertWithinCvExtractionBudget(extractionBudget, "rolesift-lightweight-pdf-streams");
   const text = cleanExtractedText(rawText, { dedupeAdjacent: true });
   const diagnostics = extractionDiagnostics(rawText, text, assessExtractedTextReadability(text), {
     inputType: "pdf",
@@ -615,8 +828,8 @@ function decodeUtf16Be(buffer) {
   return String.fromCharCode(...codes);
 }
 
-function extractTextFromDocx(buffer) {
-  const xml = readZipEntry(buffer, "word/document.xml");
+function extractTextFromDocx(buffer, extractionBudget = createCvExtractionBudget()) {
+  const xml = readZipEntry(buffer, "word/document.xml", extractionBudget);
   if (!xml) {
     throw cvUploadError("CV_FILE_UNREADABLE", "Could not read the DOCX document text. Please paste the CV text or upload a simpler DOCX.", 400);
   }
@@ -629,6 +842,8 @@ function extractTextFromDocx(buffer) {
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, "\"")
       .replace(/&apos;/g, "'");
+  assertExtractedTextWithinLimit(rawText, "docx-document-xml");
+  assertWithinCvExtractionBudget(extractionBudget, "docx-document-xml");
   const text = cleanExtractedText(rawText);
   const readability = assessExtractedTextReadability(text);
   validateReadableCvText({
@@ -649,37 +864,97 @@ function extractTextFromDocx(buffer) {
   };
 }
 
-function readZipEntry(buffer, targetName) {
+function readZipEntry(buffer, targetName, extractionBudget) {
   const eocdOffset = findEndOfCentralDirectory(buffer);
   if (eocdOffset < 0) throw cvUploadError("CV_FILE_INVALID", "That file does not look like a valid DOCX.", 400);
+  if (eocdOffset + 22 > buffer.length) {
+    throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
+  }
   const centralDirectoryOffset = buffer.readUInt32LE(eocdOffset + 16);
+  if (centralDirectoryOffset < 0 || centralDirectoryOffset + 46 > buffer.length) {
+    throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
+  }
   let offset = centralDirectoryOffset;
-  while (offset + 46 < buffer.length && buffer.readUInt32LE(offset) === 0x02014b50) {
+  let entryCount = 0;
+  while (offset + 46 <= buffer.length && buffer.readUInt32LE(offset) === 0x02014b50) {
+    entryCount += 1;
+    if (entryCount > MAX_DOCX_ARCHIVE_ENTRIES) {
+      throw cvResourceLimitError("docx_archive_entries", "docx-document-xml", {
+        observed: entryCount,
+        limit: MAX_DOCX_ARCHIVE_ENTRIES
+      });
+    }
+    assertWithinCvExtractionBudget(extractionBudget, "docx-document-xml");
     const method = buffer.readUInt16LE(offset + 10);
     const compressedSize = buffer.readUInt32LE(offset + 20);
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
     const nameLength = buffer.readUInt16LE(offset + 28);
     const extraLength = buffer.readUInt16LE(offset + 30);
     const commentLength = buffer.readUInt16LE(offset + 32);
     const localHeaderOffset = buffer.readUInt32LE(offset + 42);
+    const nextOffset = offset + 46 + nameLength + extraLength + commentLength;
+    if (nextOffset > buffer.length) {
+      throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
+    }
     const name = buffer.subarray(offset + 46, offset + 46 + nameLength).toString("utf8");
     if (name === targetName) {
-      return readZipLocalEntry(buffer, localHeaderOffset, compressedSize, method).toString("utf8");
+      return readZipLocalEntry(
+        buffer,
+        localHeaderOffset,
+        compressedSize,
+        uncompressedSize,
+        method,
+        extractionBudget
+      ).toString("utf8");
     }
-    offset += 46 + nameLength + extraLength + commentLength;
+    offset = nextOffset;
   }
   return "";
 }
 
-function readZipLocalEntry(buffer, offset, compressedSize, method) {
-  if (buffer.readUInt32LE(offset) !== 0x04034b50) {
+function readZipLocalEntry(buffer, offset, compressedSize, uncompressedSize, method, extractionBudget) {
+  if (offset < 0 || offset + 30 > buffer.length || buffer.readUInt32LE(offset) !== 0x04034b50) {
     throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
   }
   const nameLength = buffer.readUInt16LE(offset + 26);
   const extraLength = buffer.readUInt16LE(offset + 28);
   const dataStart = offset + 30 + nameLength + extraLength;
+  if (dataStart > buffer.length || compressedSize > buffer.length - dataStart) {
+    throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
+  }
+  if (uncompressedSize > MAX_DOCX_INFLATED_BYTES) {
+    throw cvResourceLimitError("docx_inflated_bytes", "docx-document-xml", {
+      observed: uncompressedSize,
+      limit: MAX_DOCX_INFLATED_BYTES
+    });
+  }
+  assertCompressionRatio(compressedSize, uncompressedSize, "docx-document-xml");
+  assertWithinCvExtractionBudget(extractionBudget, "docx-document-xml");
   const data = buffer.subarray(dataStart, dataStart + compressedSize);
-  if (method === 0) return data;
-  if (method === 8) return zlib.inflateRawSync(data);
+  if (method === 0) {
+    if (data.length > MAX_DOCX_INFLATED_BYTES) {
+      throw cvResourceLimitError("docx_inflated_bytes", "docx-document-xml", {
+        observed: data.length,
+        limit: MAX_DOCX_INFLATED_BYTES
+      });
+    }
+    return data;
+  }
+  if (method === 8) {
+    try {
+      const inflated = inflateRawWithOutputLimit(
+        data,
+        MAX_DOCX_INFLATED_BYTES,
+        "docx_inflated_bytes",
+        "docx-document-xml"
+      );
+      assertCompressionRatio(data.length, inflated.length, "docx-document-xml");
+      return inflated;
+    } catch (error) {
+      if (isCvResourceLimitError(error)) throw error;
+      throw cvUploadError("CV_FILE_INVALID", "The DOCX file structure could not be read.", 400);
+    }
+  }
   throw cvUploadError("CV_FILE_UNSUPPORTED_COMPRESSION", "That DOCX compression format is not supported. Please paste the CV text instead.", 415);
 }
 
@@ -688,6 +963,97 @@ function findEndOfCentralDirectory(buffer) {
     if (buffer.readUInt32LE(offset) === 0x06054b50) return offset;
   }
   return -1;
+}
+
+function inflateWithOutputLimit(buffer, maxOutputLength, reason, parser) {
+  return inflateBounded(zlib.inflateSync, buffer, maxOutputLength, reason, parser);
+}
+
+function inflateRawWithOutputLimit(buffer, maxOutputLength, reason, parser) {
+  return inflateBounded(zlib.inflateRawSync, buffer, maxOutputLength, reason, parser);
+}
+
+function inflateBounded(inflate, buffer, maxOutputLength, reason, parser) {
+  if (!Number.isFinite(maxOutputLength) || maxOutputLength <= 0) {
+    throw cvResourceLimitError(reason, parser, { observed: 1, limit: Math.max(0, Number(maxOutputLength || 0)) });
+  }
+  try {
+    return inflate(buffer, { maxOutputLength });
+  } catch (error) {
+    if (error?.code === "ERR_BUFFER_TOO_LARGE" || /larger than/i.test(String(error?.message || ""))) {
+      throw cvResourceLimitError(reason, parser, {
+        observed: maxOutputLength + 1,
+        limit: maxOutputLength
+      });
+    }
+    throw error;
+  }
+}
+
+function assertCompressionRatio(compressedBytes, uncompressedBytes, parser) {
+  const compressed = Math.max(0, Number(compressedBytes || 0));
+  const uncompressed = Math.max(0, Number(uncompressedBytes || 0));
+  if (uncompressed < COMPRESSION_RATIO_MIN_OUTPUT_BYTES) return;
+  const ratio = uncompressed / Math.max(1, compressed);
+  if (ratio <= MAX_COMPRESSION_RATIO) return;
+  throw cvResourceLimitError("compression_ratio", parser, {
+    observed: Number(ratio.toFixed(2)),
+    limit: MAX_COMPRESSION_RATIO
+  });
+}
+
+function assertPdfPageCount(pageCount, parser) {
+  const observed = Math.max(0, Number(pageCount || 0));
+  if (observed <= MAX_PDF_PAGES) return;
+  throw cvResourceLimitError("pdf_page_count", parser, {
+    observed,
+    limit: MAX_PDF_PAGES
+  });
+}
+
+function assertExtractedTextWithinLimit(value, parser) {
+  const observed = typeof value === "object" && value !== null && Number.isFinite(Number(value.length))
+    ? Number(value.length)
+    : String(value || "").length;
+  if (observed <= MAX_CV_EXTRACTED_TEXT_CHARS) return;
+  throw cvResourceLimitError("extracted_text_chars", parser, {
+    observed,
+    limit: MAX_CV_EXTRACTED_TEXT_CHARS
+  });
+}
+
+function createCvExtractionBudget() {
+  return {
+    deadlineAt: Date.now() + MAX_CV_EXTRACTION_TIME_MS,
+    pdfTextItems: 0
+  };
+}
+
+function assertWithinCvExtractionBudget(extractionBudget, parser) {
+  if (!extractionBudget || Date.now() <= extractionBudget.deadlineAt) return;
+  throw cvResourceLimitError("extraction_time_ms", parser, {
+    observed: MAX_CV_EXTRACTION_TIME_MS + 1,
+    limit: MAX_CV_EXTRACTION_TIME_MS
+  });
+}
+
+async function withCvExtractionDeadline(operation, extractionBudget, parser) {
+  assertWithinCvExtractionBudget(extractionBudget, parser);
+  const remainingMs = Math.max(1, Number(extractionBudget?.deadlineAt || 0) - Date.now());
+  let timeoutId = null;
+  const timeout = new Promise((resolve, reject) => {
+    timeoutId = setTimeout(() => {
+      reject(cvResourceLimitError("extraction_time_ms", parser, {
+        observed: MAX_CV_EXTRACTION_TIME_MS + 1,
+        limit: MAX_CV_EXTRACTION_TIME_MS
+      }));
+    }, remainingMs);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(operation), timeout]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 function cleanExtractedText(value, options = {}) {
@@ -1258,6 +1624,25 @@ function cvUploadError(code, message, statusCode = 400) {
   return error;
 }
 
+function cvResourceLimitError(reason, parser, details = {}) {
+  const error = cvUploadError(
+    "CV_FILE_RESOURCE_LIMIT",
+    "This CV is too complex to process safely. Upload a simpler PDF, DOCX, or TXT file, or paste the CV text manually.",
+    413
+  );
+  error.diagnostics = {
+    parser: String(parser || "cv-file-parser").slice(0, 80),
+    resourceLimit: String(reason || "resource_limit").slice(0, 80),
+    observed: Number.isFinite(Number(details.observed)) ? Number(details.observed) : null,
+    limit: Number.isFinite(Number(details.limit)) ? Number(details.limit) : null
+  };
+  return error;
+}
+
+function isCvResourceLimitError(error) {
+  return error?.code === "CV_FILE_RESOURCE_LIMIT";
+}
+
 function redactedCvPreview(text) {
   return String(text || "")
     .slice(0, DEBUG_PREVIEW_CHARS)
@@ -1270,6 +1655,12 @@ function redactedCvPreview(text) {
 module.exports = {
   MAX_CV_UPLOAD_BYTES,
   SUPPORTED_CV_FILE_TYPES,
+  CV_EXTRACTION_LIMITS,
   extractTextFromCvFile,
-  diagnoseCvFileExtraction
+  diagnoseCvFileExtraction,
+  CV_RESOURCE_TEST_HOOKS: Object.freeze({
+    createCvExtractionBudget,
+    assertWithinCvExtractionBudget,
+    pdfJsTextContentToText
+  })
 };

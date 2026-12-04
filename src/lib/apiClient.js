@@ -48,7 +48,7 @@
     };
     return Object.freeze({
       ...identity,
-      fingerprint: fnvIdentityHash([
+      fingerprint: scanIdentityHash([
         identity.version,
         identity.provider,
         identity.providerJobId,
@@ -60,24 +60,14 @@
     });
   }
 
-  function fnvIdentityHash(value = "") {
-    const text = String(value || "");
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  function scanIdentityHash(value = "") {
+    const sharedHash = root.RoleSiftScanContext?.identityHash;
+    return typeof sharedHash === "function" ? sharedHash(value) : "identity_v2_unavailable";
   }
 
   function scanIdentityContentHash(value = "") {
-    const text = root.RoleSiftShared.cleanText(value || "").toLowerCase();
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `fnv1a_${(hash >>> 0).toString(16).padStart(8, "0")}_${text.length}`;
+    const sharedHash = root.RoleSiftScanContext?.contentHash;
+    return typeof sharedHash === "function" ? sharedHash(value) : "sha256_unavailable_0";
   }
 
   function canonicalizeJobIdentityUrl(value = "", acceptedProviderJobId = "") {
@@ -1370,6 +1360,9 @@
     if (data?.error === "PROFILE_REQUIRED") return data.message || "Complete your profile before using Profile Match or Application Strategy scans.";
     if (data?.error === "SCAN_REPAIR_PENDING" || data?.error === "SCAN_ALREADY_IN_PROGRESS" || data?.settlement_state === "pending") {
       return data.message || "The scan is still being processed. Retry shortly to retrieve the result.";
+    }
+    if (data?.settlement_state === "refunded") {
+      return data.message || "The scan did not produce a usable result. Any reserved scan credits were restored. You can safely retry.";
     }
     const category = String(data?.error_category || data?.category || "").toLowerCase();
     if (category === "profile_required") return "Complete your profile before using Profile Match or Application Strategy scans.";

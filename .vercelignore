@@ -1,2 +1,29 @@
-# Local-only developer shells must never be uploaded as static production assets.
-site/dev-*.html
+# Vercel uses this file instead of .gitignore. Keep local credentials and
+# verification artifacts out of uploaded deployment sources.
+.env
+.env.*
+.agents/
+.codex/
+.claude/
+.vercel/
+node_modules/
+supabase/.temp/
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.log
+*.zip
+artifacts/
+dist/
+public/
+dogfood-output/
+docs/
+marketing/
+Logo/
+
+# Local-only developer, admin, and sandbox shells must never be uploaded as production assets.
+site/dev-*
+site/developer*
+site/admin-image-generator*
+preview/

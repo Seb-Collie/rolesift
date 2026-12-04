@@ -58,6 +58,78 @@ async function main() {
     }
   });
 
+  await test("old and new Pro prices preserve paid access through renewal and scheduled cancellation", async () => {
+    for (const priceId of ["price_pro", "price_new_pro"]) {
+      const current = subscription("sub_pro_generation", { customer: "cus_pro_generation", plan: "pro", userId: USER_ID });
+      current.items.data[0].price.id = priceId;
+      current.current_period_start = 1000;
+      const harness = createHarness({ subscriptions: [current], newProPriceId: "price_new_pro" });
+      try {
+        const renewed = await harness.post(event(`evt_renew_${priceId}`, "invoice.payment_succeeded", {
+          id: `in_${priceId}`, subscription: current.id, customer: current.customer
+        }));
+        assert.equal(renewed.statusCode, 200);
+        assert.equal(harness.db.profiles.get(USER_ID).plan, "pro");
+        assert.equal(harness.db.subscriptions.get(USER_ID).billing_model, priceId === "price_new_pro" ? "pro_200_monthly" : "legacy");
+        current.cancel_at_period_end = true;
+        const scheduled = await harness.post(event(`evt_cancel_${priceId}`, "customer.subscription.updated", current));
+        assert.equal(scheduled.statusCode, 200);
+        assert.equal(harness.db.profiles.get(USER_ID).plan, "pro");
+        assert.equal(current.items.data[0].price.id, priceId, "No migration between Pro prices");
+      } finally { harness.restore(); }
+    }
+  });
+
+  await test("accepted or completed deletion skips late events without recreating access", async () => {
+    for (const deletion of [{ state: "completed", accepted_at: "2026-12-01T00:00:00Z" }, { state: "billing_closure_pending", accepted_at: "2026-12-01T00:00:00Z" }]) {
+      const harness = createHarness({ deletion });
+      try {
+        const late = event("evt_deleted", "customer.subscription.deleted", { id: "sub_deleted", customer: "cus_deleted", metadata: { supabase_user_id: USER_ID } });
+        const response = await harness.post(late);
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.body.status, "skipped");
+        assert.equal(harness.db.subscriptionRetrieves, 0);
+        assert.equal(harness.db.subscriptionWrites, 0);
+        assert.equal(harness.db.webhookEvents.get("evt_deleted").user_id, null);
+        assert.equal((await harness.post(late)).body.duplicate, true);
+      } finally { harness.restore(); }
+    }
+  });
+
+  await test("unverified deletion requests preserve normal subscription handling", async () => {
+    const harness = createHarness({ deletion: { state: "requested", accepted_at: null }, subscriptions: [subscription("sub_requested", { customer: "cus_requested", status: "active", plan: "plus", userId: USER_ID })] });
+    try {
+      const response = await harness.post(event("evt_requested", "customer.subscription.updated", { id: "sub_requested", customer: "cus_requested", metadata: { supabase_user_id: USER_ID } }));
+      assert.equal(response.statusCode, 200);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "plus");
+    } finally { harness.restore(); }
+  });
+
+  await test("invoice resolution honors deletion and storage lookup failures remain retryable", async () => {
+    for (const failLookup of [false, true]) {
+      const harness = createHarness({ deletionLookupFailure: failLookup, deletion: { state: "completed", accepted_at: "2026-12-01T00:00:00Z" }, subscriptions: [subscription("sub_invoice_deleted", { customer: "cus_invoice_deleted", status: "canceled", plan: "plus", userId: USER_ID })] });
+      try {
+        const response = await harness.post(event("evt_invoice_deleted", "invoice.payment_succeeded", { id: "in_deleted", customer: "cus_invoice_deleted", subscription: "sub_invoice_deleted" }));
+        assert.equal(response.statusCode, failLookup ? 503 : 200);
+        assert.equal(harness.db.subscriptionWrites, 0);
+        assert.equal(harness.db.webhookEvents.get("evt_invoice_deleted").status, failLookup ? "failed" : "skipped");
+      } finally { harness.restore(); }
+    }
+  });
+
+  await test("deletion races during entitlement writes or event completion safely acknowledge delivery", async () => {
+    for (const deletionRace of ["sync", "completion"]) {
+      const harness = createHarness({ deletionRace, subscriptions: [subscription("sub_race", { customer: "cus_race", status: "active", plan: "plus", userId: USER_ID })] });
+      try {
+        const response = await harness.post(event("evt_race", "customer.subscription.updated", { id: "sub_race", customer: "cus_race", metadata: { supabase_user_id: USER_ID } }));
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.body.status, "skipped");
+        assert.equal(harness.db.webhookEvents.get("evt_race").user_id, null);
+        assert.equal(harness.db.webhookEvents.get("evt_race").status, "skipped");
+      } finally { harness.restore(); }
+    }
+  });
+
   await test("unresolved subscription retrieval is retryable and succeeds on redelivery", async () => {
     const harness = createHarness({
       subscriptionRetrieveFailures: [{ statusCode: 404, message: "No such subscription yet." }],
@@ -124,9 +196,9 @@ async function main() {
       }));
 
       assert.equal(response.statusCode, 200);
-      assert.equal(response.body.status, "skipped");
-      assert.equal(harness.db.profiles.size, 0);
-      assert.equal(harness.db.subscriptions.size, 0);
+      assert.equal(response.body.status, "succeeded");
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
+      assert.equal(harness.db.subscriptions.get(USER_ID).billing_review_required, true);
     } finally {
       harness.restore();
     }
@@ -457,7 +529,7 @@ async function main() {
     }
   });
 
-  await test("duplicate active subscriptions use deterministic highest-plan selection", async () => {
+  await test("duplicate active subscriptions select deterministically but restrict paid access", async () => {
     const harness = createHarness({
       subscriptions: [
         subscription("sub_a_starter", { customer: "cus_multi", status: "active", plan: "starter", userId: USER_ID, currentPeriodEnd: 9000, created: 9000 }),
@@ -473,11 +545,28 @@ async function main() {
       }));
 
       assert.equal(response.statusCode, 200);
-      assert.equal(harness.db.profiles.get(USER_ID).plan, "pro");
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
+      assert.equal(harness.db.subscriptions.get(USER_ID).billing_review_required, true);
       assert.equal(harness.db.subscriptions.get(USER_ID).stripe_subscription_id, "sub_c_pro");
     } finally {
       harness.restore();
     }
+  });
+
+  await test("delayed active webhook cannot clear a reconciliation billing hold", async () => {
+    const harness = createHarness({ subscriptions: [
+      subscription("sub_held", { customer: "cus_held", status: "active", plan: "plus", userId: USER_ID })
+    ] });
+    try {
+      harness.db.subscriptions.set(USER_ID, { billing_review_required: true });
+      const response = await harness.post(event("evt_held", "customer.subscription.updated", {
+        id: "sub_held", customer: "cus_held", metadata: { supabase_user_id: USER_ID }
+      }));
+      assert.equal(response.statusCode, 200);
+      assert.equal(harness.db.subscriptions.get(USER_ID).status, "active");
+      assert.equal(harness.db.subscriptions.get(USER_ID).billing_review_required, true);
+      assert.equal(harness.db.profiles.get(USER_ID).plan, "free");
+    } finally { harness.restore(); }
   });
 
   await test("production fails closed when idempotency storage is unavailable", async () => {
@@ -506,18 +595,60 @@ async function main() {
     }
   });
 
+  const previewEnv = {
+    VERCEL_ENV: 'preview', ROLESIFT_STRIPE_SANDBOX_PREVIEW: 'true',
+    ROLESIFT_STRIPE_SANDBOX_IDENTITY: JSON.stringify({projectId:'prj_acceptance_fixture',supabaseUrl:'https://acceptance-fixture.supabase.co',projectSlug:'rolesift-acceptance',teamSlug:'qa-team'}),
+    VERCEL_PROJECT_ID: 'prj_acceptance_fixture',
+    VERCEL_URL: 'rolesift-acceptance-fixture-qa-team.vercel.app',
+    NEXT_PUBLIC_SUPABASE_URL: 'https://acceptance-fixture.supabase.co'
+  };
+  for (const [name, changes, eventMode, objectMode, expected] of [
+    ['test event', {}, false, false, 200],
+    ['live event', {}, true, false, 400],
+    ['live object', {}, false, true, 400],
+    ['missing object mode', {}, false, undefined, 400],
+    ['wrong project', { env: { ...previewEnv, VERCEL_PROJECT_ID: 'prj_other' } }, false, false, 503],
+    ['live key', { stripeSecretKey: 'sk_live_fixture' }, false, false, 503],
+    ['live price', { priceLivemode: true }, false, false, 503],
+    ['missing idempotency store', { missingIdempotencyStorage: true }, false, false, 503],
+    ['production flag cannot opt in', { env: { ...previewEnv, VERCEL_ENV: 'production' } }, false, false, 400]
+  ]) {
+    await test(`hosted sandbox webhook: ${name}`, async () => {
+      const current = subscription('sub_preview', { customer: 'cus_preview', plan: 'pro', userId: USER_ID });
+      current.items.data[0].price.id = 'price_new_pro';
+      current.current_period_start = 1000;
+      const harness = createHarness({ nodeEnv: 'production', priceLivemode: false,
+        newProPriceId: 'price_new_pro', env: previewEnv, subscriptions: [current], ...changes });
+      try {
+        const payload = event(`evt_preview_${name}`, 'customer.subscription.updated', { ...current, livemode: objectMode }, { livemode: eventMode });
+        const response = await harness.post(payload);
+        assert.equal(response.statusCode, expected, JSON.stringify(response.body));
+        if (expected === 200) {
+          assert.equal(harness.db.subscriptions.get(USER_ID).billing_model, 'pro_200_monthly');
+          const writes = harness.db.subscriptionWrites;
+          assert.equal((await harness.post(payload)).body.duplicate, true);
+          assert.equal(harness.db.subscriptionWrites, writes);
+        } else {
+          assert.equal(harness.db.subscriptionWrites, 0);
+          assert.equal(harness.db.profileWrites, 0);
+        }
+      } finally { harness.restore(); }
+    });
+  }
+
   printSummary();
 }
 
 function createHarness(options = {}) {
   const originalEnv = preserveEnv([
     "NODE_ENV",
-    "VERCEL_ENV",
+    "VERCEL_ENV", "VERCEL_PROJECT_ID", "VERCEL_URL", "ROLESIFT_STRIPE_SANDBOX_PREVIEW", "ROLESIFT_STRIPE_SANDBOX_IDENTITY",
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "STRIPE_STARTER_PRICE_ID",
     "STRIPE_PLUS_PRICE_ID",
     "STRIPE_PRO_PLAN_PRICE_ID",
+    "STRIPE_PRO_MONTHLY_PRICE_ID",
     "ROLESIFT_DISABLE_OPERATIONAL_MONITORING",
     "NEXT_PUBLIC_SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY"
@@ -528,14 +659,21 @@ function createHarness(options = {}) {
 
   process.env.NODE_ENV = options.nodeEnv || "test";
   delete process.env.VERCEL_ENV;
+  delete process.env.ROLESIFT_STRIPE_SANDBOX_PREVIEW;
+  delete process.env.ROLESIFT_STRIPE_SANDBOX_IDENTITY;
+  delete process.env.VERCEL_PROJECT_ID;
+  delete process.env.VERCEL_URL;
   process.env.STRIPE_SECRET_KEY = options.stripeSecretKey || "sk_test_webhook";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
   process.env.STRIPE_STARTER_PRICE_ID = options.starterPriceId || "price_starter";
   process.env.STRIPE_PLUS_PRICE_ID = options.plusPriceId || "price_plus";
   process.env.STRIPE_PRO_PLAN_PRICE_ID = options.proPriceId || "price_pro";
+  if (options.newProPriceId) process.env.STRIPE_PRO_MONTHLY_PRICE_ID = options.newProPriceId;
+  else delete process.env.STRIPE_PRO_MONTHLY_PRICE_ID;
   process.env.ROLESIFT_DISABLE_OPERATIONAL_MONITORING = "1";
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://supabase.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role_test";
+  Object.assign(process.env, options.env || {});
 
   const db = {
     webhookEvents: new Map((options.webhookEvents || []).map((item) => [item.stripe_event_id, { ...item }])),
@@ -670,6 +808,10 @@ async function fakeSupabaseFetch(url, request, db, options) {
       return restResponse(200, record ? [record] : []);
     }
     if (method === "PATCH") {
+      if (options.deletionRace === "completion" && body.user_id) {
+        db.deletionRaceReached = true;
+        return restResponse(409, { code: "23503", message: "deleted user" });
+      }
       const existing = db.webhookEvents.get(eventId) || { stripe_event_id: eventId };
       const updated = { ...existing, ...body };
       db.webhookEvents.set(eventId, updated);
@@ -677,16 +819,34 @@ async function fakeSupabaseFetch(url, request, db, options) {
     }
   }
 
-  if (resource === "subscriptions" && method === "POST") {
-    db.subscriptionWrites += 1;
-    db.subscriptions.set(body.user_id, { ...body });
-    return restResponse(201, []);
+  if (resource === "account_deletion_requests" && method === "GET") {
+    if (options.deletionLookupFailure) return restResponse(503, { message: "storage unavailable" });
+    const deletion = db.deletionRaceReached ? { state: "completed", accepted_at: "2026-12-01T00:00:00Z" } : options.deletion;
+    return restResponse(200, deletion ? [deletion] : []);
   }
 
-  if (resource === "profiles" && method === "POST") {
+  if (resource === "rpc/sync_stripe_subscription_entitlement_v3" && method === "POST") {
+    if (options.deletionRace === "sync") {
+      db.deletionRaceReached = true;
+      return restResponse(409, { code: "23503", message: "deleted user" });
+    }
+    const previous = db.subscriptions.get(body.target_user_id);
+    const held = body.target_billing_review_required ?? previous?.billing_review_required ?? false;
+    const plan = held ? "free" : body.target_access_plan;
+    db.subscriptionWrites += 1;
     db.profileWrites += 1;
-    db.profiles.set(body.user_id, { ...body });
-    return restResponse(201, []);
+    db.subscriptions.set(body.target_user_id, {
+      user_id: body.target_user_id,
+      stripe_customer_id: body.target_stripe_customer_id,
+      stripe_subscription_id: body.target_stripe_subscription_id,
+      status: body.target_status, plan: body.target_stored_plan,
+      current_period_end: body.target_current_period_end,
+      current_period_start: body.target_current_period_start,
+      billing_model: body.target_billing_model,
+      billing_review_required: held
+    });
+    db.profiles.set(body.target_user_id, { user_id: body.target_user_id, plan });
+    return restResponse(200, plan);
   }
 
   return restResponse(404, { message: `Unhandled Supabase test path: ${pathAndQuery}` });

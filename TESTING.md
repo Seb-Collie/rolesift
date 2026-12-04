@@ -29,7 +29,7 @@ Smoke checks that can run without real service secrets:
 - disabled paid checkout returns `CHECKOUT_DISABLED_FOR_LIMITED_ACCESS`;
 - missing Stripe checkout config returns JSON `STRIPE_NOT_CONFIGURED`.
 
-For full end-to-end billing and AI scans, configure test-mode/local environment variables before running manual QA:
+For separately authorized full end-to-end billing and AI scans, configure test-mode/local environment variables before running manual QA. Keep checkout flags false until the monthly quota migration and sandbox billing are verified; the following paid configuration is for that later acceptance step, not this foundation pass:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -40,10 +40,15 @@ For full end-to-end billing and AI scans, configure test-mode/local environment 
 - `PAID_CHECKOUT_ENABLED=true`
 - `PUBLIC_PAID_CHECKOUT_ENABLED=true` when validating live pricing-page CTAs
 - `STRIPE_SECRET_KEY`
-- `STRIPE_STARTER_PRICE_ID`
-- `STRIPE_PLUS_PRICE_ID`
-- `STRIPE_PRO_PLAN_PRICE_ID`
+- `STRIPE_PRO_MONTHLY_PRICE_ID` (new Pro £7.99 GBP/month)
+- `ROLESIFT_PRO_OFFER_READY` (false until monthly quota and sandbox billing verification pass)
+- `STRIPE_STARTER_PRICE_ID` (existing subscriptions only)
+- `STRIPE_PLUS_PRICE_ID` (existing subscriptions only)
+- `STRIPE_PRO_PLAN_PRICE_ID` (existing Pro subscriptions only)
 - `STRIPE_WEBHOOK_SECRET`
+- `STRIPE_BILLING_PORTAL_CONFIGURATION_ID` (validated management-only portal)
+- `STRIPE_RECONCILIATION_READY=true` after reconciliation verification
+- `ROLESIFT_ACQUISITION_MODE=public_paid` only in the authorized acceptance environment
 
 ## Manual Test Checklist
 
@@ -141,3 +146,5 @@ Junior Commercial Strategy Manager. Entry-level title, but description asks for 
 - Users do not scan more than one job.
 - Users do not trust the verdict.
 - Users want cover letters, job tracking, or auto-apply more than the decision layer.
+
+Free/Pro foundation regression: `npm run test:free-pro-foundation` uses actual checkout/portal handlers with mocked Stripe and database responses. See `docs/free-pro-foundation.md` for the rollout gates and verification limits.

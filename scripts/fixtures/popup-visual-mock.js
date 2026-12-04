@@ -5,6 +5,7 @@
   const listeners = [];
   const memory = {};
   let scanAttempts = 0;
+  let completedScans = Number(new URLSearchParams(location.search).get("used") || 0);
 
   function scenario() {
     const params = new URLSearchParams(location.search || "");
@@ -22,15 +23,18 @@
   }
 
   function accountStatus(credits = 34) {
+    const free = new URLSearchParams(location.search).get("plan") === "free";
+    const monthly = new URLSearchParams(location.search).get("plan") === "monthly";
     return {
       ok: true,
-      plan: "plus",
-      planKey: "plus",
-      planDisplayName: "Plus",
+      plan: free ? "free" : monthly ? "pro" : "plus",
+      planKey: free ? "free" : monthly ? "pro" : "plus",
+      planDisplayName: free ? "Free" : monthly ? "Pro" : "Plus",
+      scanQuota: monthly ? { limit: 200, used: completedScans, reserved: 0, remaining: 200 - completedScans, periodStart: "2026-12-01T00:00:00Z", periodEnd: "2027-01-01T00:00:00Z" } : null,
       profile_complete: true,
-      allowed_scan_types: ["quick", "full_cv", "deep"],
-      credit_allowance: 40,
-      credits_remaining: credits,
+      allowed_scan_types: free ? ["quick"] : ["quick", "full_cv", "deep"],
+      credit_allowance: free ? 8 : 60,
+      credits_remaining: free ? Math.min(credits, 8) : credits,
       scan_costs: { quick: 2, full_cv: 5, deep: 10 },
       user: { display_name: "Release QA" }
     };
@@ -73,6 +77,7 @@
   }
 
   function successfulResult(message) {
+    const cost = { quick: 2, full: 5, full_cv: 5, deep: 10 }[message.scanType];
     return {
       ok: true,
       scanContext: message.scanContext,
@@ -96,13 +101,13 @@
           scanResultId: "visual-scan-result",
           requestId: message.requestId,
           settlementState: "saved",
-          creditsCharged: 5,
+          creditsCharged: cost,
           scanQuality: "manual_paste"
         }
       },
       accountStatus: accountStatus(29),
       serverUsage: { creditAllowance: 40, creditsRemaining: 29 },
-      cost: 5,
+      cost,
       backendScan: false,
       cached: false
     };
@@ -118,9 +123,11 @@
     if (message.type === "ACK_SAVED_SCAN_HANDOFF") return { ok: true, savedScanHandoffs: [] };
     if (message.type === "SCAN_JOB") {
       scanAttempts += 1;
+      globalThis.__rolesiftVisualLastScanType = message.scanType;
       globalThis.__rolesiftVisualScanAttempts = scanAttempts;
       await new Promise((resolve) => setTimeout(resolve, 700));
-      if (scenario().state === "fail-once" && scanAttempts === 1) {
+      if ((scenario().state === "fail-once" && scanAttempts === 1) ||
+          (scenario().state === "fail-full-once" && message.scanType === "full" && scanAttempts === 2)) {
         return {
           ok: false,
           code: "SCAN_TRANSPORT_FAILED",
@@ -130,6 +137,7 @@
           scanContext: message.scanContext
         };
       }
+      completedScans += 1;
       return successfulResult(message);
     }
     if (message.type === "AUTH_LOGOUT") return { ok: true };
@@ -161,6 +169,8 @@
       lastError: null
     },
     tabs: {
+      onActivated: { addListener() {} },
+      onUpdated: { addListener() {} },
       query: async () => [{ id: 41, windowId: 7, active: true, url: targetUrl(), pendingUrl: "" }],
       sendMessage: async (_tabId, message) => message?.type === "GET_SCAN_CONTEXT"
         ? { ok: true, detected: true, title: "Graduate Analyst", company: "Approved Employer", location: "London", hasSelection: false }

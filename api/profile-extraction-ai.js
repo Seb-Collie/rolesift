@@ -20,17 +20,23 @@ async function extractJobFitProfileWithAI(cvText = "", options = {}) {
   const inputText = String(cvText || "").trim().slice(0, MAX_EXTRACTION_INPUT_CHARS);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), profileAITimeoutMs());
+  const startedAt = Date.now();
 
   try {
-    const response = await sendOpenAIProfileRequest(inputText, controller.signal, options);
-    if (!response.ok) {
-      throw await openAIProfileHttpError(response);
+    let parsed;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await sendOpenAIProfileRequest(inputText, controller.signal, { ...options, compactRetry: attempt > 0 });
+      if (!response.ok) throw await openAIProfileHttpError(response);
+      try {
+        const data = await readOpenAIProfileJson(response);
+        ensureOpenAIProfileResponseComplete(data);
+        parsed = parseProfileJson(extractOpenAIProfileText(data));
+        break;
+      } catch (error) {
+        const recoverable = ["OPENAI_PROFILE_OUTPUT_TRUNCATED", "OPENAI_PROFILE_INVALID_JSON"].includes(error.code);
+        if (!recoverable || attempt > 0 || controller.signal.aborted || profileAITimeoutMs() - (Date.now() - startedAt) < 3_000) throw error;
+      }
     }
-
-    const data = await readOpenAIProfileJson(response);
-    ensureOpenAIProfileResponseComplete(data);
-    const text = extractOpenAIProfileText(data);
-    const parsed = parseProfileJson(text);
     const profile = sanitizeProfileExtraction(parsed, inputText, options);
     const quality = assessJobFitProfileQuality(profile, {
       candidateName: candidateNameHint(inputText),
@@ -88,6 +94,7 @@ async function sendOpenAIProfileRequest(cvText, signal, options = {}) {
     };
     const requestBody = {
       model,
+      store: false,
       max_output_tokens: profileAIMaxOutputTokens(),
       text: textConfig,
       input: [
@@ -134,6 +141,10 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
     ],
     extractionRules: [
       "Extract only information explicitly supported by the CV/profile text.",
+      "Use exactly the fields in the supplied JSON schema. Return compact JSON with no trailing whitespace. Do not repeat a fact across several arrays.",
+      "Read every section for skills and technical tools: preserve named technologies and duration from projects, coursework and work history even when they are not listed under a Skills heading. Preserve key facts before generic teamwork or communication descriptions.",
+      "Keep each summary to a short factual phrase. Put up to 6 items in each evidence array and up to 12 distinct skills/tools. Keep warnings and missing context to at most 3 short items each.",
+      options.compactRetry ? "The previous response was incomplete. Complete every schema field, use concise phrases, emit no formatting whitespace, and finish the JSON object within the output limit." : "Finish the JSON object within the output limit.",
       "Extract CV facts only: education, degree/subject, graduation year, experience, projects, skills, tools clearly present, certifications, leadership, seniority, missing CV evidence, and extraction warnings.",
       "Do not infer career preferences, target industries, target locations, right-to-work status, availability, salary expectations, or preferred work style. Those preferences are collected from the user in a separate step, so leave them out of the extracted CV facts even if the CV hints at them.",
       "Only extract fields that are directly evidenced in the submitted text. Do not use account data, file names, previous conversations, or common student-profile assumptions.",
@@ -146,6 +157,7 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       "Never put the candidate's name into degree_subject.",
       "Never put a candidate name into skills or tools_platforms.",
       "Never invent missing degrees, roles, skills, locations, employers, work authorisation, or certifications.",
+      "Preserve qualification status in every mention: studying for, planned, not yet passed, failed, expired, or revoked must never become an unqualified claim of holding that credential. Do not turn team participation into leadership.",
       "Use empty strings, empty arrays, or 'unknown' where information is not available.",
       "Preserve uncertainty: if something is implied but not explicit, put it in missing_cv_context or extraction_warnings rather than as a confirmed profile field.",
       "Keep skills as useful skill phrases, not individual letters.",
@@ -153,7 +165,7 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
       "Put universities/degrees into education fields.",
       "Put work history into experience_summary and commercial_experience where relevant.",
       "Put academic/coursework/portfolio/dissertation evidence into project_experience.",
-      "Put society, sports, mentoring, volunteering, team, or committee evidence into leadership_examples where relevant.",
+      "Use leadership_examples only for explicit leadership, mentoring, management or responsibility. General team participation belongs in project_experience, not leadership_examples.",
       "Do not output target roles, target industries, target locations, right-to-work summaries, role preferences, work-style preferences, availability, or salary expectations as CV facts.",
       "Add missing_cv_context for important missing CV evidence such as unclear education, graduation year not visible, skills evidence, or work/project evidence gaps. Do not mark graduation year missing if graduation_year is populated.",
       "Add extraction_warnings if the input looked messy, incomplete, low-quality, or appeared to include sensitive details that should be excluded.",
@@ -161,24 +173,6 @@ function buildProfileExtractionPrompt(cvText, options = {}) {
         ? "The backend marked the source CV text as partial. Be extra conservative: leave any unsupported exact field empty, avoid exact education/employer/location claims unless plainly present, and add extraction_warnings for uncertainty."
         : "If the source text is incomplete or ambiguous, preserve uncertainty instead of guessing."
     ],
-    requiredJsonShape: {
-      education_level: "string, preferably exact visible qualification type such as MSc, MA, BSc, BA, MBA, PhD when supported",
-      degree_subject: "string, preserve the visible degree/subject wording where supported, e.g. MSc Management",
-      graduation_year: "string, use the visible year/date only when supported",
-      education_summary: ["string"],
-      experience_summary: ["string"],
-      skills: ["string"],
-      tools_platforms: ["string"],
-      leadership_examples: ["string"],
-      commercial_experience: ["string"],
-      project_experience: ["string"],
-      certifications: ["string"],
-      seniority_level: "student | recent_graduate | entry_level | experienced | unknown",
-      profile_completeness: "low | medium | high",
-      missing_cv_context: ["string"],
-      extraction_warnings: ["string"],
-      field_confidence: "Optional object in saved profile only; for this strict JSON response, express low confidence through extraction_warnings and missing_cv_context."
-    },
     cvProfileText: cvText
   });
 }
@@ -221,8 +215,7 @@ function jobFitProfileResponseFormat() {
         "seniority_level",
         "profile_completeness",
         "missing_cv_context",
-        "extraction_warnings",
-        "unsupported_fields_removed"
+        "extraction_warnings"
       ],
       properties: {
         education_level: { type: "string" },
@@ -245,8 +238,7 @@ function jobFitProfileResponseFormat() {
           enum: ["low", "medium", "high"]
         },
         missing_cv_context: profileStringArraySchema(),
-        extraction_warnings: profileStringArraySchema(),
-        unsupported_fields_removed: profileStringArraySchema()
+        extraction_warnings: profileStringArraySchema()
       }
     }
   };

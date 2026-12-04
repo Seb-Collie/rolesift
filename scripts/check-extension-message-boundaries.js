@@ -322,10 +322,11 @@ function assertOverlayReceivesAsyncAccountStatusRefresh() {
 }
 
 function assertLogoutAndInvalidSessionClearing() {
-  assert.match(backgroundSource, /message\.type === "AUTH_LOGOUT"[\s\S]*clearExtensionSessionState\(\{ clearAuthSession: false \}\)[\s\S]*Auth\.signOut\(/, "extension logout should clear auth-related caches before backend sign-out");
+  assert.match(backgroundSource, /message\.type === "AUTH_LOGOUT"[\s\S]*clearExtensionSessionState\(\{ clearAuthSession: false \}\)[\s\S]*clearExtensionUserBoundLocalData\(\{ profile, preserveBackendConfig: true \}\)[\s\S]*Auth\.signOut\(/, "extension logout should clear auth and user-bound local data before backend sign-out");
   assert.match(backgroundSource, /message\.type === "RESET_LOCAL_DATA"[\s\S]*clearExtensionSessionState\(\)/, "reset local data should use the shared auth/session clear helper");
   assert.match(backgroundSource, /setAccessLevel\(\{ accessLevel: "TRUSTED_CONTEXTS" \}\)/, "extension storage should be restricted away from content scripts where supported");
   assert.match(backgroundSource, /function clearExtensionSessionState/, "background should centralize extension auth/session clearing");
+  assert.match(backgroundSource, /function clearExtensionUserBoundLocalData[\s\S]*\.\.\.Object\.values\(LEGACY_STORAGE_KEYS\)[\s\S]*preserveBackendConfig/, "extension logout should centralize current and legacy user-data cleanup while preserving backend configuration only when requested");
   assert.match(backgroundSource, /clearAccountStatusCache\(\)/, "extension auth/session clearing should remove cached account status");
   assert.match(backgroundSource, /clearExtensionAuthFlow\(\)/, "extension auth/session clearing should remove pending auth-flow state");
   assert.match(backgroundSource, /chrome\.storage\.local\.remove\(EXTENSION_AUTH_FLOW_KEY\)/, "pending extension auth flow should be cleared from chrome.storage.local");
@@ -626,8 +627,18 @@ async function assertBackgroundAuthLogoutClearsSessionAndCache() {
   await storage.set({
     rolesift_profile: {
       backendUrl: "https://rolesift.test",
-      backendUrlMode: "custom"
+      backendUrlMode: "custom",
+      jobFitProfile: { skills: ["private-current-profile"] },
+      careerGoals: "private career goals"
     },
+    rolecheck_profile: {
+      backendUrl: "https://legacy.rolesift.test",
+      jobFitProfile: { skills: ["private-legacy-profile"] }
+    },
+    rolesift_credits: { remaining: 3, owner: "logout-user" },
+    rolecheck_credits: { remaining: 4, owner: "legacy-user" },
+    rolesift_permissions: { owner: "logout-user" },
+    rolecheck_permissions: { owner: "legacy-user" },
     rolesift_account_status: {
       backendUrl: "https://rolesift.test",
       userId: "logout-user",
@@ -642,7 +653,9 @@ async function assertBackgroundAuthLogoutClearsSessionAndCache() {
       state: "pending-auth-flow"
     },
     rolesift_scan_cache: { "job-a:full": { result: { owner: "user-a" } } },
-    rolecheck_scan_cache: { "job-a:full": { result: { owner: "user-a-legacy" } } }
+    rolecheck_scan_cache: { "job-a:full": { result: { owner: "user-a-legacy" } } },
+    rolesift_saved_scan_handoffs: [{ userId: "logout-user", scanResultId: "private-result" }],
+    rolesift_scanner_failure_events: [{ sourceDomain: "private.example.test" }]
   });
   await sessionStorage.set({
     rolesift_pending_manual_selection: {
@@ -678,15 +691,34 @@ async function assertBackgroundAuthLogoutClearsSessionAndCache() {
     "rolecheck_auth_session",
     "rolesift_account_status",
     "rolesift_extension_auth_flow",
+    "rolesift_profile",
+    "rolecheck_profile",
+    "rolesift_credits",
+    "rolecheck_credits",
+    "rolesift_permissions",
+    "rolecheck_permissions",
     "rolesift_scan_cache",
-    "rolecheck_scan_cache"
+    "rolecheck_scan_cache",
+    "rolesift_saved_scan_handoffs",
+    "rolesift_scanner_failure_events"
   ]);
   assert.equal(cleared.rolesift_auth_session, undefined, "AUTH_LOGOUT should clear the current extension auth session");
   assert.equal(cleared.rolecheck_auth_session, undefined, "AUTH_LOGOUT should clear the legacy extension auth session");
   assert.equal(cleared.rolesift_account_status, undefined, "AUTH_LOGOUT should clear cached account status");
   assert.equal(cleared.rolesift_extension_auth_flow, undefined, "AUTH_LOGOUT should clear pending auth-flow state");
+  assert.deepEqual(Object.keys(cleared.rolesift_profile || {}).sort(), ["backendUrl", "backendUrlMode"], "AUTH_LOGOUT should preserve only extension backend configuration");
+  assert.equal(cleared.rolesift_profile.backendUrl, "https://rolesift.test", "AUTH_LOGOUT should preserve the configured backend URL");
+  assert.equal(cleared.rolesift_profile.backendUrlMode, "custom", "AUTH_LOGOUT should preserve the configured backend mode");
+  assert.equal(JSON.stringify(cleared.rolesift_profile).includes("private"), false, "AUTH_LOGOUT should not retain profile data in preserved configuration");
+  assert.equal(cleared.rolecheck_profile, undefined, "AUTH_LOGOUT should clear the legacy extension profile");
+  assert.equal(cleared.rolesift_credits, undefined, "AUTH_LOGOUT should clear current user credit cache");
+  assert.equal(cleared.rolecheck_credits, undefined, "AUTH_LOGOUT should clear legacy user credit cache");
+  assert.equal(cleared.rolesift_permissions, undefined, "AUTH_LOGOUT should clear current user permission cache");
+  assert.equal(cleared.rolecheck_permissions, undefined, "AUTH_LOGOUT should clear legacy user permission cache");
   assert.equal(cleared.rolesift_scan_cache, undefined, "AUTH_LOGOUT should clear current scanner result cache");
   assert.equal(cleared.rolecheck_scan_cache, undefined, "AUTH_LOGOUT should clear legacy scanner result cache");
+  assert.equal(cleared.rolesift_saved_scan_handoffs, undefined, "AUTH_LOGOUT should clear saved scan handoffs");
+  assert.equal(cleared.rolesift_scanner_failure_events, undefined, "AUTH_LOGOUT should clear user-session scanner events");
   const clearedSession = await sessionStorage.get("rolesift_pending_manual_selection");
   assert.equal(clearedSession.rolesift_pending_manual_selection, undefined, "AUTH_LOGOUT should clear pending raw selected text");
 
@@ -1070,7 +1102,7 @@ function createApiClientStub(options = {}) {
           identity.title.toLowerCase(),
           identity.company.toLowerCase(),
           identity.contentHash
-        ].join("|"), "identity_v1")
+        ].join("|"), "identity_v2")
       };
     },
     async analyzeJob(...args) {
@@ -1091,14 +1123,9 @@ function createApiClientStub(options = {}) {
   };
 }
 
-function scanIdentityTestHash(value = "", prefix = "fnv1a") {
+function scanIdentityTestHash(value = "", prefix = "sha256") {
   const text = String(value || "");
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `${prefix}_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  return `${prefix}_${crypto.createHash("sha256").update(text, "utf8").digest("hex")}`;
 }
 
 function createStorageArea() {

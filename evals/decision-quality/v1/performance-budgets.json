@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "decisionQuality": {
+    "minimumCases": 5000,
+    "minimumGenerationRuns": 15000,
+    "durationMsMax": 90000,
+    "peakRssBytesMax": 268435456
+  },
+  "fuzz": {
+    "minimumIterations": 20000,
+    "durationMsMax": 15000,
+    "peakRssBytesMax": 201326592
+  },
+  "mutation": {
+    "minimumMutations": 18,
+    "durationMsMax": 30000
+  },
+  "databaseChaos": {
+    "minimumRounds": 24,
+    "durationMsMax": 60000
+  },
+  "extensionEndurance": {
+    "minimumLifecycleCycles": 40,
+    "minimumFixtureExecutions": 100,
+    "durationMsMax": 180000,
+    "popupHeapBytesMax": 33554432,
+    "fixtureHeapBytesMax": 67108864,
+    "fixtureRoundMeanMsMax": 30000
+  }
+}

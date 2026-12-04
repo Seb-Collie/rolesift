@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const ScanContext = require("../src/lib/scanContext");
@@ -17,9 +18,11 @@ const universal = fs.readFileSync(path.join(root, "src/content/extractors/univer
 assertDelayedResponseRejectedAfterNavigation();
 assertSameUrlJobReplacementRejected();
 assertSameUrlVisibleJobReplacementRejectedByBackgroundLiveContext();
+assertSameGenericIdentityChangedContentFailsClosed();
 assertHarmlessDynamicContentDriftKeepsInlineResult();
 assertHarmlessCanonicalUrlNormalizationPasses();
 assertRequestIdentityCannotCrossResponses();
+assertTabFrameAndWorkerRestartIsolation();
 assertSidePanelSenderTabCannotReplaceActiveJobTab();
 assertEmbeddedFrameReloadRetainsStrongJobIdentity();
 assertPopupAndContentValidateBeforeRender();
@@ -40,13 +43,17 @@ assertResultUxContracts();
 console.log("PASS popup scan context race checks");
 
 function assertResultUxContracts() {
-  assert.match(popup, /Cached replay · 0 credits used/, "cached popup results must explicitly state that no credits were used");
+  assert.ok(popup.includes('Cached replay · ${currentAccountStatus?.scanQuota ? "0 scans" : "0 credits"} used'), "cached popup results must show zero usage in the account's unit");
   assert.match(popup, /role="tab"[\s\S]*aria-selected=[\s\S]*aria-controls="manual-result-tabpanel"/, "result sections must expose tab semantics");
   assert.match(popup, /\["ArrowLeft", "ArrowRight", "Home", "End"\]/, "result tabs must support keyboard navigation");
   assert.match(popup, /button\.tabIndex = isSelected \? 0 : -1/, "scan depth radios must use roving tabindex");
   assert.match(popup, /\["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"\]/, "scan depth radios must support arrow, Home, and End keys");
   assert.match(popup, /function scanDisplayLabel[\s\S]*Quick Check[\s\S]*Profile Match[\s\S]*Application Strategy/, "result tiers must use the public scan names");
-  assert.match(popupHtml, /<strong>Quick Check<\/strong>[\s\S]*<strong>Profile Match<\/strong>[\s\S]*<strong>Application Strategy<\/strong>/, "scan controls must use consistent public tier names");
+  assert.match(popupHtml, /<strong>Quick Check<\/strong>/, "initial scan entry must use Quick Check");
+  assert.doesNotMatch(popupHtml, /data-scan="(?:full|deep)"/, "deeper scans are offered only after a result");
+  const manualScanSource = popup.slice(popup.indexOf("async function startManualScan"), popup.indexOf("function setManualScanBusy"));
+  assert.match(manualScanSource, /SAVED_RESULT_HANDOFF_STATE[\s\S]*queueSavedScanHandoff/, "manual-paste scans must surface a settled identity-mismatch result through the saved-result handoff");
+  assert.match(popup, /settlement\.state === "refunded"[\s\S]*fallbackActions: refundedSettlement[\s\S]*retryMode: "manual_paste"/, "refunded manual scans must explain settlement and offer a correct paste retry");
   const bodyIndex = popup.indexOf('id="manual-result-tabpanel"');
   const actionsIndex = popup.indexOf('class="manual-result-actions" aria-label="Scan actions"');
   assert.ok(bodyIndex >= 0 && actionsIndex > bodyIndex, "scan-management actions must follow the decision content");
@@ -184,7 +191,7 @@ function assertHarmlessDynamicContentDriftKeepsInlineResult() {
     description: `${"Analyse customer usage and communicate insight. ".repeat(15)} Updated application controls.`
   }, "dynamic-job");
   assert.equal(ScanContext.matches(started, rerendered), false, "strict submission/cache identity must detect content drift");
-  assert.equal(ScanContext.resultPageMatches(started, rerendered), true, "same provider job must keep its completed result inline across harmless DOM drift");
+  assert.equal(ScanContext.resultPageMatches(started, rerendered), false, "same-ID provider content drift must hand off rather than display an unproven current result");
 
   const genericStarted = context("https://careers.example/current", {
     title: "Graduate Analyst",
@@ -196,7 +203,15 @@ function assertHarmlessDynamicContentDriftKeepsInlineResult() {
     company: "Example Analytics",
     description: `${"Analyse customer usage and communicate insight. ".repeat(15)} Dynamic footer copy.`
   }, "dynamic-generic");
-  assert.equal(ScanContext.resultPageMatches(genericStarted, genericRerendered), true, "same URL/title/company generic job must keep the result inline when only extracted text drifts");
+  assert.equal(ScanContext.resultPageMatches(genericStarted, genericRerendered), false, "a generic job without an immutable provider ID must fail closed when extracted content changes");
+
+  const genericMetadataRerender = context("https://careers.example/current", {
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    location: "London, United Kingdom",
+    description: "Analyse customer usage and communicate insight. ".repeat(15)
+  }, "dynamic-generic");
+  assert.equal(ScanContext.resultPageMatches(genericStarted, genericMetadataRerender), true, "a generic job may tolerate display-metadata drift only while its content hash remains identical");
 
   const replaced = context(url, {
     providerJobId: "124",
@@ -205,9 +220,61 @@ function assertHarmlessDynamicContentDriftKeepsInlineResult() {
     description: "Plan campaigns and report channel performance. ".repeat(15)
   }, "dynamic-job");
   assert.equal(ScanContext.resultPageMatches(started, replaced), false, "a genuinely different job must still withhold the previous result");
+  const reusedProviderId = context(url, {
+    providerJobId: "123",
+    title: "Graduate Analyst",
+    company: "Example Analytics",
+    location: "London",
+    description: "A completely different job replaced the provider listing while its ID and labels were reused. ".repeat(12)
+  }, "dynamic-job");
+  assert.notEqual(started.contentHash, reusedProviderId.contentHash);
+  assert.equal(ScanContext.resultPageMatches(started, reusedProviderId), false, "a provider ID and matching labels cannot override changed job content");
   assert.match(popup, /revalidateCurrentJobScanContext\(scanContext, \{ allowSameVisibleJob: true \}\)/, "the sidebar must use same-visible-job matching after completion");
   assert.match(content, /RoleSiftScanContext\.resultPageMatches\(scanContext, liveRenderContext\)/, "the expanded overlay must use same-visible-job matching after completion");
   assert.match(content, /state\.activeScanContext \|\| state\.resultScanContext[\s\S]*RoleSiftScanContext\.resultPageMatches\(pinnedContext, visibleContext\)/, "harmless DOM mutations must not clear an in-flight or displayed result");
+}
+
+function assertSameGenericIdentityChangedContentFailsClosed() {
+  const identity = {
+    tabId: 42,
+    frameId: 0,
+    url: "https://jobs.example.test/roles",
+    sourceRoute: "popup_current_job",
+    requestId: "same-generic-route"
+  };
+  const started = ScanContext.create({
+    ...identity,
+    job: {
+      title: "Software Engineer",
+      company: "Example Co",
+      description: "Build customer-facing web applications, review TypeScript, and maintain frontend tests. ".repeat(10)
+    }
+  });
+  const replaced = ScanContext.create({
+    ...identity,
+    job: {
+      title: "Software Engineer",
+      company: "Example Co",
+      description: "Design distributed storage engines, tune database replication, and operate Kubernetes clusters. ".repeat(10)
+    }
+  });
+  assert.notEqual(started.contentHash, replaced.contentHash, "the adversarial jobs must have distinct content identities");
+  assert.equal(ScanContext.matches(started, replaced), false, "strict identity must reject materially changed content");
+  assert.equal(ScanContext.resultPageMatches(started, replaced), false, "final result delivery must not accept changed generic job content");
+  const formerCollisionA = "Build customer-facing web applications, review TypeScript, improve accessibility, and maintain frontend tests. Reference eda4b69c4bb355eb";
+  const formerCollisionB = "Design distributed storage engines, tune database replication, and operate production Kubernetes clusters. Ops reference 5384a875584c88b0";
+  assert.equal(formerCollisionA.length, formerCollisionB.length);
+  assert.notEqual(ScanContext.contentHash(formerCollisionA), ScanContext.contentHash(formerCollisionB), "content identity must resist the reproduced 32-bit FNV collision");
+  assert.match(ScanContext.contentHash(formerCollisionA), /^sha256_[a-f0-9]{64}_\d+$/);
+  assert.equal(ScanContext.identityHash("abc"), `identity_v2_${crypto.createHash("sha256").update("abc", "utf8").digest("hex")}`);
+  const malformedUnicode = "A\ud800B";
+  assert.equal(ScanContext.identityHash(malformedUnicode), `identity_v2_${crypto.createHash("sha256").update(malformedUnicode, "utf8").digest("hex")}`, "browser and server identity hashes must normalize lone UTF-16 surrogates identically");
+  assert.ok(background.indexOf('"../lib/scanContext.js"') < background.indexOf('"../lib/apiClient.js"'), "the worker must load the SHA-256 identity implementation before the API client");
+  assert.ok(popupHtml.indexOf('src="../lib/scanContext.js"') < popupHtml.indexOf('src="popup.js"'), "the popup must load the SHA-256 identity implementation before it builds response fingerprints");
+  assert.doesNotMatch(currentJobScan, /return `fnv1a_/, "security-relevant scan identity fallbacks must not silently downgrade to 32-bit FNV");
+  assert.match(background, /allowSameVisibleJob[\s\S]*ScanContext\.resultPageMatches/, "background final delivery must use the content-bound result matcher");
+  assert.match(popup, /allowSameVisibleJob[\s\S]*RoleSiftScanContext\.resultPageMatches/, "popup final delivery must use the content-bound result matcher");
+  assert.match(content, /RoleSiftScanContext\.resultPageMatches\(scanContext, liveRenderContext\)/, "overlay final delivery must use the content-bound result matcher");
 }
 
 function assertHarmlessCanonicalUrlNormalizationPasses() {
@@ -229,6 +296,40 @@ function assertRequestIdentityCannotCrossResponses() {
   const first = context("https://jobs.example/123", job, "scan-a");
   const second = context("https://jobs.example/123", job, "scan-b");
   assert.equal(ScanContext.matches(first, second), false, "a response from request A must not satisfy request B");
+}
+
+function assertTabFrameAndWorkerRestartIsolation() {
+  const job = {
+    title: "Graduate Analyst",
+    company: "Example",
+    description: "Analyse operational data, maintain reports, and communicate findings. ".repeat(14)
+  };
+  const started = ScanContext.create({
+    tabId: 17,
+    frameId: 0,
+    url: "https://jobs.example.test/current",
+    sourceRoute: "popup_current_job",
+    requestId: "worker-restart",
+    job
+  });
+  const restoredAfterWorkerRestart = ScanContext.create(JSON.parse(JSON.stringify(started)));
+  assert.equal(ScanContext.matches(started, restoredAfterWorkerRestart), true, "a serialized exact context must remain valid after a worker restart");
+
+  const anotherTab = ScanContext.create({ ...restoredAfterWorkerRestart, tabId: 18 });
+  assert.equal(ScanContext.resultPageMatches(started, anotherTab), false, "the same job in another tab or window must not receive the original result");
+
+  const anotherFrame = ScanContext.create({ ...restoredAfterWorkerRestart, frameId: 3 });
+  assert.equal(ScanContext.resultPageMatches(started, anotherFrame), false, "a generic listing must not cross frames without a verified provider identity");
+
+  const replacedAfterWorkerRestart = ScanContext.create({
+    ...restoredAfterWorkerRestart,
+    job: {
+      ...job,
+      description: "Own enterprise sales targets, negotiate contracts, and manage a regional account portfolio. ".repeat(14)
+    },
+    contentHash: ""
+  });
+  assert.equal(ScanContext.resultPageMatches(started, replacedAfterWorkerRestart), false, "restored pending identity must still reject replaced content after a worker restart");
 }
 
 function assertPopupAndContentValidateBeforeRender() {

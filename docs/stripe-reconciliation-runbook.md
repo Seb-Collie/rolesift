@@ -12,7 +12,7 @@ RoleSift reconciles Stripe independently of webhook delivery. Stripe is the bill
 - A database lease rejects concurrent runs. The default lease is 15 minutes and expired leases can be reclaimed atomically.
 - Audit records contain only user UUIDs, Stripe object IDs, lifecycle codes, proposed/applied actions, and coarse counts. Do not add email, card, invoice amount, signature, API payload, or token data.
 
-Install `20260720213000_stripe_reconciliation_controls.sql` before using the operator command. It adds service-only lease/audit storage and an atomic subscription/profile entitlement sync RPC.
+Install `20260720213000_stripe_reconciliation_controls.sql` and `20261201190000_durable_billing_review_hold.sql` before deploying the updated callers or using the operator command. It adds service-only lease/audit storage and an atomic subscription/profile entitlement sync RPC.
 
 ## Commands
 
@@ -68,6 +68,12 @@ The authoritative policy is `api/stripe-subscription-policy.js` and is shared by
 | Full refund, partial refund, or dispute | Free pending review | Audit and apply `manual_review_revoke` |
 
 Refund, partial-refund, and dispute commercial treatment is intentionally a typed policy boundary. The default is `manual_review_revoke`: it fails closed and does not invent a replacement credit/refund commercial rule. Product/finance must decide whether any future state should retain access or receive account credits before that constant changes.
+
+The durable `subscriptions.billing_review_required` flag is separate from the factual Stripe subscription status. Reconciliation sets the flag for review cases; scan access excludes that subscription from paid entitlements. Independently approved beta access remains separate. Webhooks atomically update subscription/profile rows and preserve existing holds, including delayed active events. Duplicate active subscriptions and unmapped prices also create holds. Only a verified reconciliation apply clears a hold after the exception is resolved; do not manually clear the column.
+
+Current Stripe invoices link charges through paginated Invoice Payments and payment intents (legacy `charge.invoice` is also supported). A failed payment lookup aborts reconciliation before entitlement writes.
+
+Roll out the additive migration before candidate API code, then perform a scoped dry-run/apply for existing review cases. The legacy RPC remains callable and preserves holds, but old API code does not enforce the new hold in scan access: do not roll back to an old API and reopen paid access.
 
 ## Cadence and ownership
 

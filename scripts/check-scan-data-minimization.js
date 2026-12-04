@@ -174,6 +174,7 @@ function loadApiClient(debug, logs) {
       RoleSiftShared: Shared,
       RoleSiftDomainPolicy: DomainPolicy,
       RoleSiftJobMetadata: Metadata,
+      RoleSiftScanContext: require("../src/lib/scanContext"),
       RoleSiftBuildInfo: {},
       localStorage: { getItem: () => debug ? "1" : "" }
     },

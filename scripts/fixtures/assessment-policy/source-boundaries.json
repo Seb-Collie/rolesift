@@ -1,0 +1,62 @@
+{
+  "description": "Additional prospective source-scope boundaries independently adjudicated by REV-01 on 2026-12-02. These do not replace or relabel the frozen 39 paired fixtures.",
+  "cases": [
+    {
+      "id": "boundary-graduation-date-other-award",
+      "baseFixtureId": "graduation-unknown",
+      "requirement": "A completed BSc Economics, graduated in 2025 or 2026, is required.",
+      "profileEvidenceText": "Completed BSc Economics, started MSc Finance in 2025.",
+      "expectedState": "unknown", "expectedAction": "maybe",
+      "reason": "The Finance start date cannot establish the Economics graduation date."
+    },
+    {
+      "id": "boundary-attendance-explicit-shortfall",
+      "baseFixtureId": "location-negative",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Can attend the London office one day per week only.",
+      "expectedState": "unmet", "expectedAction": "skip",
+      "reason": "Explicit attendance availability is below the required frequency."
+    },
+    {
+      "id": "boundary-graduation-and-independent-sql",
+      "baseFixtureId": "graduation-inside",
+      "requirement": "Essential: a completed BSc Economics graduated in 2025 and SQL proficiency.",
+      "profileEvidenceText": "Completed BSc Economics in 2025. No SQL proficiency.",
+      "profileFacts": { "education_summary": ["Completed BSc Economics in 2025."], "skills": ["No SQL proficiency."] },
+      "expectedState": "unmet", "expectedAction": "skip",
+      "reason": "The graduation-date phrase must not swallow the independent mandatory SQL criterion."
+    },
+    {
+      "id": "boundary-attendance-unrelated-transport-negative",
+      "baseFixtureId": "location-positive",
+      "requirement": "Must attend the London office five days per week.",
+      "profileEvidenceText": "Can attend the London office five days per week. Unable to use London Underground.",
+      "expectedState": "supported", "expectedAction": "apply",
+      "reason": "A transport limitation does not negate explicit ability to attend."
+    },
+    {
+      "id": "boundary-aws-duration-other-project-only",
+      "baseFixtureId": "duration-sufficient",
+      "requirement": "Five years of production AWS experience is required.",
+      "profileEvidenceText": "Five years of production AWS experience. University project experience only for React.",
+      "expectedState": "supported", "expectedAction": "apply",
+      "reason": "A React-specific project-only limitation must not negate evidenced production AWS experience."
+    },
+    {
+      "id": "boundary-duration-relevant-total-and-subset",
+      "baseFixtureId": "duration-sufficient",
+      "requirement": "At least 2½ years of relevant analytics experience is required.",
+      "profileEvidenceText": "Three years of relevant analytics experience, including one year at Company A.",
+      "expectedState": "supported", "expectedAction": "apply",
+      "reason": "A one-year subset does not contradict the three-year relevant total."
+    },
+    {
+      "id": "boundary-duration-unrelated-total-relevant-subset",
+      "baseFixtureId": "duration-short",
+      "requirement": "At least 2½ years of relevant analytics experience is required.",
+      "profileEvidenceText": "Three years of retail experience, including one year of relevant analytics experience.",
+      "expectedState": "unmet", "expectedAction": "skip",
+      "reason": "Only one year is explicitly relevant; the unrelated retail total cannot satisfy the analytics duration."
+    }
+  ]
+}

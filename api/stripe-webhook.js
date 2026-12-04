@@ -5,10 +5,12 @@ const {
   assertUniqueStripePlanPriceIds,
   configuredStripePlanPrices,
   stripeModeMismatchError,
-  stripePlanFromPriceId
+  stripePlanFromPriceId,
+  subscriptionBillingTerms
 } = require("./stripe-plan-prices");
 const {
   ACTIVE_SUBSCRIPTION_STATUSES,
+  evaluateSubscriptionEntitlement,
   selectAuthoritativeSubscription: selectSubscriptionByPolicy,
   subscriptionStatus
 } = require("./stripe-subscription-policy");
@@ -79,8 +81,8 @@ async function handleStripeWebhook(req, res) {
       return;
     }
 
-    const result = await handleStripeEvent(event);
-    await markStripeWebhookEventComplete(event, result);
+    let result = await handleStripeEvent(event);
+    result = await markStripeWebhookEventComplete(event, result);
     sendJson(res, 200, {
       received: true,
       status: result.status,
@@ -172,6 +174,8 @@ async function handleInvoicePaymentEvent(invoice) {
 }
 
 async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, customerId, objectId, unresolvedReason }) {
+  const context = { objectId, subscriptionId, customerId };
+  if (userId && await accountDeletionPreventsBilling(userId)) return deletedAccountWebhookResult(context);
   // Treat webhook events as signed triggers, not mutable subscription snapshots.
   // Fetching current Stripe state keeps out-of-order deliveries from moving app access backwards.
   let seedSubscription;
@@ -219,7 +223,7 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
   const resolvedUserId = cleanUserId(userId || selectedSubscription.metadata?.supabase_user_id || seedSubscription.metadata?.supabase_user_id);
   const status = subscriptionStatus(selectedSubscription);
   const selectedPlan = planFromStripeSubscription(selectedSubscription);
-  if (!resolvedUserId || (ACTIVE_SUBSCRIPTION_STATUSES.has(status) && !selectedPlan)) {
+  if (!resolvedUserId) {
     return skippedWebhookResult("authoritative_subscription_missing_user_or_plan", stripeObjectContext(selectedSubscription, {
       userId: resolvedUserId,
       objectId,
@@ -227,12 +231,27 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
     }));
   }
 
+  if (resolvedUserId !== userId && await accountDeletionPreventsBilling(resolvedUserId)) {
+    return deletedAccountWebhookResult(context);
+  }
   const storedPlan = selectedPlan || "free";
-  await upsertSubscriptionForUser(resolvedUserId, storedPlan, selectedSubscription);
+  const decision = evaluateSubscriptionEntitlement(selectedSubscription, { plan: selectedPlan });
+  const duplicateActiveSubscriptions = subscriptions.filter((item) => ACTIVE_SUBSCRIPTION_STATUSES.has(subscriptionStatus(item))).length > 1;
+  const requiresReview = decision.requiresManualReview || duplicateActiveSubscriptions;
+  let effectivePlan;
+  try {
+    effectivePlan = await upsertSubscriptionForUser(resolvedUserId, storedPlan, selectedSubscription, decision.accessPlan, requiresReview);
+  } catch (error) {
+    // Deletion can finish between our read and the atomic entitlement write.
+    if (error.statusCode === 409 && await accountDeletionPreventsBilling(resolvedUserId)) {
+      return deletedAccountWebhookResult(context);
+    }
+    throw error;
+  }
   return {
     status: "succeeded",
     userId: resolvedUserId,
-    plan: ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? storedPlan : "free",
+    plan: effectivePlan,
     ...stripeObjectContext(selectedSubscription, {
       userId: resolvedUserId,
       objectId,
@@ -246,33 +265,36 @@ async function syncAuthoritativeSubscriptionState({ userId, subscriptionId, cust
   };
 }
 
-async function upsertSubscriptionForUser(userId, plan, subscription) {
-  const status = String(subscription.status || "").trim();
-  const payload = {
-    user_id: userId,
-    stripe_customer_id: asStripeId(subscription.customer),
-    stripe_subscription_id: subscription.id,
-    status,
-    plan,
-    current_period_end: unixToIso(subscription.current_period_end || subscription.items?.data?.[0]?.current_period_end)
-  };
-
-  await supabaseServiceFetch("subscriptions?on_conflict=user_id", {
-    method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
-    body: payload
-  });
-
-  await upsertProfilePlan(userId, ACTIVE_SUBSCRIPTION_STATUSES.has(status) ? plan : "free");
+async function accountDeletionPreventsBilling(userId) {
+  const rows = await supabaseServiceFetch(
+    `account_deletion_requests?subject_id=eq.${encodeValue(userId)}&select=accepted_at,state&limit=1`
+  );
+  // Merely requesting deletion before password verification must not change access.
+  return Boolean(rows?.[0]?.accepted_at || rows?.[0]?.state === "completed");
 }
 
-async function upsertProfilePlan(userId, plan) {
-  await supabaseServiceFetch("profiles?on_conflict=user_id", {
+function deletedAccountWebhookResult(context) {
+  // Never attach a deleted auth.users foreign key to the retained event receipt.
+  return skippedWebhookResult("account_deletion_accepted", { objectId: context.objectId, subscriptionId: context.subscriptionId, customerId: context.customerId, userId: null });
+}
+
+async function upsertSubscriptionForUser(userId, plan, subscription, accessPlan, requiresReview) {
+  // A null review flag preserves any reconciliation hold under the same row lock.
+  // Only reconciliation, which reads refunds/disputes, may explicitly clear it.
+  const terms = subscriptionBillingTerms(subscription);
+  return supabaseServiceFetch("rpc/sync_stripe_subscription_entitlement_v3", {
     method: "POST",
-    prefer: "resolution=merge-duplicates,return=minimal",
     body: {
-      user_id: userId,
-      plan
+      target_user_id: userId,
+      target_stripe_customer_id: asStripeId(subscription.customer),
+      target_stripe_subscription_id: subscription.id,
+      target_status: String(subscription.status || "").trim(),
+      target_stored_plan: plan,
+      target_access_plan: accessPlan,
+      target_current_period_end: unixToIso(subscription.current_period_end || subscription.items?.data?.[0]?.current_period_end),
+      target_billing_review_required: requiresReview ? true : null,
+      target_billing_model: terms.billingModel,
+      target_current_period_start: terms.currentPeriodStart
     }
   });
 }
@@ -356,7 +378,7 @@ async function getStripeWebhookEvent(eventId) {
 }
 
 async function markStripeWebhookEventComplete(event, result = {}) {
-  if (!event?.id) return;
+  if (!event?.id) return result;
   const status = result.status === "skipped" ? "skipped" : "succeeded";
   await updateStripeWebhookEvent(event.id, {
     status,
@@ -370,9 +392,15 @@ async function markStripeWebhookEventComplete(event, result = {}) {
       skipReason: result.skipReason,
       ...result.metadata
     })
-  }).catch((error) => {
+  }).catch(async (error) => {
+    if (error.statusCode === 409 && result.userId && await accountDeletionPreventsBilling(result.userId)) {
+      result = deletedAccountWebhookResult(result);
+      await markStripeWebhookEventComplete(event, result);
+      return;
+    }
     if (!isMissingOperationalTableError(error, "stripe_webhook_events")) throw error;
   });
+  return result;
 }
 
 async function markStripeWebhookEventFailed(event, error) {
@@ -511,6 +539,15 @@ function isProductionEnvironment() {
 }
 
 async function assertProductionStripeWebhookLiveMode(event) {
+  const { stripeSandboxPreviewOrigin, assertStripeSandboxPreviewIsolation } = require("./stripe-sandbox-preview");
+  assertStripeSandboxPreviewIsolation(process.env);
+  if (stripeSandboxPreviewOrigin(process.env)) {
+    if (event?.livemode !== false || event?.data?.object?.livemode !== false) {
+      throw stripeWebhookModeMismatchError("Only test-mode webhook events and objects are accepted in sandbox preview.", 400);
+    }
+    await assertProductionStripeConfigLiveMode();
+    return;
+  }
   if (!isProductionEnvironment()) return;
 
   if (event?.livemode !== true) {

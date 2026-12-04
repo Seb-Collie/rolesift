@@ -6,8 +6,8 @@
   const LONG_JOB_SCAN_NOTICE_DELAY_MS = 2_500;
   const LONG_JOB_SCAN_NOTICE_TEXT = "This is a long job posting, so the scan may take a little longer.";
   const TRUNCATED_JOB_NOTICE_TEXT = "This scan is using the most relevant parts of a long job posting.";
-  const SCAN_TIMEOUT_TITLE = "This job posting took too long to process.";
-  const SCAN_TIMEOUT_HELP_TEXT = "Try Quick Check or paste the main job description.";
+  const SCAN_TIMEOUT_TITLE = "Scan status not confirmed.";
+  const SCAN_TIMEOUT_HELP_TEXT = "RoleSift stopped waiting, but this scan may still complete. Credit settlement is not confirmed yet. Check the same scan request before starting another scan.";
   const SCAN_LOADING_TITLE = "Scanning this role";
   const SCAN_LOADING_SUBTITLE = "We're reading the job description, comparing it to your profile, and building your fit report.";
   const SCAN_LOADING_STEPS = [
@@ -64,7 +64,7 @@
     panelPosition: null,
     activeTab: "decision",
     lockedTabNotice: "",
-    scanType: "full",
+    scanType: "quick",
     error: "",
     errorCode: "",
     errorDetails: null,
@@ -87,6 +87,7 @@
     isRescan: false,
     scanInFlight: false,
     activeScanRequestId: "",
+    pendingScanRequestId: "",
     activeScanContext: null,
     resultScanContext: null,
     scanStatusMessage: "",
@@ -882,10 +883,19 @@
   }
 
   function invalidateActiveScanForContextChange() {
-    if (!state.activeScanRequestId) return;
+    if (!state.activeScanRequestId && !state.pendingScanRequestId) return;
+    const pendingRequestId = state.pendingScanRequestId;
     state.activeScanRequestId = "";
     state.activeScanContext = null;
     state.scanStatusMessage = "";
+    if (pendingRequestId) {
+      state.pendingScanRequestId = pendingRequestId;
+      state.overlayState = "error";
+      state.errorCode = "SCAN_STATUS_PENDING";
+      state.error = "A scan from the previous page still has an unconfirmed settlement state.";
+      state.errorDetails = { requestId: pendingRequestId, helpText: "Check that scan status before starting a scan for this job." };
+      return;
+    }
     state.overlayState = state.currentJob ? "job_detected" : "idle";
   }
 
@@ -1002,11 +1012,11 @@
     ].join("|");
   }
 
-  async function runScan(scanType) {
+  async function runScan(scanType, options = {}) {
     if (state.scanInFlight || state.overlayState === "scanning") return;
     state.scanInFlight = true;
     try {
-      await runScanImpl(scanType);
+      await runScanImpl(scanType, options);
     } catch (error) {
       if (!isContentScriptInactive()) {
         const requestId = state.activeScanRequestId || "";
@@ -1031,11 +1041,12 @@
     }
   }
 
-  async function runScanImpl(scanType) {
+  async function runScanImpl(scanType, options = {}) {
     if (isContentScriptInactive()) return;
     const normalizedScanType = normalizeScanType(scanType);
     const scanStartedAt = nowMs();
-    const requestId = createScanRequestId();
+    const requestId = Shared.cleanText(options.requestId || "") || createScanRequestId();
+    if (state.pendingScanRequestId === requestId) state.pendingScanRequestId = "";
     const extensionTiming = {
       detectJobMs: 0,
       messageRoundTripMs: 0,
@@ -1230,17 +1241,24 @@
       if (isContentScriptInactive() || state.activeScanRequestId !== requestId) return;
       if (error?.code === "SCAN_TIMEOUT") {
         state.overlayState = "error";
-        state.errorCode = "SCAN_TIMEOUT";
+        state.errorCode = "SCAN_STATUS_PENDING";
         state.errorDetails = {
-          code: "SCAN_TIMEOUT",
+          code: "SCAN_STATUS_PENDING",
           errorCategory: "timeout",
           helpText: SCAN_TIMEOUT_HELP_TEXT,
-          cost: 0
+          settlementState: "pending",
+          reconciliationRequired: true,
+          requestId
         };
         state.error = SCAN_TIMEOUT_TITLE;
+        state.pendingScanRequestId = requestId;
+        await sendMessage({
+          type: "REMEMBER_PENDING_SCAN",
+          pending: { requestId, scanType: normalizedScanType, mode: "current_job", sourceRoute: "content_overlay", job: scanJob, scanContext }
+        }).catch(() => null);
         trackRoleSiftEvent("scan_failed", {
           scanType: normalizedScanType,
-          code: "SCAN_TIMEOUT"
+          code: "SCAN_STATUS_PENDING"
         });
         extensionTiming.perceivedTotalMs = elapsedSince(scanStartedAt);
         state.lastTiming = buildScanTimingPayload(null, {
@@ -1264,6 +1282,31 @@
     if (isContentScriptInactive()) return;
     if (state.activeScanRequestId !== requestId) return;
 
+    const settlement = window.RoleSiftScanLifecycle.settlementStatus(response);
+    const responsePendingSettlement = settlement.pending;
+    if (!response?.ok && responsePendingSettlement) {
+      state.overlayState = "error";
+      state.errorCode = "SCAN_STATUS_PENDING";
+      state.errorDetails = response || null;
+      state.error = scanErrorMessage(response);
+      state.pendingScanRequestId = response?.requestId || requestId;
+      if (response?.credits) state.credits = response.credits;
+      clearActiveScanRequest(requestId);
+      withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "scan_pending", preserveScroll: false }));
+      return;
+    }
+    if (!response?.ok && response?.pendingReconciliation && settlement.terminal) {
+      state.overlayState = "error";
+      state.errorCode = response?.code || "SCAN_FAILED";
+      state.errorDetails = response || null;
+      state.error = scanErrorMessage(response);
+      state.pendingScanRequestId = "";
+      if (response?.credits) state.credits = response.credits;
+      clearActiveScanRequest(requestId);
+      withContentTiming(extensionTiming, "renderResultMs", () => render({ reason: "scan_reconciled_terminal", preserveScroll: false }));
+      return;
+    }
+
     const liveRenderJob = detectJob({ preserveResultJob: false }) || state.currentJob || {};
     const liveRenderContext = window.RoleSiftScanContext.create({
       url: window.location.href,
@@ -1279,9 +1322,13 @@
 
     if (!response?.ok) {
       state.overlayState = "error";
-      state.errorCode = response?.code || "";
+      const pendingSettlement = settlement.pending;
+      state.errorCode = pendingSettlement ? "SCAN_STATUS_PENDING" : response?.code || "";
       state.errorDetails = response || null;
       state.error = scanErrorMessage(response);
+      if (pendingSettlement) {
+        state.pendingScanRequestId = response?.requestId || requestId;
+      }
       if (response?.credits) state.credits = response.credits;
       trackRoleSiftEvent("scan_failed", {
         scanType: normalizedScanType,
@@ -1426,6 +1473,7 @@
   }
 
   function resetResult() {
+    state.scanType = "quick";
     state.result = null;
     state.resultJobHash = "";
     state.resultScanContext = null;
@@ -1461,7 +1509,7 @@
 
   function scanErrorMessage(response) {
     if (!response) return "Scan failed.";
-    if (response.code === "SCAN_TIMEOUT") return SCAN_TIMEOUT_TITLE;
+    if (response.code === "SCAN_TIMEOUT" || response.code === "SCAN_STATUS_PENDING") return response.error || SCAN_TIMEOUT_TITLE;
     if (isPayloadTooLargeError(response)) return "This job posting could not be processed safely.";
     if (response.code === "NO_JOB_TEXT") return jobTextReadFailureMessage();
     if (response.code === "SCAN_LIMIT_REACHED") {
@@ -1546,6 +1594,7 @@
     const activeElement = shadow.activeElement;
     return {
       scrollTop: panelBody ? panelBody.scrollTop : null,
+      hadFocusInPanel: Boolean(activeElement && app.contains(activeElement)),
       focusedAction: activeElement?.dataset?.action || "",
       focusedTab: activeElement?.dataset?.tab || "",
       focusedScanType: activeElement?.dataset?.scanType || "",
@@ -1563,8 +1612,8 @@
     }
 
     const focusSelector = focusRestoreSelector(snapshot);
-    if (!focusSelector) return;
-    const nextFocusTarget = app.querySelector(focusSelector);
+    const nextFocusTarget = (focusSelector ? app.querySelector(focusSelector) : null) ||
+      (snapshot.hadFocusInPanel ? app.querySelector("[data-focus-fallback]") : null);
     if (nextFocusTarget) {
       safeRequestAnimationFrame(() => {
         if (!isContentScriptInactive()) nextFocusTarget.focus({ preventScroll: true });
@@ -1593,7 +1642,7 @@
     const creditLabel = scanCreditLabel();
     const wordmarkUrl = escapeHtml(extensionAssetUrl("src/assets/brand/rolesift-logo.png"));
     return `
-      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleSift review panel">
+      <aside class="rc-panel ${state.panelExpanded ? "rc-panel-expanded" : "rc-panel-compact"}" ${positionStyle ? `style="${positionStyle}"` : ""} aria-label="RoleSift review panel" aria-busy="${state.overlayState === "scanning" ? "true" : "false"}">
         <header class="rc-panel-head">
           <div class="rc-brand">
             <div>
@@ -1651,6 +1700,7 @@
   }
 
   function scanUsageLabel(usage) {
+    if (usage?.scanQuota) return `${usage.scanQuota.remaining} / 200 scans this billing period`;
     if (normalizePlanKey(usage?.currentPlan || usage?.planKey) === "beta") {
       const remaining = creditsRemaining(usage);
       return `${remaining} invite-access credits remaining`;
@@ -1667,6 +1717,7 @@
   }
 
   function creditsRemaining(usage) {
+    if (usage?.scanQuota) return usage.scanQuota.remaining;
     if (!usage || usage.creditsAllowed === null || usage.scansAllowed === null) return null;
     if (Number.isFinite(usage.creditsRemaining)) return Math.max(0, usage.creditsRemaining);
     if (Number.isFinite(usage.creditsAllowed) && Number.isFinite(usage.creditsUsed)) {
@@ -1681,6 +1732,7 @@
   }
 
   function scanCostsFromUsage(usage) {
+    if (usage?.scanQuota) return { quick: 1, full: 1, full_cv: 1, deep: 1 };
     const costs = usage?.scanCreditCosts || usage?.scan_costs || {};
     const fullCost = Number(costs.full_cv ?? costs.full ?? Shared.SCAN_COSTS.full);
     return {
@@ -1795,6 +1847,7 @@
     const cost = explicitCost === undefined || explicitCost === null
       ? scanCreditCost(normalizedScanType, usage)
       : Number(explicitCost || 0);
+    if (usage?.scanQuota && remaining < cost) return { code: "MONTHLY_SCAN_LIMIT_REACHED", message: "All 200 scans are used or in progress for this billing period.", helpText: "Your allowance renews with your subscription. No overage charges apply.", showPricing: false };
     if (remaining !== null && remaining < cost) {
       return {
         code: "SCAN_LIMIT_REACHED",
@@ -1828,7 +1881,7 @@
     if (plan === "free" && usage?.betaExpired && scanType !== "quick") return "Your Early Access Pro period has ended. Profile Match and Application Strategy require a paid plan.";
     if (plan === "starter" && scanType === "deep") return "Application Strategy scans are not included in Starter.";
     if (plan === "free" && scanType !== "quick") return "Free users can only use Quick Check.";
-    if (scanType === "deep") return "This scan type requires Plus or Pro.";
+    if (scanType === "deep") return "This scan type requires Pro or an eligible existing subscription.";
     return "This scan type is not included in your current plan.";
   }
 
@@ -1855,7 +1908,7 @@
   function renderPanelBody() {
     if (state.overlayState === "scanning") {
       return `
-        <div class="rc-empty rc-loading-state">
+        <div class="rc-empty rc-loading-state" role="status" aria-live="polite" aria-atomic="true" tabindex="-1" data-focus-fallback>
           <span class="rc-spinner" aria-hidden="true"></span>
           <h2>${escapeHtml(SCAN_LOADING_TITLE)}</h2>
           <p>${escapeHtml(SCAN_LOADING_SUBTITLE)}</p>
@@ -1871,7 +1924,7 @@
       const title = errorTitleText();
       const help = errorBodyText(title);
       return `
-        <div class="rc-alert">
+        <div class="rc-alert" role="alert" aria-live="assertive" aria-atomic="true" tabindex="-1" data-focus-fallback>
           <strong>${escapeHtml(title)}</strong>
           ${help ? `<p>${escapeHtml(help)}</p>` : ""}
           ${renderErrorAction()}
@@ -1892,14 +1945,17 @@
     }
 
     return `
-      ${renderVerdict()}
-      ${renderResultNotice()}
-      ${isQuickScanResult() ? renderTabContent() : renderTabs()}
-      ${isQuickScanResult() ? renderTabs() : renderTabContent()}
-      ${isQuickScanResult() ? renderLockedPreviewCards() : ""}
-      ${renderResultUpsell()}
-      ${renderValidationFeedback()}
-      <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
+      <p class="rc-sr-only" role="status" aria-live="polite" aria-atomic="true">Scan complete. ${escapeHtml(decisionLabel(state.result))} result ready.</p>
+      <div class="rc-result-state" tabindex="-1" data-focus-fallback>
+        ${renderVerdict()}
+        ${renderResultNotice()}
+        ${isQuickScanResult() ? renderTabContent() : renderTabs()}
+        ${isQuickScanResult() ? renderTabs() : renderTabContent()}
+        ${isQuickScanResult() ? renderLockedPreviewCards() : ""}
+        ${renderResultUpsell()}
+        ${renderValidationFeedback()}
+        <p class="rc-meta">${escapeHtml(resultMetaText())}</p>
+      </div>
     `;
   }
 
@@ -1919,7 +1975,7 @@
   function resultTabs() {
     const quickLockedTabs = [
       resultTab("decision", "Summary"),
-      resultTab("profile", "Plus Analysis", {
+      resultTab("profile", "Profile Match", {
         locked: true,
         requiredScanType: "full",
         lockedLabel: "Available in Profile Match",
@@ -1937,7 +1993,7 @@
         lockedLabel: "Available in Profile Match",
         lockedDescription: "Profile Match suggests what to check with the employer before spending time tailoring."
       }),
-      resultTab("strategy", "Pro Strategy", {
+      resultTab("strategy", "Application Strategy", {
         locked: true,
         requiredScanType: "deep",
         lockedLabel: "Available in Application Strategy",
@@ -1947,7 +2003,7 @@
     if (isDeepScanResult()) {
       return [
         resultTab("decision", "Summary"),
-        resultTab("strategy", "Pro Strategy"),
+        resultTab("strategy", "Application Strategy"),
         resultTab("scores", "Breakdown"),
         resultTab("questions", "Questions")
       ];
@@ -1955,7 +2011,7 @@
     if (isProfileAwareScanResult()) {
       return [
         resultTab("decision", "Summary"),
-        resultTab("profile", "Plus Analysis"),
+        resultTab("profile", "Profile Match"),
         resultTab("scores", "Breakdown"),
         resultTab("questions", "Questions")
       ];
@@ -1997,7 +2053,7 @@
   }
 
   function errorHelpText() {
-    if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_HELP_TEXT;
+    if (state.errorCode === "SCAN_TIMEOUT" || state.errorCode === "SCAN_STATUS_PENDING") return SCAN_TIMEOUT_HELP_TEXT;
     if (isPayloadTooLargeError()) return "Try Quick Check, select the job description text, or paste the main job description.";
     if (state.errorDetails?.helpText) return state.errorDetails.helpText;
     if (state.errorCode === "SCAN_LIMIT_REACHED") return "Your server-side credit allowance cannot cover this scan. Local settings cannot override this.";
@@ -2013,7 +2069,7 @@
   }
 
   function errorTitleText() {
-    if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_TITLE;
+    if (state.errorCode === "SCAN_TIMEOUT" || state.errorCode === "SCAN_STATUS_PENDING") return SCAN_TIMEOUT_TITLE;
     if (isPayloadTooLargeError()) return "This job posting could not be processed safely.";
     return state.error || "Something went wrong.";
   }
@@ -2021,7 +2077,7 @@
   function errorBodyText(title = "") {
     const help = errorHelpText();
     if (sameMessage(title, help)) {
-      if (state.errorCode === "SCAN_TIMEOUT") return SCAN_TIMEOUT_HELP_TEXT;
+      if (state.errorCode === "SCAN_TIMEOUT" || state.errorCode === "SCAN_STATUS_PENDING") return SCAN_TIMEOUT_HELP_TEXT;
       if (isPayloadTooLargeError()) return "Try Quick Check, select the job description text, or paste the main job description.";
       return "";
     }
@@ -2038,12 +2094,18 @@
   }
 
   function renderErrorAction() {
+    if (state.errorCode === "SCAN_STATUS_PENDING" && state.pendingScanRequestId) {
+      return `<button class="rc-secondary-action" data-action="retry-pending-scan">Check scan status</button>`;
+    }
     if (state.errorCode === "SAVED_RESULT_HANDOFF" && state.errorDetails?.scanResultId) {
       return `<button class="rc-secondary-action" data-action="open-saved-result" data-scan-result-id="${escapeHtml(state.errorDetails.scanResultId)}">View saved result</button>`;
     }
     if (state.errorCode === "PROFILE_SETUP_REQUIRED") {
       const setupUrl = state.errorDetails?.setupUrl || "/site/setup.html";
       return `<button class="rc-secondary-action" data-action="open-profile-setup" data-setup-url="${escapeHtml(setupUrl)}">Finish setup</button>`;
+    }
+    if (state.errorDetails?.settlementState === "refunded") {
+      return `<button class="rc-secondary-action" data-action="retry-refunded-scan">Try scan again</button>`;
     }
     if (state.errorCode !== "SCAN_LIMIT_REACHED" && !state.errorDetails?.upgradeUrl) return "";
     const upgradeUrl = state.errorDetails?.upgradeUrl || "/site/pricing.html";
@@ -2052,7 +2114,8 @@
 
   function resultMetaText() {
     const elapsed = state.lastElapsedMs ? ` · ${(state.lastElapsedMs / 1000).toFixed(1)}s` : "";
-    if (state.resultCached) return `Loaded previous scan — no credits charged${elapsed}`;
+    if (state.resultCached) return `Loaded previous scan — ${state.serverUsage?.scanQuota ? "0 scans used" : "no credits charged"}${elapsed}`;
+    if (state.serverUsage?.scanQuota) return `${scanDisplayLabel(state.scanType)} · 1 scan used${elapsed}`;
     if (state.previewMode) return `${scanDisplayLabel(state.scanType)} preview scan · no credits used${elapsed}`;
     if (state.serverUsage) {
       const charged = Number.isFinite(state.lastCost) ? `${state.lastCost} credits used · ` : "";
@@ -2064,7 +2127,7 @@
   function renderResultNotice() {
     const notices = [];
     if (state.resultCached) {
-      notices.push(`<div class="rc-cache-note">Loaded previous scan — no credits charged.</div>`);
+      notices.push(`<div class="rc-cache-note">Loaded previous scan — ${state.serverUsage?.scanQuota ? "0 scans used" : "no credits charged"}.</div>`);
     }
     if (state.currentJob?.scanTextWasTruncated || state.currentJob?.scanTextMeta?.wasTruncated) {
       notices.push(`<div class="rc-cache-note rc-cache-soft">${escapeHtml(TRUNCATED_JOB_NOTICE_TEXT)}</div>`);
@@ -2078,7 +2141,6 @@
   function renderVerdict() {
     const result = state.result;
     const verdict = decisionVerdict(result);
-    const timeSaved = estimatedTimeSaved(result);
     const score = Number(result.overallScore ?? result.fitScore);
     const scoreLabel = Number.isFinite(score) ? Math.round(score) : "--";
     const fitBand = result.fitBand || (Shared.getFitBand ? Shared.getFitBand(result, verdict) : "");
@@ -2089,7 +2151,7 @@
           <span class="rc-verdict-kicker">${escapeHtml(tierSummaryKicker())}</span>
           <h2>${escapeHtml(heading)}</h2>
           <p>${escapeHtml(result.verdictExplanation || result.summary)}</p>
-          <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))} · Estimated time saved: ${escapeHtml(timeSaved.range)}</small>
+          <small>${escapeHtml(result.timeWorthiness || timeWorthiness(verdict))}</small>
         </div>
         <strong class="rc-verdict-score"><span>Fit score</span>${escapeHtml(scoreLabel)}<small>/100</small>${fitBand ? `<b>${escapeHtml(fitBand)}</b>` : ""}</strong>
       </section>
@@ -2111,20 +2173,23 @@
         scanType: "full",
         title: "Need more certainty?",
         body: profileMatchCost.isUpgrade
-          ? "Plus can show recruiter red flags, rejection risk, effort level, and application ROI. You only pay the difference because this job already has a Starter scan."
-          : "Plus can show recruiter red flags, rejection risk, effort level, and application ROI.",
-        cta: `Unlock deeper scan - ${scanCostLabel(profileMatchCost.cost, Boolean(state.profile.backendUrl), profileMatchCost.isUpgrade)}`
+          ? "Profile Match can show recruiter red flags, rejection risk, effort level, and application ROI. You only pay the difference because this job already has a Quick Check."
+          : "Profile Match can show recruiter red flags, rejection risk, effort level, and application ROI.",
+        cta: `Run Profile Match — ${scanCostLabel(profileMatchCost.cost, Boolean(state.profile.backendUrl), profileMatchCost.isUpgrade)}`
       },
       full: {
         scanType: "deep",
         title: "Want the full application strategy?",
         body: strategyCost.isUpgrade
-          ? "Pro shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance. You only pay the difference from your completed scan."
-          : "Pro shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance.",
-        cta: `Upgrade to full strategy - ${scanCostLabel(strategyCost.cost, Boolean(state.profile.backendUrl), strategyCost.isUpgrade)}`
+          ? "Application Strategy shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance. You only pay the difference from your completed scan."
+          : "Application Strategy shows hidden role reality, recruiter priorities, tailoring heatmap, and final decision reassurance.",
+        cta: `Run Application Strategy — ${scanCostLabel(strategyCost.cost, Boolean(state.profile.backendUrl), strategyCost.isUpgrade)}`
       }
     }[currentType];
     if (!upsell) return "";
+    if (state.serverUsage?.scanQuota && state.serverUsage.scanQuota.remaining < 1) {
+      return '<p class="rc-limit-inline">All 200 scans are used or in progress for this billing period. Your allowance renews with your subscription.</p>';
+    }
     return `
       <div class="rc-upsell-card">
         <div class="rc-upsell-copy">
@@ -2146,15 +2211,15 @@
     const previews = Array.isArray(state.result?.lockedPreviews) && state.result.lockedPreviews.length
       ? state.result.lockedPreviews
       : [
-        { title: "Recruiter Red Flags", teaser: "Plus can show what a recruiter may question." },
-        { title: "Biggest Rejection Risk", teaser: "Plus can identify the main reason this may be deprioritised." },
-        { title: "Application ROI", teaser: "Plus can estimate whether the effort is likely worth it." },
-        { title: "Tailoring Heatmap", teaser: "Pro can rank what to strengthen before applying." },
-        { title: "Hidden Role Reality", teaser: "Pro can translate what the role likely involves day to day." }
+        { title: "Recruiter Red Flags", teaser: "Profile Match can show what a recruiter may question." },
+        { title: "Biggest Rejection Risk", teaser: "Profile Match can identify the main reason this may be deprioritised." },
+        { title: "Application ROI", teaser: "Profile Match can estimate whether the effort is likely worth it." },
+        { title: "Tailoring Heatmap", teaser: "Application Strategy can rank what to strengthen before applying." },
+        { title: "Hidden Role Reality", teaser: "Application Strategy can translate what the role likely involves day to day." }
       ];
     return `
       <section class="rc-locked-preview" aria-label="Deeper scan previews">
-        ${renderSectionHeading("Unlock with Plus or Pro", "locked", "h3")}
+        ${renderSectionHeading("Optional deeper analysis", "locked", "h3")}
         <div>
           ${previews.slice(0, 5).map((item) => {
             const title = item.title || "Deeper analysis";
@@ -2281,6 +2346,7 @@
   function renderLockedTabNotice() {
     const tab = lockedTabById(state.lockedTabNotice);
     if (!tab) return "";
+    if (state.serverUsage?.scanQuota && state.serverUsage.scanQuota.remaining < 1) return '<p class="rc-limit-inline">No scans remaining this billing period.</p>';
     const cta = tab.requiredScanType === "deep" ? "Run Application Strategy" : "Run Profile Match";
     return `
       <div class="rc-locked-tab-hint" role="status">
@@ -2313,7 +2379,6 @@
   function renderDecision() {
     const result = state.result;
     const scanResultId = result?.roleSiftMeta?.scanResultId || result?.["role" + "CheckMeta"]?.scanResultId || "";
-    const timeSaved = estimatedTimeSaved(result);
     const verdict = decisionVerdict(result);
     const blocker = result.biggestBlocker || Shared.getBiggestBlocker(result);
     const summary = result.summary || result.verdictExplanation || "";
@@ -2351,11 +2416,6 @@
           <article>
             <span>Time-worthiness</span>
             <strong>${escapeHtml(result.timeWorthiness || timeWorthiness(decisionVerdict(result)))}</strong>
-          </article>
-          <article>
-            <span>Estimated time saved</span>
-            <strong>${escapeHtml(timeSaved.range)}</strong>
-            <small>${escapeHtml(timeSaved.copy)}</small>
           </article>
           <article>
             <span>Confidence</span>
@@ -2422,7 +2482,7 @@
     if (!hasContent) return "";
     return `
       <div class="rc-tier-extra rc-plus-analysis">
-        ${renderSectionHeading("Plus · Fit + Risk Analysis", "deeperScan", "h3")}
+        ${renderSectionHeading("Profile Match · Fit + Risk Analysis", "deeperScan", "h3")}
         ${redFlags.length ? `
           <article>
             ${renderSectionHeading("Recruiter red flags", "recruiterRedFlags")}
@@ -3057,7 +3117,7 @@
       ["quick", "Quick Check", "Fast triage", "Verdict, blocker, next action"],
       ["full", "Profile Match", "Fit + risk", "Red flags, ROI, emphasis"],
       ["deep", "Application Strategy", "Full strategy", "Strategy, heatmap, final decision"]
-    ];
+    ].filter(([type]) => Boolean(state.result) || type === "quick");
     const usesBackend = Boolean(!state.previewMode && state.profile.backendUrl);
     const remainingServerCredits = usesBackend && state.serverUsage ? creditsRemaining(state.serverUsage) : null;
     const selectedCost = scanCostForType(state.scanType);
@@ -3082,7 +3142,7 @@
             <button class="rc-secondary-action" data-action="open-upgrade" data-upgrade-url="/site/pricing.html">View plans</button>
           </div>
         ` : ""}
-        <div class="rc-scan-types" role="radiogroup" aria-label="Scan depth">
+        <div class="rc-scan-types" role="radiogroup" aria-label="${state.result ? "Optional deeper analysis" : "Quick Check first"}">
           ${options.map(([type, label, hint, promise]) => {
             const typeCost = scanCostForType(type);
             const typeBlock = usesBackend ? scanAccessBlock(type, state.serverUsage, typeCost.cost) : null;
@@ -3104,11 +3164,13 @@
   function scanCostLabel(typeCost, usesBackend, isUpgrade = false) {
     if (state.previewMode) return "No credits";
     if (typeCost === 0) return "No charge";
+    if (state.serverUsage?.scanQuota) return `${typeCost} ${typeCost === 1 ? "scan" : "scans"}`;
     return `${isUpgrade ? "+" : ""}${typeCost} credits`;
   }
 
   function primaryScanCostLabel(buttonCost, isUpgrade = false) {
     if (state.previewMode) return "";
+    if (state.serverUsage?.scanQuota) return ` · ${buttonCost} ${buttonCost === 1 ? "scan" : "scans"}`;
     if (buttonCost === 0) return " · no charge";
     return ` · ${isUpgrade ? "+" : ""}${buttonCost} credits`;
   }
@@ -3196,6 +3258,16 @@
     }
     if (action === "scan") {
       startScanWithChecks(state.scanType, "primary");
+      return;
+    }
+    if (action === "retry-pending-scan") {
+      const requestId = state.pendingScanRequestId;
+      if (!requestId) return;
+      void runScan(state.scanType, { requestId }).catch(handleKnownExtensionError);
+      return;
+    }
+    if (action === "retry-refunded-scan") {
+      void runScan(state.scanType).catch(handleKnownExtensionError);
       return;
     }
     if (action === "upsell-scan") {
@@ -3361,7 +3433,7 @@
       decision_before: state.validation.decisionBefore,
       decision_after: state.validation.decisionAfter,
       usefulness_score: state.validation.usefulnessScore,
-      estimated_minutes_saved: estimatedMinutesFromRange(estimatedTimeSaved(result).range)
+      estimated_minutes_saved: null
     };
   }
 
@@ -3981,16 +4053,6 @@
     }[normalizeScanType(scanType)] || "Fit + Risk Analysis";
   }
 
-  function estimatedTimeSaved(result) {
-    return result?.estimatedTimeSaved || Shared.getEstimatedTimeSaved(decisionVerdict(result));
-  }
-
-  function estimatedMinutesFromRange(range) {
-    const numbers = String(range || "").match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
-    if (!numbers.length) return 0;
-    return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
-  }
-
   function timeWorthiness(verdict) {
     return Shared.getTimeWorthiness(verdict);
   }
@@ -4252,7 +4314,7 @@
       .rc-icon-accent { color: #3465e8; }
       .rc-icon-neutral, .rc-icon-locked { color: #64748b; }
       .rc-icon-button { color: currentColor; }
-      .rc-value-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+      .rc-value-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
       .rc-value-grid article, .rc-fit-grid article { min-width: 0; border: 1px solid #e5ebf3; border-radius: 14px; background: rgba(255,255,255,.94); padding: 10px; box-shadow: 0 8px 18px rgba(15,23,42,.04); }
       .rc-value-grid span, .rc-fit-grid span { display: block; color: #8b98aa; font-size: 10px; font-weight: 900; text-transform: uppercase; }
       .rc-value-grid strong, .rc-fit-grid strong { display: block; margin-top: 4px; color: #172033; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }

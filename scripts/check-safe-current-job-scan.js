@@ -32,6 +32,7 @@ async function main() {
   assertLinkedInCollectionActiveDetailScans();
   assertLinkedInRouteResolverAndDirectJobRequired();
   assertRuntimeInjectionDisabled();
+  assertEmptyHelperBundleUsesInlineExtraction();
   assertLeastPrivilegeManifestPermissions();
   assertTargetJobsRegressionExtraction();
   assertIndeedSelectedJobPaneExtraction();
@@ -143,6 +144,22 @@ async function main() {
   assertReadinessMessageDoesNotExtract();
   await assertAsyncMessageListenerLifecycle();
   console.log("PASS safe current-job scan checks");
+}
+
+function assertEmptyHelperBundleUsesInlineExtraction() {
+  const start = popupJs.indexOf("async function runSafeCurrentJobExtractionPass");
+  const end = popupJs.indexOf("function framePassResult", start);
+  const extractionPassSource = popupJs.slice(start, end);
+  assert.match(
+    extractionPassSource,
+    /if \(SAFE_CURRENT_JOB_SCRIPT_FILES\.length === 0\) \{[\s\S]*?func: rolesiftExtractCurrentJobFrame/,
+    "an intentionally empty legacy helper bundle must use the self-contained extractor function"
+  );
+  assert.ok(
+    extractionPassSource.indexOf("if (SAFE_CURRENT_JOB_SCRIPT_FILES.length === 0)") <
+      extractionPassSource.indexOf("files: SAFE_CURRENT_JOB_SCRIPT_FILES"),
+    "the empty-bundle guard must run before helper-file injection"
+  );
 }
 
 async function assertAsyncMessageListenerLifecycle() {
@@ -670,7 +687,7 @@ function assertPopupFrameAwareExtractionWiring() {
   assert.match(popupJs, /runtimeInjectionSucceeded/, "scanner debug should expose runtime injection success");
   assert.match(popupJs, /manualPasteFallbackShown/, "scanner debug should expose manual paste fallback state");
   assert.match(popupJs, /backendCallAttempted:\s*false/, "frame extraction must not call the backend directly");
-  assert.match(popupJs, /showFindOriginalListing/, "frame-access fallback should expose a find-original-listing recovery action");
+  assert.doesNotMatch(popupJs, /showFindOriginalListing|find-original-listing|Find original listing/, "frame-access fallback must not expose an unfinished original-listing search action");
   assert.doesNotMatch(popupJs, /\.click\(/, "popup frame recovery must not automate LinkedIn clicks");
   assert.doesNotMatch(popupJs, /scroll(?:To|By|IntoView)?\s*\(/, "popup frame recovery must not automate LinkedIn scrolling");
 }

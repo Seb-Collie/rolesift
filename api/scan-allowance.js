@@ -35,6 +35,7 @@ async function handleScanAllowance(req, res) {
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     sendJson(res, 200, {
       ok: true,
+      scanQuota: allowance.scanQuota || null,
       currentPlan: allowance.currentPlan,
       planLabel: allowance.planLabel,
       planKey,
@@ -93,6 +94,7 @@ async function handleScanAllowance(req, res) {
 }
 
 function scansRemaining(allowance) {
+  if (allowance.scanQuota) return allowance.scanQuota.remaining;
   if (allowance.creditsAllowed === null) return null;
   return Math.max(0, allowance.creditsRemaining);
 }

@@ -5,7 +5,7 @@
   "result_json": {
     "summary": "A historical result with current structured evidence and scoring.",
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v3",
+      "pipelineVersion": "rolesift_scan_pipeline_v19",
       "scanType": "quick"
     }
   },

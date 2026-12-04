@@ -22,6 +22,8 @@ const EXTENSION_AUTH_ALLOWED_RUNTIME_IDS = new Set([
 const SCAN_SELECTION_CONTEXT_MENU_ID = "rolesift-scan-selection";
 const PENDING_MANUAL_SELECTION_KEY = "rolesift_pending_manual_selection";
 const PENDING_MANUAL_SELECTION_TTL_MS = 2 * 60 * 1000;
+const PENDING_SCAN_KEY = "rolesift_pending_scan";
+const PENDING_SCAN_TTL_MS = 15 * 60 * 1000;
 const MAX_PENDING_MANUAL_SELECTION_CHARS = 30000;
 const SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION = "active-job-visible-anchor-v1";
 const SAFE_CURRENT_JOB_TOP_FRAME_EXTRACT_TIMEOUT_MS = 3000;
@@ -35,6 +37,7 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/lib/scanContext.js",
+  "src/lib/scanLifecycle.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
   "src/content/extractors/universalJobPosting.js",
@@ -192,6 +195,70 @@ async function clearPendingManualSelection() {
   if (chrome.storage?.session?.remove) {
     await chrome.storage.session.remove(PENDING_MANUAL_SELECTION_KEY);
   }
+}
+
+async function rememberPendingScan(input = {}) {
+  const auth = await Auth.getAuthState();
+  if (!auth?.authenticated || !auth.userId) return null;
+  const requestId = Shared.cleanText(input.requestId || "").replace(/[^a-zA-Z0-9_.:-]/g, "").slice(0, 160);
+  if (!requestId) return null;
+  const job = input.job && typeof input.job === "object" ? input.job : {};
+  const manualPaste = input.mode === "manual_paste" || /manual_paste/i.test(String(input.sourceRoute || job.sourceMode || job.scanInputMode || ""));
+  const record = {
+    requestId,
+    scanType: normalizeScanType(input.scanType || "full"),
+    mode: manualPaste ? "manual_paste" : "current_job",
+    userId: auth.userId,
+    createdAt: Date.now(),
+    job: pendingScanJobSnapshot(job),
+    scanContext: ScanContext.create({ ...(input.scanContext || {}), requestId, job })
+  };
+  if (manualPaste) {
+    record.manualJob = {
+      text: Shared.cleanText(job.description || job.rawText || "").slice(0, 30000),
+      url: sanitizeReturnUrl(job.sourceUrl || job.applicationUrl || ""),
+      title: Shared.cleanText(job.title || job.jobTitle || "").slice(0, 180),
+      company: Shared.cleanText(job.company || job.companyName || "").slice(0, 180),
+      location: Shared.cleanText(job.location || "").slice(0, 180)
+    };
+  }
+  await chrome.storage.session.set({ [PENDING_SCAN_KEY]: record });
+  return record;
+}
+
+function pendingScanJobSnapshot(job = {}) {
+  let snapshot = {};
+  try {
+    snapshot = JSON.parse(JSON.stringify(job && typeof job === "object" ? job : {}));
+  } catch {
+    snapshot = {};
+  }
+  for (const field of ["description", "rawText", "scanText"]) {
+    if (snapshot[field] !== undefined) snapshot[field] = Shared.cleanText(snapshot[field]).slice(0, 30000);
+  }
+  delete snapshot.debugScanner;
+  return snapshot;
+}
+
+async function getPendingScan() {
+  const auth = await Auth.getAuthState();
+  const stored = await chrome.storage.session.get(PENDING_SCAN_KEY);
+  const record = stored?.[PENDING_SCAN_KEY] || null;
+  if (!record) return null;
+  if (!auth?.authenticated || record.userId !== auth.userId || Date.now() - Number(record.createdAt || 0) > PENDING_SCAN_TTL_MS) {
+    await chrome.storage.session.remove(PENDING_SCAN_KEY);
+    return null;
+  }
+  return record;
+}
+
+async function clearPendingScan(requestId = "") {
+  const stored = await chrome.storage.session.get(PENDING_SCAN_KEY);
+  const record = stored?.[PENDING_SCAN_KEY] || null;
+  const expected = Shared.cleanText(requestId || "");
+  if (expected && record?.requestId && record.requestId !== expected) return false;
+  await chrome.storage.session.remove(PENDING_SCAN_KEY);
+  return true;
 }
 
 async function sendSelectionToTab(tabId, message) {
@@ -380,6 +447,18 @@ async function handleMessage(message, sender = {}) {
     return { ok: true, profile: await getProfile() };
   }
 
+  if (message.type === "GET_PENDING_SCAN") {
+    return { ok: true, pending: await getPendingScan() };
+  }
+
+  if (message.type === "REMEMBER_PENDING_SCAN") {
+    return { ok: true, pending: await rememberPendingScan(message.pending || {}) };
+  }
+
+  if (message.type === "CLEAR_PENDING_SCAN") {
+    return { ok: true, cleared: await clearPendingScan(message.requestId || "") };
+  }
+
   if (message.type === "SAVE_PROFILE") {
     const nextProfile = sanitizeProfileForSave(message.profile || {});
     await chrome.storage.local.set({ [STORAGE_KEYS.profile]: nextProfile });
@@ -428,14 +507,16 @@ async function handleMessage(message, sender = {}) {
   }
 
   if (message.type === "RESET_LOCAL_DATA") {
-    await chrome.storage.local.remove(Object.values(STORAGE_KEYS));
+    await clearExtensionUserBoundLocalData();
     await clearExtensionSessionState();
     return { ok: true };
   }
 
   if (message.type === "AUTH_LOGOUT") {
     const profile = await getProfile();
+    await clearPendingScan();
     await clearExtensionSessionState({ clearAuthSession: false });
+    await clearExtensionUserBoundLocalData({ profile, preserveBackendConfig: true });
     const auth = await Auth.signOut(normalizeBackendUrlForBuild(message.backendUrl || profile.backendUrl || Shared.PRODUCTION_APP_URL));
     if (auth.serverSessionCleared === false) {
       return {
@@ -457,10 +538,29 @@ async function handleMessage(message, sender = {}) {
   }
 
   if (message.type === "SCAN_JOB") {
+    const existingPendingScan = await getPendingScan();
+    const submittedRequestId = Shared.cleanText(message.requestId || message.scanContext?.requestId || "");
+    if (existingPendingScan?.requestId && existingPendingScan.requestId !== submittedRequestId) {
+      return {
+        ok: false,
+        code: "SCAN_STATUS_PENDING",
+        error: "A previous scan still has an unconfirmed settlement state.",
+        helpText: "Check the pending scan again before starting another scan.",
+        settlementState: "pending",
+        reconciliationRequired: true,
+        requestId: existingPendingScan.requestId,
+        pendingScan: {
+          requestId: existingPendingScan.requestId,
+          scanType: existingPendingScan.scanType,
+          mode: existingPendingScan.mode
+        }
+      };
+    }
+    const reconcilingPendingScan = existingPendingScan?.requestId === submittedRequestId ? existingPendingScan : null;
     const profileOverride = authorization.context?.kind === "job_content_script" ? null : message.profile || null;
-    const job = message.job || {};
+    const job = reconcilingPendingScan?.job || message.job || {};
     const scanTarget = MessageSecurity.scanContextTarget(message, sender, authorization.context);
-    const sourceRoute = message.scanContext?.sourceRoute || authorization.context?.kind || "extension";
+    const sourceRoute = reconcilingPendingScan?.scanContext?.sourceRoute || message.scanContext?.sourceRoute || authorization.context?.kind || "extension";
     const manualPaste = /manual_paste/i.test(sourceRoute || job.sourceMode || job.scanInputMode || "");
     const contextUrl = manualPaste
       ? message.scanContext?.canonicalUrl || message.scanContext?.url || job.sourceUrl || job.applicationUrl || ""
@@ -468,6 +568,7 @@ async function handleMessage(message, sender = {}) {
     const sourcePolicyFailure = validateExtensionScanSourcePolicy(job, contextUrl, sourceRoute, authorization.context);
     if (sourcePolicyFailure) return sourcePolicyFailure;
     const scanContext = ScanContext.create({
+      ...(reconcilingPendingScan?.scanContext || {}),
       tabId: scanTarget.tabId,
       frameId: scanTarget.frameId,
       sourceRoute,
@@ -480,7 +581,22 @@ async function handleMessage(message, sender = {}) {
       requestId: message.requestId || message.scanContext?.requestId || "",
       job
     });
-    const response = await scanJob(job, message.scanType || "full", profileOverride, message.requestId || "", scanContext);
+    const response = await scanJob(job, reconcilingPendingScan?.scanType || message.scanType || "full", profileOverride, submittedRequestId, scanContext, {
+      reconcilePending: Boolean(reconcilingPendingScan)
+    });
+    if (reconcilingPendingScan && response && typeof response === "object") response.pendingReconciliation = true;
+    const settlement = ScanLifecycle.settlementStatus(response);
+    if (settlement.pending) {
+      await rememberPendingScan({
+        requestId: response?.requestId || message.requestId || scanContext.requestId,
+        scanType: message.scanType || "full",
+        sourceRoute,
+        job,
+        scanContext
+      });
+    } else if (settlement.terminal) {
+      await clearPendingScan(message.requestId || scanContext.requestId);
+    }
     return authorization.context?.kind === "job_content_script"
       ? contentSafeScanResponse(response)
       : response;
@@ -656,6 +772,7 @@ function contentSafeScanAllowance(allowance = null) {
     "deepScansAllowed",
     "deepScansRemaining",
     "scanCreditCosts",
+    "scanQuota",
     "scansUsed",
     "scansAllowed",
     "scansRemaining",
@@ -695,6 +812,7 @@ function contentSafeAccountStatus(accountStatus = null) {
     "weekly_credit_allowance",
     "weeklyCreditLimit",
     "credit_allowance",
+    "scanQuota",
     "base_credit_allowance",
     "testing_credit_grant",
     "credit_window",
@@ -1016,6 +1134,29 @@ async function clearExtensionSessionState(options = {}) {
   ]);
   await bumpScanIdentityGeneration();
   return Auth.getAuthState();
+}
+
+async function clearExtensionUserBoundLocalData(options = {}) {
+  const settings = options && typeof options === "object" ? options : {};
+  const profile = settings.profile && typeof settings.profile === "object" ? settings.profile : {};
+  const backendUrl = normalizeBackendUrlForBuild(profile.backendUrl || Shared.PRODUCTION_APP_URL);
+  const backendUrlMode = backendUrlModeFor(backendUrl, profile.backendUrlMode);
+  const keys = [
+    STORAGE_KEYS.profile,
+    STORAGE_KEYS.credits,
+    STORAGE_KEYS.permissions,
+    STORAGE_KEYS.cache,
+    STORAGE_KEYS.accountStatus,
+    STORAGE_KEYS.savedScanHandoffs,
+    STORAGE_KEYS.scannerEvents,
+    ...Object.values(LEGACY_STORAGE_KEYS)
+  ].filter(Boolean);
+  await chrome.storage.local.remove([...new Set(keys)]);
+  if (settings.preserveBackendConfig) {
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.profile]: { backendUrl, backendUrlMode }
+    });
+  }
 }
 
 async function clearScannerLocalResultCache() {
@@ -1617,7 +1758,7 @@ function sanitizeReturnUrl(url = "") {
   return value.slice(0, 2048);
 }
 
-async function scanJob(job, scanType, profileOverride, requestId = "", submittedScanContext = {}) {
+async function scanJob(job, scanType, profileOverride, requestId = "", submittedScanContext = {}, options = {}) {
   const scanStartedAt = Date.now();
   const submittedJobPresent = Boolean(job);
   const timing = { startedAt: scanStartedAt };
@@ -1787,13 +1928,15 @@ async function scanJob(job, scanType, profileOverride, requestId = "", submitted
     }
   }
 
-  const preflightContext = await validateLiveScanContext(scanContext);
-  if (!preflightContext.ok) return staleScanContextResponse(preflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
-  const visiblePreflightContext = await validateLiveScanContext(scanContext, {
-    requireVisibleContent: true,
-    job
-  });
-  if (!visiblePreflightContext.ok) return staleScanContextResponse(visiblePreflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+  if (!options.reconcilePending) {
+    const preflightContext = await validateLiveScanContext(scanContext);
+    if (!preflightContext.ok) return staleScanContextResponse(preflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+    const visiblePreflightContext = await validateLiveScanContext(scanContext, {
+      requireVisibleContent: true,
+      job
+    });
+    if (!visiblePreflightContext.ok) return staleScanContextResponse(visiblePreflightContext, credits, scanContext, scanStartedAt, timing, normalizedScanType, usesBackend, job, profile);
+  }
 
   try {
     // The backend fetches the trusted compact profile summary and partitions its
@@ -2934,7 +3077,9 @@ function analysisFailureResponse(error, credits, cost) {
     errorCategory: details.error_category || details.category || "",
     providerStatus: details.providerStatus || null,
     providerErrorType: details.providerErrorType || "",
-    helpText: analysisHelpText(error.code || details.error, details.error_category || details.category),
+    helpText: details.help_text || (details.settlement_state === "refunded"
+      ? "Your reserved scan credits were restored. Check that the job description is complete, then try again."
+      : analysisHelpText(error.code || details.error, details.error_category || details.category)),
     loggedOut: error.statusCode === 401,
     credits,
     cost
@@ -2948,6 +3093,7 @@ function analysisHelpText(code = "", category = "") {
   if (cleanCode === "PROFILE_SETUP_REQUIRED") return "Open RoleSift setup, save your structured job-fit profile, then refresh the extension.";
   if (cleanCode === "PROFILE_REQUIRED" || cleanCategory === "profile_required") return "Open RoleSift setup, save your structured job-fit profile, then run Profile Match again.";
   if (cleanCode === "SCAN_STATUS_PENDING" || cleanCode === "SCAN_REPAIR_PENDING" || cleanCode === "SCAN_ALREADY_IN_PROGRESS") return "Retry this scan shortly. RoleSift will use the same request identity to retrieve the saved result without another charge.";
+  if (cleanCode === "SCAN_RESULT_UNAVAILABLE") return "Checking this status used 0 additional credits. Start a new scan to analyse the job again at the displayed credit cost.";
   if (cleanCategory === "payload_too_large") return "Try Quick Check, select the job description text, or paste the main job description.";
   if (cleanCategory === "timeout") return "Try Quick Check or paste the main job description.";
   if (cleanCategory === "rate_limit") return "This is temporary. Wait a moment and try again.";
@@ -3196,6 +3342,7 @@ function scanAllowanceFromAccountStatus(accountStatus) {
   return {
     ok: true,
     currentPlan: accountStatus.plan || "free",
+    scanQuota: accountStatus.scanQuota || null,
     emailConfirmed: accountStatus.email_confirmed !== false,
     creditsUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
     creditsAllowed: Number(allowedCredits),
@@ -3233,9 +3380,9 @@ function scanAllowanceFromAccountStatus(accountStatus) {
     deepScansRemaining: deepScansRemaining ?? null,
     requiresConfirmedEmail: Boolean(accountStatus.requires_confirmed_email),
     scanCreditCosts: accountStatus.scan_costs || Shared.SCAN_COSTS,
-    scansUsed: Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
-    scansAllowed: Number(allowedCredits),
-    scansRemaining: Number(remainingCredits),
+    scansUsed: accountStatus.scanQuota?.used ?? Math.max(0, Number(allowedCredits) - Number(remainingCredits)),
+    scansAllowed: accountStatus.scanQuota?.limit ?? Number(allowedCredits),
+    scansRemaining: accountStatus.scanQuota?.remaining ?? Number(remainingCredits),
     allowed: Number(remainingCredits) > 0
   };
 }

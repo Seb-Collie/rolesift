@@ -1,0 +1,167 @@
+{
+  "description": "Synthetic retail administrator profile; real-model response captured before the v13 skill-count fix.",
+  "jobDescription": "Data Quality Associate\nExample Employer 17\nLocation: London, United Kingdom\nAbout the role\nCheck data quality and help automate routine reports. Essential: SQL query writing. Excel skills alone do not meet this requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+  "profileEvidenceText": "Retail administrator with strong Excel formulas and accurate data entry. Has never used SQL and cannot write SQL queries.",
+  "raw": {
+    "schema_version": "rolesift_scan_analysis_evidence_v2",
+    "role_category": "analyst",
+    "sector": "data quality / analytics",
+    "seniority_level": "entry_level",
+    "matched_skills": [],
+    "missing_skills": [
+      "SQL query writing"
+    ],
+    "transferable_skills": [
+      "strong Excel formulas",
+      "accurate data entry"
+    ],
+    "hard_blockers": [
+      {
+        "label": "mandatory SQL requirement not demonstrated",
+        "evidence": "Essential: SQL query writing.",
+        "severity": "high"
+      }
+    ],
+    "soft_risks": [
+      {
+        "label": "Excel alone is not enough for this role",
+        "evidence": "Excel skills alone do not meet this requirement.",
+        "severity": "medium"
+      },
+      {
+        "label": "onboarding support suggests early guidance, but SQL gap remains",
+        "evidence": "We offer structured onboarding and support from the team.",
+        "severity": "low"
+      }
+    ],
+    "education_match_evidence": {
+      "status": "not_visible",
+      "summary": "No degree requirement is shown, so education fit cannot be assessed from the listing.",
+      "profile_evidence": [],
+      "job_evidence": []
+    },
+    "experience_match_evidence": {
+      "status": "partial",
+      "summary": "Retail admin experience supports data handling and routine checking, but the role asks for SQL query writing and that is not evidenced.",
+      "profile_evidence": [
+        "Retail administrator with strong Excel formulas and accurate data entry",
+        "Has never used SQL and cannot write SQL queries"
+      ],
+      "job_evidence": [
+        "Check data quality",
+        "help automate routine reports.",
+        "Essential: SQL query writing."
+      ]
+    },
+    "skills_match_evidence": {
+      "status": "weak",
+      "summary": "The profile shows spreadsheet and data-entry strengths, but the core SQL requirement is missing.",
+      "profile_evidence": [
+        "Retail administrator with strong Excel formulas and accurate data entry",
+        "Has never used SQL and cannot write SQL queries"
+      ],
+      "job_evidence": [
+        "Check data quality",
+        "help automate routine reports.",
+        "Essential: SQL query writing.",
+        "Excel skills alone do not meet this requirement."
+      ]
+    },
+    "seniority_risk": {
+      "level": "low",
+      "summary": "The role title and duties look suitable for an entry-level or early-career move, but the technical requirement is the main issue.",
+      "evidence": "Data Quality Associate"
+    },
+    "competition_risk": {
+      "level": "medium",
+      "summary": "Applications are reviewed against the requirements above, so candidates with SQL evidence may be stronger.",
+      "evidence": "Applications are reviewed against the requirements above."
+    },
+    "application_roi": {
+      "level": "low",
+      "reasoning": "Inference: the role centers on data quality and routine report automation, but the essential SQL query writing requirement is not evidenced while Excel-only experience is explicitly insufficient.",
+      "recommended_time_investment": "Low time unless you can quickly prove SQL learning or equivalent SQL experience."
+    },
+    "recommended_action": "skip",
+    "cv_improvement_suggestions": [
+      "Add a real SQL example if you have one: query writing, joins, filtering, grouping, or reporting.",
+      "If true, mention any SQL course, project, or assessment result that shows query writing.",
+      "Keep Excel/data-entry evidence, but do not present it as a substitute for SQL.",
+      "Show one example of checking data quality and the result you achieved."
+    ],
+    "strategic_insights": {
+      "screening_risks": [
+        {
+          "insight": "Before tailoring, confirm what evidence satisfies «job»; adjacent experience alone may not meet the requirement.",
+          "job_evidence": [
+            "Essential: SQL query writing."
+          ],
+          "profile_evidence": [
+            "Has never used SQL and cannot write SQL queries"
+          ]
+        }
+      ],
+      "cv_emphasis": [
+        {
+          "insight": "Use «profile» as transferable evidence for «job»; state the remaining gap instead of implying direct experience.",
+          "job_evidence": [
+            "Check data quality"
+          ],
+          "profile_evidence": [
+            "Retail administrator with strong Excel formulas and accurate data entry"
+          ]
+        }
+      ],
+      "hidden_role_reality": [
+        {
+          "insight": "For «job», confirm who reviews early work and how independence increases during onboarding.",
+          "job_evidence": [
+            "We offer structured onboarding and support from the team."
+          ],
+          "profile_evidence": []
+        }
+      ],
+      "positioning_priorities": [
+        {
+          "insight": "First resolve «job» before heavy tailoring; ask what evidence or alternative route the employer accepts.",
+          "job_evidence": [
+            "Essential: SQL query writing."
+          ],
+          "profile_evidence": [
+            "Has never used SQL and cannot write SQL queries"
+          ]
+        }
+      ],
+      "recruiter_questions": [
+        {
+          "insight": "What evidence would satisfy «job» at this level?",
+          "job_evidence": [
+            "Essential: SQL query writing."
+          ],
+          "profile_evidence": []
+        },
+        {
+          "insight": "What support and review are provided for «job» during onboarding?",
+          "job_evidence": [
+            "We offer structured onboarding and support from the team."
+          ],
+          "profile_evidence": []
+        }
+      ]
+    },
+    "evidence_quotes_from_job": [
+      "Check data quality",
+      "help automate routine reports.",
+      "Essential: SQL query writing.",
+      "Excel skills alone do not meet this requirement.",
+      "We offer structured onboarding and support from the team.",
+      "Applications are reviewed against the requirements above.",
+      "London, United Kingdom"
+    ],
+    "uncertainty_flags": [
+      "No proof of SQL query writing is visible in the saved profile.",
+      "No education requirement is stated in the job description.",
+      "No work-authorisation or start-date information is visible."
+    ]
+  }
+}

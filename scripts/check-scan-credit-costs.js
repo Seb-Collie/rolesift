@@ -41,7 +41,17 @@ async function main() {
   await assertInviteAllowanceReturnsCanonicalCosts(scanAccess);
   await assertInviteInsufficientCreditChecks(scanAccess);
   await assertInviteReservationUsesCanonicalLedger(scanAccess);
+  const baseFetch = createScanAccessFetchMock({ remainingCredits: 0 });
+  global.fetch = (url, options) => String(url).includes("/rest/v1/subscriptions?")
+    ? Promise.resolve(jsonResponse(200, [{ status: "active", plan: "pro", billing_review_required: true }]))
+    : baseFetch(url, options);
+  const held = await scanAccess.canRunScan(inviteUser(), "scan-costs-access-token", "deep");
+  assert.notEqual(held.currentPlan, "pro");
+  assert.equal(held.allowed, false, "An active paid subscription under billing review must not grant scans.");
+  const allowance = await scanAccess.getCreditAllowance(inviteUser(), "scan-costs-access-token");
+  assert.equal(allowance.billingReviewRequired, true);
 
+  await assertMonthlyAllowance(scanAccess);
   console.log("Scan credit cost checks passed.");
 }
 
@@ -102,6 +112,63 @@ async function assertInviteReservationUsesCanonicalLedger(scanAccess) {
   assert.equal(reserveCall.body.target_credit_cost, 10);
   assert.equal(reserveCall.body.target_credit_window, "lifetime");
   assert.equal(reservation.creditsDelta, -10);
+}
+
+async function assertMonthlyAllowance(scanAccess) {
+  const start = new Date(Date.now() - 86400000).toISOString();
+  const end = new Date(Date.now() + 86400000).toISOString();
+  const calls = [];
+  const base = createScanAccessFetchMock({ remainingCredits: 0, calls });
+  let quota = { scans_used: 199, scans_reserved: 0, scans_remaining: 1, period_start: start, period_end: end };
+  global.fetch = async (url, options) => {
+    if (String(url).includes('/rpc/consume_api_rate_limit')) return jsonResponse(200, [{ allowed:true, remaining:59 }]);
+    if (String(url).includes('/auth/v1/user')) return jsonResponse(200, inviteUser());
+    if (String(url).includes('/rest/v1/subscriptions?')) return jsonResponse(200, [{ status: 'active', plan: 'pro', billing_model: 'pro_200_monthly', current_period_start: start, current_period_end: end }]);
+    if (String(url).includes('/rpc/get_monthly_scan_quota')) return jsonResponse(200, [quota]);
+    if (String(url).includes('/rpc/get_scan_credit_balance_scoped')) return jsonResponse(200, [{ plan_credits_used: 1000, plan_credits_remaining: 0, credits_remaining: 0 }]);
+    if (String(url).includes('/rpc/get_scan_credit_deep_usage')) return jsonResponse(200, [{ deep_scans_used: 100 }]);
+    if (String(url).includes('/scan_credit_events?')) return jsonResponse(200, []);
+    return base(url, options);
+  };
+  for (const [type, cost] of [['quick', 2], ['full', 5], ['deep', 10]]) {
+    const allowance = await scanAccess.canRunScan(inviteUser(), 'fixture', type);
+    assert.equal(allowance.allowed, true);
+    assert.equal(allowance.scanQuota.remaining, 1);
+    assert.equal(allowance.scansUsed, 199);
+    assert.equal(allowance.scansAllowed, 200);
+    assert.equal(allowance.scanCreditCost, cost);
+    await scanAccess.reserveScanCredits(inviteUser().id, allowance, type, null, 'analyze-job', `monthly-${type}`, `monthly-fp-${type}`);
+    const request = calls.filter(call => call.url.includes('/rpc/reserve_scan_work')).at(-1).body;
+    assert.equal(request.target_credit_cost, cost);
+    assert.equal(request.target_credits_allowed, null);
+    assert.equal(request.target_source, 'analyze-job:monthly-scans');
+  }
+  const { handleScanAllowance } = require('../api/scan-allowance');
+  async function publicAllowance() {
+    const response = { setHeader() {}, writeHead(status) { this.status=status; }, end(body) { this.body=JSON.parse(body); } };
+    await handleScanAllowance({ method:'GET', headers:{ authorization:'Bearer fixture' }, socket:{remoteAddress:'127.0.0.1'} }, response);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  }
+  assert.equal((await publicAllowance()).scansRemaining, 1);
+  const { monthlyUsageAfterSettlement } = require('../api/analyze-job');
+  const current = await scanAccess.getCreditAllowance(inviteUser(), 'fixture');
+  const after = await monthlyUsageAfterSettlement(current, inviteUser(), 'deep', async () => { throw new Error('temporary quota read failure'); });
+  assert.equal(after.usageRefreshRequired, true);
+  assert.deepEqual(after.scanQuota, current.scanQuota);
+  const refreshed = await monthlyUsageAfterSettlement(current, inviteUser(), 'deep', async () => current);
+  assert.equal(refreshed.usageRefreshRequired, undefined);
+  quota = { ...quota, scans_used: 200, scans_remaining: 0 };
+  assert.equal((await publicAllowance()).scansRemaining, 0);
+  assert.equal((await scanAccess.canRunScan(inviteUser(), 'fixture', 'quick')).reason, 'MONTHLY_SCAN_LIMIT_REACHED');
+  assert.equal((await scanAccess.canAccessCachedScan(inviteUser(), 'fixture', 'quick')).allowed, true);
+  quota = { ...quota, scans_used: 199, scans_reserved: 1 };
+  assert.equal((await scanAccess.canRunScan(inviteUser(), 'fixture', 'deep')).allowed, false);
+  for (const bad of [{ ...quota, period_end: start }, { ...quota, period_start: 'invalid' }, { ...quota, scans_used: -1 }, { ...quota, scans_remaining: 1 }]) {
+    const good = quota; quota = bad;
+    await assert.rejects(scanAccess.getCreditAllowance(inviteUser(), 'fixture'), { code: 'SCAN_QUOTA_PERIOD_INVALID' });
+    quota = good;
+  }
 }
 
 function inviteUser() {
@@ -172,6 +239,7 @@ function jsonResponse(status, data) {
     ok: status >= 200 && status < 300,
     status,
     text: async () => JSON.stringify(data),
+    json: async () => data,
     headers: {
       get(name) {
         return String(name || "").toLowerCase() === "content-range" ? `0-${Array.isArray(data) ? data.length : 1}/${Array.isArray(data) ? data.length : 1}` : "";

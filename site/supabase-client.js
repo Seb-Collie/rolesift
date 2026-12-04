@@ -11,10 +11,21 @@
       : "";
   }
 
+  function configRequestSignal(timeoutMs = 8000) {
+    if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+      return AbortSignal.timeout(timeoutMs);
+    }
+    if (typeof AbortController === "undefined") return undefined;
+    const controller = new AbortController();
+    window.setTimeout(() => controller.abort(), timeoutMs);
+    return controller.signal;
+  }
+
   async function getConfig() {
     if (!configPromise) {
       configPromise = fetch(`${normalizeBaseUrl()}/api/supabase-config`, {
-        headers: { "Accept": "application/json" }
+        headers: { "Accept": "application/json" },
+        signal: configRequestSignal()
       })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}));
@@ -116,13 +127,14 @@
     });
   }
 
-  async function resetPassword(accessToken, password) {
+  async function resetPassword(accessToken, password, recoveryState) {
     if (!accessToken) throw new Error("This password reset link is missing or has expired. Request a new link.");
+    if (!recoveryState) throw new Error("This password reset link is missing its secure recovery proof. Request a new link.");
     if (String(password || "").length < 8) throw new Error("Password must be at least 8 characters.");
     return localAuthFetch("/api/auth/reset-password", {
       method: "POST",
       headers: { "Authorization": `Bearer ${accessToken}` },
-      body: JSON.stringify({ password })
+      body: JSON.stringify({ password, recovery_state: recoveryState })
     });
   }
 

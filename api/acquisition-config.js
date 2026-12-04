@@ -1,5 +1,5 @@
 const {
-  STRIPE_PLAN_PRICE_ENV,
+  STRIPE_CHECKOUT_PRICE_ENV,
   duplicateStripePlanPriceIds,
   stripeSecretKeyMode
 } = require("./stripe-plan-prices");
@@ -107,11 +107,14 @@ function validatePaidMode(env, flags, errors) {
   if (!flags.backendCheckoutEnabled || !flags.publicCheckoutEnabled) {
     errors.push("public_paid requires PAID_CHECKOUT_ENABLED=true and PUBLIC_PAID_CHECKOUT_ENABLED=true.");
   }
+  if (!truthyEnv(env.ROLESIFT_PRO_OFFER_READY)) {
+    errors.push("public_paid requires ROLESIFT_PRO_OFFER_READY=true after monthly quota and billing configuration are verified.");
+  }
   const required = [
     "STRIPE_SECRET_KEY",
     "STRIPE_WEBHOOK_SECRET",
     "STRIPE_BILLING_PORTAL_CONFIGURATION_ID",
-    ...Object.values(STRIPE_PLAN_PRICE_ENV)
+    ...Object.values(STRIPE_CHECKOUT_PRICE_ENV)
   ];
   const missing = required.filter((name) => !hasEnvValue(env, name));
   if (missing.length) errors.push(`public_paid is missing required billing configuration: ${missing.join(", ")}.`);

@@ -4,6 +4,8 @@ RoleSift is mostly a static website, Chrome extension, and small Node API server
 
 `npm run build` is therefore not a compile step. It is a deployment-prep step that copies the static website, extension-accessible assets, preview files, favicon files, `robots.txt`, and `sitemap.xml` into `public/` for Vercel/static hosting checks.
 
+The supported production web topology is the allowlisted `npm run build:vercel` artifact plus the Vercel API handler. `server.js` is the local development and test server. Its production-mode guard mirrors the public allowlist for smoke testing and does not publish extension source trees; the only `src/` file it serves in production mode is `src/lib/applicationPlaybookShared.js`, which is loaded by the public RolePath page.
+
 ## Node Runtime
 
 Use Node 22 for local and production parity.
@@ -162,19 +164,16 @@ Manual checks:
 
 ## Package For Chrome Web Store
 
-Create the ZIP:
+Use the public release package for the existing public Store item. The generic `package:extension` alias builds the separate private-test package and must not be used for this submission.
 
 ```bash
-npm run package:extension
+nvm use
+npm run package:extension:release
+npm run validate:extension:release
+npm run test:release-reproducibility
 ```
 
-Upload:
-
-```text
-dist/rolesift-private-test.zip
-```
-
-The packaging script rebuilds, validates, blocks unsafe files, and zips the extension with `manifest.json` at the ZIP root.
+Upload `dist/rolesift-release.zip` only after the [current ship gates](SHIP_PLAN.md) pass. Record its exact source and SHA-256 from `dist/rolesift-release-metadata.json`. The [0.1.39 submission packet](release/chrome-web-store-0.1.39/README.md) describes the manual-paste public candidate, reviewer access and Store-delivery verification. Private QA packages remain separate.
 
 ## Deploy To Vercel
 

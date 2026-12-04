@@ -1,0 +1,107 @@
+{
+  "kind": "Preserved original simulated-result scripts; use only with labelled original mock mode",
+  "scripts": [
+    {
+      "id": "D03",
+      "title": "Quick Check: inspect the first decision",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Quick Check: inspect the first decision. Here is the evidence to check.",
+      "script": "Quick Check costs two credits in the workflow shown here. It is the starting point for a first look at a role. In this illustrative recording, compare the explanation with the exact advert wording and the reviewed profile. Keep any uncertainty visible. A label is decision support, not a prediction of whether you will receive an offer. This displayed result is simulated, not evidence of live model accuracy.",
+      "shots": [
+        "0\u20137s: paste synthetic advert and select Quick Check, 2 credits",
+        "7\u201325s: show labelled simulated result beside source text",
+        "25\u201340s: underline one requirement and one uncertainty"
+      ],
+      "cta": "Check the explanation against the advert.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Check the explanation against the advert.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about quick check: inspect the first decision.",
+      "releaseGate": "quick_live_acceptance_and_capture",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35\u201350 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0\u20137s: paste synthetic advert and select Quick Check, 2 credits; 7\u201325s: show labelled simulated result beside source text; 25\u201340s: underline one requirement and one uncertainty",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D04",
+      "title": "Profile Match: make the evidence explicit",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Profile Match: make the evidence explicit. Here is the evidence to check.",
+      "script": "Profile Match costs five credits in the workflow shown here. Use the deeper review when you want to examine how the role relates to your reviewed profile. In this simulated example, a university project supports an analysis skill, but it does not become two years of commercial experience. Look for what the evidence supports, what is missing and what needs a question.",
+      "shots": [
+        "0\u20137s: select Profile Match, 5 credits",
+        "7\u201325s: pair synthetic profile evidence with advert requirement",
+        "25\u201342s: show a gap and next question with simulation label visible"
+      ],
+      "cta": "Use truthful examples, including their limits.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Use truthful examples, including their limits.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about profile match: make the evidence explicit.",
+      "releaseGate": "profile_match_live_acceptance_and_capture",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35\u201350 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0\u20137s: select Profile Match, 5 credits; 7\u201325s: pair synthetic profile evidence with advert requirement; 25\u201342s: show a gap and next question with simulation label visible",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D05",
+      "title": "Application Strategy: prepare a truthful next step",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Application Strategy: prepare a truthful next step. Here is the evidence to check.",
+      "script": "Application Strategy costs ten credits in the workflow shown here. It is intended for a role you want to examine in more detail before preparing an application. Read each suggested next step against the advert and your own evidence. Keep only advice that is accurate for you. RoleSift does not submit the application, invent experience or guarantee an interview. This example uses a simulated result.",
+      "shots": [
+        "0\u20138s: select Application Strategy, 10 credits",
+        "8\u201325s: display labelled illustrative strategy section if present in release",
+        "25\u201343s: compare one suggestion with synthetic profile evidence"
+      ],
+      "cta": "Review every suggestion before using it.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Review every suggestion before using it.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about application strategy: prepare a truthful next step.",
+      "releaseGate": "strategy_live_acceptance_and_capture",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35\u201350 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0\u20138s: select Application Strategy, 10 credits; 8\u201325s: display labelled illustrative strategy section if present in release; 25\u201343s: compare one suggestion with synthetic profile evidence",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    }
+  ]
+}

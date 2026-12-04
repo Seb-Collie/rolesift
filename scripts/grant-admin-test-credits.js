@@ -1,28 +1,50 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ADMIN_TEST_CREDIT_EMAIL = "sebcolliedog@gmail.com";
-const ADMIN_TEST_CREDIT_AMOUNT = 1000;
+const DEFAULT_ADMIN_TEST_CREDIT_AMOUNT = 1000;
+const MAX_ADMIN_TEST_CREDIT_AMOUNT = 1000;
 const ADMIN_TEST_CREDIT_EVENT = "admin_test_credit_grant";
 const ADMIN_TEST_CREDIT_SOURCE = "admin_test";
+const ADMIN_TEST_CREDIT_REQUEST_ID = "admin_test_credit_grant_v1";
 
 loadEnvLocal();
 
 async function main() {
+  const adminTestCreditEmail = String(process.env.ADMIN_TEST_CREDIT_EMAIL || "").trim().toLowerCase();
+  if (!adminTestCreditEmail) {
+    throw new Error("Set ADMIN_TEST_CREDIT_EMAIL before granting admin test credits.");
+  }
+  const adminTestCreditAmount = readAdminTestCreditAmount();
   const config = readSupabaseConfig();
-  const profile = await getProfileByEmail(config, ADMIN_TEST_CREDIT_EMAIL);
+  const profile = await getProfileByEmail(config, adminTestCreditEmail);
   if (!profile?.user_id) {
     throw new Error("Admin profile was not found. Log in once as the admin account so public.profiles is created, then rerun this script.");
   }
 
   const existingGrant = await findExistingGrant(config, profile.user_id);
   if (existingGrant) {
-    console.log(`Admin test credits already granted (${Number(existingGrant.credits_delta || ADMIN_TEST_CREDIT_AMOUNT)} credits).`);
+    console.log(`Admin test credits already granted (${Number(existingGrant.credits_delta || adminTestCreditAmount)} credits).`);
     return;
   }
 
-  await insertGrant(config, profile.user_id);
-  console.log(`Granted ${ADMIN_TEST_CREDIT_AMOUNT} admin test credits.`);
+  const inserted = await insertGrant(config, profile.user_id, adminTestCreditAmount);
+  if (!inserted) {
+    const concurrentGrant = await findExistingGrant(config, profile.user_id);
+    if (!concurrentGrant) throw new Error("Admin test credit grant could not be confirmed.");
+    console.log(`Admin test credits already granted (${Number(concurrentGrant.credits_delta || adminTestCreditAmount)} credits).`);
+    return;
+  }
+  console.log(`Granted ${adminTestCreditAmount} admin test credits.`);
+}
+
+function readAdminTestCreditAmount() {
+  const raw = String(process.env.ADMIN_TEST_CREDIT_AMOUNT || "").trim();
+  if (!raw) return DEFAULT_ADMIN_TEST_CREDIT_AMOUNT;
+  const amount = Number(raw);
+  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_ADMIN_TEST_CREDIT_AMOUNT) {
+    throw new Error(`ADMIN_TEST_CREDIT_AMOUNT must be an integer from 1 to ${MAX_ADMIN_TEST_CREDIT_AMOUNT}.`);
+  }
+  return amount;
 }
 
 function readSupabaseConfig() {
@@ -51,19 +73,21 @@ async function findExistingGrant(config, userId) {
   return rows[0] || null;
 }
 
-async function insertGrant(config, userId) {
-  await supabaseServiceRest(config, "scan_credit_events", {
+async function insertGrant(config, userId, creditAmount) {
+  const rows = await supabaseServiceRest(config, "scan_credit_events", {
     method: "POST",
-    prefer: "return=minimal",
+    prefer: "resolution=ignore-duplicates,return=representation",
     body: {
       user_id: userId,
       event_type: ADMIN_TEST_CREDIT_EVENT,
       scan_type: null,
-      credits_delta: ADMIN_TEST_CREDIT_AMOUNT,
+      credits_delta: creditAmount,
       scan_result_id: null,
-      source: ADMIN_TEST_CREDIT_SOURCE
+      source: ADMIN_TEST_CREDIT_SOURCE,
+      request_id: ADMIN_TEST_CREDIT_REQUEST_ID
     }
   });
+  return rows[0] || null;
 }
 
 async function supabaseServiceRest(config, restPath, options = {}) {

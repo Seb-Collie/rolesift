@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "matrixVersion": "rolesift-provider-matrix-v1",
+  "endpoint": "/v1/responses",
+  "completionWindow": "24h",
+  "minimumRepeats": 3,
+  "releaseThresholds": {
+    "providerErrorRateMax": 0.005,
+    "maximumBatchRunCostUsd": 650,
+    "synchronousLatencyP95MsMax": {
+      "quick": 15000,
+      "full": 25000,
+      "deep": 32000
+    }
+  },
+  "configs": [
+    {
+      "id": "gpt-5.4-mini-quick",
+      "model": "gpt-5.4-mini",
+      "scanType": "quick"
+    },
+    {
+      "id": "gpt-5.4-mini-full",
+      "model": "gpt-5.4-mini",
+      "scanType": "full"
+    },
+    {
+      "id": "gpt-5.4-mini-deep",
+      "model": "gpt-5.4-mini",
+      "scanType": "deep"
+    }
+  ],
+  "batchPricingUsdPerMillionTokens": {
+    "gpt-5.4-mini": {
+      "input": 0.75,
+      "cachedInput": 0.075,
+      "output": 4.5,
+      "source": "https://developers.openai.com/api/docs/models/gpt-5.4-mini",
+      "checkedAt": "2026-08-02"
+    }
+  }
+}

@@ -12,6 +12,7 @@ This document describes the privacy posture for private MVP testing. It is a pro
 - Users must review the extracted profile and tick explicit storage consent before saving.
 - Saved profile data is limited to structured career-fit fields. The canonical MVP shape separates `cv_facts` such as education level, degree subject, skills, experience summary, tools/platforms, project examples, certifications, leadership examples, profile completeness, and missing CV context from `job_preferences` such as target roles, target industries, target locations, right-to-work summary, role type preferences, work style, availability, salary expectation, and additional preferences.
 - The saved `job_fit_profiles.raw_cv_stored` flag is always `false`.
+- Scan and profile-extraction requests explicitly set OpenAI Responses `store: false`, including retries, to opt out of optional provider response/application-state storage. This does not establish Zero Data Retention or disable separate abuse-monitoring retention. See [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
 - Model-backed profile extraction now runs server-side when configured with `ROLESIFT_USE_OPENAI_PROFILE=true`, `OPENAI_API_KEY`, and a profile extraction model. If profile AI env vars are missing, the endpoint can fall back to the local extractor and reports `extraction_engine: "local"`.
 
 ## Data Deliberately Not Stored

@@ -16,6 +16,7 @@ const ENTITLEMENTS_VERSION = "20260720193000";
 const WRITE_REVOCATION_VERSION = "20260720200000";
 const STRIPE_RECONCILIATION_VERSION = "20260720213000";
 const PRIORITY_PRIVILEGE_VERSION = "20260722190000";
+const ADMIN_GRANT_IDEMPOTENCY_VERSION = "20260801090000";
 const results = [];
 
 main();
@@ -46,11 +47,16 @@ function runStaticChecks() {
   const second = "20260720200000_broker_user_writes_and_delete_account.sql";
   const third = "20260720213000_stripe_reconciliation_controls.sql";
   const fourth = "20260722190000_restrict_priority_plan_authenticated_privileges.sql";
-  check(migrations.includes(first) && migrations.includes(second) && migrations.includes(third) && migrations.includes(fourth), "Required migration files exist");
+  const fifth = "20260801090000_admin_test_credit_grant_idempotency.sql";
+  check(migrations.includes(first) && migrations.includes(second) && migrations.includes(third) && migrations.includes(fourth) && migrations.includes(fifth), "Required migration files exist");
   check(migrations.indexOf(first) < migrations.indexOf(second), "Entitlement isolation precedes write revocation");
   check(migrations.indexOf(second) < migrations.indexOf(third), "Write revocation precedes Stripe reconciliation controls");
   check(migrations.indexOf(third) < migrations.indexOf(fourth), "Priority Plan privilege normalization follows staged service controls");
+  check(migrations.indexOf(fourth) < migrations.indexOf(fifth), "Admin grant idempotency follows the current ledger schema");
 
+  const monthly = read("supabase/migrations/20261204142419_pro_monthly_scan_quota.sql");
+  check(/sync_stripe_subscription_entitlement_v3/.test(monthly) && /create trigger enforce_monthly_scan_quota/.test(monthly), "Monthly Pro quota schema and atomic enforcement exist");
+  check(/sync_stripe_subscription_entitlement_v3/.test(read("api/stripe-webhook.js")) && /sync_stripe_subscription_entitlement_v3/.test(read("scripts/reconcile-stripe-subscriptions.js")), "Webhook and reconciliation use period-aware entitlement sync");
   const entitlements = read(`supabase/migrations/${first}`);
   check(/create or replace function public\.reserve_scan_credits\([\s\S]*target_billing_fingerprint text[\s\S]*\)/.test(entitlements), "Old reserve_scan_credits call signature is retained");
   check(!/drop function(?: if exists)? public\.get_scan_credit_balance\s*\(/i.test(entitlements), "Legacy balance RPC is retained during staged rollout");
@@ -79,6 +85,10 @@ function runStaticChecks() {
   const priorityPrivileges = read(`supabase/migrations/${fourth}`);
   check(/revoke all privileges on table[\s\S]*priority_plan_settings[\s\S]*priority_plan_roles[\s\S]*priority_plan_events[\s\S]*from authenticated/.test(priorityPrivileges), "Priority Plan authenticated privileges are reset");
   check(/grant select on table[\s\S]*priority_plan_settings[\s\S]*priority_plan_roles[\s\S]*priority_plan_events[\s\S]*to authenticated/.test(priorityPrivileges), "Priority Plan authenticated access is restored as SELECT only");
+
+  const adminGrantIdempotency = read(`supabase/migrations/${fifth}`);
+  check(/create unique index[\s\S]*\(user_id, request_id\)[\s\S]*admin_test_credit_grant_v1/i.test(adminGrantIdempotency), "Admin test-credit grants have a concurrency-safe unique identity");
+  check(/resolution=ignore-duplicates,return=representation/.test(read("api/admin-validation.js")), "Admin grant endpoint treats the unique conflict as an idempotent replay");
 }
 
 function runDatabaseStageChecks(stage) {
@@ -95,6 +105,7 @@ function runDatabaseStageChecks(stage) {
   const revocationApplied = versions.has(WRITE_REVOCATION_VERSION);
   const reconciliationApplied = versions.has(STRIPE_RECONCILIATION_VERSION);
   const priorityPrivilegesApplied = versions.has(PRIORITY_PRIVILEGE_VERSION);
+  const adminGrantIdempotencyApplied = versions.has(ADMIN_GRANT_IDEMPOTENCY_VERSION);
 
   if (stage === "after-entitlements") {
     check(entitlementsApplied, "Entitlement isolation is applied");
@@ -116,6 +127,15 @@ function runDatabaseStageChecks(stage) {
   if (stage === "post-deployment") {
     check(entitlementsApplied && revocationApplied && reconciliationApplied, "All three staged migrations are recorded as applied");
     check(priorityPrivilegesApplied, "Priority Plan privilege normalization is recorded as applied");
+    check(versions.has("20261201190000"), "Durable billing review migration is recorded as applied");
+    check(adminGrantIdempotencyApplied, "Admin test-credit grant idempotency is recorded as applied");
+    check(versions.has("20261204142419"), "Monthly Pro quota migration is applied before candidate deployment");
+    const quotaCatalog = readJson(dbUrl, `select jsonb_build_object(
+      'quota', to_regprocedure('public.get_monthly_scan_quota(uuid)') is not null,
+      'sync', to_regprocedure('public.sync_stripe_subscription_entitlement_v3(uuid,text,text,text,text,text,timestamptz,boolean,timestamptz,text)') is not null,
+      'trigger', exists(select 1 from pg_trigger where tgname='enforce_monthly_scan_quota' and tgenabled='O')
+    );`);
+    check(quotaCatalog.quota && quotaCatalog.sync && quotaCatalog.trigger, "Monthly quota RPCs and enabled reservation trigger exist");
     const catalog = readJson(dbUrl, `
       select jsonb_build_object(
         'deletion_table', to_regclass('public.account_deletion_requests') is not null,
@@ -130,6 +150,10 @@ function runDatabaseStageChecks(stage) {
         'reconciliation_lease_table', to_regclass('public.stripe_reconciliation_leases') is not null,
         'reconciliation_audit_table', to_regclass('public.stripe_reconciliation_audit') is not null,
         'reconciliation_sync_rpc', to_regprocedure('public.sync_stripe_subscription_entitlement(uuid,text,text,text,text,text,timestamp with time zone)') is not null,
+        'billing_review_column', exists(select 1 from information_schema.columns where table_schema = 'public' and table_name = 'subscriptions' and column_name = 'billing_review_required' and is_nullable = 'NO'),
+        'billing_review_rpc', to_regprocedure('public.sync_stripe_subscription_entitlement_v2(uuid,text,text,text,text,text,timestamptz,boolean)') is not null,
+        'authenticated_billing_review', case when to_regprocedure('public.sync_stripe_subscription_entitlement_v2(uuid,text,text,text,text,text,timestamptz,boolean)') is null then true else has_function_privilege('authenticated', 'public.sync_stripe_subscription_entitlement_v2(uuid,text,text,text,text,text,timestamptz,boolean)', 'execute') end,
+        'admin_grant_unique_index', to_regclass('public.scan_credit_events_admin_test_grant_once_uidx') is not null,
         'authenticated_reconciliation_sync', case
           when to_regprocedure('public.sync_stripe_subscription_entitlement(uuid,text,text,text,text,text,timestamp with time zone)') is null then true
           else has_function_privilege('authenticated', 'public.sync_stripe_subscription_entitlement(uuid,text,text,text,text,text,timestamp with time zone)', 'execute')
@@ -153,6 +177,9 @@ function runDatabaseStageChecks(stage) {
     check(catalog.authenticated_feedback_insert === false, "Direct authenticated scan feedback insert is denied");
     check(catalog.reconciliation_lease_table === true && catalog.reconciliation_audit_table === true, "Stripe reconciliation state tables exist");
     check(catalog.reconciliation_sync_rpc === true, "Stripe reconciliation entitlement sync RPC exists");
+    check(catalog.billing_review_column && catalog.billing_review_rpc, "Durable billing hold column and atomic RPC exist");
+    check(catalog.authenticated_billing_review === false, "Authenticated users cannot clear billing holds");
+    check(catalog.admin_grant_unique_index === true, "Admin test-credit unique index exists");
     check(catalog.authenticated_reconciliation_sync === false, "Authenticated users cannot execute Stripe entitlement sync");
     check(catalog.priority_authenticated_select_only === true, "Priority Plan authenticated grants are SELECT only");
     return;

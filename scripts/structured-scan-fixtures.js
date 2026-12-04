@@ -11,41 +11,41 @@ function validStructuredScanAnalysis(overrides = {}) {
     soft_risks: [
       {
         label: "SQL is requested but not evidenced",
-        evidence: "The job asks for willingness to learn SQL; the profile evidence focuses on Excel.",
+        evidence: "willingness to learn SQL",
         severity: "medium"
       }
     ],
     education_match_evidence: {
       status: "partial",
-      summary: "The role is graduate-level and the profile has relevant education, but no exact subject requirement is visible.",
+      summary: "Graduate programme; Final-year business and analytics student.",
       profile_evidence: ["Final-year business and analytics student"],
       job_evidence: ["Graduate programme"]
     },
     experience_match_evidence: {
       status: "partial",
-      summary: "The profile has adjacent project and communication evidence; the listing asks for product usage analysis.",
+      summary: "Analyse product usage and communicate insight to stakeholders; University analytics project and Customer-facing internship with basic CRM reporting.",
       profile_evidence: ["University analytics project", "Customer-facing internship with basic CRM reporting"],
       job_evidence: ["Analyse product usage", "Communicate insight to stakeholders"]
     },
     skills_match_evidence: {
       status: "partial",
-      summary: "Excel and communication match; SQL is a visible gap.",
+      summary: "Excel, Stakeholder communication, and Willingness to learn SQL.",
       profile_evidence: ["Excel", "Stakeholder communication"],
       job_evidence: ["Excel", "Willingness to learn SQL"]
     },
     seniority_risk: {
       level: "low",
-      summary: "The listing reads as graduate or entry-level.",
-      evidence: "Graduate development programme"
+      summary: "Graduate programme.",
+      evidence: "Graduate programme"
     },
     competition_risk: {
       level: "medium",
-      summary: "The role may be competitive because it asks for analytical and stakeholder evidence.",
-      evidence: "Graduate analyst role with clear development programme"
+      summary: "Graduate programme.",
+      evidence: "Graduate programme"
     },
     application_roi: {
       level: "medium",
-      reasoning: "Worth a focused application if the CV highlights analytics and communication evidence.",
+      reasoning: "Analytics and communication evidence support a focused application.",
       recommended_time_investment: "30-45 minutes"
     },
     recommended_action: "apply_after_tailoring",
@@ -76,12 +76,12 @@ function strategicInsightsForScan(scanType = "full") {
   const full = {
     ...empty,
     screening_risks: [{
-      insight: "SQL could be a screening gap if learning potential is not made explicit.",
+      insight: "Willingness to learn SQL should be supported by the University analytics project.",
       job_evidence: ["willingness to learn SQL"],
       profile_evidence: ["University analytics project"]
     }],
     cv_emphasis: [{
-      insight: "Lead with the analytics project and stakeholder communication evidence.",
+      insight: "Emphasise the University analytics project and Stakeholder communication for communicate insight to stakeholders.",
       job_evidence: ["communicate insight to stakeholders"],
       profile_evidence: ["University analytics project", "Stakeholder communication"]
     }]
@@ -90,12 +90,12 @@ function strategicInsightsForScan(scanType = "full") {
   return {
     ...full,
     hidden_role_reality: [{
-      insight: "The role appears to combine product reporting with stakeholder-facing communication.",
+      insight: "The role combines analysing product usage with communicating insight to stakeholders.",
       job_evidence: ["analyse product usage", "communicate insight to stakeholders"],
       profile_evidence: []
     }],
     positioning_priorities: [{
-      insight: "Position the candidate as an analyst who can explain findings to non-technical stakeholders.",
+      insight: "Lead with Presentation experience and Stakeholder communication when showing how you can communicate insight to stakeholders.",
       job_evidence: ["communicate insight to stakeholders"],
       profile_evidence: ["Presentation experience", "Stakeholder communication"]
     }],

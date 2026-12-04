@@ -13,11 +13,22 @@
     [STORAGE_KEYS.localCvDraft]: "role" + "check_local_cv_draft",
     [STORAGE_KEYS.jobFitProfile]: "role" + "check_job_fit_profile"
   };
+  const SITE_USER_BOUND_STORAGE_KEYS = [
+    ...Object.values(STORAGE_KEYS),
+    ...Object.values(LEGACY_STORAGE_KEYS),
+    "rolesift_supabase_session",
+    "rolesift_profile_status",
+    "role" + "check_supabase_session",
+    "role" + "check_profile_status",
+    "rolesift_internal_dev_name",
+    "rolesift_internal_dev_password"
+  ];
 
   const PUBLIC_DEVELOPER_ACCESS_ENABLED = false;
   const MAX_CV_UPLOAD_BYTES = 5 * 1024 * 1024;
   const SUPPORTED_CV_UPLOAD_EXTENSIONS = [".pdf", ".docx", ".txt"];
   const PRIVATE_BETA_CHECKOUT_MESSAGE = "RoleSift is currently invite-only. Paid checkout will open after limited testing.";
+  const SetupNavigation = window.RoleSiftSetupNavigation;
   const PAID_CHECKOUT_UNAVAILABLE_MESSAGE = PRIVATE_BETA_CHECKOUT_MESSAGE;
   const CHROME_WEB_STORE_URL = "https://chromewebstore.google.com/detail/rolesift/bcfdfkgonaljdogklcbopkpfflbicdol";
   const ROLESIFT_EXTENSION_ID = "bcfdfkgonaljdogklcbopkpfflbicdol";
@@ -130,55 +141,21 @@
       featured: false
     },
     {
-      key: "starter",
-      name: "Starter",
-      outcome: "Quick Checks",
-      price: "£4.99/mo",
-      allowance: "30 credits weekly",
-      equivalent: "Up to 15 Quick Check / 6 Profile Match / no Application Strategy",
-      weeklyCredits: 30,
-      monthlyCredits: 130,
-      decision: "Quickly filter obvious poor-fit jobs before tailoring starts.",
-      bestFor: "Light weekly searches and first-pass triage.",
-      exampleUsage: "Example: up to 15 Quick Checks per week.",
-      unlocked: ["Quick Check", "Limited Profile Match"],
-      locked: ["Application Strategy"],
-      note: "Profile Match is available within credits. Application Strategy is locked.",
-      featured: false
-    },
-    {
-      key: "plus",
-      name: "Plus",
-      outcome: "Fit + Risk Analysis",
-      price: "£8.99/mo",
-      allowance: "60 credits weekly",
-      equivalent: "Up to 30 Quick Check / 12 Profile Match / 2 Application Strategy weekly",
-      weeklyCredits: 60,
-      monthlyCredits: 260,
-      decision: "Decide whether you are genuinely competitive before investing more effort.",
-      bestFor: "Active graduate applicants building a stronger shortlist.",
-      exampleUsage: "Example week: 10 Quick Checks + 4 Profile Match scans + 2 Application Strategy scans.",
-      unlocked: ["Quick Check", "Profile Match", "Limited Application Strategy"],
-      locked: ["Higher weekly strategy volume"],
-      note: "Includes deeper fit/risk analysis and a small Application Strategy allowance.",
-      featured: true
-    },
-    {
       key: "pro",
       name: "Pro",
-      outcome: "Application Strategy",
-      price: "£14.99/mo",
-      allowance: "100 credits weekly",
-      equivalent: "Up to 50 Quick Check / 20 Profile Match / 10 Application Strategy",
+      outcome: "Go deeper when a role is worth it",
+      price: "£7.99/mo",
+      allowance: "200 scans per monthly billing period",
+      equivalent: "One shared allowance across all three analysis depths",
       weeklyCredits: 100,
       monthlyCredits: 435,
-      decision: "Build a full application strategy for roles worth serious tailoring.",
-      bestFor: "Peak application season and high-value roles.",
-      exampleUsage: "Example week: 20 Quick Checks + 8 Profile Match scans + 2 Application Strategy scans.",
-      unlocked: ["Quick Check", "Profile Match", "Application Strategy", "Higher weekly strategy volume"],
+      decision: "Start with Quick Check, then choose optional deeper analysis after your result.",
+      bestFor: "Applicants who want profile comparisons and application guidance.",
+      exampleUsage: "Quick Check, Profile Match or Application Strategy: 1 scan each.",
+      unlocked: ["Quick Check", "Profile Match", "Application Strategy"],
       locked: [],
-      note: "Application Strategy is available within credits.",
-      featured: false
+      note: "Each completed analysis counts as one scan, including optional deeper analyses. Failed scans and cached replays do not use quota. Existing subscriptions keep their current terms.",
+      featured: true
     }
   ];
 
@@ -828,8 +805,7 @@
   }
 
   function getPlans() {
-    const overrides = readJson(STORAGE_KEYS.planOverrides, {});
-    return DEFAULT_PLANS.map((plan) => ({ ...plan, ...(overrides[plan.key] || {}) }));
+    return DEFAULT_PLANS.map((plan) => ({ ...plan }));
   }
 
   function renderPlanCards() {
@@ -874,12 +850,10 @@
       const quick = Math.max(0, Number(form.elements.quick?.value || 0));
       const full = Math.max(0, Number(form.elements.full?.value || 0));
       const deep = Math.max(0, Number(form.elements.deep?.value || 0));
-      const credits = quick * 2 + full * 5 + deep * 10;
-      const paidPlans = getPlans().filter((plan) => plan.key !== "free");
-      const plan = paidPlans.find((candidate) => Number(candidate.weeklyCredits || 0) >= credits) || paidPlans[paidPlans.length - 1];
+      const scans = quick + full + deep;
       const output = form.querySelector("[data-pricing-calculator-output]");
       if (output) {
-        output.innerHTML = `<strong>${escapeHtml(String(credits))} credits per week</strong><span>${credits > Number(plan?.weeklyCredits || 0) ? `This exceeds ${plan?.name || "the largest plan"}; reduce the mix or expect to spread scans across weeks.` : `${plan?.name || "Starter"} is the smallest plan that covers this mix.`}</span>`;
+        output.innerHTML = `<strong>${escapeHtml(String(scans))} scans in this mix</strong><span>Pro includes 200 completed scans per monthly billing period, shared across all depths. Optional deeper analyses each count as another scan.</span>`;
       }
     };
     form.addEventListener("input", update);
@@ -910,6 +884,9 @@
   function getPlanActionState(plan) {
     const routes = getNavRoutes();
     const key = normalizeSitePlan(plan.key);
+    if (key === "pro" && pricingAccountState.status === "ready" && ["starter", "plus", "pro"].includes(normalizeSitePlan(pricingAccountState.currentPlan))) {
+      return { type: "link", label: "Manage existing subscription", href: "/site/settings.html", buttonClass: "secondary light" };
+    }
 
     if (pricingAccountState.status === "loading") {
       return disabledPlanAction("Checking account...", "");
@@ -1161,8 +1138,8 @@
       return;
     }
     const cleanPlan = String(plan || "").trim().toLowerCase();
-    if (!["starter", "plus", "pro"].includes(cleanPlan)) {
-      showCheckoutStatus("Choose Starter, Plus, or Pro.", true);
+    if (cleanPlan !== "pro") {
+      showCheckoutStatus("Choose Pro for a new subscription.", true);
       return;
     }
 
@@ -1768,7 +1745,7 @@
       authenticated: Boolean(user),
       email: user?.email || "Signed in",
       plan: billingAwarePlanName(account),
-      allowance: account ? `${dashboardCreditsLabel(account)} ${dashboardCreditWindowLabel(account).toLowerCase()} credits` : "Credits unavailable"
+      allowance: account ? `${dashboardCreditsLabel(account)} ${dashboardCreditWindowLabel(account).toLowerCase()} ${account?.scanQuota ? "scans" : "credits"}` : "Credits unavailable"
     });
   }
 
@@ -2526,6 +2503,7 @@
   }
 
   function accountAllowanceLabel(allowance) {
+    if (allowance.scanQuota) return `${allowance.scanQuota.remaining} of 200 scans remaining this billing period`;
     if (allowance.privateBetaBlocked || allowance.private_beta_blocked) {
       return allowance.privateBetaStatus === "expired" || allowance.private_beta_status === "expired"
         ? "Invite access expired"
@@ -2545,6 +2523,7 @@
   }
 
   function remainingCredits(allowance) {
+    if (allowance.scanQuota) return allowance.scanQuota.remaining;
     if (Number.isFinite(allowance.creditsRemaining)) return Math.max(0, allowance.creditsRemaining);
     if (Number.isFinite(allowance.creditsAllowed) && Number.isFinite(allowance.creditsUsed)) {
       return Math.max(0, allowance.creditsAllowed - allowance.creditsUsed);
@@ -2600,13 +2579,12 @@
       return "Early Access Pro is active. It includes Pro-level early access credits without automatic billing; you can choose a paid plan when you are ready.";
     }
     if (currentPlan === "free") {
-      return "You are on Free. Starter, Plus, and Pro are available when you are ready to upgrade.";
+      return "You are on Free. Pro is the only new paid subscription.";
     }
     if (currentPlan === "pro") {
       return "Pro is your current plan. Lower or duplicate checkout is disabled from this page.";
     }
-    const nextPlan = currentPlan === "starter" ? "Plus or Pro" : "Pro";
-    return `${formatPlanName(currentPlan)} is your current plan. You can upgrade to ${nextPlan}; lower or duplicate checkout is disabled.`;
+    return `${formatPlanName(currentPlan)} is your existing plan. Your price, credits and renewal terms are unchanged. Manage billing in Settings.`;
   }
 
   function checkoutComparablePlan(plan) {
@@ -2638,6 +2616,7 @@
   function deepScanStatusLabel(account) {
     if (!account?.ok) return "--";
     if (!Array.isArray(account.allowed_scan_types) || !account.allowed_scan_types.includes("deep")) return "Not included";
+    if (account?.scanQuota) return "Shared 200-scan allowance";
     if (normalizeSitePlan(account.plan) === "pro") return "Within credits";
     if (Number.isFinite(Number(account.deep_scans_remaining_if_applicable))) {
       return `${Number(account.deep_scans_remaining_if_applicable)} remaining this week`;
@@ -2651,6 +2630,7 @@
   }
 
   function accountCreditWindowLabel(account) {
+    if (account?.scanQuota) return "Billing period";
     if (normalizeSitePlan(account?.plan) === "beta") return "Invite access";
     return normalizeSitePlan(account?.plan) === "free" ? "Lifetime" : "Weekly";
   }
@@ -2904,6 +2884,7 @@
     const recoveryState = passwordRecoveryStateFromUrl();
     if (recoveryState.token) {
       window.__rolesiftPasswordRecoveryToken = recoveryState.token;
+      window.__rolesiftPasswordRecoveryState = recoveryState.proof;
       showLoginView("reset");
     } else if (recoveryState.expired || new URL(window.location.href).searchParams.get("mode") === "reset") {
       showLoginView("recovery-expired");
@@ -2945,8 +2926,9 @@
       try {
         submit.disabled = true;
         submit.textContent = "Saving…";
-        await window.RoleSiftAuth.resetPassword(window.__rolesiftPasswordRecoveryToken || "", password);
+        await window.RoleSiftAuth.resetPassword(window.__rolesiftPasswordRecoveryToken || "", password, window.__rolesiftPasswordRecoveryState || "");
         window.__rolesiftPasswordRecoveryToken = "";
+        window.__rolesiftPasswordRecoveryState = "";
         status.classList.remove("error");
         status.textContent = "Password updated. You can now log in.";
         document.getElementById("loginStatus").textContent = "Password updated. Log in with your new password.";
@@ -2994,14 +2976,17 @@
     const query = new URL(window.location.href).searchParams;
     const type = hash.get("type") || query.get("type") || "";
     const token = type === "recovery" ? hash.get("access_token") || "" : "";
+    const proof = query.get("recovery_state") || "";
     const errorCode = hash.get("error_code") || query.get("error_code") || hash.get("error") || query.get("error") || "";
     if (window.location.hash) {
       const clean = new URL(window.location.href);
       clean.hash = "";
+      clean.searchParams.delete("recovery_state");
       window.history.replaceState({}, "", `${clean.pathname}${clean.search}`);
     }
     return {
       token,
+      proof,
       expired: /expired|invalid|access_denied/i.test(errorCode)
     };
   }
@@ -3096,14 +3081,17 @@
 
   function clearSiteAuthState() {
     if (window.RoleSiftAuth?.clearSession) window.RoleSiftAuth.clearSession();
-    localStorage.removeItem(STORAGE_KEYS.session);
-    localStorage.removeItem(STORAGE_KEYS.devSession);
+    clearSiteUserBoundLocalData();
     pricingAccountState = {
       status: "logged_out",
       authenticated: false,
       currentPlan: "free",
       account: null
     };
+  }
+
+  function clearSiteUserBoundLocalData() {
+    [...new Set(SITE_USER_BOUND_STORAGE_KEYS)].forEach((key) => localStorage.removeItem(key));
   }
 
   function setSignedOutNavState() {
@@ -3447,25 +3435,35 @@
 
     function validateSetupStep(step, state) {
       if (step === 1) {
-        const name = document.querySelector("[data-profile-field='display_name']")?.value?.trim();
-        if (!name) return { valid: false, message: "Please enter your first name before continuing." };
+        const nameInput = document.querySelector("[data-profile-field='display_name']");
+        const name = nameInput?.value?.trim();
+        if (!name) return { valid: false, message: "Please enter your first name before continuing.", control: nameInput };
+        clearSetupFieldError(nameInput);
       }
       if (step === 2) {
         const reviewVisible = !document.getElementById("jobFitProfileReview")?.hidden;
-        if (!reviewVisible) return { valid: false, message: "Please upload or paste your CV and extract your profile details before continuing." };
+        if (!reviewVisible) {
+          return {
+            valid: false,
+            message: "Please upload or paste your CV and extract your profile details before continuing.",
+            control: document.querySelector("[data-extract-job-fit-profile]")
+          };
+        }
       }
       if (step === 4) {
         const consent = document.getElementById("jobFitProfileConsent");
-        if (!consent?.checked) return { valid: false, message: "Please check the consent box before saving your profile." };
+        if (!consent?.checked) return { valid: false, message: "Please check the consent box before saving your profile.", control: consent };
+        clearSetupFieldError(consent);
       }
       return { valid: true };
     }
 
-    function showStepValidationError(step, message) {
+    function showStepValidationError(step, message, control) {
       if (step === 2) {
         renderJobFitProfileStatus(message, true);
+        markSetupFieldError(control, "jobFitProfileStatus");
       } else {
-        renderSetupStatus(message, true);
+        showSetupFieldError(control, message);
       }
     }
 
@@ -3477,12 +3475,13 @@
           renderSetupStatus("Complete your profile setup first to access this step.", true);
           return;
         }
-        if (nextStep > state.step && nextStep !== 3) {
+        if (nextStep > state.step) {
           for (let s = state.step; s < nextStep; s++) {
-            if (s === 2) continue;
+            if (s === 2 && state.hasSavedJobFitProfile) continue;
             const check = validateSetupStep(s, state);
             if (!check.valid) {
-              showStepValidationError(s, check.message);
+              captureCurrentSetupStepState(state);
+              SetupNavigation.navigateToInvalidStep(state, s, renderSetupStep, showStepValidationError, check);
               return;
             }
           }
@@ -3497,7 +3496,7 @@
       button.addEventListener("click", async () => {
         const check = validateSetupStep(state.step, state);
         if (!check.valid) {
-          showStepValidationError(state.step, check.message);
+          showStepValidationError(state.step, check.message, check.control);
           return;
         }
         if (!await saveSetupDraft(state)) return;
@@ -3562,6 +3561,12 @@
         if (panel) panel.hidden = true;
       }
     });
+
+    const clearResolvedSetupError = (event) => {
+      if (event.target?.getAttribute?.("aria-invalid") === "true") clearSetupFieldError(event.target);
+    };
+    setup.addEventListener("input", clearResolvedSetupError);
+    setup.addEventListener("change", clearResolvedSetupError);
 
     const dropZone = setup.querySelector("[data-cv-drop-zone]");
     const fileInput = document.getElementById("cvUploadFile");
@@ -3766,7 +3771,7 @@
       const preferences = collectJobPreferences();
       const validationMessage = validateStartDatePreferences(preferences);
       if (validationMessage) {
-        renderSetupStatus(validationMessage, true);
+        showSetupFieldError(startDateValidationControl(preferences), validationMessage);
         return false;
       }
       Object.assign(payload, profileSettingsFromJobPreferences(preferences));
@@ -3794,8 +3799,10 @@
     const processingConsent = document.getElementById("cvProcessingConsent");
     if (!processingConsent?.checked) {
       renderJobFitProfileStatus("Please confirm you understand how your CV/profile text will be processed before continuing.", true);
+      markSetupFieldError(processingConsent, "jobFitProfileStatus");
       return;
     }
+    clearSetupFieldError(processingConsent);
     const file = options.forcePaste ? null : document.getElementById("cvUploadFile")?.files?.[0] || null;
     const selectedFile = document.getElementById("cvUploadFile")?.files?.[0] || null;
     const cvText = document.querySelector('[data-profile-field="cvText"]')?.value || "";
@@ -4116,19 +4123,20 @@
 
   async function handleSaveJobFitProfile(state) {
     if (!state.token) {
-      renderJobFitProfileStatus("Log in before saving a job-fit profile.", true);
+      renderSetupStatus("Log in before saving a job-fit profile.", true);
       return;
     }
     const consent = document.getElementById("jobFitProfileConsent");
     if (!consent?.checked) {
-      renderJobFitProfileStatus("Please confirm you agree to save your reviewed structured profile before continuing.", true);
+      showSetupFieldError(consent, "Please confirm you agree to save your reviewed structured profile before continuing.");
       return;
     }
+    clearSetupFieldError(consent);
     const cvFacts = state.cvFacts || collectJobFitProfileReview();
     const jobPreferences = collectJobPreferences();
     const validationMessage = validateStartDatePreferences(jobPreferences);
     if (validationMessage) {
-      renderJobFitProfileStatus(validationMessage, true);
+      renderSetupStatus(validationMessage, true);
       return;
     }
     const profileJson = buildCombinedJobFitProfile(cvFacts, jobPreferences);
@@ -4139,14 +4147,14 @@
       saveButton.disabled = true;
       saveButton.textContent = replacingExistingCv ? "Updating CV..." : "Saving profile...";
     }
-    renderJobFitProfileStatus(replacingExistingCv ? "Updating saved CV profile..." : "Saving structured job-fit profile...");
+    renderSetupStatus(replacingExistingCv ? "Updating saved CV profile..." : "Saving structured job-fit profile...");
     const saved = await saveJobFitProfile(state.token, profileJson);
     if (!saved?.ok) {
       if (saveButton) {
         saveButton.disabled = false;
         saveButton.textContent = originalButtonText || "Finish profile setup";
       }
-      renderJobFitProfileStatus(replacingExistingCv
+      renderSetupStatus(replacingExistingCv
         ? "Could not update CV. Your previous saved profile is still active."
         : saved?.message || "Could not save job-fit profile.", true);
       return;
@@ -4173,9 +4181,6 @@
       saveButton.disabled = false;
       saveButton.textContent = originalButtonText || "Finish profile setup";
     }
-    renderJobFitProfileStatus(replacingExistingCv
-      ? CV_UPDATE_SUCCESS_TEXT
-      : "Structured job-fit profile saved. RoleSift keeps the reviewed profile for future scans, not your original CV text.");
     renderSetupStatus(replacingExistingCv
       ? CV_UPDATE_SUCCESS_TEXT
       : "Profile setup complete. Your structured profile is saved.", false);
@@ -4475,6 +4480,16 @@
     return "";
   }
 
+  function startDateValidationControl(preferences = {}, root = document) {
+    if (preferences.start_availability_type === "specific_date" && !preferences.earliest_start_date) {
+      return root.querySelector("[data-earliest-start-date]");
+    }
+    if (String(preferences.start_date_notes || "").length > MAX_START_DATE_NOTES_CHARS) {
+      return root.querySelector('[data-job-pref-field="start_date_notes"]');
+    }
+    return null;
+  }
+
   function profileSettingsFromJobPreferences(preferences = {}) {
     const normalized = normalizeClientStartDatePreferences(preferences);
     return {
@@ -4561,6 +4576,8 @@
     const status = document.getElementById("jobFitProfileStatus");
     if (!status) return;
     status.textContent = message;
+    status.setAttribute("role", isError ? "alert" : "status");
+    status.setAttribute("aria-live", isError ? "assertive" : "polite");
     status.classList.toggle("error", Boolean(isError));
     status.classList.toggle("success", !isError);
   }
@@ -4671,8 +4688,16 @@
         indicator.removeAttribute("aria-current");
       }
     });
-    const focusTarget = document.querySelector(`[data-setup-step="${state.step}"] input, [data-setup-step="${state.step}"] textarea, [data-setup-step="${state.step}"] select`);
-    focusTarget?.focus({ preventScroll: true });
+    placeSetupStatusInActiveStep(state.step);
+    SetupNavigation.focusActiveStep(document.querySelector(`[data-setup-step="${state.step}"]`));
+  }
+
+  function placeSetupStatusInActiveStep(step) {
+    const status = document.getElementById("setupSaveStatus");
+    const panel = document.querySelector(`[data-setup-step="${step}"]`);
+    if (!status || !panel || status.parentElement === panel) return;
+    const actions = panel.querySelector(":scope > .setup-actions");
+    panel.insertBefore(status, actions || null);
   }
 
   function renderCombinedProfileSummary(profile = {}) {
@@ -4697,9 +4722,37 @@
   function renderSetupStatus(message, isError = false) {
     const status = document.getElementById("setupSaveStatus");
     if (!status) return;
-    status.textContent = message;
+    status.textContent = message || "";
+    status.hidden = !message;
+    status.setAttribute("role", isError ? "alert" : "status");
+    status.setAttribute("aria-live", isError ? "assertive" : "polite");
     status.classList.toggle("error", Boolean(isError));
-    status.classList.toggle("success", !isError);
+    status.classList.toggle("success", Boolean(message && !isError));
+  }
+
+  function showSetupFieldError(control, message) {
+    renderSetupStatus(message, true);
+    markSetupFieldError(control, "setupSaveStatus");
+  }
+
+  function markSetupFieldError(control, statusId) {
+    if (!control) return;
+    const describedBy = new Set(String(control.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+    describedBy.add(statusId);
+    control.setAttribute("aria-describedby", [...describedBy].join(" "));
+    control.setAttribute("aria-invalid", "true");
+    control.focus({ preventScroll: true });
+  }
+
+  function clearSetupFieldError(control) {
+    if (!control) return;
+    const statusIds = new Set(["setupSaveStatus", "jobFitProfileStatus"]);
+    const describedBy = String(control.getAttribute("aria-describedby") || "")
+      .split(/\s+/)
+      .filter((id) => id && !statusIds.has(id));
+    if (describedBy.length) control.setAttribute("aria-describedby", describedBy.join(" "));
+    else control.removeAttribute("aria-describedby");
+    control.removeAttribute("aria-invalid");
   }
 
   function initProfileInfoForm(user) {
@@ -4904,7 +4957,7 @@
         return;
       }
       window.RoleSiftAuth?.clearSession?.();
-      Object.values(STORAGE_KEYS).forEach((key) => localStorage.removeItem(key));
+      clearSiteUserBoundLocalData();
       window.location.href = "/site/index.html?account=deleted";
     });
   }
@@ -5009,7 +5062,7 @@
     target.innerHTML = `
       <article title="${escapeHtml(user.email || "Signed in")}"><span>${escapeHtml(user.email || "Signed in")}</span><small>Signed-in account</small></article>
       <article><span>${escapeHtml(billingAwarePlanName(account))}</span><small>Current plan</small></article>
-      <article><span>${account?.credits_remaining ?? "--"} / ${account?.credit_allowance ?? account?.weekly_credit_allowance ?? "--"}</span><small>${accountCreditWindowLabel(account)} credits</small></article>
+      <article><span>${dashboardCreditsLabel(account)}</span><small>${accountCreditWindowLabel(account)} ${account?.scanQuota ? "scans" : "credits"}</small></article>
       <article><span>${escapeHtml(deepScanStatusLabel(account))}</span><small>Application Strategy allowance</small></article>
       <article><span>${escapeHtml(emailConfirmationLabel(account))}</span><small>Email confirmation</small></article>
       <article><span>${escapeHtml(subscriptionStatusPresentation(account?.subscription_status, account).label)}</span><small>Subscription status</small></article>
@@ -5180,7 +5233,7 @@
       ${renderBetaAccessNotice(account)}
 
       <section class="metric-grid dashboard-overview-stats">
-        ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} credits`)}
+        ${dashboardMetric(dashboardCreditsLabel(account), `${creditWindow} ${account?.scanQuota ? "scans" : "credits"}`)}
         ${dashboardMetric(metrics.total_scans ?? 0, "Jobs scanned")}
         ${dashboardMetric(averageRecentScore === null ? "--" : `${averageRecentScore}`, "Average recent score")}
         ${dashboardMetric(metrics.applications_prioritised ?? 0, "Roles worth tailoring")}
@@ -5252,12 +5305,12 @@
           </div>
           <div class="stack-list">
             <div><span>Plan</span><b>${escapeHtml(planName)}</b></div>
-            <div><span>Credits</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
+            <div><span>${account?.scanQuota ? "Scans" : "Credits"}</span><b>${escapeHtml(dashboardCreditsLabel(account))}</b></div>
             <div><span>Included scans</span><b>${escapeHtml(allowedScans)}</b></div>
             <div><span>Application Strategy</span><b>${escapeHtml(deepStatus)}</b></div>
             ${account.beta_status ? `<div><span>Early access</span><b>${escapeHtml(betaTrialStatusLabel(account))}</b></div>` : ""}
             ${account.beta_active ? `<div><span>Application Strategy</span><b>${escapeHtml(applicationStrategyUsageLabel(account))}</b></div>` : ""}
-            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none")}</b></div>
+            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none", account)}</b></div>
           </div>
         </article>
       </section>
@@ -6490,14 +6543,14 @@
     }).join("");
   }
 
-  function renderSubscriptionPill(status) {
-    const presentation = subscriptionStatusPresentation(status);
+  function renderSubscriptionPill(status, account = null) {
+    const presentation = subscriptionStatusPresentation(status, account);
     const cls = presentation.tone === "active" ? "sub-pill-active" : presentation.tone === "inactive" ? "sub-pill-none" : "sub-pill-other";
     return `<span class="subscription-pill ${cls}">${escapeHtml(presentation.label)}</span>`;
   }
 
   function subscriptionStatusPresentation(statusValue, account = null) {
-    const status = String(statusValue || "none").trim().toLowerCase();
+    const status = account?.billing_review_required ? "billing_review" : String(statusValue || "none").trim().toLowerCase();
     const presentations = {
       active: { label: "Active", tone: "active", message: "Paid access is active." },
       trialing: { label: "Trial period", tone: "active", message: "Paid access is active during your trial." },
@@ -6576,7 +6629,7 @@
     }
 
     const planName = billingAwarePlanName(account);
-    const creditsLabel = typeof account.credits_remaining === "number"
+    const creditsLabel = account.scanQuota ? `${account.scanQuota.remaining} scans remaining this billing period` : typeof account.credits_remaining === "number"
       ? `${account.credits_remaining} remaining`
       : "—";
     const allowanceLabel = typeof account.credits_allowance === "number"
@@ -6605,7 +6658,7 @@
             <div><span>Credits remaining</span><b>${escapeHtml(creditsLabel)}</b></div>
             <div><span>Allowance</span><b>${escapeHtml(allowanceLabel)}</b></div>
             <div><span>Included scans</span><b>${renderScanTypePills(allowedScans)}</b></div>
-            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none")}</b></div>
+            <div><span>Subscription</span><b>${renderSubscriptionPill(account.subscription_status || "none", account)}</b></div>
           </div>
           ${statusMessage ? `<p class="dashboard-plan-status-note">${escapeHtml(statusMessage)}</p>` : ""}
         </article>
@@ -6647,7 +6700,7 @@
             <span class="dpc-plan-name">${escapeHtml(plan.name)}</span>
             ${isFeatured ? `<span class="dpc-badge">Popular</span>` : ""}
           </div>
-          <div class="dpc-price">${escapeHtml(plan.price || "£0")}<span class="dpc-price-period">/mo</span></div>
+          <div class="dpc-price">${escapeHtml(String(plan.price || "£0").replace(/\/mo$/, ""))}<span class="dpc-price-period">/mo</span></div>
           <p class="dpc-outcome">${escapeHtml(plan.outcome || plan.decision || "")}</p>
           <p class="dpc-allowance">${escapeHtml(plan.allowance || "")}</p>
           ${btnHtml}
@@ -9109,6 +9162,7 @@
   }
 
   function scanHistoryChargeLabel(scan = {}) {
+    if (Number.isInteger(scan.scans_charged)) return `${scan.scans_charged} ${scan.scans_charged === 1 ? "scan" : "scans"}${scan.cached_reusable ? " · replay free" : ""}`;
     const cacheState = String(scan.cache_status || scan.cacheStatus || "").toLowerCase();
     const cached = scan.cached_reusable === true || scan.cached === true || /cache|replay/.test(cacheState);
     if (cached) return "Cached · 0 credits";
@@ -9333,6 +9387,7 @@
     const state = window.__rolesiftScanHistoryState;
     if (!state?.token) return;
     const allowance = await fetchScanAllowance(state.token);
+    const unit = allowance?.scanQuota ? "scan" : "credits";
     const quick = pasteScanOption(allowance, "quick");
     const full = pasteScanOption(allowance, "full");
     const deep = pasteScanOption(allowance, "deep");
@@ -9379,14 +9434,14 @@
                   <span class="paste-job-depth-card">
                     <strong>${escapeHtml(label)}</strong>
                     <span>${escapeHtml(sub)}</span>
-                    <span class="paste-job-credits">${escapeHtml(String(cost))} credits</span>
+                    <span class="paste-job-credits">${escapeHtml(String(cost))} ${unit}</span>
                   </span>
                 </label>
               `).join("")}
             </div>
           </div>
           <p class="paste-job-error" data-paste-job-error${allowanceUnavailable ? "" : " hidden"}>${allowanceUnavailable ? "Scan allowance could not be loaded. Close this window and try again." : ""}</p>
-          <button class="paste-job-submit" type="submit"${firstAllowed ? "" : " disabled"}>${firstAllowed ? `Scan this job — ${escapeHtml(String(([quick, full, deep].find((option) => option.value === firstAllowed) || quick).cost))} credits` : "Scanning unavailable"}</button>
+          <button class="paste-job-submit" type="submit"${firstAllowed ? "" : " disabled"}>${firstAllowed ? `Scan this job — ${escapeHtml(String(([quick, full, deep].find((option) => option.value === firstAllowed) || quick).cost))} ${unit}` : "Scanning unavailable"}</button>
         </form>
       </div>
     `;
@@ -9400,7 +9455,7 @@
     form?.querySelectorAll("input[name='scan_type']").forEach((radio) => {
       radio.addEventListener("change", () => {
         const cost = depthOptions[radio.value]?.cost ?? "?";
-        if (submitBtn) submitBtn.textContent = `Scan this job — ${cost} credits`;
+        if (submitBtn) submitBtn.textContent = `Scan this job — ${cost} ${unit}`;
         form.querySelectorAll(".paste-job-depth-option").forEach((opt) => opt.classList.remove("selected"));
         radio.closest(".paste-job-depth-option")?.classList.add("selected");
       });
@@ -9422,9 +9477,9 @@
       ? allowance.scanCreditCosts
       : {};
     const fallbackCosts = { quick: 2, full_cv: 5, deep: 10 };
-    const cost = Math.max(0, Number(costs[normalizedType] ?? fallbackCosts[normalizedType]));
+    const cost = allowance?.scanQuota ? 1 : Math.max(0, Number(costs[normalizedType] ?? fallbackCosts[normalizedType]));
     const creditsRemaining = Number(allowance?.creditsRemaining);
-    const hasCredits = allowance?.creditsRemaining === null || (Number.isFinite(creditsRemaining) && creditsRemaining >= cost);
+    const hasCredits = allowance?.scanQuota ? allowance.scanQuota.remaining >= 1 : allowance?.creditsRemaining === null || (Number.isFinite(creditsRemaining) && creditsRemaining >= cost);
     const deepRemaining = allowance?.deepScansRemaining;
     const hasDeepAllowance = scanType !== "deep" || deepRemaining === null || Number(deepRemaining) > 0;
     return {
@@ -10208,7 +10263,6 @@
           ${dashboardMetric(betaMetrics.total_feedback ?? 0, "Feedback forms")}
           ${dashboardMetric(formatScore(betaMetrics.average_overall_usefulness), "Early access usefulness")}
           ${dashboardMetric(formatScore(betaMetrics.average_likelihood_to_use_again), "Reuse intent")}
-          ${dashboardMetric(formatHoursSaved(metrics.estimated_total_hours_saved), "Estimated time saved")}
         </section>
       </details>
 
@@ -10370,7 +10424,6 @@
               <th>Before -> after</th>
               <th>Useful</th>
               <th>Trust</th>
-              <th>Time saved</th>
               <th>Safe summary</th>
             </tr>
           </thead>
@@ -10384,7 +10437,6 @@
                 <td>${renderDecisionChangeCell(row)}</td>
                 <td>${escapeHtml(formatScore(row.usefulness_score))}</td>
                 <td>${escapeHtml(formatScore(row.trust_score))}</td>
-                <td>${escapeHtml(formatMinutesSaved(row.estimated_time_saved_minutes))}</td>
                 <td>${renderAdminScanDetails(row)}</td>
               </tr>
             `).join("")}
@@ -10533,7 +10585,6 @@
       "decision_changed",
       "usefulness_score",
       "trust_score",
-      "estimated_time_saved_minutes",
       "role_title",
       "company"
     ];
@@ -10567,21 +10618,8 @@
     return clean.charAt(0).toUpperCase() + clean.slice(1);
   }
 
-  function formatMinutesSaved(value) {
-    const number = Number(value);
-    if (!Number.isFinite(number) || number <= 0) return "--";
-    return `${Math.round(number)} min`;
-  }
-
   function dashboardMetric(value, label) {
     return `<article><small>${escapeHtml(label)}</small><span>${escapeHtml(value ?? "--")}</span></article>`;
-  }
-
-  function formatHoursSaved(value) {
-    const number = Number(value);
-    if (!Number.isFinite(number) || number <= 0) return "0 hrs";
-    if (number < 1) return `${Math.round(number * 60)} min`;
-    return `${number.toFixed(number % 1 ? 1 : 0)} hrs`;
   }
 
   function formatPercent(value) {
@@ -10595,6 +10633,7 @@
   }
 
   function dashboardCreditWindowLabel(account) {
+    if (account?.scanQuota) return "Billing period";
     const windowName = String(account?.credit_window || "").toLowerCase();
     if (windowName === "private_beta") return "Invite access";
     if (windowName === "lifetime") return "Lifetime";
@@ -10603,6 +10642,7 @@
   }
 
   function dashboardCreditsLabel(account) {
+    if (account?.scanQuota) return `${account.scanQuota.remaining} / ${account.scanQuota.limit}`;
     const remaining = Number.isFinite(Number(account?.credits_remaining)) ? Number(account.credits_remaining) : null;
     const allowance = Number.isFinite(Number(account?.credit_allowance)) ? Number(account.credit_allowance) : null;
     if (remaining === null || allowance === null) return "-- / --";
@@ -10610,6 +10650,7 @@
   }
 
   function dashboardDeepScanStatus(account) {
+    if (account?.scanQuota) return "Shared 200-scan allowance";
     const allowedTypes = Array.isArray(account?.allowed_scan_types) ? account.allowed_scan_types : [];
     if (!allowedTypes.includes("deep")) return "Not included";
     if (normalizeSitePlan(account?.plan) === "pro") return "Within credits";
@@ -10630,6 +10671,7 @@
   }
 
   function applicationStrategyUsageLabel(account) {
+    if (account?.scanQuota) return `${account.scanQuota.used} of 200 scans completed across all depths`;
     const used = Number(account?.deep_scans_used ?? 0);
     const allowed = account?.deep_scans_allowed === null ? null : Number(account?.deep_scans_allowed ?? 0);
     if (!Number.isFinite(allowed) || allowed <= 0) return "Not capped";

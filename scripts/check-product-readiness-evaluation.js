@@ -130,6 +130,6 @@ function assertTierValueDifferentiation() {
   assert.ok(results.full.plusAnalysis);
   assert.equal(results.full.proStrategy, null);
   assert.ok(results.deep.plusAnalysis);
-  assert.match(results.deep.proStrategy.hiddenRoleReality, /product reporting/i);
-  assert.ok(results.deep.proStrategy.recruiterPriorities.some((item) => /explain findings/i.test(item)));
+  assert.match(results.deep.proStrategy.hiddenRoleReality, /analysing product usage.*communicating insight/i);
+  assert.ok(results.deep.proStrategy.recruiterPriorities.some((item) => /presentation experience.*stakeholder communication/i.test(item)));
 }

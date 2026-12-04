@@ -82,7 +82,7 @@ function createSupabaseStore(options) {
       const filters = [];
       if (scope.type === "user") filters.push(`user_id=eq.${encodeURIComponent(scope.userId)}`);
       if (scope.type === "customer") filters.push(`stripe_customer_id=eq.${encodeURIComponent(scope.customerId)}`);
-      const subscriptionPath = `subscriptions?select=user_id,stripe_customer_id,stripe_subscription_id,status,plan,current_period_end${filters.length ? `&${filters.join("&")}` : ""}`;
+      const subscriptionPath = `subscriptions?select=user_id,stripe_customer_id,stripe_subscription_id,status,plan,current_period_end,current_period_start,billing_model,billing_review_required${filters.length ? `&${filters.join("&")}` : ""}`;
       const subscriptions = await request(subscriptionPath);
       const userIds = subscriptions.map((row) => row.user_id).filter(Boolean);
       if (!userIds.length) return subscriptions;
@@ -131,7 +131,7 @@ function createSupabaseStore(options) {
     },
 
     async syncEntitlement(desired) {
-      return request("rpc/sync_stripe_subscription_entitlement", {
+      return request("rpc/sync_stripe_subscription_entitlement_v3", {
         method: "POST",
         body: {
           target_user_id: desired.userId,
@@ -140,7 +140,10 @@ function createSupabaseStore(options) {
           target_status: desired.status,
           target_stored_plan: desired.storedPlan,
           target_access_plan: desired.accessPlan,
-          target_current_period_end: desired.currentPeriodEnd
+          target_current_period_end: desired.currentPeriodEnd,
+          target_billing_review_required: desired.billingReviewRequired,
+          target_billing_model: desired.billingModel,
+          target_current_period_start: desired.currentPeriodStart
         }
       });
     }

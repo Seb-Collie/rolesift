@@ -1,0 +1,23 @@
+{
+  "description": "Derived source-scope checks reviewed against the frozen unknown-state policy; original paired fixtures remain unchanged.",
+  "cases": [
+    {
+      "id": "source-target-role-is-not-proficiency",
+      "baseFixtureId": "tableau-unknown",
+      "profilePatch": { "target_roles": ["Tableau analyst"] },
+      "reason": "An aspirational target role is not evidence of current Tableau proficiency."
+    },
+    {
+      "id": "source-learning-preference-is-not-proficiency",
+      "baseFixtureId": "tableau-unknown",
+      "profilePatch": { "job_preferences": { "additional_preferences": "Interested in learning Tableau proficiency." } },
+      "reason": "A learning preference is neither current proficiency nor an explicit claim that all proficiency is absent."
+    },
+    {
+      "id": "source-target-location-is-not-attendance",
+      "baseFixtureId": "location-unknown",
+      "profilePatch": { "target_locations": ["London"], "job_preferences": { "target_locations": ["London"] } },
+      "reason": "A target location does not prove ability to attend the London office five days per week."
+    }
+  ]
+}

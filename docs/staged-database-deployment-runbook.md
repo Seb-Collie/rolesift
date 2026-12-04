@@ -1,6 +1,6 @@
 # Staged database deployment and forward recovery
 
-Last updated: 20 July 2026
+Last updated: 1 August 2026
 
 This runbook is an operator procedure, not authorization to change production. Obtain explicit production approval, take the normal Supabase backup/checkpoint, use an authorized disposable account for mutation probes, and keep secrets in the shell environment. Never paste credentials into logs or reports.
 
@@ -11,6 +11,10 @@ This runbook is an operator procedure, not authorization to change production. O
 `20260720200000_broker_user_writes_and_delete_account.sql` revokes direct authenticated inserts/updates and adds the durable account-deletion workflow. It must run only after broker-capable application code is deployed and verified. **Old code cannot be blindly restored after this migration**: stale instances that write directly will fail, and the deprecated one-shot deletion RPC intentionally fails closed.
 
 `20260720213000_stripe_reconciliation_controls.sql` adds service-only leases, privacy-safe audit state, and the atomic subscription/entitlement synchronization RPC. It follows the write-broker migration and must not be used until the reconciliation-capable application code has been deployed and verified.
+
+`20260722190000_restrict_priority_plan_authenticated_privileges.sql` normalizes the Priority Plan tables to authenticated `SELECT` only after service-broker controls are present.
+
+`20260801090000_admin_test_credit_grant_idempotency.sql` adds the partial unique identity used by the admin test-credit endpoint. It must be applied before using the updated endpoint or CLI so concurrent one-time grants resolve as one insert plus idempotent replays.
 
 ## Local and read-only preflight
 
@@ -75,7 +79,7 @@ node scripts/check-migration-deployment-readiness.js --stage post-deployment
 npm run verify:supabase
 ```
 
-The post-deployment checker exits non-zero unless all three migrations are recorded, deletion and reconciliation state/RPCs exist, authenticated callers cannot finalize deletion or synchronize Stripe entitlements, and direct profile/feedback inserts are denied. `npm run verify:supabase` additionally checks RPCs, RLS, exact grants, indexes and privacy constraints. Re-run brokered user actions and two-user denial tests after the catalog checks.
+The post-deployment checker exits non-zero unless all five staged migrations are recorded, deletion and reconciliation state/RPCs exist, Priority Plan grants are read-only, the admin-grant unique index exists, authenticated callers cannot finalize deletion or synchronize Stripe entitlements, and direct profile/feedback inserts are denied. `npm run verify:supabase` additionally checks RPCs, RLS, exact grants, indexes and privacy constraints. Re-run brokered user actions, the concurrent admin-grant test, and two-user denial tests after the catalog checks.
 
 ## Account-deletion recovery
 
@@ -101,6 +105,7 @@ When a live Stripe key is loaded, the command also requires `--confirm-live RETR
 - Before `20260720200000`: the application can be rolled back because the compatibility migration retains old RPC behavior.
 - After `20260720200000`: do not restore the previous deployment and do not casually re-grant authenticated writes. Keep the database security posture and roll forward with a broker-capable code fix.
 - After `20260720213000`: keep paid acquisition disabled until a dry-run reconciliation completes without unexplained divergence. Preserve lease/audit records during forward recovery.
+- After `20260801090000`: keep the fixed `admin_test_credit_grant_v1` request identity in both endpoint and CLI. Any future grant programme needs a new reviewed identity/migration rather than weakening or dropping the unique index.
 - If a broker is broken after revocation, disable the affected UI/action, preserve queued deletion/reconciliation state, deploy the focused server fix, and rerun post-deployment plus two-user checks.
 - If account deletion stops after Stripe closure, leave the checkpoint intact and use the operator inspection/retry command. Do not recreate the Stripe customer or manually delete Auth first.
 - If the final Auth transaction fails, retry from `auth_deletion_pending`; database preparation and billing closure are not repeated.

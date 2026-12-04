@@ -239,11 +239,13 @@ async function buildDashboardSummary(context) {
       display_name: cleanText(profile?.display_name || displayNameFromUser(context.user))
     },
     account: {
+      scanQuota: allowance.scanQuota || null,
       plan: allowance.currentPlan,
       plan_label: allowance.planLabel || planDisplayNameValue,
       planKey,
       planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource,
+      billing_review_required: allowance.billingReviewRequired === true,
       subscription_status: allowance.subscriptionStatus || subscription?.status || "none",
       subscription_plan: subscription?.plan || allowance.currentPlan,
       current_period_end: subscription?.current_period_end || null,
@@ -498,6 +500,7 @@ function sanitizeScanResult(row, options = {}) {
     cache_status: creditsCharged === 0 ? "cached" : "fresh",
     cached_reusable: expiresAt ? new Date(expiresAt).getTime() > Date.now() : false,
     credits_charged: Math.max(0, creditsCharged),
+    scans_charged: result.roleSiftMeta?.billingModel === "pro_200_monthly" ? (result.roleSiftMeta.scansCharged === 0 ? 0 : 1) : null,
     verdict: cleanVerdict(result.decisionVerdict || result.overallVerdict),
     decision_verdict: cleanDecisionVerdict(recommendedAction || result.decisionVerdict || result.overallVerdict),
     decision: cleanText(result.decision || ""),
@@ -507,7 +510,7 @@ function sanitizeScanResult(row, options = {}) {
     result_summary: cleanLongText(row.result_summary || result.summary || result.verdictExplanation || ""),
     summary: cleanLongText(row.result_summary || result.summary || ""),
     time_worthiness: cleanText(result.timeWorthiness || ""),
-    estimated_time_saved: sanitizeTimeSaved(result.estimatedTimeSaved, result.decisionVerdict || result.overallVerdict),
+    estimated_time_saved: sanitizeTimeSaved(),
     scores: {
       cvFit: clampScore(scores.cvFit),
       salaryRealism: clampScore(scores.salaryRealism),
@@ -625,6 +628,10 @@ function sanitizeFullScanResult(value, depth = 0) {
   return Object.entries(value).reduce((safe, [key, item]) => {
     const cleanKey = cleanResultKey(key);
     if (!cleanKey || isBlockedFullResultKey(cleanKey)) return safe;
+    if (cleanKey.replace(/_/g, "").toLowerCase() === "estimatedtimesaved") {
+      safe[cleanKey] = sanitizeTimeSaved();
+      return safe;
+    }
     const cleaned = sanitizeFullScanResult(item, depth + 1);
     if (cleaned === null || cleaned === undefined || cleaned === "") return safe;
     if (Array.isArray(cleaned) && !cleaned.length) return safe;
@@ -794,16 +801,14 @@ function buildMetrics(usageEvents, scans, validationEvents = []) {
   const worthApplying = scans.filter((scan) => scan.decision_verdict === "apply").length;
   const skipped = scans.filter((scan) => scan.decision_verdict === "skip").length;
   const risky = scans.filter((scan) => scan.verdict === "high_risk" || scan.risk_flags.some((flag) => flag.severity === "high")).length;
-  const estimatedMinutesSaved = scans.reduce((sum, scan) => sum + estimatedMinutesFromScan(scan), 0);
-  const estimatedHoursSaved = Math.round((estimatedMinutesSaved / 60) * 10) / 10;
   const applicationsPrioritised = scans.filter((scan) => ["apply", "maybe"].includes(scan.decision_verdict)).length;
   return {
     total_scans: totalScans,
     worth_applying: worthApplying,
     skipped,
     risky,
-    estimated_minutes_saved: estimatedMinutesSaved,
-    estimated_hours_saved: estimatedHoursSaved,
+    estimated_minutes_saved: null,
+    estimated_hours_saved: null,
     strong_fit_jobs_found: worthApplying,
     applications_prioritised: applicationsPrioritised,
     applications_planned: null,
@@ -1131,41 +1136,14 @@ function cleanDecisionVerdict(value) {
   return verdict;
 }
 
-function sanitizeTimeSaved(value, verdict) {
-  if (value && typeof value === "object") {
-    return {
-      range: cleanText(value.range || defaultTimeSavedRange(verdict)),
-      copy: cleanText(value.copy || defaultTimeSavedCopy(verdict))
-    };
-  }
+function sanitizeTimeSaved() {
+  // Historical ranges were verdict heuristics, not measured outcomes.
   return {
-    range: defaultTimeSavedRange(verdict),
-    copy: defaultTimeSavedCopy(verdict)
+    range: "Not measured",
+    minutesLow: null,
+    minutesHigh: null,
+    copy: "Time savings have not been measured."
   };
-}
-
-function estimatedMinutesFromScan(scan) {
-  const range = scan?.estimated_time_saved?.range || "";
-  const numbers = String(range).match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
-  if (numbers.length) return Math.round(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
-  const verdict = cleanDecisionVerdict(scan?.decision_verdict || scan?.verdict);
-  if (verdict === "apply") return 8;
-  if (verdict === "skip") return 60;
-  return 30;
-}
-
-function defaultTimeSavedRange(verdict) {
-  const clean = cleanDecisionVerdict(verdict);
-  if (clean === "apply") return "0-15 minutes";
-  if (clean === "skip") return "45-75 minutes";
-  return "20-40 minutes";
-}
-
-function defaultTimeSavedCopy(verdict) {
-  const clean = cleanDecisionVerdict(verdict);
-  if (clean === "apply") return "Time saved by confirming this role is worth prioritising.";
-  if (clean === "skip") return "Time saved if you deprioritise this lower-potential application.";
-  return "Time saved by knowing what to check before investing in the application.";
 }
 
 function normalizePublicScanType(value) {
@@ -1251,6 +1229,7 @@ module.exports = {
   handleDashboardSummary,
   handleScanHistory,
   __test: {
+    buildMetrics,
     buildScanHistoryInsights,
     getDisplayJobTitle,
     resolvedOverallScore,

@@ -2,6 +2,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
+const { assertReleaseRuntime } = require("./release-runtime");
+const {
+  assertCleanReleaseSource,
+  assertReleaseSourceUnchanged,
+  readReleaseSourceState
+} = require("./release-source-state");
 
 const rootDir = path.resolve(__dirname, "..");
 const buildScript = path.join(rootDir, "scripts", "build-extension-release.js");
@@ -10,9 +16,13 @@ const extensionDir = path.join(rootDir, "dist", "rolesift-release");
 const zipPath = path.join(rootDir, "dist", "rolesift-release.zip");
 const metadataPath = path.join(rootDir, "dist", "rolesift-release-metadata.json");
 
+assertReleaseRuntime(process.version, "Public release packaging");
+const sourceState = assertCleanReleaseSource(readReleaseSourceState(rootDir));
+
 runNode(buildScript);
 runNode(validateScript, [path.relative(rootDir, extensionDir), "--release"]);
 assertPackageSafe(extensionDir);
+assertReleaseSourceUnchanged(sourceState, readReleaseSourceState(rootDir));
 
 fs.rmSync(zipPath, { force: true });
 const inventory = packageFiles(extensionDir);
@@ -88,6 +98,9 @@ function writeReleaseMetadata(inventory) {
   const buildInfo = fs.readFileSync(path.join(extensionDir, "src", "lib", "buildInfo.js"), "utf8");
   const commit = buildInfo.match(/"sourceCommit":\s*"([^"]+)"/)?.[1] || "unknown";
   const sourceDirty = buildInfo.match(/"sourceDirty":\s*(true|false)/)?.[1] === "true";
+  if (sourceDirty || commit !== sourceState.commit) {
+    throw new Error("Release build metadata no longer matches the clean source revision checked before packaging.");
+  }
   const metadata = {
     schemaVersion: 1,
     package: path.basename(zipPath),

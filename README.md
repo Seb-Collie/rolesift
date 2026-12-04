@@ -1,6 +1,6 @@
 # RoleSift - AI Job-Fit Review
 
-RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit. Direct page overlays run only on explicitly approved sources; restricted and unknown third-party job boards use private scan mode in the extension UI, with manual paste fallback when the full current job description cannot be confidently detected.
+RoleSift is a Chrome Extension MVP inspired by the public Base44 prototype at `https://role-sift-pro.base44.app/`. It reviews a role for salary realism, contract clarity, scam or ghost-job risk, role expectations, career value, commute/flexibility, and CV fit. The controlled-beta public extension is paste-only for job descriptions on non-RoleSift sites. Direct-capture code remains a private development/test surface and is not a public beta capability.
 
 This version is intentionally no-bundler: it uses plain JavaScript, HTML, and CSS so it can be loaded into Chrome immediately. `npm run build` copies static assets into `public/` for Vercel; it does not compile a frontend framework.
 
@@ -10,7 +10,7 @@ For the current local testing, extension packaging, and Vercel deployment comman
 
 - Chrome Extension Manifest V3 configuration.
 - Central scan-mode domain policy for restricted, approved-direct, and unknown sites.
-- Private current-job scan mode in the side panel/popup for restricted and unknown job boards, plus manual paste fallback.
+- Private manual-paste scan mode in the side panel/popup for third-party job boards.
 - Approved-source direct scan overlay for explicitly allowlisted RoleSift/employer sources.
 - Selected-text fallback parser for approved direct-scan contexts.
 - Slim side-panel overlay for approved direct-scan contexts.
@@ -146,21 +146,22 @@ The page itself is static, but all participant metrics come from `GET /api/admin
 
 Admin authorization currently supports these safe server-side gates:
 
-1. Built-in bootstrap admin: `sebcolliedog@gmail.com`.
-2. `ADMIN_EMAILS` allowlist, for example `ADMIN_EMAILS=sebcolliedog@gmail.com,admin@example.com`.
-3. Optional `profiles.role = 'admin'` if you later add and protect a `role` column. The bundled base migrations do not create this column, so the bootstrap email plus `ADMIN_EMAILS` are the practical MVP gates.
+1. `ADMIN_USER_IDS`, a comma-separated allowlist of immutable Supabase user UUIDs.
+2. `ADMIN_EMAILS`, a comma-separated allowlist of trusted authenticated account emails.
+
+There is no built-in admin identity and the gate denies access when both allowlists are empty. A browser-editable field or `profiles.role` value cannot grant admin access.
 
 The dashboard shows total scans, completed scans, unique participants, verdict distribution, decision-change percentage, scan usefulness/trust averages where available, estimated hours saved, recent scan outcomes, and separate general feedback responses. It also includes an admin-only CSV export of non-sensitive scan validation fields.
 
 When an authorised admin opens `site/dashboard.html`, the student dashboard is replaced by an internal admin dashboard shell with links to `/admin/validation`, account/credit status, scan/credit checks, Stripe/webhook checklist notes, Supabase migration reminders, and privacy/security links. Normal authenticated users still see the student dashboard.
 
-To grant the bootstrap admin account 1000 one-time testing credits through the server-side credit ledger:
+To grant an explicitly configured test account one-time testing credits through the server-side credit ledger, set `ADMIN_TEST_CREDIT_EMAIL` (and optionally `ADMIN_TEST_CREDIT_AMOUNT`, up to 1000), then run:
 
 ```bash
 npm run grant:admin-test-credits
 ```
 
-The script reads server env vars locally, resolves `sebcolliedog@gmail.com` from `public.profiles`, and inserts one `scan_credit_events` row with `event_type = 'admin_test_credit_grant'`, `source = 'admin_test'`, and `credits_delta = 1000` if it does not already exist. It does not print secrets and is idempotent. The same grant can also be triggered from the admin dashboard button, which calls the server-only `POST /api/admin/grant-test-credits` endpoint.
+The script reads server env vars locally, resolves the explicitly configured email from `public.profiles`, and inserts one `scan_credit_events` row with `event_type = 'admin_test_credit_grant'`, `source = 'admin_test'`, and the configured credit amount if it does not already exist. It does not print secrets and is idempotent. The same grant can also be triggered from the admin dashboard button, which calls the server-only `POST /api/admin/grant-test-credits` endpoint.
 
 Privacy guardrails:
 
@@ -477,7 +478,7 @@ Option B, Supabase CLI if you have it configured:
 supabase db push
 ```
 
-This repo does not print or require secret values. Local auth still expects these env var names to exist in `.env.local` when using the Node server. For Stripe prices, each public plan must use the exact price variable shown below; legacy price fallbacks are intentionally not accepted.
+This repo does not print or require secret values. Local auth still expects these env var names to exist in `.env.local` when using the Node server. For new sales, Pro uses STRIPE_PRO_MONTHLY_PRICE_ID (£7.99 GBP monthly). Retain existing subscription price mappings separately; see docs/free-pro-foundation.md.
 
 ```text
 NEXT_PUBLIC_SUPABASE_URL
@@ -490,6 +491,9 @@ PUBLIC_PAID_CHECKOUT_ENABLED
 STRIPE_SECRET_KEY
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 STRIPE_WEBHOOK_SECRET
+STRIPE_PRO_MONTHLY_PRICE_ID
+ROLESIFT_PRO_OFFER_READY
+STRIPE_BILLING_PORTAL_CONFIGURATION_ID
 STRIPE_STARTER_PRICE_ID
 STRIPE_PLUS_PRICE_ID
 STRIPE_PRO_PLAN_PRICE_ID
@@ -520,6 +524,10 @@ PAID_CHECKOUT_ENABLED=false
 PUBLIC_PAID_CHECKOUT_ENABLED=false
 STRIPE_SECRET_KEY=...
 STRIPE_WEBHOOK_SECRET=...
+STRIPE_PRO_MONTHLY_PRICE_ID=price_...
+ROLESIFT_PRO_OFFER_READY=false
+STRIPE_BILLING_PORTAL_CONFIGURATION_ID=bpc_...
+# Existing-customer recognition: retain these values.
 STRIPE_STARTER_PRICE_ID=price_...
 STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
@@ -535,7 +543,9 @@ OPENAI_TIMEOUT_MS=45000
 OPENAI_TIMEOUT_QUICK_MS=20000
 OPENAI_TIMEOUT_FULL_MS=35000
 OPENAI_TIMEOUT_DEEP_MS=50000
-ADMIN_EMAILS=sebcolliedog@gmail.com
+ADMIN_USER_IDS=00000000-0000-4000-8000-000000000001
+ADMIN_EMAILS=admin@example.com
+ADMIN_TEST_CREDIT_EMAIL=admin-test@example.com
 ```
 
 Optional checkout override variables are supported, but should usually be left unset so the app can use `APP_BASE_URL`:
@@ -574,12 +584,16 @@ Do not set any production/Vercel checkout or auth redirect URL to `localhost` or
 Stripe sandbox price IDs are not secrets, but `.env.local` is still gitignored and must not be committed. Add the current sandbox price IDs in this shape:
 
 ```text
+STRIPE_PRO_MONTHLY_PRICE_ID=price_...
+ROLESIFT_PRO_OFFER_READY=false
+STRIPE_BILLING_PORTAL_CONFIGURATION_ID=bpc_...
+# Existing-customer recognition: retain these values.
 STRIPE_STARTER_PRICE_ID=price_...
 STRIPE_PLUS_PRICE_ID=price_...
 STRIPE_PRO_PLAN_PRICE_ID=price_...
 ```
 
-`ROLESIFT_ACQUISITION_MODE` is the authoritative server-side launch mode. It accepts `private_beta`, `public_free`, or `public_paid` and safely defaults to `private_beta` when unset. `public_free` with both checkout flags disabled is the recommended monitored-launch configuration. `public_paid` is rejected unless both checkout flags, every Stripe plan price, the webhook secret, billing portal configuration, and `STRIPE_RECONCILIATION_READY=true` are present and consistent. The public `/api/supabase-config` response exposes only the validated mode, invite/signup gates, checkout availability, and configured public support address.
+`ROLESIFT_ACQUISITION_MODE` is the authoritative server-side launch mode. It accepts `private_beta`, `public_free`, or `public_paid` and safely defaults to `private_beta` when unset. `public_free` with both checkout flags disabled is the recommended monitored-launch configuration. `public_paid` is rejected unless both checkout flags, the new Pro price, the webhook secret, a management-only billing portal configuration, `ROLESIFT_PRO_OFFER_READY=true`, and `STRIPE_RECONCILIATION_READY=true` are present and consistent. The public `/api/supabase-config` response exposes only the validated mode, invite/signup gates, checkout availability, and configured public support address.
 
 Run the redaction-safe launch checks before changing production configuration:
 
@@ -590,7 +604,7 @@ node scripts/public-launch-preflight.js --public-production --expect-mode=public
 
 See `docs/acquisition-modes-and-support-runbook.md` for the exact mode matrix and support ownership checklist.
 
-Do not set legacy Stripe price variables such as `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. Checkout and webhooks use only `STRIPE_STARTER_PRICE_ID`, `STRIPE_PLUS_PRICE_ID`, and `STRIPE_PRO_PLAN_PRICE_ID`, and each configured Stripe price ID must belong to exactly one RoleSift plan.
+Do not set legacy Stripe price variables such as `STRIPE_PRO_PRICE_ID` or `STRIPE_SPRINT_PRICE_ID`. New checkout uses only `STRIPE_PRO_MONTHLY_PRICE_ID`. Webhooks and reconciliation also recognise `STRIPE_STARTER_PRICE_ID`, `STRIPE_PLUS_PRICE_ID`, and `STRIPE_PRO_PLAN_PRICE_ID` for existing customers. Both prices retain the Pro plan key, but only the distinct new-sale price receives `pro_200_monthly`: 200 completed scans shared across all depths per Stripe monthly billing period. Legacy Pro retains 100 weekly credits; each configured price ID must belong to exactly one plan. Do not remove existing mappings or migrate subscriptions. Keep `ROLESIFT_PRO_OFFER_READY=false` until the monthly quota migration and sandbox billing checks are complete.
 
 The RoleSift dev/preview server and Stripe webhook listener are separate:
 
@@ -675,7 +689,7 @@ These helpers call Supabase REST with the current user's bearer token, so RLS st
 3. Click `Load unpacked`.
 4. Select this `rolesift-extension` folder. Its public manifest key fixes the unpacked development ID to the private-QA identity required by secure extension login.
 5. Visit a page and open RoleSift:
-   - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use private scan mode with no page overlay, no auto-scan, no auto-expand, and no bulk/search-results scanning.
+   - Restricted sites such as LinkedIn, Indeed, Glassdoor, Reed, Totaljobs, Milkround, Gradcracker, Bright Network, targetjobs, GTI, and Prospects use the manual-paste popup/side-panel flow with no page capture, overlay, auto-scan, auto-expand, or bulk/search-results scanning.
    - Approved RoleSift-owned, employer-submitted, API/partner, or explicitly allowlisted domains can use direct scan.
    - Unknown domains default to the safer private current-job/manual fallback flow unless they are added to the approved-direct allowlist.
 
@@ -876,7 +890,7 @@ Expected response shape:
   - `free`: 8 lifetime credits, equal to 4 free Quick scans.
   - `starter`: 30 credits per week.
   - `plus`: 60 credits per week.
-  - `pro`: 100 credits per week.
+  - legacy `pro`: 100 credits per week; new-offer Pro: 200 scans per Stripe monthly billing period.
 - Stripe Checkout accepts only plan keys `starter`, `plus`, and `pro`; raw Stripe price IDs are never accepted from the client.
 - Stripe Checkout is upgrade-only from the pricing page: same-plan and lower-plan checkout attempts are blocked server-side before a Stripe session is created.
 - Stripe webhook handling upserts `public.subscriptions` and updates `public.profiles.plan` for active/trialing subscriptions. Current scan access reads active/trialing `public.subscriptions` first, then falls back to Free when no active subscription exists.
@@ -892,7 +906,7 @@ Expected response shape:
 - Free users can only run Quick scans. Free allowance is `4 free Quick scans`, equal to `8 lifetime credits`, then reduced by Quick-scan equivalents until `No free scans remaining`, with a link to `site/pricing.html`.
 - Starter users can run Quick and Full + CV scans. Deep scans are not included in Starter.
 - Plus users can run Quick, Full + CV, and Deep scans, with a cap of 2 Deep scans per week. A third weekly Plus Deep attempt returns `PLUS_APPLICATION_STRATEGY_LIMIT_REACHED`.
-- Pro users can run Quick, Full + CV, and Deep scans within the 100 weekly credit allowance.
+- Legacy Pro users retain 100 weekly credits. New £7.99 Pro includes 200 completed Quick, Full + CV, or Deep scans in total per monthly billing period; each additional analysis consumes one scan.
 - Higher plans continue to show a numeric remaining allowance in the extension UI.
 - Quick scans return concise triage. Full + CV scans add CV evidence, gaps, positioning bullets, and application angle. Deep scans add the premium risk report, negotiation questions, effort-worthiness, and recommendation-change criteria while staying to one model call.
 - If the model path is not fully configured, `/api/analyze-job` returns `503` with `error = "AI_BACKEND_NOT_CONFIGURED"` and does not consume credits.
@@ -1045,7 +1059,7 @@ Current backend scan plans are:
 - Free: email confirmation required, Quick only, 8 lifetime credits, equal to 4 free Quick scans.
 - Starter: Quick and Full + CV, 30 credits weekly.
 - Plus: Quick, Full + CV, Deep, 60 credits weekly, max 2 Deep scans weekly.
-- Pro: Quick, Full + CV, Deep, 100 credits weekly.
+- Legacy Pro: Quick, Full + CV, Deep, 100 credits weekly. New £7.99 Pro: the same modes with 200 scans total per monthly billing period.
 
 Prototype price assumptions use GPT-5.4 mini standard pricing from OpenAI: `$0.75 / 1M input tokens` and `$4.50 / 1M output tokens`. Estimated scan costs are approximately:
 
@@ -1107,7 +1121,7 @@ Private-test host permission justifications:
 
 - Localhost and the isolated Vercel origin support disposable acceptance testing and developer backend controls.
 - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
-- Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. They use private scan mode in the side panel/popup after explicit user action, with manual paste fallback when the full current job cannot be confidently detected.
+- Third-party job-board domains are intentionally excluded from host permissions and automatic content-script matches. The controlled-beta public package uses manual paste in the side panel/popup; it does not capture job text from those pages.
 
 The private package defaults to `https://rolesift.com`, but its developer controls can select an explicitly configured local or isolated acceptance backend. Never submit it to a public channel.
 
@@ -1120,7 +1134,7 @@ npm run package:extension:release
 npm run validate:extension:release
 ```
 
-This creates `dist/rolesift-release/` and `dist/rolesift-release.zip` from `manifest.release.json`. The release builder removes the scanner-debug panel/toggle, hard-disables popup/API/overlay diagnostics in the copied package, and excludes localhost and the isolated acceptance host. The manifest includes the Chrome Web Store public key so unpacked acceptance resolves to the configured production extension ID; this key is public identity material, not a credential. Always-on hosts are exactly `https://rolesift.com/*` and `https://www.rolesift.com/*`; third-party page access remains an exact-origin, user-triggered optional permission.
+This creates `dist/rolesift-release/` and `dist/rolesift-release.zip` from `manifest.release.json`. The release builder removes the scanner-debug panel/toggle, hard-disables popup/API/overlay diagnostics, strips the direct-capture runtime, and excludes localhost and the isolated acceptance host. The manifest includes the Chrome Web Store public key so unpacked acceptance resolves to the configured production extension ID; this key is public identity material, not a credential. Always-on hosts are exactly `https://rolesift.com/*` and `https://www.rolesift.com/*`; the controlled-beta package requests no third-party host permission and requires manual paste for job descriptions.
 
 Static validation is not release acceptance. Load the exact extracted ZIP in a fresh headed Chrome profile and complete the provider, permission, auth, ownership, persistence, settlement, restart/update, and tier smoke in `docs/scanner-release-operations-runbook.md` before store submission.
 
@@ -1134,7 +1148,7 @@ Private QA install guide for desktop Google Chrome:
 6. Open [RoleSift](https://rolesift.com/site/login.html), log in, then open the extension popup.
 7. Confirm the popup says `Signed in` or shows the display name, never the email address.
 8. Confirm account status loads real plan and credits from `/api/account-status`.
-9. Test private scan mode and manual paste fallback on a restricted job board such as LinkedIn or Indeed, and test direct scan only on an approved RoleSift-owned or explicitly allowlisted source.
+9. Test manual-paste scans while viewing a third-party job board such as LinkedIn or Indeed. Confirm the public package neither requests page access nor claims direct capture. Direct-capture source fixtures are development regression tests, not beta acceptance journeys.
 10. If the popup says backend unavailable, open Extension Options, click `Use production backend`, confirm the backend URL is `https://rolesift.com`, and click `Test backend connection`.
 
 Access and support during private QA:
@@ -1186,11 +1200,10 @@ Do not submit RoleSift publicly until the MVP privacy/security checks pass. Prep
 - Permission justifications:
   - `storage`: stores extension settings, backend URL, structured profile preferences, cached extension UI state, and sanitized auth session metadata needed to call RoleSift APIs. It does not store service-role keys, Stripe/OpenAI secrets, or raw CV text by default.
   - `identity`: supports Chrome extension auth handoff and redirect handling for signed-in private testers.
-  - `activeTab`: lets the user intentionally scan the current job page after clicking the extension or context-menu action.
+  - `activeTab`: retained for user-initiated extension-page context and private development fixtures; the controlled-beta public package does not capture third-party page text.
   - `sidePanel`: opens the private scan/manual fallback surface on restricted or unknown third-party job boards when Chrome supports MV3 side panels.
-  - `scripting`: injects the RoleSift overlay/content script only into approved direct-scan domains after user action, and injects a limited current-job readiness/extraction helper on restricted or unknown pages only after the user opens RoleSift and explicitly chooses to scan.
-  - `contextMenus`: opens the private scan/manual fallback surface on restricted/unknown pages and keeps selected-text scan handling limited to approved direct-scan domains.
-  - `https://rolesift.com/*`, `https://www.rolesift.com/*`, and `https://*.rolesift.com/*`: sync the signed-in RoleSift web session to the extension, call authenticated account/profile/scan APIs, and support approved direct scans on RoleSift-owned surfaces.
+  - `scripting`: retained for RoleSift-owned extension/site integration and private development fixtures; the release builder strips third-party direct-capture runtime paths.
+  - `https://rolesift.com/*` and `https://www.rolesift.com/*`: sync the signed-in RoleSift web session to the extension and call authenticated account/profile/scan APIs. No wildcard subdomain or third-party host permission is requested.
 
 Before submission, confirm `https://rolesift.com` is connected to the Vercel project, `ROLESIFT_ALLOWED_ORIGINS` includes the production web origins, and Supabase redirect URLs point at the same production domain.
 

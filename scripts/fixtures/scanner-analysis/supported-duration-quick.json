@@ -1,0 +1,157 @@
+{
+  "jobDescription": "Platform Engineer — Atlas Cloud\nLondon, United Kingdom\nThis platform engineer role supports customer and operational decisions through careful analysis, clear documentation, and collaboration with product and commercial teams. Applications are assessed competitively.\nEssential experience\nAt least 2½ years of relevant analytics experience is required (mandatory). \nRole context\nRelevant project or professional experience is considered. Relevant education or equivalent evidence is considered. The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving.\nBenefits\nStructured mentoring, hybrid working, pension, annual leave, and a formal development programme.",
+  "jobMetadata": {
+    "title": "Platform Engineer",
+    "company": "Atlas Cloud",
+    "location": "London, United Kingdom"
+  },
+  "profileEvidenceText": "Infrastructure engineer with production support experience. Relevant education and project evidence. Relevant project experience across 7 assessed projects. Excel reporting, stakeholder communication, customer research, and analytical problem solving.. Three years of relevant analytics experience.",
+  "jobFitProfile": {
+    "education_summary": [
+      "Infrastructure engineer with production support experience",
+      "Relevant education and project evidence",
+      "Relevant project experience across 7 assessed projects",
+      "Excel reporting, stakeholder communication, customer research, and analytical problem solving",
+      "Three years of relevant analytics experience"
+    ],
+    "experience_summary": [
+      "Infrastructure engineer with production support experience",
+      "Relevant education and project evidence",
+      "Relevant project experience across 7 assessed projects",
+      "Excel reporting, stakeholder communication, customer research, and analytical problem solving",
+      "Three years of relevant analytics experience"
+    ],
+    "skills": [
+      "Infrastructure engineer with production support experience",
+      "Relevant education and project evidence",
+      "Relevant project experience across 7 assessed projects",
+      "Excel reporting, stakeholder communication, customer research, and analytical problem solving",
+      "Three years of relevant analytics experience"
+    ],
+    "project_experience": [
+      "Infrastructure engineer with production support experience",
+      "Relevant education and project evidence",
+      "Relevant project experience across 7 assessed projects",
+      "Excel reporting, stakeholder communication, customer research, and analytical problem solving",
+      "Three years of relevant analytics experience"
+    ],
+    "target_roles": [
+      "Platform Engineer"
+    ],
+    "target_locations": [
+      "London, United Kingdom"
+    ],
+    "work_authorisation_summary": "",
+    "seniority_level": "experienced",
+    "source": "synthetic_evaluation"
+  },
+  "raw": {
+    "schema_version": "rolesift_scan_analysis_evidence_v2",
+    "role_category": "software",
+    "sector": "cloud infrastructure",
+    "seniority_level": "mid_level",
+    "matched_skills": [
+      "Excel reporting",
+      "stakeholder communication",
+      "analytical problem solving"
+    ],
+    "missing_skills": [
+      "2½ years of relevant analytics experience"
+    ],
+    "transferable_skills": [
+      "production support experience",
+      "relevant project experience across 7 assessed projects",
+      "customer research"
+    ],
+    "hard_blockers": [
+      {
+        "label": "mandatory experience shortfall",
+        "evidence": "At least 2½ years of relevant analytics experience is required (mandatory).",
+        "severity": "high"
+      }
+    ],
+    "soft_risks": [
+      {
+        "label": "applications assessed competitively",
+        "evidence": "Applications are assessed competitively.",
+        "severity": "medium"
+      },
+      {
+        "label": "platform focus is unclear",
+        "evidence": "Platform Engineer",
+        "severity": "low"
+      }
+    ],
+    "education_match_evidence": {
+      "status": "partial",
+      "summary": "Relevant education is considered, but completion and exact level are not visible.",
+      "profile_evidence": [
+        "Relevant education and project evidence"
+      ],
+      "job_evidence": [
+        "Relevant education or equivalent evidence is considered."
+      ]
+    },
+    "experience_match_evidence": {
+      "status": "partial",
+      "summary": "Profile shows three years of relevant analytics experience and related work, but the role requires at least 2½ years of relevant analytics experience and the exact scope is not fully shown.",
+      "profile_evidence": [
+        "Three years of relevant analytics experience",
+        "Infrastructure engineer with production support experience"
+      ],
+      "job_evidence": [
+        "At least 2½ years of relevant analytics experience is required (mandatory).",
+        "Relevant project or professional experience is considered."
+      ]
+    },
+    "skills_match_evidence": {
+      "status": "partial",
+      "summary": "Profile matches several listed working methods, but the listing also expects customer-focused analysis in a platform role.",
+      "profile_evidence": [
+        "Excel reporting, stakeholder communication, customer research, and analytical problem solving"
+      ],
+      "job_evidence": [
+        "The work uses Excel reporting, stakeholder communication, customer research, and analytical problem solving."
+      ]
+    },
+    "seniority_risk": {
+      "level": "medium",
+      "summary": "Role is mid-level by the experience requirement, and the profile shows experienced-level work; fit is plausible but the exact analytics scope is not fully evidenced.",
+      "evidence": "At least 2½ years of relevant analytics experience is required (mandatory)."
+    },
+    "competition_risk": {
+      "level": "medium",
+      "summary": "The listing says applications are assessed competitively, so stronger direct analytics evidence will matter.",
+      "evidence": "Applications are assessed competitively."
+    },
+    "application_roi": {
+      "level": "medium",
+      "reasoning": "Inference: The role has relevant analytics, Excel reporting, stakeholder communication, customer research, and analytical problem solving terms that overlap with the profile, but the mandatory 2½ years of relevant analytics experience is only partially evidenced in the saved profile.",
+      "recommended_time_investment": "30-45 minutes"
+    },
+    "recommended_action": "apply_after_tailoring",
+    "cv_improvement_suggestions": [
+      "Show exact analytics years and scope.",
+      "Add one project proving customer research.",
+      "Highlight Excel reporting outcomes.",
+      "Clarify platform/infrastructure relevance."
+    ],
+    "strategic_insights": {
+      "screening_risks": [],
+      "cv_emphasis": [],
+      "hidden_role_reality": [],
+      "positioning_priorities": [],
+      "recruiter_questions": []
+    },
+    "evidence_quotes_from_job": [
+      "At least 2½ years of relevant analytics experience is required",
+      "Relevant education or equivalent evidence is considered",
+      "The work uses Excel reporting"
+    ],
+    "uncertainty_flags": [
+      "Exact education level is not visible.",
+      "Exact scope of analytics experience is not fully visible.",
+      "Right-to-work is not visible."
+    ]
+  }
+}

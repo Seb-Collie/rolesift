@@ -1,0 +1,22 @@
+{
+  "sourceText": "SYNTHETIC CV - acceptance case 4\nEducation and experience\nBusiness graduate. Six-month placement maintaining audit records and using Excel. Currently studying for the ICA Certificate in Compliance; has not passed the examination.\nProjects\nCompleted a team project organising information and writing a short report. Checked records for missing entries and explained the findings to other team members. Kept a simple project task list and attended weekly meetings.\nSkills\nWritten communication, accurate record keeping and teamwork.\nAdditional information\nThis CV lists only the qualifications and experience stated above. No additional employers, qualifications, certifications, awards or professional memberships are claimed. References can be discussed during recruitment.",
+  "providerResponse": {
+    "status": "completed",
+    "output": [
+      {
+        "id": "msg_0c8d1e27f305922a006b0f29d26cdc87d287c8d98ab33dabac",
+        "type": "message",
+        "status": "completed",
+        "content": [
+          {
+            "type": "output_text",
+            "annotations": [],
+            "logprobs": [],
+            "text": "{\"education_level\":\"unknown\",\"degree_subject\":\"Business\",\"graduation_year\":\"unknown\",\"education_summary\":[\"Business graduate\",\"Currently studying for the ICA Certificate in Compliance; has not passed the examination.\"],\"experience_summary\":[\"Six-month placement maintaining audit records and using Excel.\"],\"skills\":[\"Written communication\",\"Accurate record keeping\",\"Teamwork\"],\"tools_platforms\":[\"Excel\"],\"leadership_examples\":[\"Completed a team project organising information and writing a short report.\",\"Checked records for missing entries and explained the findings to other team members.\",\"Kept a simple project task list and attended weekly meetings.\"],\"commercial_experience\":[],\"project_experience\":[],\"certifications\":[\"ICA Certificate in Compliance\"],\"seniority_level\":\"recent_graduate\",\"profile_completeness\":\"medium\",\"missing_cv_context\":[\"Exact graduation year not visible\",\"Detailed project experience missing\"],\"extraction_warnings\":[],\"unsupported_fields_removed\":[]}"
+          }
+        ],
+        "role": "assistant"
+      }
+    ]
+  }
+}

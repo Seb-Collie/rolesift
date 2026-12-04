@@ -27,6 +27,8 @@
         <button type="button" data-step-indicator="5">5 <small>Complete</small></button>
       </div>
 
+      <p id="setupSaveStatus" class="status-line setup-save-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+
       <section class="setup-card" data-setup-step="1">
         <h1 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4M14 14h3"/></svg>Basic profile details</h1>
         <p>Add the few preferences RoleSift needs before your CV fills in the factual evidence. Skills and education come from extraction in the next step.</p>
@@ -122,14 +124,14 @@
           </label>
         </section>
         <div class="cv-extract-block">
-          <span id="jobFitProfileStatus" class="status-line">Extracted CV details will appear here for review before preferences.</span>
+          <span id="jobFitProfileStatus" class="status-line" role="status" aria-live="polite" aria-atomic="true">Extracted CV details will appear here for review before preferences.</span>
           <button class="cv-btn-extract" type="button" data-extract-job-fit-profile>Extract job-fit profile</button>
         </div>
         <section id="jobFitProfileReview" class="extracted-profile-card" hidden>
           <h2 class="setup-step-title"><svg class="step-title-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>Review extracted CV details</h2>
           <p>We extracted factual details from your CV/profile text. Review and edit them before continuing. Job search preferences come next.</p>
           <p class="cv-facts-note">Some CV facts may be incomplete or inaccurate, adjust accordingly.</p>
-          <div id="jobFitProfileWarnings" class="status-line"></div>
+          <div id="jobFitProfileWarnings" class="status-line" role="status" aria-live="polite" aria-atomic="true"></div>
           <div class="setup-grid">
             <label class="input-label">Education level
               <input data-job-fit-field="education_level" placeholder="e.g. MSc, BSc, BA">
@@ -336,6 +338,7 @@
         </div>
       </section>
     </main>
+    <script src="/site/setup-navigation.js"></script>
     <script src="/site/app.js"></script>
   
     <footer class="site-footer">

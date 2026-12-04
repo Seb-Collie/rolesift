@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const {
+  assertNoRawCvFields,
   attachCompactProfileSummary,
   buildCompactProfileSummary,
   profileSummaryForPrompt,
@@ -43,6 +44,17 @@ const checks = [];
 function check(name, condition) {
   checks.push({ name, ok: Boolean(condition) });
 }
+
+for (const field of ["raw_cv_text", "rawCvText", "plain_cv_text", "plainCvText"]) {
+  let rejection;
+  try {
+    assertNoRawCvFields({ consent_confirmed: true, profile_json: profile, [field]: "Synthetic CV text" });
+  } catch (error) {
+    rejection = error;
+  }
+  check(`${field} is rejected even with profile-storage consent`, rejection?.statusCode === 400 && rejection?.code === "RAW_CV_NOT_ALLOWED");
+}
+assertNoRawCvFields({ consent_confirmed: true, profile_json: profile });
 
 const summary = buildCompactProfileSummary(profile);
 const quickPromptProfile = profileSummaryForPrompt(profile, { scanType: "quick" });

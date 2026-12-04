@@ -2,10 +2,11 @@ const crypto = require("node:crypto");
 const {
   ACTIVE_SUBSCRIPTION_STATUSES,
   evaluateSubscriptionEntitlement,
+  hasScheduledCancellation,
   selectAuthoritativeSubscription,
   subscriptionStatus
 } = require("./stripe-subscription-policy");
-const { STRIPE_PLAN_ORDER, stripePlanFromPriceId } = require("./stripe-plan-prices");
+const { STRIPE_PLAN_ORDER, stripePlanFromPriceId, subscriptionBillingTerms } = require("./stripe-plan-prices");
 
 const RECONCILIATION_LOCK_KEY = "stripe-subscription-reconciliation";
 const DEFAULT_LEASE_SECONDS = 15 * 60;
@@ -107,6 +108,7 @@ async function collectStripeState(stripe, scope, dbSubscriptions) {
     const charges = stripe.charges?.list
       ? await paginateStripe((params) => stripe.charges.list(params), { customer: customerId })
       : [];
+    await loadLatestInvoicePayments(stripe, invoices, charges);
     subscriptionCount += subscriptions.length;
     const identity = resolveCustomerUserId(customer, subscriptions);
     if (!identity.userId || identity.conflict) {
@@ -219,7 +221,7 @@ function detectDiscrepancies(input) {
   const codes = [];
   if (duplicateCustomers) codes.push("duplicate_customers");
   if (duplicateActiveSubscriptions) codes.push("duplicate_active_subscriptions");
-  if (selected?.cancel_at_period_end) codes.push("scheduled_cancellation");
+  if (hasScheduledCancellation(selected)) codes.push("scheduled_cancellation");
   if (signals.disputed) codes.push("disputed");
   else if (signals.partiallyRefunded) codes.push("partially_refunded");
   else if (signals.refunded) codes.push("refunded");
@@ -243,6 +245,9 @@ function desiredDiffers(dbRow, desired) {
     cleanStatus(dbRow.status) !== desired.status ||
     String(dbRow.plan || "free").toLowerCase() !== desired.storedPlan ||
     String(dbRow.profile_plan || "free").toLowerCase() !== desired.accessPlan ||
+    Boolean(dbRow.billing_review_required) !== desired.billingReviewRequired ||
+    String(dbRow.billing_model || "legacy") !== desired.billingModel ||
+    normalizeIso(dbRow.current_period_start) !== normalizeIso(desired.currentPeriodStart) ||
     normalizeIso(dbRow.current_period_end) !== normalizeIso(desired.currentPeriodEnd);
 }
 
@@ -250,11 +255,13 @@ function desiredEntitlement(userId, selected, stripePlan, decision, customers, d
   const customerId = cleanStripeId(selected?.customer) || cleanStripeId(customers[0]?.id) || cleanStripeId(dbRow?.stripe_customer_id);
   return {
     userId,
+    ...subscriptionBillingTerms(selected),
     stripeCustomerId: customerId,
     stripeSubscriptionId: cleanStripeId(selected?.id) || cleanStripeId(dbRow?.stripe_subscription_id),
     status: selected ? cleanStatus(selected.status) : "not_found",
     storedPlan: decision.storedPlan || stripePlan || String(dbRow?.plan || "free").toLowerCase(),
     accessPlan: decision.accessPlan,
+    billingReviewRequired: Boolean(decision.requiresManualReview),
     currentPeriodEnd: selected ? unixToIso(selected.current_period_end || selected.items?.data?.[0]?.current_period_end) : null
   };
 }
@@ -281,13 +288,50 @@ function billingSignals(subscription, invoices, charges) {
     .sort((left, right) => Number(right.created || 0) - Number(left.created || 0));
   const latestInvoice = relatedInvoices[0] || null;
   const latestInvoiceId = cleanStripeId(latestInvoice?.id);
-  const relatedCharges = charges.filter((charge) => !latestInvoiceId || cleanStripeId(charge.invoice) === latestInvoiceId);
+  const payments = latestInvoice?.payments?.data || [];
+  const paymentIntentIds = new Set(compact([
+    cleanStripeId(latestInvoice?.payment_intent),
+    ...payments.map((entry) => cleanStripeId(entry.payment?.payment_intent))
+  ]));
+  const chargeIds = new Set(compact([
+    cleanStripeId(latestInvoice?.charge),
+    ...payments.map((entry) => cleanStripeId(entry.payment?.charge))
+  ]));
+  const relatedCharges = charges.filter((charge) => !latestInvoiceId ||
+    cleanStripeId(charge.invoice) === latestInvoiceId ||
+    paymentIntentIds.has(cleanStripeId(charge.payment_intent)) ||
+    chargeIds.has(cleanStripeId(charge.id)));
   const disputed = relatedCharges.some((charge) => Boolean(charge.disputed));
   const refunded = relatedCharges.some((charge) => Boolean(charge.refunded) || (Number(charge.amount || 0) > 0 && Number(charge.amount_refunded || 0) >= Number(charge.amount || 0)));
   const partiallyRefunded = !refunded && relatedCharges.some((charge) => Number(charge.amount_refunded || 0) > 0);
   const latestRecovered = latestInvoice && (latestInvoice.status === "paid" || latestInvoice.paid === true);
   const earlierFailure = relatedInvoices.slice(1).some((invoice) => invoice.status === "open" || invoice.status === "uncollectible" || invoice.paid === false);
   return { disputed, refunded, partiallyRefunded, paymentRecovered: Boolean(latestRecovered && earlierFailure) };
+}
+
+async function loadLatestInvoicePayments(stripe, invoices, charges) {
+  const latestBySubscription = new Map();
+  for (const invoice of invoices) {
+    const subscriptionId = invoiceSubscriptionId(invoice);
+    if (!subscriptionId) continue;
+    const previous = latestBySubscription.get(subscriptionId);
+    if (!previous || Number(invoice.created || 0) > Number(previous.created || 0)) {
+      latestBySubscription.set(subscriptionId, invoice);
+    }
+  }
+  for (const invoice of latestBySubscription.values()) {
+    if (stripe.invoicePayments?.list) {
+      // Current Stripe versions link Charges through Invoice Payments rather
+      // than charge.invoice. Read every page, including split payments.
+      invoice.payments = {
+        data: await paginateStripe((params) => stripe.invoicePayments.list(params), { invoice: cleanStripeId(invoice.id) }),
+        has_more: false
+      };
+    } else if (invoice.payments?.has_more ||
+      (!invoice.payments && charges.some((charge) => !cleanStripeId(charge.invoice)))) {
+      throw reconciliationError("STRIPE_INVOICE_PAYMENTS_UNAVAILABLE", "Could not verify invoice payment associations.");
+    }
+  }
 }
 
 function resolveCustomerUserId(customer, subscriptions) {
@@ -366,7 +410,7 @@ function auditMetadata(group, selected, decision, signals) {
     customerCount: group.customers.length,
     subscriptionCount: group.subscriptions.length,
     selectedStatus: cleanStatus(selected?.status),
-    scheduledCancellation: Boolean(selected?.cancel_at_period_end),
+    scheduledCancellation: hasScheduledCancellation(selected),
     decisionReason: cleanCode(decision.reason),
     policy: cleanCode(decision.policy),
     disputed: Boolean(signals.disputed),

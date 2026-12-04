@@ -201,7 +201,7 @@ const REQUIRED_TABLES = [
     migration: "20260501000000_create_rolesift_user_data.sql, 20260508020000_rename_paid_plans_starter_plus_pro.sql",
     columns: [
       "id", "user_id", "stripe_customer_id", "stripe_subscription_id",
-      "status", "plan", "current_period_end"
+      "status", "plan", "current_period_end", "billing_review_required"
     ]
   },
   {
@@ -1408,6 +1408,10 @@ function runCatalogChecks(catalog) {
     "work_duplicate",
     "reserve_scan_credits"
   ], "20260620120000_scan_result_repair_integrity.sql");
+  checkServiceRoleOnlyFunction(functions, "get_monthly_scan_quota", "20261204142419_pro_monthly_scan_quota.sql");
+  checkServiceRoleOnlyFunction(functions, "sync_stripe_subscription_entitlement_v3", "20261204142419_pro_monthly_scan_quota.sql");
+  checkTriggerOnlyFunction(functions, "enforce_monthly_scan_quota", "20261204142419_pro_monthly_scan_quota.sql");
+  checkFunctionDefinitionContains(functions, "enforce_monthly_scan_quota", ["pg_advisory_xact_lock", "MONTHLY_SCAN_LIMIT_REACHED", "quota_period_start", "scan_credit_refund"], "20261204142419_pro_monthly_scan_quota.sql");
   checkServiceRoleOnlyFunction(functions, "reserve_scan_work", "20260620120000_scan_result_repair_integrity.sql");
   checkFunctionSignature(functions, "reserve_scan_result_repair", "target_invalid_scan_result_id uuid", "20260620120000_scan_result_repair_integrity.sql");
   checkFunctionDefinitionContains(functions, "reserve_scan_result_repair", [
@@ -1505,19 +1509,32 @@ function runCatalogChecks(catalog) {
   ], "20260720213000_stripe_reconciliation_controls.sql");
   checkFunctionSignature(functions, "release_stripe_reconciliation_lease", "target_owner_token uuid", "20260720213000_stripe_reconciliation_controls.sql");
   checkFunctionSignature(functions, "sync_stripe_subscription_entitlement", "target_access_plan text", "20260720213000_stripe_reconciliation_controls.sql");
-  checkFunctionDefinitionContains(functions, "sync_stripe_subscription_entitlement", [
+  checkFunctionDefinitionContains(functions, "sync_stripe_subscription_entitlement_v2", [
     "insert into public.subscriptions",
     "on conflict (user_id) do update",
-    "insert into public.profiles"
-  ], "20260720213000_stripe_reconciliation_controls.sql");
+    "insert into public.profiles",
+    "subscriptions.billing_review_required",
+    "returning billing_review_required"
+  ], "20261201190000_durable_billing_review_hold.sql");
+  checkFunctionSignature(functions, "sync_stripe_subscription_entitlement_v2", "target_billing_review_required boolean", "20261201190000_durable_billing_review_hold.sql");
+  checkFunctionDefinitionContains(functions, "sync_stripe_subscription_entitlement", ["public.sync_stripe_subscription_entitlement_v2"], "20261201190000_durable_billing_review_hold.sql");
   for (const functionName of [
     "claim_stripe_reconciliation_lease",
     "release_stripe_reconciliation_lease",
+    "sync_stripe_subscription_entitlement_v2",
     "sync_stripe_subscription_entitlement"
   ]) checkServiceRoleOnlyFunction(functions, functionName, "20260720213000_stripe_reconciliation_controls.sql");
   for (const fn of EXPECTED_PRIVACY_FUNCTIONS) {
     checkFunctionSignature(functions, fn.name, fn.arg, fn.migration);
     checkFunctionDefinitionContains(functions, fn.name, fn.definitionSnippets, fn.migration);
+    checkFunctionDefinitionContains(functions, fn.name, ["set search_path to 'pg_catalog', 'public', 'pg_temp'"], "harden_function_execution_context migration");
+  }
+
+  for (const name of ["set_rolecheck_updated_at", "set_rolesift_updated_at", "set_updated_at"]) {
+    checkFunctionDefinitionContains(functions, name, ["set search_path to 'pg_catalog', 'public', 'pg_temp'"], "harden_function_execution_context migration");
+  }
+  if (functions.some((fn) => fn.name === "rls_auto_enable")) {
+    checkTriggerOnlyFunction(functions, "rls_auto_enable", "harden_function_execution_context migration");
   }
 
   checkExpectedAuthenticatedTableGrants(tableGrants);
@@ -1938,6 +1955,9 @@ function catalogQuery() {
     "refund_beta_access_scan_reservation",
     "sync_beta_access_credit_mirrors",
     "set_rolecheck_updated_at",
+    "set_rolesift_updated_at",
+    "set_updated_at",
+    "rls_auto_enable",
     "consume_api_rate_limit",
     "redeem_invite_code",
     "request_rolesift_account_deletion",
@@ -1951,6 +1971,10 @@ function catalogQuery() {
     "delete_rolesift_user_account",
     "claim_stripe_reconciliation_lease",
     "release_stripe_reconciliation_lease",
+    "sync_stripe_subscription_entitlement_v2",
+    "sync_stripe_subscription_entitlement_v3",
+    "get_monthly_scan_quota",
+    "enforce_monthly_scan_quota",
     "sync_stripe_subscription_entitlement",
     ...EXPECTED_PRIVACY_FUNCTIONS.map((fn) => fn.name)
   ]);

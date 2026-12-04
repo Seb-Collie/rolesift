@@ -34,6 +34,22 @@ const releaseGuide = read("release/chrome-web-store-0.1.38/upload-and-verificati
 assert.match(releaseGuide, /fixture\/unpacked evidence, never Store acceptance/i);
 assert.match(releaseGuide, /fresh Chrome profile/i);
 
+const releaseManifest = JSON.parse(read("manifest.release.json"));
+assert.deepEqual(
+  releaseManifest.host_permissions,
+  ["https://rolesift.com/*", "https://www.rolesift.com/*"],
+  "controlled-beta release must not request third-party host access"
+);
+assert.deepEqual(
+  (releaseManifest.content_scripts || []).flatMap((entry) => entry.matches || []),
+  ["https://rolesift.com/*", "https://www.rolesift.com/*"],
+  "controlled-beta release must not inject content scripts into job sites"
+);
+const releaseBuilder = read("scripts/build-extension-release.js");
+assert.match(releaseBuilder, /Direct capture isn’t available on this site\. Paste the full job description instead\./);
+assert.match(releaseBuilder, /"src\/content\/currentJobScan\.js"/);
+assert.match(releaseBuilder, /"src\/content\/extractors\/linkedinJobs\.js"/);
+
 const rls = read("scripts/test-supabase-rls-postgres.js");
 assert.match(rls, /user_a|user a/i);
 assert.match(rls, /user_b|user b/i);

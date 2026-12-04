@@ -100,7 +100,9 @@ let currentIndex = 0;
 
 window.RoleSiftPreview = {
   getCurrentJob() {
-    return previewJobs[currentIndex];
+    // This curated fixture is already the selected job; do not enrich it with
+    // text from the surrounding multi-job demo page during scan preparation.
+    return { ...previewJobs[currentIndex], extractorId: "resolved-current-job" };
   }
 };
 

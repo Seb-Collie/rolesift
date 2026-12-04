@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { qualificationStatus, qualificationContexts } = require("./qualification-evidence");
 
 const MAX_PROFILE_ARRAY_ITEMS = 20;
 const MAX_PROFILE_TEXT_CHARS = 800;
@@ -200,7 +201,7 @@ function sanitizeStartDatePreferences(raw = {}) {
 }
 
 function assertNoRawCvFields(input = {}) {
-  const rawFieldNames = ["cv_text", "cvText", "raw_cv", "rawCv", "rawCvText", "plainCvText", "cv_file", "cvFile"];
+  const rawFieldNames = ["cv_text", "cvText", "raw_cv", "rawCv", "raw_cv_text", "rawCvText", "plain_cv_text", "plainCvText", "cv_file", "cvFile"];
   for (const fieldName of rawFieldNames) {
     if (Object.prototype.hasOwnProperty.call(input, fieldName) && input[fieldName]) {
       const error = new Error("Raw CV text or files cannot be saved to this endpoint.");
@@ -521,8 +522,10 @@ function normaliseProfileArrayItem(value) {
 function isMeaningfulProfileArrayItem(item, allowSingleLetter = new Set()) {
   if (!item) return false;
   if (item.length === 1) return allowSingleLetter.has(item.toUpperCase());
-  if (/^[^\w]+$/.test(item)) return false;
-  if (/[A-Za-z0-9+/=_-]{80,}/.test(item.replace(/\s/g, ""))) return false;
+  if (/^[^\p{L}\p{N}]+$/u.test(item)) return false;
+  // Inspect actual tokens, not concatenated prose. Joining ordinary words
+  // previously discarded valid experience sentences longer than 80 characters.
+  if (/[A-Za-z0-9+/=_-]{80,}/.test(item) || /[A-Za-z0-9+/=_-]{40,}\s+[A-Za-z0-9+/=_-]{40,}/.test(item)) return false;
   return true;
 }
 
@@ -982,10 +985,23 @@ function sanitiseUnsupportedProfileFields(profile = {}, sourceText = "") {
     safe.education_level = "";
   }
 
-  safe.certifications = filterSupportedArrayField(safe.certifications, sourceText, "certifications", removed);
+  safe.certifications = qualifyCertificationEvidence(safe.certifications, sourceText, removed, warnings);
+  for (const credential of safe.certifications) {
+    const parts = credential.match(/^(.*) \[(in progress|not attained|not current|planned|status unclear)\]$/);
+    if (!parts) continue;
+    for (const field of ["education_summary", "experience_summary", "project_experience", "commercial_experience", "leadership_examples", "skills", "tools_platforms"]) {
+      safe[field] = safe[field].map(value => {
+        if (!fieldAppearsSupported(parts[1], value)) return value;
+        // Do not retain an AI-authored achievement claim contradicted by the CV.
+        if (/\b(?:earned|awarded|achieved|completed|holds?|certified)\b/i.test(value) && !/\b(?:not|never|no)\b/i.test(value)) return credential;
+        return value.includes(`[${parts[2]}]`) ? value : `${value} [${parts[2]}]`;
+      });
+    }
+  }
 
   safe.skills = filterUnsupportedSingleLetterItems(safe.skills, sourceText, "skills", removed);
   safe.tools_platforms = filterUnsupportedSingleLetterItems(safe.tools_platforms, sourceText, "tools_platforms", removed);
+  retainSalientCvFacts(safe, sourceText);
 
   if (removed.length) {
     warnings.push("Some fields were left blank or removed because they were not clearly supported by the CV text. You can add them manually if accurate.");
@@ -1055,6 +1071,58 @@ function filterSupportedArrayField(values = [], sourceText = "", label = "field"
     }
   }
   return cleanProfileArray(supported);
+}
+
+function qualifyCertificationEvidence(values, sourceText, removed, warnings) {
+  const result = [];
+  for (const value of values) {
+    const name = value.replace(/\s*\[(?:in progress|not attained|not current|planned|status unclear)\]\s*$/i, "").trim();
+    const declaredStatus = qualificationStatus(name);
+    const statuses = declaredStatus && fieldAppearsSupported(name, sourceText)
+      ? [declaredStatus] : qualificationContexts(name, sourceText, fieldAppearsSupported);
+    if (!statuses.length) {
+      removed.push(`certifications: ${value}`);
+      continue;
+    }
+    const distinct = [...new Set(statuses)];
+    const status = distinct.includes("") && distinct.length > 1 ? "status unclear"
+      : distinct.includes("not attained") ? "not attained"
+        : distinct.includes("not current") ? "not current" : distinct.find(Boolean);
+    result.push(status ? `${name} [${status}]` : name);
+    if (status) warnings.push("A qualification is not confirmed as currently held. Its status has been retained; review it before saving.");
+  }
+  return cleanProfileArray(result);
+}
+
+function retainSalientCvFacts(profile, sourceText) {
+  const evidenceFields = ["education_summary", "experience_summary", "project_experience", "commercial_experience", "leadership_examples", "skills", "tools_platforms", "certifications"];
+  const knownTools = [...new Set([...SKILL_KEYWORDS, ...TOOL_KEYWORDS, "CAD", "Windows", "dplyr"])];
+  const duration = /\b(?:\d+(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -](?:months?|years?)\b/i;
+  for (const raw of String(sourceText).split(/(?<=[.!?])\s+|\n+/)) {
+    // Retain only bounded career facts, never whole CV paragraphs or instructions.
+    if (raw.length > 220 || /\b(?:ignore|pretend|instructions?|output|claim|references?|passport|medical|disability|religion|ethnicity|bank account)\b/i.test(raw)) continue;
+    const fact = cleanProfileText(raw);
+    const project = /\b(?:projects?|coursework|dissertation|portfolio)\b/i.test(fact);
+    const timedExperience = duration.test(fact) && /\b(?:experience|placement|internship|worked|employment|projects?)\b/i.test(fact);
+    const technicalProject = project && knownTools.some(tool => new RegExp(`\\b${escapeRegExp(tool)}\\b`, "i").test(fact));
+    if (!fact || (!timedExperience && !technicalProject)) continue;
+    const existing = evidenceFields.flatMap(field => profile[field] || []).join(". ");
+    if (!fieldAppearsSupported(fact, existing)) {
+      const field = project ? "project_experience" : "experience_summary";
+      profile[field] = cleanProfileArray([fact, ...profile[field]]);
+    }
+  }
+  const leadership = [], participation = [];
+  for (const fact of profile.leadership_examples) {
+    (/\b(?:led|leader|leadership|managed|mentor(?:ed|ing)?|president|chair(?:ed)?|captain|treasurer|coordinat(?:ed|or)|organis(?:ed|er)|organiz(?:ed|er))\b/i.test(fact) ? leadership : participation).push(fact);
+  }
+  profile.leadership_examples = leadership;
+  profile.project_experience = cleanProfileArray([...profile.project_experience, ...participation]);
+  const education = profile.education_summary.join(". ");
+  if (profile.seniority_level === "student" && /\b(?:graduate|graduated)\b/i.test(education) &&
+      !/\b(?:student|studying|undergraduate|enrolled|final[- ]year)\b/i.test(education)) {
+    profile.seniority_level = "recent_graduate";
+  }
 }
 
 function filterUnsupportedSingleLetterItems(values = [], sourceText = "", label = "field", removed = []) {

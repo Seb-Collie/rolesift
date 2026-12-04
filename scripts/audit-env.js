@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const {
-  STRIPE_PLAN_PRICE_ENV,
+  STRIPE_CHECKOUT_PRICE_ENV,
   configuredLegacyStripePriceEnv,
   configuredStripePlanPrices,
   duplicateStripePlanPriceIds
@@ -224,7 +224,7 @@ function auditStripePlanPrices() {
     );
   }
 
-  const missing = Object.values(STRIPE_PLAN_PRICE_ENV).filter((envName) => !envValue(envName));
+  const missing = Object.values(STRIPE_CHECKOUT_PRICE_ENV).filter((envName) => !envValue(envName));
   if (isStripeCheckoutEnabled() && missing.length) {
     record(
       "FAIL",
@@ -239,7 +239,7 @@ function auditStripePlanPrices() {
       `Missing optional checkout price env vars while checkout is disabled or not explicitly enabled: ${missing.join(", ")}.`
     );
   } else {
-    record("PASS", "Stripe checkout price env completeness", "Starter, Plus, and Pro price env vars are present.");
+    record("PASS", "Stripe checkout price env completeness", "The new-sale Pro price env var is present.");
   }
 
   const legacy = configuredLegacyStripePriceEnv(process.env);
@@ -248,7 +248,7 @@ function auditStripePlanPrices() {
       "WARN",
       "Legacy Stripe price env names",
       `Ignored legacy price env var(s) are still present: ${legacy.map((entry) => entry.envName).join(", ")}.`,
-      "Remove legacy Stripe price env names. Use STRIPE_STARTER_PRICE_ID, STRIPE_PLUS_PRICE_ID, and STRIPE_PRO_PLAN_PRICE_ID only."
+      "Remove legacy Stripe price env names. Use STRIPE_PRO_MONTHLY_PRICE_ID for new sales; retain STRIPE_STARTER_PRICE_ID, STRIPE_PLUS_PRICE_ID, and STRIPE_PRO_PLAN_PRICE_ID for existing subscriptions."
     );
   } else {
     record("PASS", "Legacy Stripe price env names", "No ignored legacy Stripe price env names are configured.");

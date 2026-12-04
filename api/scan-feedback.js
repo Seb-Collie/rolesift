@@ -114,7 +114,8 @@ function buildFeedbackRow(input, userId) {
     would_pay: enumValue(input.would_pay ?? input.wouldPay, YES_MAYBE_NO_VALUES),
     used_chatgpt: enumValue(input.used_chatgpt ?? input.usedChatgpt, new Set(["yes", "no"])),
     chatgpt_comparison: enumValue(input.chatgpt_comparison ?? input.chatgptComparison, CHATGPT_COMPARISON_VALUES),
-    estimated_minutes_saved: minutesOrNull(input.estimated_minutes_saved ?? input.estimatedMinutesSaved)
+    // Legacy clients supplied a verdict-derived estimate, never a measurement.
+    estimated_minutes_saved: null
   };
 }
 
@@ -199,12 +200,6 @@ function scoreOrNull(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
   return Math.max(1, Math.min(10, Math.round(number)));
-}
-
-function minutesOrNull(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.max(0, Math.min(180, Math.round(number)));
 }
 
 function uuidOrNull(value) {
@@ -292,4 +287,4 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleScanFeedback };
+module.exports = { handleScanFeedback, __test: { buildFeedbackRow } };

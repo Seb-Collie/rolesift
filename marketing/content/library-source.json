@@ -1,0 +1,2252 @@
+{
+  "schemaVersion": 1,
+  "preparedAt": "2026-12-02",
+  "status": "draft_requires_founder_approval",
+  "productEvidence": [
+    "AGENTS.md",
+    "site/index.html",
+    "site/pricing.html",
+    "release/chrome-web-store-0.1.39/README.md",
+    "SHIP_PLAN.md"
+  ],
+  "videos": [
+    {
+      "id": "V01",
+      "title": "Required or preferred?",
+      "audience": "final-year students",
+      "pillar": "read the advert",
+      "hook": "Before you rule yourself out, find these two words.",
+      "script": "Before you rule yourself out, separate what the employer requires from what they would prefer. In this fictional advert, Excel is essential and SQL is desirable. Those are different statements. Highlight the exact wording, then put your relevant evidence beside it. If a requirement is unclear, ask the recruiter rather than guessing. A longer skills list does not mean every item is a deal-breaker.",
+      "shots": [
+        "0–4s: founder holds two cards: REQUIRED and PREFERRED",
+        "4–22s: highlight the fictional advert; keep both labels visible",
+        "22–38s: add an evidence column and finish on the question mark"
+      ],
+      "cta": "Save this for the next advert you read.",
+      "caption": "Required and preferred are different. Read the sentence around the keyword. Fictional example.",
+      "hypothesis": "A practical wording example earns more saves than a generic job-search tip.",
+      "evidenceRefs": [
+        "RESEARCH.md#application-guidance"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–4s: founder holds two cards: REQUIRED and PREFERRED; 4–22s: highlight the fictional advert; keep both labels visible; 22–38s: add an evidence column and finish on the question mark",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V02",
+      "title": "A missing line is not a missing skill",
+      "audience": "students without internships",
+      "pillar": "honest evidence",
+      "hook": "Your CV can be incomplete without your experience being irrelevant.",
+      "script": "A skill missing from your CV is not proof that you do not have it. Start with what you actually did. Did you analyse survey responses, coordinate an event, or explain a problem to a customer? Add a truthful example that is relevant to the role. If you have never used a required tool, say so. The goal is clearer evidence, not a more impressive fiction.",
+      "shots": [
+        "0–5s: blank evidence box beside a job requirement",
+        "5–25s: three original examples appear one at a time",
+        "25–40s: replace blank box with a truthful example, labelled illustrative"
+      ],
+      "cta": "Choose one real example you can explain.",
+      "caption": "Make experience visible. Do not invent it. Illustrative examples, not customer outcomes.",
+      "hypothesis": "An evidence-first message reduces the objection that the tool is only for experienced applicants.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: blank evidence box beside a job requirement; 5–25s: three original examples appear one at a time; 25–40s: replace blank box with a truthful example, labelled illustrative",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V03",
+      "title": "One of means an alternative",
+      "audience": "graduate analysts",
+      "pillar": "read the advert",
+      "hook": "Does this advert ask for three tools—or one?",
+      "script": "Read this fictional requirement: proficiency in Tableau, Power BI or Looker. The word 'or' matters. Evidence of one accepted tool may satisfy that stated alternative. Do not rewrite the requirement as three separate mandatory tools. Also check whether another part of the advert adds a separate requirement. If the wording conflicts, keep that uncertainty visible and ask the employer.",
+      "shots": [
+        "0–8s: underline OR between three tool names",
+        "8–24s: connect a genuine Power BI example to the alternative",
+        "24–38s: show a separate requirement on its own line"
+      ],
+      "cta": "Look for and, or and one of before counting gaps.",
+      "caption": "Small words change the requirement. Fictional advert; the employer decides how its criteria apply.",
+      "hypothesis": "A visual OR/AND contrast improves completion rate versus a talking-head explanation.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–8s: underline OR between three tool names; 8–24s: connect a genuine Power BI example to the alternative; 24–38s: show a separate requirement on its own line",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V04",
+      "title": "Experience outside an internship",
+      "audience": "first-year students",
+      "pillar": "honest evidence",
+      "hook": "No internship? Start with a task you can actually describe.",
+      "script": "If you have not had an internship, look at relevant tasks from study, volunteering, societies or part-time work. Say what you did, what tools you used and what happened. Coordinating an event can show organisation; it does not automatically prove commercial project-management experience. Match the strength of your claim to the evidence and the employer's wording.",
+      "shots": [
+        "0–6s: notebook labelled study, volunteering, part-time work",
+        "6–26s: one fictional event example: task, method, outcome",
+        "26–40s: show the boundary between transferable and direct experience"
+      ],
+      "cta": "Write one truthful task, method and outcome.",
+      "caption": "Transferable experience is useful when the connection is clear. It is not a substitute for every mandatory requirement.",
+      "hypothesis": "A no-internship example increases profile-setup interest from early university students.",
+      "evidenceRefs": [
+        "RESEARCH.md#application-guidance"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–6s: notebook labelled study, volunteering, part-time work; 6–26s: one fictional event example: task, method, outcome; 26–40s: show the boundary between transferable and direct experience",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V05",
+      "title": "Subject and classification are separate",
+      "audience": "graduates exploring new sectors",
+      "pillar": "read the advert",
+      "hook": "Any subject does not necessarily mean any qualification.",
+      "script": "A graduate advert might accept a degree in any subject and still state a classification, completion date or other condition. Read each part separately. 'Any subject' answers the subject question. It does not answer every eligibility question. Put the exact criterion beside the corresponding fact in your profile, and mark anything you need to confirm.",
+      "shots": [
+        "0–5s: fictional degree requirement on screen",
+        "5–25s: split subject, classification and timing into three rows",
+        "25–38s: mark one row as needs confirmation"
+      ],
+      "cta": "Check subject, level and timing separately.",
+      "caption": "Read each criterion on its own terms. Check the employer's current requirements.",
+      "hypothesis": "A three-part checklist drives saves from students considering unfamiliar sectors.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: fictional degree requirement on screen; 5–25s: split subject, classification and timing into three rows; 25–38s: mark one row as needs confirmation",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V06",
+      "title": "Final year is not the same as completed",
+      "audience": "final-year students",
+      "pillar": "eligibility questions",
+      "hook": "Will you need the degree now, or by the start date?",
+      "script": "A final-year student and a graduate may have different eligibility for the same scheme. Check whether the advert asks for a completed degree, accepts final-year applicants, or specifies a graduation window. If it is unclear, ask when the qualification must be complete. Keep your expected graduation date accurate. Do not describe a qualification you are still studying for as already awarded.",
+      "shots": [
+        "0–6s: timeline: applying, graduating, starting",
+        "6–27s: highlight a fictional final-year alternative",
+        "27–42s: display the exact question to ask the employer"
+      ],
+      "cta": "Save the question: when must the qualification be complete?",
+      "caption": "Timing can matter. This is an application-reading tip, not a ruling on a particular scheme.",
+      "hypothesis": "A concrete recruiter question produces more saves than a general eligibility warning.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–6s: timeline: applying, graduating, starting; 6–27s: highlight a fictional final-year alternative; 27–42s: display the exact question to ask the employer",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V07",
+      "title": "Read beyond entry-level",
+      "audience": "recent graduates",
+      "pillar": "read the advert",
+      "hook": "The title says junior. What do the requirements say?",
+      "script": "Job titles are a starting point, not the whole assessment. A fictional 'junior' advert might still ask for a specific amount of commercial experience. Read the responsibilities and mandatory criteria before tailoring. If the title and requirements conflict, do not silently choose the easier interpretation. Ask the employer which requirement applies to this vacancy.",
+      "shots": [
+        "0–7s: junior title above conflicting fictional requirement",
+        "7–27s: read both with equal visual weight",
+        "27–40s: show a short clarification question"
+      ],
+      "cta": "Read the requirement before trusting the title.",
+      "caption": "Titles and requirements can point in different directions. Keep the conflict visible.",
+      "hypothesis": "A conflicting-title hook attracts higher-intent viewers than a generic junior-job tip.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: junior title above conflicting fictional requirement; 7–27s: read both with equal visual weight; 27–40s: show a short clarification question",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V08",
+      "title": "Projects are not years",
+      "audience": "graduates with project portfolios",
+      "pillar": "honest evidence",
+      "hook": "Five projects are not automatically five years of experience.",
+      "script": "A project count and a duration measure different things. If an employer asks for two years of commercial experience, five university projects do not automatically meet it. Your projects can still show useful skills. Describe their scope, dates and your contribution honestly. Then check whether the employer accepts that type of experience for this specific role.",
+      "shots": [
+        "0–5s: five project cards beside a two-year timeline",
+        "5–25s: separate experience type from duration",
+        "25–38s: show a truthful project bullet"
+      ],
+      "cta": "Keep type, duration and contribution distinct.",
+      "caption": "Make your evidence clear without converting projects into experience you have not had.",
+      "hypothesis": "A simple numerical contrast improves message recall.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: five project cards beside a two-year timeline; 5–25s: separate experience type from duration; 25–38s: show a truthful project bullet",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V09",
+      "title": "Check the commute before the cover letter",
+      "audience": "students balancing study and work",
+      "pillar": "application efficiency",
+      "hook": "One practical requirement can change your whole shortlist.",
+      "script": "Before writing a cover letter, check location, office attendance and any stated travel requirement. If the advert says five days on site, a general 'hybrid working' line elsewhere may need clarification. Compare the requirement with what you can actually do. If you cannot meet it, ask whether an alternative exists before investing heavily in the application.",
+      "shots": [
+        "0–6s: map icon and fictional office requirement",
+        "6–25s: contrast specific attendance with general benefits text",
+        "25–40s: add an honest availability note"
+      ],
+      "cta": "Check location and attendance early.",
+      "caption": "Practical fit matters alongside skills. Confirm contradictory wording with the employer.",
+      "hypothesis": "A practical constraint resonates with viewers who have limited time to apply.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–6s: map icon and fictional office requirement; 6–25s: contrast specific attendance with general benefits text; 25–40s: add an honest availability note",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V10",
+      "title": "Keep qualification status visible",
+      "audience": "postgraduates and career changers",
+      "pillar": "honest evidence",
+      "hook": "Studying towards a certificate is not the same as holding it.",
+      "script": "When you describe a qualification, keep its status attached to its name. Awarded, in progress and expired are different facts. If a role requires an active qualification, check that condition directly. You can explain relevant study without presenting it as completed. Clear status helps you and the recruiter understand what still needs to be confirmed.",
+      "shots": [
+        "0–8s: three status labels beside a fictional certificate",
+        "8–27s: rewrite a vague certificate line accurately",
+        "27–38s: highlight active requirement"
+      ],
+      "cta": "Review the status of every qualification in your profile.",
+      "caption": "A qualification name alone does not show that it is current or completed.",
+      "hypothesis": "A concrete editing example increases profile-review intent.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–8s: three status labels beside a fictional certificate; 8–27s: rewrite a vague certificate line accurately; 27–38s: highlight active requirement",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V11",
+      "title": "Separate sponsorship statements from assumptions",
+      "audience": "international students",
+      "pillar": "eligibility questions",
+      "hook": "A company name is not an answer to a sponsorship question.",
+      "script": "For a particular vacancy, read the employer's stated work-rights and sponsorship conditions. Keep those separate from assumptions about the company or your circumstances. If a statement is missing or unclear, ask the employer and use appropriate official or qualified advice for your own situation. RoleSift is decision support; it cannot determine your legal immigration position.",
+      "shots": [
+        "0–7s: fictional vacancy with an unanswered question",
+        "7–27s: separate employer statement, personal facts and unknowns",
+        "27–42s: show ask employer and obtain appropriate advice"
+      ],
+      "cta": "Keep unanswered eligibility questions explicit.",
+      "caption": "Do not treat an AI assessment as immigration advice. Confirm the specific vacancy and your circumstances through appropriate sources.",
+      "hypothesis": "A clearly bounded explanation builds trust with international students.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: fictional vacancy with an unanswered question; 7–27s: separate employer statement, personal facts and unknowns; 27–42s: show ask employer and obtain appropriate advice",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V12",
+      "title": "Use the current advert",
+      "audience": "graduate-scheme applicants",
+      "pillar": "application efficiency",
+      "hook": "Your saved screenshot might not be the current vacancy.",
+      "script": "Before applying, revisit the employer's current advert. Check the deadline, location, requirements and application instructions. A saved screenshot or copied description can become out of date. If you use RoleSift, paste the current job text and check the resulting evidence against that source. The application still happens through the employer's stated process.",
+      "shots": [
+        "0–5s: old screenshot marked saved earlier",
+        "5–25s: fictional employer page with date and instructions",
+        "25–38s: current description ready to paste"
+      ],
+      "cta": "Recheck the source before you submit.",
+      "caption": "Use current information. A stored assessment does not keep an employer's vacancy up to date.",
+      "hypothesis": "A source-check habit reduces confusion about outdated assessments.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: old screenshot marked saved earlier; 5–25s: fictional employer page with date and instructions; 25–38s: current description ready to paste",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V13",
+      "title": "The three-column check",
+      "audience": "overwhelmed graduate applicants",
+      "pillar": "application efficiency",
+      "hook": "Before tailoring, make three columns.",
+      "script": "Try a simple first pass: requirement, your evidence, question. Copy the employer's actual criterion into the first column. Add a truthful example or qualification to the second. Put anything unresolved in the third. You now have a clearer view of what fits, what may not, and what to ask. Do not turn an empty evidence box into a made-up answer.",
+      "shots": [
+        "0–5s: empty three-column sheet",
+        "5–28s: fill one fictional requirement, example and question",
+        "28–40s: zoom out to a manageable next step"
+      ],
+      "cta": "Save the three-column check.",
+      "caption": "A small structure can make a long advert easier to read. Fictional example.",
+      "hypothesis": "A usable worksheet concept increases saves and qualified site visits.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: empty three-column sheet; 5–28s: fill one fictional requirement, example and question; 28–40s: zoom out to a manageable next step",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V14",
+      "title": "Translate the task, not the truth",
+      "audience": "career changers",
+      "pillar": "honest evidence",
+      "hook": "Use the employer's language without borrowing experience.",
+      "script": "You can explain a real task in clearer language. For example, organising supplier emails and event dates may be relevant to coordination. But renaming a task does not create a new tool, qualification or responsibility. Keep the original facts intact. When the connection is transferable rather than direct, say that and show how the task relates to the role.",
+      "shots": [
+        "0–7s: real-task card and relevant requirement",
+        "7–26s: connect matching actions without changing tool names",
+        "26–40s: label direct evidence and transferable evidence"
+      ],
+      "cta": "Make the connection clear and keep the facts intact.",
+      "caption": "Tailoring should clarify your experience, not manufacture it.",
+      "hypothesis": "An honesty-first message answers concern about AI-generated exaggeration.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: real-task card and relevant requirement; 7–26s: connect matching actions without changing tool names; 26–40s: label direct evidence and transferable evidence",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V15",
+      "title": "Choose the depth before you scan",
+      "audience": "returning RoleSift users",
+      "pillar": "product understanding",
+      "hook": "A scan is not always the same number of credits.",
+      "script": "RoleSift has three assessment depths. Quick Check uses two credits, Profile Match uses five, and Application Strategy uses ten. Choose the level that fits the decision you are making, and check the visible cost before confirming. Credit allowances are not a promise of the same number of scans at every level. Read the current plan terms before subscribing.",
+      "shots": [
+        "0–8s: genuine candidate scan-level selector after capture approval",
+        "8–28s: educational 2, 5 and 10 credit cards",
+        "28–40s: cost shown before confirmation; never initiate a paid call for filming"
+      ],
+      "cta": "Check the scan level and credit cost before confirming.",
+      "caption": "Current candidate scan costs: 2 / 5 / 10 credits. Verify the released product and plan terms before publishing.",
+      "hypothesis": "Clear credit explanations reduce avoidable pricing confusion.",
+      "evidenceRefs": [
+        "../AGENTS.md",
+        "../site/pricing.html"
+      ],
+      "releaseGate": "scan_costs_verified",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–8s: genuine candidate scan-level selector after capture approval; 8–28s: educational 2, 5 and 10 credit cards; 28–40s: cost shown before confirmation; never initiate a paid call for filming",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V16",
+      "title": "A fit score is not an offer probability",
+      "audience": "all early-career applicants",
+      "pillar": "trust and limits",
+      "hook": "An assessment is not a prediction of an interview.",
+      "script": "A job-fit assessment can help you inspect requirements and your evidence. It cannot know the full applicant pool or the employer's final decision. Read the reasons, quotations and uncertainty alongside any score or label. Use the result to decide what to check or prepare next. Do not treat it as a guarantee that you will—or will not—get an interview.",
+      "shots": [
+        "0–6s: assessment label beside a separate employer-decision card",
+        "6–26s: zoom into evidence and uncertainty on an approved capture",
+        "26–40s: next-step checklist"
+      ],
+      "cta": "Read the explanation, not just the label.",
+      "caption": "Decision support, not a hiring forecast.",
+      "hypothesis": "Clear limitations improve trust without reducing qualified activation.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–6s: assessment label beside a separate employer-decision card; 6–26s: zoom into evidence and uncertainty on an approved capture; 26–40s: next-step checklist",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V17",
+      "title": "Review what the parser understood",
+      "audience": "new RoleSift users",
+      "pillar": "profile setup",
+      "hook": "Before saving your profile, read it like an editor.",
+      "script": "After extracting a profile, check the facts before saving. Look at qualification status, dates, tools and what you actually did. Correct omissions or mistakes instead of assuming the first draft is complete. A clearer saved profile gives the assessment clearer evidence to work with. In the current candidate, paste and TXT are fallbacks if a PDF does not parse cleanly.",
+      "shots": [
+        "0–7s: synthetic CV and actual profile-review screen",
+        "7–28s: check qualification status and a named tool",
+        "28–42s: point at review/save consent; no real CV on screen"
+      ],
+      "cta": "Review the extracted facts before saving.",
+      "caption": "Use fictional data for this demonstration. Verify the released review flow before publication.",
+      "hypothesis": "A calm profile-review tutorial reduces abandonment after extraction.",
+      "releaseGate": "profile_flow_captured",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: synthetic CV and actual profile-review screen; 7–28s: check qualification status and a named tool; 28–42s: point at review/save consent; no real CV on screen",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V18",
+      "title": "When a scan does not finish",
+      "audience": "returning RoleSift users",
+      "pillar": "trust and limits",
+      "hook": "A loading screen is not a completed assessment.",
+      "script": "If a scan does not finish, read the status before repeatedly pressing the button. Check whether a result was saved and what your allowance shows. Keep the error reference if one is displayed, and use the support route if the state is unclear. For this demonstration we are showing a labelled simulated failure, not a real customer's account.",
+      "shots": [
+        "0–8s: labelled simulated pending state",
+        "8–28s: status, saved history and allowance areas",
+        "28–40s: support guidance with no customer identifiers"
+      ],
+      "cta": "Check the result status before trying again.",
+      "caption": "Simulated failure example. Current failed-scan and credit behavior must pass release acceptance before this demo is published.",
+      "hypothesis": "Recovery guidance reduces repeated-click confusion.",
+      "releaseGate": "failure_flow_captured",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–8s: labelled simulated pending state; 8–28s: status, saved history and allowance areas; 28–40s: support guidance with no customer identifiers",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V19",
+      "title": "Choose the next question before the next application",
+      "audience": "time-poor graduates",
+      "pillar": "application efficiency",
+      "hook": "Sometimes the best next step is one question.",
+      "script": "Before spending an evening tailoring, identify the one uncertainty most likely to change your decision. It could be a qualification deadline, a location requirement, or whether an experience route is accepted. Ask a concise question based on the advert. If the answer would not change your decision, focus on the evidence you can prepare instead.",
+      "shots": [
+        "0–7s: long to-do list reduced to one question",
+        "7–27s: fictional advert sentence and concise question",
+        "27–39s: next action after clarification"
+      ],
+      "cta": "Write the question that would change your decision.",
+      "caption": "Prioritise the uncertainty that matters to your next step.",
+      "hypothesis": "A question-led CTA produces more saves than a general productivity claim.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: long to-do list reduced to one question; 7–27s: fictional advert sentence and concise question; 27–39s: next action after clarification",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "V20",
+      "title": "Keep the decision yours",
+      "audience": "all early-career applicants",
+      "pillar": "trust and limits",
+      "hook": "Use AI to inspect the evidence, not to outsource your judgement.",
+      "script": "An AI assessment can miss context or misread information. Compare its explanation with the advert and your actual experience. Correct your profile if necessary, and get human help where the decision needs it—such as a recruiter or university careers adviser. RoleSift is designed to support your application decisions. It does not apply for you or decide who gets hired.",
+      "shots": [
+        "0–7s: source, profile and assessment side by side",
+        "7–28s: check one claim against its source",
+        "28–42s: user selects their own next step"
+      ],
+      "cta": "Check the evidence and choose your next step.",
+      "caption": "Your experience, your judgement, your application.",
+      "hypothesis": "Clear boundaries answer the objection that AI will make the decision for the user.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: source, profile and assessment side by side; 7–28s: check one claim against its source; 28–42s: user selects their own next step",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    }
+  ],
+  "demos": [
+    {
+      "id": "D01",
+      "title": "Create and review a profile",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Create and review a profile. Here is the evidence to check.",
+      "script": "Start with information you can check. Here we are using a fictional student profile with an in-progress degree and a volunteering example. Paste the text or use the supported upload route. Then review the extracted fields before saving. Correct the qualification status, dates and experience where needed. This recording must use a synthetic account and the released profile flow. The example does not represent a real student.",
+      "shots": [
+        "0–8s: show synthetic CV paste with no contact details",
+        "8–23s: show extracted education, experience and skill fields",
+        "23–40s: correct one field and show the review/consent step"
+      ],
+      "cta": "Review your profile before using it.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Review your profile before using it.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about create and review a profile.",
+      "releaseGate": "profile_flow_captured",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–8s: show synthetic CV paste with no contact details; 8–23s: show extracted education, experience and skill fields; 23–40s: correct one field and show the review/consent step",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D02",
+      "title": "Paste the advert into the extension",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Paste the advert into the extension. Here is the evidence to check.",
+      "script": "Here is the manual-paste flow. Copy the relevant text from a job advert, open RoleSift and paste it into the job-description field. Add the title, employer and location when useful. Check that you included the essential requirements, working pattern and any stated eligibility conditions. Then choose the scan depth. This version does not automatically capture the job page.",
+      "shots": [
+        "0–6s: fictional advert in a neutral browser tab",
+        "6–22s: open actual popup and paste full advert",
+        "22–38s: fill optional title, employer and location; point to selected scan depth"
+      ],
+      "cta": "Keep the full relevant advert text.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Keep the full relevant advert text.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about paste the advert into the extension.",
+      "releaseGate": "manual_paste_captured",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–6s: fictional advert in a neutral browser tab; 6–22s: open actual popup and paste full advert; 22–38s: fill optional title, employer and location; point to selected scan depth",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D03",
+      "title": "Quick Check: inspect the first decision",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Quick Check: inspect the first decision. Here is the evidence to check.",
+      "script": "This is a recorded AI result from a synthetic example, replayed offline. No live scan happens in this video. The fictional advert requires Tableau, while the example profile provides Python, SQL and Excel evidence. Quick Check says Needs Review and asks the applicant to confirm Tableau proficiency. That is a question about missing evidence, not proof that the person cannot do it. Compare the explanation with the advert and your own facts. One example does not establish accuracy for every job.",
+      "shots": [
+        "0–7s: show Quick Check recorded result with recording label fully visible",
+        "7–25s: point to Needs Review and the Tableau confirmation; retain the exact output",
+        "25–40s: show next step and explain missing evidence versus confirmed absence"
+      ],
+      "cta": "Check the explanation against the advert.",
+      "caption": "Draft recorded AI example. Synthetic job/profile; offline replay of accepted source 6178fe6. No live scan, account, credit charge or save occurs here. Check the explanation against the advert.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about quick check: inspect the first decision.",
+      "releaseGate": "founder_editorial_approval_recorded_label_source_provenance_and_actual_availability_check",
+      "requiredAssets": [
+        "Accepted v19 recorded response and independent review hashes",
+        "generated/recorded-replay/provenance.json and successful capture report",
+        "Actual popup renderer screenshots with persistent RECORDED AI RESULT · SYNTHETIC EXAMPLE · OFFLINE REPLAY label"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–7s: show Quick Check recorded result with recording label fully visible; 7–25s: point to Needs Review and the Tableau confirmation; retain the exact output; 25–40s: show next step and explain missing evidence versus confirmed absence",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D04",
+      "title": "Profile Match: make the evidence explicit",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Profile Match: make the evidence explicit. Here is the evidence to check.",
+      "script": "This Profile Match output was recorded from a synthetic job and profile. We are replaying the result offline, without signing in or charging credits. Open the Profile section to inspect the evidence. This example has a student Python and SQL project, a degree still in progress and Excel evidence. The advert requires Tableau, so the output asks for clarification before tailoring. Read each suggestion carefully: transferable evidence does not automatically meet a different required skill. Keep only statements that are accurate for you.",
+      "shots": [
+        "0–7s: select the recorded Profile Match example; keep disclosure visible",
+        "7–25s: open Profile and show recorded CV evidence alongside the unresolved Tableau requirement",
+        "25–42s: show effort recommendation and truthful emphasis; do not claim this proves premium value"
+      ],
+      "cta": "Use truthful examples, including their limits.",
+      "caption": "Draft recorded AI example. Synthetic job/profile; offline replay of accepted source 6178fe6. No live scan, account, credit charge or save occurs here. Use truthful examples, including their limits.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about profile match: make the evidence explicit.",
+      "releaseGate": "founder_editorial_approval_recorded_label_source_provenance_and_actual_availability_check",
+      "requiredAssets": [
+        "Accepted v19 recorded response and independent review hashes",
+        "generated/recorded-replay/provenance.json and successful capture report",
+        "Actual popup renderer screenshots with persistent RECORDED AI RESULT · SYNTHETIC EXAMPLE · OFFLINE REPLAY label"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–7s: select the recorded Profile Match example; keep disclosure visible; 7–25s: open Profile and show recorded CV evidence alongside the unresolved Tableau requirement; 25–42s: show effort recommendation and truthful emphasis; do not claim this proves premium value",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D05",
+      "title": "Application Strategy: prepare a truthful next step",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Application Strategy: prepare a truthful next step. Here is the evidence to check.",
+      "script": "This is the recorded Application Strategy result for the same synthetic example. It is an offline replay, not a live scan. Open Strategy: the first step is to clarify Tableau evidence before heavy tailoring. The result also proposes questions about what evidence the employer accepts. Those are questions to ask, not confirmation that an alternative will qualify. Review suggested CV points against your actual experience before using them. RoleSift does not submit an application or guarantee an interview. This one example cannot establish the value of deeper scans for everyone.",
+      "shots": [
+        "0–8s: select the recorded Application Strategy example with persistent recording label",
+        "8–25s: open Strategy and show clarify-key-uncertainty-first plus employer questions",
+        "25–43s: compare suggested CV points with the synthetic evidence; preserve limitations"
+      ],
+      "cta": "Review every suggestion before using it.",
+      "caption": "Draft recorded AI example. Synthetic job/profile; offline replay of accepted source 6178fe6. No live scan, account, credit charge or save occurs here. Review every suggestion before using it.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about application strategy: prepare a truthful next step.",
+      "releaseGate": "founder_editorial_approval_recorded_label_source_provenance_and_actual_availability_check",
+      "requiredAssets": [
+        "Accepted v19 recorded response and independent review hashes",
+        "generated/recorded-replay/provenance.json and successful capture report",
+        "Actual popup renderer screenshots with persistent RECORDED AI RESULT · SYNTHETIC EXAMPLE · OFFLINE REPLAY label"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–8s: select the recorded Application Strategy example with persistent recording label; 8–25s: open Strategy and show clarify-key-uncertainty-first plus employer questions; 25–43s: compare suggested CV points with the synthetic evidence; preserve limitations",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D06",
+      "title": "Revisit a saved result",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Revisit a saved result. Here is the evidence to check.",
+      "script": "A saved result is a record of the information used at that time. Before relying on it again, check the job advert and whether your profile has changed. In this synthetic demonstration, the saved example belongs to an older advert. A later deadline or new qualification requirement needs a fresh look. Do not assume an earlier result updates itself.",
+      "shots": [
+        "0–8s: open released scan-history view in synthetic account",
+        "8–25s: open one saved synthetic result; inspect its date and advert",
+        "25–38s: show changed advert separately, never edit historical result on screen"
+      ],
+      "cta": "Check the date and source before reusing a result.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Check the date and source before reusing a result.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about revisit a saved result.",
+      "releaseGate": "history_flow_captured",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–8s: open released scan-history view in synthetic account; 8–25s: open one saved synthetic result; inspect its date and advert; 25–38s: show changed advert separately, never edit historical result on screen",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D07",
+      "title": "Update a profile after new experience",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Update a profile after new experience. Here is the evidence to check.",
+      "script": "Your profile should reflect what you have actually done. Here the fictional student has completed a project since their last review. Add the task, tools and outcome you can support, then check the extracted fields and save through the reviewed flow. Do not inflate the duration or turn a team contribution into sole ownership. Future decisions should use accurate evidence.",
+      "shots": [
+        "0–7s: synthetic profile before a completed project",
+        "7–25s: add factual project description and status",
+        "25–40s: review, save, and identify that new assessment requires fresh action"
+      ],
+      "cta": "Update facts when your experience changes.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Update facts when your experience changes.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about update a profile after new experience.",
+      "releaseGate": "profile_update_captured",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–7s: synthetic profile before a completed project; 7–25s: add factual project description and status; 25–40s: review, save, and identify that new assessment requires fresh action",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D08",
+      "title": "Choose a depth before spending credits",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Choose a depth before spending credits. Here is the evidence to check.",
+      "script": "The three scan depths use different amounts of credit: Quick Check two, Profile Match five and Application Strategy ten. Choose the depth that matches the decision you need to make. Check your available allowance and the selected option before starting. Credit costs are not prices in pounds. Subscription prices and availability must be checked on the approved live pricing page.",
+      "shots": [
+        "0–8s: actual three-button scan selector",
+        "8–27s: highlight 2, 5 and 10 credit labels individually",
+        "27–38s: show account allowance only if current numbers are verified; otherwise frame selector alone"
+      ],
+      "cta": "Check the selected depth first.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Check the selected depth first.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about choose a depth before spending credits.",
+      "releaseGate": "approved_costs_and_capture",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–8s: actual three-button scan selector; 8–27s: highlight 2, 5 and 10 credit labels individually; 27–38s: show account allowance only if current numbers are verified; otherwise frame selector alone",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D09",
+      "title": "Recover from a failed request",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Recover from a failed request. Here is the evidence to check.",
+      "script": "This is a simulated failure, not a live customer incident. If a request does not complete, first read the status and check whether a result was saved. Look at your allowance before repeating the action. If the state is unclear, use the verified support route and include only the requested diagnostic reference. Do not send a raw CV in a public message.",
+      "shots": [
+        "0–8s: clearly labelled simulated failure in isolated fixture",
+        "8–25s: inspect displayed status; avoid clicking repeat",
+        "25–40s: show support route from verified release, redact all identifiers"
+      ],
+      "cta": "Check the state before retrying.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Check the state before retrying.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about recover from a failed request.",
+      "releaseGate": "failure_credit_settlement_live_acceptance",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–8s: clearly labelled simulated failure in isolated fixture; 8–25s: inspect displayed status; avoid clicking repeat; 25–40s: show support route from verified release, redact all identifiers",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "D10",
+      "title": "Know what you are reviewing and saving",
+      "audience": "prospective and new RoleSift users",
+      "pillar": "product walkthrough",
+      "hook": "Know what you are reviewing and saving. Here is the evidence to check.",
+      "script": "Before saving a profile, read the consent wording and review the structured information. Use the published privacy information to understand how the service handles data. This example contains fictional qualifications and experience only. Do not mistake a demonstration for a security certification, and do not include contact information that is unnecessary for the task.",
+      "shots": [
+        "0–7s: fictional CV text, no personal identifiers",
+        "7–26s: reviewed structured fields and actual consent wording",
+        "26–43s: privacy/help links in released UI; no absolute security badge"
+      ],
+      "cta": "Read the privacy information and review your data.",
+      "caption": "Draft demonstration. Synthetic profile and fictional employer; any displayed assessment is simulated. Read the privacy information and review your data.",
+      "hypothesis": "A clear walkthrough reduces uncertainty about know what you are reviewing and saving.",
+      "releaseGate": "consent_and_privacy_flow_captured",
+      "requiredAssets": [
+        "Actual candidate UI capture",
+        "Synthetic profile and advert in demos/fixtures.json",
+        "Persistent simulation label when results are mocked"
+      ],
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical screen demo",
+      "duration": "35–50 seconds",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "medium; capture and release verification required",
+      "visualDirection": "0–7s: fictional CV text, no personal identifiers; 7–26s: reviewed structured fields and actual consent wording; 26–43s: privacy/help links in released UI; no absolute security badge",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    }
+  ],
+  "carousels": [
+    {
+      "id": "C01",
+      "title": "Read the wording before the keyword",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "A long skills list is not a verdict",
+      "slides": [
+        {
+          "title": "A long skills list is not a verdict",
+          "body": "Start with what the employer actually says."
+        },
+        {
+          "title": "Separate two categories",
+          "body": "Essential: stated as needed. Desirable: stated as an advantage. Do not merge them."
+        },
+        {
+          "title": "Keep alternatives together",
+          "body": "“Excel or Google Sheets” describes an alternative. Read the surrounding sentence too."
+        },
+        {
+          "title": "Check for conflicts",
+          "body": "A summary and a detailed section may disagree. Keep that uncertainty visible."
+        },
+        {
+          "title": "Add evidence beside each line",
+          "body": "Use a real example. Leave a gap where you do not have evidence."
+        },
+        {
+          "title": "One useful next step",
+          "body": "Save the wording you need to clarify. Ask the employer a specific question."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Read the wording before the keyword. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C02",
+      "title": "Find evidence beyond an internship",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "No internship is not no experience",
+      "slides": [
+        {
+          "title": "No internship is not no experience",
+          "body": "Start with tasks you actually completed."
+        },
+        {
+          "title": "Look at a real project",
+          "body": "What did you do? What tools did you use? What did you produce?"
+        },
+        {
+          "title": "Look at volunteering",
+          "body": "Coordination, communication or analysis may be relevant when you can explain the task."
+        },
+        {
+          "title": "Name your contribution",
+          "body": "Say which part you owned. Do not claim the whole team’s output as yours."
+        },
+        {
+          "title": "Keep the limits visible",
+          "body": "A short project is not several years in a commercial role."
+        },
+        {
+          "title": "Choose one example",
+          "body": "Write a truthful two-sentence example tied to one requirement."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Find evidence beyond an internship. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C03",
+      "title": "Check degree requirements in parts",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "A degree requirement has several parts",
+      "slides": [
+        {
+          "title": "A degree requirement has several parts",
+          "body": "Do not reduce it to one matching word."
+        },
+        {
+          "title": "Subject",
+          "body": "Does the advert name one subject, a subject group, or any discipline?"
+        },
+        {
+          "title": "Classification",
+          "body": "Is a grade explicitly required? Do not assume a rule that is not written."
+        },
+        {
+          "title": "Completion date",
+          "body": "Is completion needed now, by application, or by the start date?"
+        },
+        {
+          "title": "Status",
+          "body": "In progress, awarded and awaiting results are different. Record yours accurately."
+        },
+        {
+          "title": "Ask about the missing part",
+          "body": "Use the exact wording when you need clarification from the employer."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Check degree requirements in parts. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C04",
+      "title": "A three-column decision sheet",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "Before tailoring, organise the evidence",
+      "slides": [
+        {
+          "title": "Before tailoring, organise the evidence",
+          "body": "Requirement. Evidence. Question."
+        },
+        {
+          "title": "Column 1: Requirement",
+          "body": "Copy the relevant requirement accurately. Keep “or”, “and” and “desirable”."
+        },
+        {
+          "title": "Column 2: Evidence",
+          "body": "Add a specific example you can support. A blank is useful information."
+        },
+        {
+          "title": "Column 3: Question",
+          "body": "Identify what is missing or ambiguous. Do not invent an answer."
+        },
+        {
+          "title": "Decide what changes the decision",
+          "body": "Prioritise the gap or question that would alter your next step."
+        },
+        {
+          "title": "Keep your judgement",
+          "body": "Use the sheet to prepare, clarify or move on. It is not an offer prediction."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "A three-column decision sheet. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C05",
+      "title": "Check practical constraints early",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "Skills are only part of the decision",
+      "slides": [
+        {
+          "title": "Skills are only part of the decision",
+          "body": "Read the practical requirements too."
+        },
+        {
+          "title": "Location and attendance",
+          "body": "Look for a stated office location, travel and on-site pattern."
+        },
+        {
+          "title": "Hours and start date",
+          "body": "Check whether the schedule fits your commitments and qualification timing."
+        },
+        {
+          "title": "Licence or certification",
+          "body": "Record the exact requirement and whether your qualification is current."
+        },
+        {
+          "title": "Eligibility wording",
+          "body": "Do not infer sponsorship or permission from silence. Ask the employer where unclear."
+        },
+        {
+          "title": "Clarify before a long application",
+          "body": "One factual answer can help you choose where to spend your time."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Check practical constraints early. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C06",
+      "title": "Choose the scan depth deliberately",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "Start with the decision you need",
+      "slides": [
+        {
+          "title": "Start with the decision you need",
+          "body": "Choose the depth for the question you need to answer."
+        },
+        {
+          "title": "Quick Check · 2 credits",
+          "body": "A starting point for an initial look. Check its explanation against the advert."
+        },
+        {
+          "title": "Profile Match · 5 credits",
+          "body": "A deeper review of the role in relation to your reviewed profile."
+        },
+        {
+          "title": "Application Strategy · 10 credits",
+          "body": "More detailed next-step guidance to review before preparing an application."
+        },
+        {
+          "title": "Credits are not pounds",
+          "body": "Check the selected depth and your allowance. Review current pricing and availability before subscribing."
+        },
+        {
+          "title": "You still choose the next step",
+          "body": "AI can miss context. Read the evidence, uncertainty and source yourself."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Choose the scan depth deliberately. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "approved_product_release",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C07",
+      "title": "Review an extracted profile",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "Extraction is a draft to review",
+      "slides": [
+        {
+          "title": "Extraction is a draft to review",
+          "body": "Do not treat parsed text as automatically correct."
+        },
+        {
+          "title": "Education",
+          "body": "Check subject, status, dates and any stated classification."
+        },
+        {
+          "title": "Experience",
+          "body": "Check role names, duration and what you actually did."
+        },
+        {
+          "title": "Skills",
+          "body": "Keep skills you can support. Correct an inference that goes too far."
+        },
+        {
+          "title": "Fallbacks",
+          "body": "Paste and TXT are reliable routes in the current design. PDF extraction is best-effort."
+        },
+        {
+          "title": "Review before saving",
+          "body": "Read the consent wording and published privacy information."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Review an extracted profile. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "approved_product_release",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C08",
+      "title": "Read a result without overreading it",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "A result is decision support",
+      "slides": [
+        {
+          "title": "A result is decision support",
+          "body": "It is not the employer’s decision."
+        },
+        {
+          "title": "Read the explanation",
+          "body": "A useful label needs evidence you can compare with the advert."
+        },
+        {
+          "title": "Inspect the profile evidence",
+          "body": "Is the assessment using accurate, current information about you?"
+        },
+        {
+          "title": "Keep uncertainty visible",
+          "body": "An unstated requirement or missing fact is not permission to guess."
+        },
+        {
+          "title": "Challenge a mismatch",
+          "body": "AI can make mistakes. Check the wording and seek human clarification when needed."
+        },
+        {
+          "title": "Choose your action",
+          "body": "Clarify, prepare, or move on based on your judgement and circumstances."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Read a result without overreading it. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C09",
+      "title": "Tailor without inventing",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "Clearer evidence beats a bigger claim",
+      "slides": [
+        {
+          "title": "Clearer evidence beats a bigger claim",
+          "body": "Describe what you actually did."
+        },
+        {
+          "title": "Match the task",
+          "body": "If the role asks for analysis, identify a real analysis task in your experience."
+        },
+        {
+          "title": "Be specific about tools",
+          "body": "Name the tools you used. Do not add a tool because it appears in the advert."
+        },
+        {
+          "title": "Be precise about ownership",
+          "body": "“Contributed to” and “led” mean different things. Use the truthful one."
+        },
+        {
+          "title": "Keep outcomes supportable",
+          "body": "Use numbers only when you can substantiate them. A clear qualitative outcome is fine."
+        },
+        {
+          "title": "Read it aloud",
+          "body": "Could you explain and defend each sentence in an interview?"
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Tailor without inventing. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "C10",
+      "title": "Your next application review routine",
+      "audience": "UK students and early-career graduates",
+      "pillar": "practical decision support",
+      "hook": "A small routine for a clearer decision",
+      "slides": [
+        {
+          "title": "A small routine for a clearer decision",
+          "body": "Read. Check. Clarify. Choose."
+        },
+        {
+          "title": "Read the whole relevant advert",
+          "body": "Keep essential, preferred and alternative wording intact."
+        },
+        {
+          "title": "Check your evidence",
+          "body": "Use your reviewed profile and truthful examples."
+        },
+        {
+          "title": "Check practical requirements",
+          "body": "Location, hours, qualification timing and explicit eligibility conditions."
+        },
+        {
+          "title": "Clarify the key uncertainty",
+          "body": "Ask the question most likely to change the decision."
+        },
+        {
+          "title": "Choose deliberately",
+          "body": "Use tools as support. Keep the final judgement yours."
+        }
+      ],
+      "cta": "Save this checklist for your next application.",
+      "caption": "Your next application review routine. A practical checklist using illustrative examples; not a hiring prediction.",
+      "hypothesis": "A short checklist earns saves and qualified profile visits.",
+      "releaseGate": "founder_editorial_approval",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "Instagram",
+        "LinkedIn"
+      ],
+      "format": "6-slide carousel",
+      "duration": "6 slides",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Generated editable SVG slide set"
+      ],
+      "visualDirection": "Use the supplied six-slide navy/white template; keep the original text editable.",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    }
+  ],
+  "founderIdeas": [
+    {
+      "id": "F01",
+      "title": "Why build a decision tool?",
+      "truthCondition": "Explain the problem you have personally observed. Distinguish observation from measured market evidence.",
+      "recordingPrompt": "What made deciding whether to apply feel difficult? What have you actually seen?",
+      "visualDirection": "Desk-to-camera plus the requirement/evidence/question worksheet.",
+      "caption": "We are building RoleSift to support clearer job-application decisions. Here is the problem we are testing.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "Why build a decision tool?",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F02",
+      "title": "What manual paste changes",
+      "truthCondition": "Describe the actual manual-paste scope without pretending it is automatic.",
+      "recordingPrompt": "Which part of the current workflow is manual, and why should a user check the text?",
+      "visualDirection": "Screen capture of the actual paste field, synthetic advert.",
+      "caption": "The current workflow starts with the advert text you choose to paste.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "What manual paste changes",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F03",
+      "title": "Why a label needs evidence",
+      "truthCondition": "Explain the product principle, not a claim that every model answer is correct.",
+      "recordingPrompt": "What should a user check when a result surprises them?",
+      "visualDirection": "Original three-column sheet alongside a clearly labelled illustrative result.",
+      "caption": "A label should start an evidence check, not end your judgement.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "Why a label needs evidence",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F04",
+      "title": "A mistake worth testing",
+      "truthCondition": "Discuss only a documented synthetic test case and its current status.",
+      "recordingPrompt": "Which exact wording caused an error? What does the test show today?",
+      "visualDirection": "Redacted synthetic test fixture; include test date and pass/fail honestly.",
+      "caption": "We test how the product handles ambiguous requirements. This example is synthetic.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "A mistake worth testing",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F05",
+      "title": "Why profile review matters",
+      "truthCondition": "Use the real review flow and avoid broad security certifications.",
+      "recordingPrompt": "Which extracted fields should a student check before saving?",
+      "visualDirection": "Synthetic education field before and after a truthful correction.",
+      "caption": "Reviewing your profile is part of the workflow, not a hidden technical step.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "Why profile review matters",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F06",
+      "title": "Choosing a narrow first release",
+      "truthCondition": "Describe approved product scope; do not promise a roadmap date.",
+      "recordingPrompt": "What can this version do, and what would distract from doing that well?",
+      "visualDirection": "Manual-paste flow and one checklist.",
+      "caption": "Our first job is to help make the requirements and evidence clearer.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "Choosing a narrow first release",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F07",
+      "title": "How we price scan depth",
+      "truthCondition": "Record only after founder approves public pricing and credit terms.",
+      "recordingPrompt": "Why do the depths use 2, 5 and 10 credits? Can a user understand that before scanning?",
+      "visualDirection": "Actual approved selector; no unpublished subscription prices.",
+      "caption": "Different scan depths use different credits. Here is where you can see the cost before starting.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "How we price scan depth",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F08",
+      "title": "What feedback is useful",
+      "truthCondition": "Invite feedback only via an approved support route. Never request a public CV.",
+      "recordingPrompt": "What confusing wording or workflow step should testers describe?",
+      "visualDirection": "Example feedback note with invented role and no personal information.",
+      "caption": "Tell us which step was unclear. Please do not post your CV or account details in public.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "What feedback is useful",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F09",
+      "title": "A week of building, honestly",
+      "truthCondition": "Use actual dated work completed. Do not invent a startup origin story or customer result.",
+      "recordingPrompt": "What changed? What is still unverified? What will be checked next?",
+      "visualDirection": "Actual approved changelog excerpt with internal secrets removed.",
+      "caption": "A small build update: what changed, what we checked, and what is still open.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "A week of building, honestly",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    },
+    {
+      "id": "F10",
+      "title": "What RoleSift cannot promise",
+      "truthCondition": "State boundaries plainly without diminishing useful decision support.",
+      "recordingPrompt": "Which outcomes belong to employers and applicants rather than a tool?",
+      "visualDirection": "Founder to camera; captions: evidence / uncertainty / your decision.",
+      "caption": "No guaranteed interview, no invented experience, no application submitted for you.",
+      "audience": "early adopters and student communities",
+      "pillar": "transparent product building",
+      "hook": "What RoleSift cannot promise",
+      "cta": "Follow the build for practical, evidence-led updates.",
+      "hypothesis": "Specific, honest product explanations build more trust than broad founder claims.",
+      "status": "draft_requires_founder_approval",
+      "platforms": [
+        "LinkedIn",
+        "Instagram Reels"
+      ],
+      "format": "founder talking-head idea",
+      "duration": "30–60 seconds",
+      "funnelStage": "trust / consideration",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet"
+    }
+  ],
+  "hooks": [
+    {
+      "id": "H01",
+      "contentId": "V01",
+      "text": "Before you rule yourself out, find “essential” and “desirable”.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "final-year students",
+      "pillar": "read the advert",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–4s: founder holds two cards: REQUIRED and PREFERRED; 4–22s: highlight the fictional advert; keep both labels visible; 22–38s: add an evidence column and finish on the question mark",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Save this for the next advert you read.",
+      "caption": "Required and preferred are different. Read the sentence around the keyword. Fictional example.",
+      "fullBodyReference": "V01 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H02",
+      "contentId": "V02",
+      "text": "No internship? Start with the task you actually did.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "students without internships",
+      "pillar": "honest evidence",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: blank evidence box beside a job requirement; 5–25s: three original examples appear one at a time; 25–40s: replace blank box with a truthful example, labelled illustrative",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Choose one real example you can explain.",
+      "caption": "Make experience visible. Do not invent it. Illustrative examples, not customer outcomes.",
+      "fullBodyReference": "V02 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H03",
+      "contentId": "V03",
+      "text": "Three tools listed. How many does this sentence require?",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "graduate analysts",
+      "pillar": "read the advert",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–8s: underline OR between three tool names; 8–24s: connect a genuine Power BI example to the alternative; 24–38s: show a separate requirement on its own line",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Look for and, or and one of before counting gaps.",
+      "caption": "Small words change the requirement. Fictional advert; the employer decides how its criteria apply.",
+      "fullBodyReference": "V03 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H04",
+      "contentId": "V05",
+      "text": "A matching degree subject is only one part of this requirement.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "graduates exploring new sectors",
+      "pillar": "read the advert",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: fictional degree requirement on screen; 5–25s: split subject, classification and timing into three rows; 25–38s: mark one row as needs confirmation",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Check subject, level and timing separately.",
+      "caption": "Read each criterion on its own terms. Check the employer's current requirements.",
+      "fullBodyReference": "V05 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H05",
+      "contentId": "V07",
+      "text": "The job title says junior. What does the advert ask for?",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "recent graduates",
+      "pillar": "read the advert",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: junior title above conflicting fictional requirement; 7–27s: read both with equal visual weight; 27–40s: show a short clarification question",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Read the requirement before trusting the title.",
+      "caption": "Titles and requirements can point in different directions. Keep the conflict visible.",
+      "fullBodyReference": "V07 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H06",
+      "contentId": "V13",
+      "text": "One advert. Three columns. A clearer next step.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "overwhelmed graduate applicants",
+      "pillar": "application efficiency",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–5s: empty three-column sheet; 5–28s: fill one fictional requirement, example and question; 28–40s: zoom out to a manageable next step",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Save the three-column check.",
+      "caption": "A small structure can make a long advert easier to read. Fictional example.",
+      "fullBodyReference": "V13 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H07",
+      "contentId": "V14",
+      "text": "Tailor the evidence, not the truth.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "career changers",
+      "pillar": "honest evidence",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: real-task card and relevant requirement; 7–26s: connect matching actions without changing tool names; 26–40s: label direct evidence and transferable evidence",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Make the connection clear and keep the facts intact.",
+      "caption": "Tailoring should clarify your experience, not manufacture it.",
+      "fullBodyReference": "V14 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H08",
+      "contentId": "V16",
+      "text": "A job-fit score is not an offer probability.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "all early-career applicants",
+      "pillar": "trust and limits",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–6s: assessment label beside a separate employer-decision card; 6–26s: zoom into evidence and uncertainty on an approved capture; 26–40s: next-step checklist",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Read the explanation, not just the label.",
+      "caption": "Decision support, not a hiring forecast.",
+      "fullBodyReference": "V16 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H09",
+      "contentId": "V17",
+      "text": "Before saving an AI-parsed profile, check these fields.",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "new RoleSift users",
+      "pillar": "profile setup",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "medium; capture and release verification required",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: synthetic CV and actual profile-review screen; 7–28s: check qualification status and a named tool; 28–42s: point at review/save consent; no real CV on screen",
+      "releaseGate": "profile_flow_captured",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Review the extracted facts before saving.",
+      "caption": "Use fictional data for this demonstration. Verify the released review flow before publication.",
+      "fullBodyReference": "V17 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "H10",
+      "contentId": "V19",
+      "text": "What is the one answer that would change your decision?",
+      "experiment": "Compare with the original opening using the same body, audience and comparable window; do not change multiple variables.",
+      "audience": "time-poor graduates",
+      "pillar": "application efficiency",
+      "platforms": [
+        "Instagram Reels",
+        "TikTok",
+        "YouTube Shorts"
+      ],
+      "format": "vertical educational video",
+      "duration": "35–50 seconds",
+      "funnelStage": "awareness / saves",
+      "productionDifficulty": "low; founder recording or editable slides",
+      "requiredAssets": [
+        "Synthetic example text",
+        "Editable branded title and end-card templates",
+        "Founder recording or captions"
+      ],
+      "visualDirection": "0–7s: long to-do list reduced to one question; 7–27s: fictional advert sentence and concise question; 27–39s: next action after clarification",
+      "releaseGate": "founder_editorial_approval",
+      "metric": "qualified profile visits and saves, if the platform provides them; no measured baseline yet",
+      "cta": "Write the question that would change your decision.",
+      "caption": "Prioritise the uncertainty that matters to your next step.",
+      "fullBodyReference": "V19 full spoken script; replace its opening with this hook and retain the body",
+      "status": "draft_requires_founder_approval"
+    }
+  ],
+  "launchDrafts": [
+    {
+      "id": "L01",
+      "channel": "founder LinkedIn, prelaunch",
+      "gate": "Founder confirms that a feedback route is staffed; no install claim",
+      "copy": "We are preparing RoleSift: a manual-paste Chrome extension and web profile designed to help students and early-career graduates inspect a job’s requirements against their own evidence. The aim is a clearer next step before spending time on an application. We are testing the product and its limitations before a wider release. I’ll share practical examples from the build here. Please do not post a CV or account details in comments.",
+      "audience": "Students, graduates and careers communities",
+      "pillar": "launch and product scope",
+      "platforms": [
+        "founder LinkedIn, prelaunch"
+      ],
+      "hook": "We are preparing RoleSift: a manual-paste Chrome extension and web profile designed to help students and early-career graduates inspect a job’s requirements against their own evidence.",
+      "fullCopy": "We are preparing RoleSift: a manual-paste Chrome extension and web profile designed to help students and early-career graduates inspect a job’s requirements against their own evidence. The aim is a clearer next step before spending time on an application. We are testing the product and its limitations before a wider release. I’ll share practical examples from the build here. Please do not post a CV or account details in comments.",
+      "visualDirection": "Use the editable launch card or verified labelled product capture; no stock testimonial imagery.",
+      "requiredAssets": [
+        "Founder-approved launch/status copy",
+        "Verified destination",
+        "Release-appropriate original visual"
+      ],
+      "duration": "Text post or 30–45 second spoken announcement",
+      "caption": "We are preparing RoleSift: a manual-paste Chrome extension and web profile designed to help students and early-career graduates inspect a job’s requirements against their own evidence. The aim is a clearer next step before spending time on an application. We are testing the product and its limitations before a wider release. I’ll share practical examples from the build here. Please do not post a CV or account details in comments.",
+      "cta": "Use only the approved, currently available access or feedback route.",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "low copy effort; high dependency on release approvals",
+      "hypothesis": "Clear scope and visible limits attract appropriate early users.",
+      "releaseGate": "Founder confirms that a feedback route is staffed; no install claim",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "L02",
+      "channel": "Instagram / TikTok caption, private-beta invitation",
+      "gate": "Verified beta access route, current availability, staffed support, founder approval",
+      "copy": "A job advert can contain requirements, preferences and unanswered questions. RoleSift helps you review them against a structured profile you check and save. The current Chrome workflow uses text you manually paste. Private-beta access is limited: check the approved link for current availability. AI can misread context; use the explanation and your judgement. Synthetic examples shown. [Insert approved access link only after the gate passes.]",
+      "audience": "Students, graduates and careers communities",
+      "pillar": "launch and product scope",
+      "platforms": [
+        "Instagram / TikTok caption, private-beta invitation"
+      ],
+      "hook": "A job advert can contain requirements, preferences and unanswered questions.",
+      "fullCopy": "A job advert can contain requirements, preferences and unanswered questions. RoleSift helps you review them against a structured profile you check and save. The current Chrome workflow uses text you manually paste. Private-beta access is limited: check the approved link for current availability. AI can misread context; use the explanation and your judgement. Synthetic examples shown. [Insert approved access link only after the gate passes.]",
+      "visualDirection": "Use the editable launch card or verified labelled product capture; no stock testimonial imagery.",
+      "requiredAssets": [
+        "Founder-approved launch/status copy",
+        "Verified destination",
+        "Release-appropriate original visual"
+      ],
+      "duration": "Text post or 30–45 second spoken announcement",
+      "caption": "A job advert can contain requirements, preferences and unanswered questions. RoleSift helps you review them against a structured profile you check and save. The current Chrome workflow uses text you manually paste. Private-beta access is limited: check the approved link for current availability. AI can misread context; use the explanation and your judgement. Synthetic examples shown. [Insert approved access link only after the gate passes.]",
+      "cta": "Use only the approved, currently available access or feedback route.",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "low copy effort; high dependency on release approvals",
+      "hypothesis": "Clear scope and visible limits attract appropriate early users.",
+      "releaseGate": "Verified beta access route, current availability, staffed support, founder approval",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "L03",
+      "channel": "public launch announcement",
+      "gate": "All launch acceptance gates, approved store version, pricing and availability verified on publication day",
+      "copy": "RoleSift is available through the approved link below. Create and review your profile, paste a job advert into the Chrome extension, and choose Quick Check, Profile Match or Application Strategy. Review the evidence and uncertainties before deciding your next step. RoleSift supports your decision; it does not apply for you or guarantee a hiring outcome. See the live pricing and privacy information before signing up. [Insert verified store and product links on publication day.]",
+      "audience": "Students, graduates and careers communities",
+      "pillar": "launch and product scope",
+      "platforms": [
+        "public launch announcement"
+      ],
+      "hook": "RoleSift is available through the approved link below.",
+      "fullCopy": "RoleSift is available through the approved link below. Create and review your profile, paste a job advert into the Chrome extension, and choose Quick Check, Profile Match or Application Strategy. Review the evidence and uncertainties before deciding your next step. RoleSift supports your decision; it does not apply for you or guarantee a hiring outcome. See the live pricing and privacy information before signing up. [Insert verified store and product links on publication day.]",
+      "visualDirection": "Use the editable launch card or verified labelled product capture; no stock testimonial imagery.",
+      "requiredAssets": [
+        "Founder-approved launch/status copy",
+        "Verified destination",
+        "Release-appropriate original visual"
+      ],
+      "duration": "Text post or 30–45 second spoken announcement",
+      "caption": "RoleSift is available through the approved link below. Create and review your profile, paste a job advert into the Chrome extension, and choose Quick Check, Profile Match or Application Strategy. Review the evidence and uncertainties before deciding your next step. RoleSift supports your decision; it does not apply for you or guarantee a hiring outcome. See the live pricing and privacy information before signing up. [Insert verified store and product links on publication day.]",
+      "cta": "Use only the approved, currently available access or feedback route.",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "low copy effort; high dependency on release approvals",
+      "hypothesis": "Clear scope and visible limits attract appropriate early users.",
+      "releaseGate": "All launch acceptance gates, approved store version, pricing and availability verified on publication day",
+      "status": "draft_requires_founder_approval"
+    },
+    {
+      "id": "L04",
+      "channel": "university careers-team introduction, unsent",
+      "gate": "Founder approves recipient, message and actual product status; no outreach automation",
+      "copy": "Hello [name], I’m preparing RoleSift, a student-focused tool for reviewing job requirements against a structured profile. The current workflow uses a manual-paste Chrome extension and a web profile reviewed by the user. I would value feedback on whether the explanations and limitations are clear for early-career applicants. It is decision support, not an application or hiring service. If useful, I can share a short synthetic demonstration and the current availability details. [Founder name and verified contact route]",
+      "audience": "Careers professionals",
+      "pillar": "launch and product scope",
+      "platforms": [
+        "university careers-team introduction, unsent"
+      ],
+      "hook": "Hello [name], I’m preparing RoleSift, a student-focused tool for reviewing job requirements against a structured profile.",
+      "fullCopy": "Hello [name], I’m preparing RoleSift, a student-focused tool for reviewing job requirements against a structured profile. The current workflow uses a manual-paste Chrome extension and a web profile reviewed by the user. I would value feedback on whether the explanations and limitations are clear for early-career applicants. It is decision support, not an application or hiring service. If useful, I can share a short synthetic demonstration and the current availability details. [Founder name and verified contact route]",
+      "visualDirection": "Use the editable launch card or verified labelled product capture; no stock testimonial imagery.",
+      "requiredAssets": [
+        "Founder-approved launch/status copy",
+        "Verified destination",
+        "Release-appropriate original visual"
+      ],
+      "duration": "Text post or 30–45 second spoken announcement",
+      "caption": "Hello [name], I’m preparing RoleSift, a student-focused tool for reviewing job requirements against a structured profile. The current workflow uses a manual-paste Chrome extension and a web profile reviewed by the user. I would value feedback on whether the explanations and limitations are clear for early-career applicants. It is decision support, not an application or hiring service. If useful, I can share a short synthetic demonstration and the current availability details. [Founder name and verified contact route]",
+      "cta": "Use only the approved, currently available access or feedback route.",
+      "funnelStage": "consideration / activation",
+      "productionDifficulty": "low copy effort; high dependency on release approvals",
+      "hypothesis": "Clear scope and visible limits attract appropriate early users.",
+      "releaseGate": "Founder approves recipient, message and actual product status; no outreach automation",
+      "status": "draft_requires_founder_approval"
+    }
+  ]
+}

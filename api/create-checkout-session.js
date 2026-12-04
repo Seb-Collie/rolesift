@@ -12,7 +12,8 @@ const {
   STRIPE_PLAN_ORDER,
   assertStripePriceLiveMode,
   assertStripeSecretKeyLiveMode,
-  getStripePlanPriceId,
+  getCheckoutPriceId,
+  NEW_PRO_PRICE_DETAILS,
   isStripeLiveModeExpected,
   normalizeStripePlanKey
 } = require("./stripe-plan-prices");
@@ -21,12 +22,9 @@ const { isAccountDeletionAccepted } = require("./account-deletion");
 
 const MAX_BODY_BYTES = 10_000;
 const CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS = 30 * 60;
+const CHECKOUT_EXPIRY_TRANSPORT_MARGIN_SECONDS = 60;
 const CHECKOUT_IDEMPOTENCY_WINDOW_MS = CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS * 1000;
-const EXPECTED_STRIPE_PLAN_PRICE_DETAILS = Object.freeze({
-  starter: { currency: "gbp", unitAmount: 499, interval: "month" },
-  plus: { currency: "gbp", unitAmount: 899, interval: "month" },
-  pro: { currency: "gbp", unitAmount: 1499, interval: "month" }
-});
+const EXPECTED_STRIPE_PLAN_PRICE_DETAILS = Object.freeze({ pro: NEW_PRO_PRICE_DETAILS });
 const FORBIDDEN_CLIENT_BILLING_FIELDS = new Set([
   "price",
   "priceid",
@@ -85,6 +83,7 @@ async function handleCreateCheckoutSession(req, res) {
     const payload = parseJsonBody(await readRequestBody(req));
     rejectClientSuppliedBillingFields(payload);
     const plan = validatePlan(payload.plan);
+    if (plan !== "pro") throw checkoutPlanError("INVALID_PLAN", "Only Pro is available for new subscriptions.", 400, "", plan);
     if (!isCheckoutEnabled()) {
       const error = new Error(paidCheckoutDisabledMessage());
       error.statusCode = 403;
@@ -101,6 +100,12 @@ async function handleCreateCheckoutSession(req, res) {
     const stripe = getStripeClient();
     await assertStripePriceMode(stripe, priceId, plan);
     const customerIds = await resolveStripeCustomerIdsForUser(stripe, user, storedSubscription);
+    if (!customerIds.length) {
+      await assertAccountDeletionAllowsCheckout(user.id);
+      // Idempotent creation can recover a customer before Stripe search indexes it.
+      // Check that customer's subscriptions and pending checkout on every retry.
+      customerIds.push(await createStripeCustomerForCheckout(stripe, user));
+    }
     await assertNoExistingActiveStripeSubscriptions(stripe, customerIds);
     const openSession = await findOpenCheckoutSession(stripe, {
       customerIds,
@@ -122,11 +127,16 @@ async function handleCreateCheckoutSession(req, res) {
       return;
     }
 
+    const checkoutTime = Date.now();
+    // Stripe requires identical parameters for a reused idempotency key. Keep
+    // expiry stable within its bucket, with a margin above Stripe's 30-minute
+    // minimum so a request near the bucket boundary survives network latency.
+    const bucketEnd = (Math.floor(checkoutTime / CHECKOUT_IDEMPOTENCY_WINDOW_MS) + 1) * CHECKOUT_IDEMPOTENCY_WINDOW_MS;
     const checkoutParams = {
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
       client_reference_id: user.id,
-      expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS,
+      expires_at: Math.floor(bucketEnd / 1000) + CHECKOUT_SESSION_EXPIRES_AFTER_SECONDS + CHECKOUT_EXPIRY_TRANSPORT_MARGIN_SECONDS,
       success_url: buildCheckoutReturnUrl(req, "success"),
       cancel_url: buildCheckoutReturnUrl(req, "cancelled"),
       metadata: {
@@ -142,18 +152,12 @@ async function handleCreateCheckoutSession(req, res) {
         }
       }
     };
-    let customerId = customerIds[0] || "";
-    if (!customerId) {
-      await assertAccountDeletionAllowsCheckout(user.id);
-      customerId = await createStripeCustomerForCheckout(stripe, user);
-    }
-    if (customerId) {
-      checkoutParams.customer = customerId;
-    }
+    const customerId = customerIds[0];
+    checkoutParams.customer = customerId;
 
     await assertAccountDeletionAllowsCheckout(user.id);
     const session = await stripe.checkout.sessions.create(checkoutParams, {
-      idempotencyKey: buildCheckoutIdempotencyKey(user.id, plan, customerId)
+      idempotencyKey: buildCheckoutIdempotencyKey(user.id, plan, customerId, priceId, checkoutTime)
     });
 
     sendJson(res, 200, {
@@ -223,16 +227,17 @@ function buildCheckoutReturnUrl(req, status) {
 }
 
 function buildTrustedStripeReturnUrl(req, sitePath, override = "") {
+  const liveModeExpected = isStripeLiveModeExpected();
+  const configuredBase = liveModeExpected ? getConfiguredAppBaseUrl() : "";
+  if (liveModeExpected && (!configuredBase || isLocalUrl(configuredBase))) {
+    throw stripeReturnUrlError();
+  }
+
   const fallbackUrl = buildSiteUrl(req, sitePath);
   const candidate = override && !(isLocalUrl(override) && !isLocalUrl(fallbackUrl))
     ? override
     : fallbackUrl;
-  if (!isStripeLiveModeExpected()) return candidate;
-
-  const configuredBase = getConfiguredAppBaseUrl();
-  if (!configuredBase || isLocalUrl(configuredBase)) {
-    throw stripeReturnUrlError();
-  }
+  if (!liveModeExpected) return candidate;
 
   try {
     const candidateUrl = new URL(candidate);
@@ -278,11 +283,10 @@ function normalizeAbsoluteReturnUrl(value) {
 }
 
 function getPlanPriceId(plan) {
-  return getStripePlanPriceId(plan);
+  return getCheckoutPriceId(plan);
 }
 
 async function assertStripePriceMode(stripe, priceId, plan) {
-  if (!isStripeLiveModeExpected()) return;
   if (!stripe?.prices?.retrieve) {
     throw stripeModeVerificationError();
   }
@@ -303,20 +307,21 @@ function stripeModeVerificationError() {
   return error;
 }
 
-function buildCheckoutIdempotencyKey(userId, plan, customerId = "") {
-  const bucket = Math.floor(Date.now() / CHECKOUT_IDEMPOTENCY_WINDOW_MS);
+function buildCheckoutIdempotencyKey(userId, plan, customerId = "", priceId = getPlanPriceId(plan), now = Date.now()) {
+  const bucket = Math.floor(now / CHECKOUT_IDEMPOTENCY_WINDOW_MS);
   const normalizedPlan = validatePlan(plan);
   const digest = crypto
     .createHash("sha256")
     .update([
-      "rolesift_checkout_v1",
+      "rolesift_checkout_v2",
+      cleanStripeId(priceId),
       String(userId || ""),
       normalizedPlan,
       String(customerId || "new"),
       String(bucket)
     ].join(":"))
     .digest("hex");
-  return `rolesift_checkout_v1_${normalizedPlan}_${bucket}_${digest}`.slice(0, 255);
+  return `rolesift_checkout_v2_${normalizedPlan}_${bucket}_${digest}`.slice(0, 255);
 }
 
 function buildCustomerIdempotencyKey(userId) {
@@ -577,7 +582,7 @@ function cleanStripeSearchLiteral(value) {
 
 function assertStripePriceMatchesPlan(price, priceId, plan) {
   const expected = EXPECTED_STRIPE_PLAN_PRICE_DETAILS[validatePlan(plan)];
-  if (!expected) return;
+  if (!expected) throw stripePricePlanMismatchError();
 
   const pricePlan = normalizeStripePlanKey(price?.metadata?.rolesift_plan || price?.metadata?.plan);
   if (pricePlan && pricePlan !== plan) {
@@ -599,7 +604,8 @@ function assertStripePriceMatchesPlan(price, priceId, plan) {
   if (Number(price?.unit_amount) !== expected.unitAmount) {
     throw stripePricePlanMismatchError();
   }
-  if (String(price?.recurring?.interval || "").trim().toLowerCase() !== expected.interval) {
+  if (Number(price?.recurring?.interval_count ?? 1) !== expected.intervalCount ||
+      String(price?.recurring?.interval || "").trim().toLowerCase() !== expected.interval) {
     throw stripePricePlanMismatchError();
   }
 }

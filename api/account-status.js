@@ -55,10 +55,11 @@ async function handleAccountStatus(req, res) {
     ]);
     const planKey = allowance.currentPlan === "beta" ? "beta_pro" : allowance.currentPlan;
     const planDisplayNameValue = allowance.planLabel || planDisplayNameFromAllowance(allowance);
-    const subscription = subscriptionPresentation(allowance.subscriptionStatus || "none");
+    const subscription = subscriptionPresentation(allowance.billingReviewRequired ? "billing_review" : allowance.subscriptionStatus || "none");
     const acquisition = publicAcquisitionConfig();
     sendJson(res, 200, {
       ok: true,
+      scanQuota: allowance.scanQuota || null,
       acquisition_mode: acquisition.acquisitionMode,
       acquisition_configured: acquisition.acquisitionConfigured,
       signup_enabled: acquisition.signupEnabled,
@@ -73,6 +74,7 @@ async function handleAccountStatus(req, res) {
       planKey,
       planDisplayName: planDisplayNameValue,
       plan_source: allowance.planSource || "free",
+      billing_review_required: allowance.billingReviewRequired === true,
       subscription_status: allowance.subscriptionStatus || "none",
       billing_plan: allowance.subscriptionPlan || "free",
       billing_plan_label: planDisplayName(allowance.subscriptionPlan || "free"),

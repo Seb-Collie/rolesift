@@ -45,10 +45,20 @@ function main() {
       stdio: "inherit",
       env: { SUPABASE_DB_URL: replayUrl }
     });
+    runNpm("test:monthly-scan-quota:postgres", "monthly Pro allowance lifecycle and concurrency on replay", { SUPABASE_DB_URL: replayUrl });
     runNpm("test:beta-credit:postgres", "beta-credit compatibility on replay", {
       SUPABASE_DB_URL: replayUrl
     });
     runNpm("test:credit-ledger:postgres", "credit-ledger lifecycle and concurrency on replay", {
+      SUPABASE_DB_URL: replayUrl
+    });
+    runNpm("test:database-chaos:postgres", "seeded entitlement and account-deletion chaos on replay", {
+      SUPABASE_DB_URL: replayUrl
+    });
+    runNpm("test:function-hardening:postgres", "function grants and search paths on replay", {
+      SUPABASE_DB_URL: replayUrl
+    });
+    runNpm("test:billing-review:postgres", "durable billing review and concurrency on replay", {
       SUPABASE_DB_URL: replayUrl
     });
     runNpm("test:rls:postgres", "two-user RLS negative tests on replay", {

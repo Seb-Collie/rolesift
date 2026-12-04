@@ -91,7 +91,7 @@ async function getUserSubscription(userId, accessToken) {
   try {
     const rows = await supabaseRest(
       accessToken,
-      `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end&limit=1`
+      `subscriptions?user_id=eq.${encodeValue(userId)}&select=status,plan,current_period_end,current_period_start,billing_model,billing_review_required&limit=1`
     );
     return rows[0] || null;
   } catch (error) {
@@ -331,6 +331,8 @@ async function getCreditAllowance(userOrId, accessToken) {
   const planResolution = await resolveUserPlan(userOrId, accessToken);
   const subscription = planResolution.subscription;
   const currentPlan = planResolution.currentPlan;
+  const scanQuota = currentPlan === "pro" && subscription?.billing_model === "pro_200_monthly"
+    ? await getMonthlyScanQuota(userId) : null;
   if (currentPlan === PRIVATE_BETA_PLAN) {
     const creditUsage = await getCreditUsageDetails(userId, currentPlan, accessToken);
     return addLegacyAllowanceAliases(privateBetaAllowance({
@@ -348,9 +350,9 @@ async function getCreditAllowance(userOrId, accessToken) {
   const creditsGranted = Number(creditUsage.creditsGranted || 0);
   const testCreditGrant = Number(creditUsage.testCreditGrant || 0);
   const deepScansUsed = deepUsage.deepScansUsed;
-  const baseCreditsAllowed = PLAN_LIMITS[currentPlan].creditsAllowed;
+  const baseCreditsAllowed = scanQuota ? null : PLAN_LIMITS[currentPlan].creditsAllowed;
   const creditsAllowed = baseCreditsAllowed === null ? null : baseCreditsAllowed + Math.max(0, creditsGranted);
-  const creditsRemaining = creditUsage.creditsRemaining === null
+  const creditsRemaining = scanQuota || creditUsage.creditsRemaining === null
     ? null
     : Number.isFinite(Number(creditUsage.creditsRemaining))
       ? Math.max(0, Number(creditUsage.creditsRemaining))
@@ -362,7 +364,8 @@ async function getCreditAllowance(userOrId, accessToken) {
   const deepScansRemaining = deepScansAllowed === null ? null : Math.max(0, deepScansAllowed - deepScansUsed);
 
   return addLegacyAllowanceAliases({
-    allowed: creditsAllowed === null || creditsRemaining > 0,
+    scanQuota,
+    allowed: scanQuota ? scanQuota.remaining > 0 : creditsAllowed === null || creditsRemaining > 0,
     currentPlan,
     emailConfirmed,
     creditsUsed,
@@ -378,6 +381,7 @@ async function getCreditAllowance(userOrId, accessToken) {
     creditLedgerStatus: creditUsage.source,
     planSource: planResolution.planSource,
     planLabel: planDisplayName(currentPlan),
+    billingReviewRequired: subscription?.billing_review_required === true,
     subscriptionStatus: subscription?.status || "none",
     subscriptionPlan: normalizePlan(subscription?.plan || "free"),
     privateBetaRequired: acquisition.inviteRequired,
@@ -405,6 +409,20 @@ async function getCreditAllowance(userOrId, accessToken) {
     deepScansRemaining,
     requiresConfirmedEmail: scanRules.requiresConfirmedEmail
   });
+}
+
+async function getMonthlyScanQuota(userId) {
+  const rows = await supabaseServiceRest("rpc/get_monthly_scan_quota", { method: "POST", body: { target_user_id: userId } });
+  const row = rows?.[0];
+  const start = Date.parse(row?.period_start), end = Date.parse(row?.period_end);
+  const counts = [row?.scans_used, row?.scans_reserved, row?.scans_remaining];
+  if (!row || !Number.isFinite(start) || !Number.isFinite(end) || start > Date.now() || end <= Date.now() || start >= end ||
+      counts.some(value => !Number.isInteger(value) || value < 0 || value > 200) || counts.reduce((sum, value) => sum + value, 0) !== 200) {
+    const error = new Error("The subscription scan period is unavailable.");
+    error.statusCode = 503; error.code = "SCAN_QUOTA_PERIOD_INVALID"; throw error;
+  }
+  return { limit: 200, used: Number(row.scans_used), reserved: Number(row.scans_reserved),
+    remaining: Number(row.scans_remaining), periodStart: row.period_start, periodEnd: row.period_end };
 }
 
 async function requireAccountEntitlement(userOrId, accessToken) {
@@ -450,6 +468,7 @@ function privateBetaAllowance({ planResolution, emailConfirmed, creditUsage = {}
     creditLedgerStatus: creditUsage.source || "beta_access",
     planSource: "beta_access",
     planLabel: INVITE_ACCESS_LABEL,
+    billingReviewRequired: planResolution.subscription?.billing_review_required === true,
     subscriptionStatus: planResolution.subscription?.status || "none",
     subscriptionPlan: normalizePlan(planResolution.subscription?.plan || "free"),
     privateBetaRequired: acquisition.inviteRequired,
@@ -522,9 +541,7 @@ function privateBetaBlockReason(allowance) {
 async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOverride = null) {
   const allowance = await getCreditAllowance(userOrId, accessToken);
   const normalizedScanType = normalizeScanType(scanType);
-  const scanCreditCost = allowance.currentPlan === PRIVATE_BETA_PLAN
-    ? getScanCreditCostForAllowance(allowance, normalizedScanType)
-    : normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
+  const scanCreditCost = normalizedCreditCost(creditCostOverride, getScanCreditCostForAllowance(allowance, normalizedScanType));
 
   if (allowance.privateBetaBlocked) {
     return addLegacyAllowanceAliases({
@@ -578,6 +595,12 @@ async function canRunScan(userOrId, accessToken, scanType = "full", creditCostOv
         ? `Your Early Access Pro plan includes ${BETA_PRO_APPLICATION_STRATEGY_CAP} Application Strategy scans per week.`
         : "You've used your Plus Application Strategy scans for this week. Upgrade to Pro for more Application Strategy scans."
     });
+  }
+
+  if (allowance.scanQuota && allowance.scanQuota.remaining < 1) {
+    return addLegacyAllowanceAliases({ ...allowance, allowed: false, scanType: normalizedScanType, scanCreditCost,
+      reason: "MONTHLY_SCAN_LIMIT_REACHED", error: "MONTHLY_SCAN_LIMIT_REACHED",
+      message: "All 200 scans for this billing period are used or in progress. No overage charges apply." });
   }
 
   if (allowance.creditsAllowed === null) {
@@ -722,7 +745,7 @@ async function reserveScanCredits(userId, allowance, scanType = "full", creditCo
       target_credits_allowed: allowance?.ledgerPlanCreditsAllowed ?? allowance?.baseCreditsAllowed ?? allowance?.creditsAllowed,
       target_credit_window: creditWindow,
       target_deep_scans_allowed: allowance?.deepScansAllowed,
-      target_source: source,
+      target_source: allowance.scanQuota ? `${source}:monthly-scans` : source,
       target_request_id: safeRequestId,
       target_work_fingerprint: safeBillingFingerprint
     };
@@ -1254,6 +1277,15 @@ function classifyCreditReservationError(error) {
   mapped.code = "CREDIT_RESERVATION_UNAVAILABLE";
   mapped.category = "credit_reservation";
 
+  if (message.includes("MONTHLY_SCAN_LIMIT_REACHED")) {
+    mapped.statusCode = 402; mapped.code = "MONTHLY_SCAN_LIMIT_REACHED";
+    mapped.message = "All 200 scans for this billing period are used or in progress. No overage charges apply.";
+    return mapped;
+  }
+  if (message.includes("SCAN_QUOTA_PERIOD_")) {
+    mapped.code = "SCAN_QUOTA_PERIOD_INVALID"; mapped.message = "The subscription scan period is unavailable.";
+    return mapped;
+  }
   if (message.includes("SCAN_LIMIT_REACHED")) {
     mapped.statusCode = 402;
     mapped.code = "SCAN_LIMIT_REACHED";
@@ -1709,7 +1741,7 @@ function isEmailConfirmed(userOrId) {
 }
 
 function isActiveSubscription(subscription) {
-  if (!subscription) return false;
+  if (!subscription || subscription.billing_review_required === true) return false;
   const status = String(subscription.status || "").trim().toLowerCase();
   if (!ACTIVE_SUBSCRIPTION_STATUSES.has(status)) return false;
   if (!subscription.current_period_end) return true;
@@ -1775,9 +1807,9 @@ function publicAllowedScanTypes(scanTypes) {
 function addLegacyAllowanceAliases(allowance) {
   return {
     ...allowance,
-    scansUsed: allowance.creditsUsed,
-    scansAllowed: allowance.creditsAllowed,
-    scansRemaining: allowance.creditsRemaining
+    scansUsed: allowance.scanQuota?.used ?? allowance.creditsUsed,
+    scansAllowed: allowance.scanQuota?.limit ?? allowance.creditsAllowed,
+    scansRemaining: allowance.scanQuota?.remaining ?? allowance.creditsRemaining
   };
 }
 

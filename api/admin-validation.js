@@ -6,12 +6,12 @@ const { enforceRateLimit } = require("./rate-limit");
 const { allowedCorsOrigin } = require("./cors");
 
 const MAX_ROWS = 2000;
-const DEFAULT_ADMIN_EMAILS = ["sebcolliedog@gmail.com"];
-const DEFAULT_ADMIN_TEST_CREDIT_EMAIL = "sebcolliedog@gmail.com";
 const DEFAULT_ADMIN_TEST_CREDIT_AMOUNT = 1000;
 const MAX_ADMIN_TEST_CREDIT_AMOUNT = 1000;
 const ADMIN_TEST_CREDIT_EVENT = "admin_test_credit_grant";
 const ADMIN_TEST_CREDIT_SOURCE = "admin_test";
+const ADMIN_TEST_CREDIT_REQUEST_ID = "admin_test_credit_grant_v1";
+const ADMIN_USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function handleAdminValidation(req, res) {
   setCorsHeaders(req, res);
@@ -114,26 +114,17 @@ async function handleAdminGrantTestCredits(req, res) {
       return;
     }
 
-    const existingGrant = await findExistingAdminTestGrant(target.user_id);
-    if (existingGrant) {
-      sendJson(res, 200, {
-        ok: true,
-        already_granted: true,
-        credits_granted: Number(existingGrant.credits_delta || creditAmount),
-        target_user_id: target.user_id,
-        message: "Admin testing credits were already granted for this account."
-      });
-      return;
-    }
-
-    const grant = await insertAdminTestCreditGrant(target.user_id, creditAmount);
+    const outcome = await ensureAdminTestCreditGrant(target.user_id, creditAmount);
+    const grant = outcome.grant;
     sendJson(res, 200, {
       ok: true,
-      already_granted: false,
-      credits_granted: creditAmount,
+      already_granted: outcome.alreadyGranted,
+      credits_granted: Number(grant?.credits_delta || creditAmount),
       credit_event_id: grant?.id || null,
       target_user_id: target.user_id,
-      message: "Admin testing credits granted."
+      message: outcome.alreadyGranted
+        ? "Admin testing credits were already granted for this account."
+        : "Admin testing credits granted."
     });
   } catch (error) {
     const statusCode = error.statusCode === 401 ? 401 : error.statusCode === 503 ? 503 : 500;
@@ -146,22 +137,22 @@ async function handleAdminGrantTestCredits(req, res) {
 }
 
 async function getAdminAuthorization(user) {
-  const email = cleanEmail(user.email);
+  const userId = cleanAdminUserId(user?.id);
+  const email = cleanEmail(user?.email);
+  const allowedUserIds = adminUserIdSet();
   const allowedEmails = adminEmailSet();
+  if (userId && allowedUserIds.has(userId)) {
+    return { allowed: true, user, method: "ADMIN_USER_IDS", email };
+  }
   if (email && allowedEmails.has(email)) {
     return { allowed: true, user, method: "ADMIN_EMAILS", email };
   }
 
-  const profile = await readAdminProfile(user.id);
-  if (String(profile?.role || "").trim().toLowerCase() === "admin") {
-    return { allowed: true, user, method: "profiles.role", email };
-  }
-
   return {
     allowed: false,
-    reason: allowedEmails.size
+    reason: allowedEmails.size || allowedUserIds.size
       ? "Your account is not on the admin allowlist."
-      : "Set ADMIN_EMAILS on the server to allow internal dashboard access."
+      : "Set ADMIN_USER_IDS and/or ADMIN_EMAILS on the server to allow internal dashboard access."
   };
 }
 
@@ -215,7 +206,7 @@ async function buildAdminValidationSummary(admin) {
 
 function buildInternalDataExclusion(admin, profiles) {
   const emails = internalValidationExcludedEmails();
-  const userIds = new Set();
+  const userIds = new Set(adminUserIdSet());
   profiles.forEach((profile) => {
     if (emails.has(cleanEmail(profile.email))) userIds.add(String(profile.user_id || ""));
   });
@@ -235,7 +226,7 @@ function buildInternalDataExclusion(admin, profiles) {
 function internalValidationExcludedEmails() {
   return new Set([
     adminTestCreditEmail(),
-    ...DEFAULT_ADMIN_EMAILS,
+    ...adminEmailSet(),
     ...String(process.env.ADMIN_VALIDATION_EXCLUDED_EMAILS || "")
       .split(",")
       .map(cleanEmail)
@@ -326,7 +317,8 @@ function sanitizeOutcomeRow({ scan, event, profile, createdAt }) {
     willingness_to_pay: normalizeYesMaybeNo(event?.would_pay),
     used_chatgpt: normalizeYesNo(event?.used_chatgpt),
     chatgpt_comparison: normalizeChatgptComparison(event?.chatgpt_comparison),
-    estimated_time_saved_minutes: minutesOrNull(event?.estimated_minutes_saved) ?? scanSummary.estimated_minutes_saved ?? null,
+    // Legacy event and scan estimates are not measured user outcomes.
+    estimated_time_saved_minutes: null,
     most_useful_part: cleanText(event?.most_useful || "", 1000),
     wrong_vague_missing: cleanText(event?.wrong_vague_missing || "", 1000),
     summary: scanSummary.summary || "",
@@ -342,7 +334,7 @@ function sanitizeScanSummary(scan) {
     summary: cleanText(result.verdictExplanation || result.summary || "", 500),
     top_reasons: arrayOfText(result.topReasons, 3, 240),
     biggest_blocker: cleanText(result.biggestBlocker || "", 500),
-    estimated_minutes_saved: minutesFromEstimatedTime(result.estimatedTimeSaved)
+    estimated_minutes_saved: null
   };
 }
 
@@ -354,7 +346,6 @@ function calculateValidationMetrics(scans, validationEvents, rows) {
   const trustScores = validationEvents.map((event) => event.trust_score).map(Number).filter(Number.isFinite);
   const wouldPayAnswered = validationEvents.filter((event) => normalizeYesMaybeNo(event.would_pay));
   const scanAnotherAnswered = validationEvents.filter((event) => normalizeYesMaybeNo(event.scan_another));
-  const totalMinutesSaved = rows.reduce((sum, row) => sum + Math.max(0, Number(row.estimated_time_saved_minutes || 0)), 0);
 
   return {
     total_scans: rows.length,
@@ -369,8 +360,8 @@ function calculateValidationMetrics(scans, validationEvents, rows) {
     willing_to_pay_yes_percentage: percentage(wouldPayAnswered.filter((event) => normalizeYesMaybeNo(event.would_pay) === "yes").length, wouldPayAnswered.length),
     willing_to_pay_yes_or_maybe_percentage: percentage(wouldPayAnswered.filter((event) => ["yes", "maybe"].includes(normalizeYesMaybeNo(event.would_pay))).length, wouldPayAnswered.length),
     would_scan_another_yes_percentage: percentage(scanAnotherAnswered.filter((event) => normalizeYesMaybeNo(event.scan_another) === "yes").length, scanAnotherAnswered.length),
-    estimated_total_minutes_saved: totalMinutesSaved,
-    estimated_total_hours_saved: Math.round((totalMinutesSaved / 60) * 10) / 10
+    estimated_total_minutes_saved: null,
+    estimated_total_hours_saved: null
   };
 }
 
@@ -491,19 +482,6 @@ function recentBetaFeedback(feedback, profileMap) {
     });
 }
 
-async function readAdminProfile(userId) {
-  try {
-    const rows = await supabaseServiceRest(`profiles?user_id=eq.${encodeValue(userId)}&select=user_id,email,role&limit=1`);
-    return rows[0] || null;
-  } catch (error) {
-    if (isMissingColumnOrTable(error)) {
-      const rows = await supabaseServiceRest(`profiles?user_id=eq.${encodeValue(userId)}&select=user_id,email&limit=1`).catch(() => []);
-      return rows[0] || null;
-    }
-    throw error;
-  }
-}
-
 async function readProfiles() {
   try {
     return await supabaseServiceRest(`profiles?select=user_id,email,display_name,plan,role&limit=${MAX_ROWS}`);
@@ -517,6 +495,12 @@ async function readProfiles() {
 
 async function resolveAdminTestCreditTarget(user) {
   const targetEmail = adminTestCreditEmail();
+  if (!targetEmail) {
+    const error = new Error("Set ADMIN_TEST_CREDIT_EMAIL on the server before granting test credits.");
+    error.statusCode = 503;
+    error.code = "ADMIN_TEST_CREDIT_TARGET_NOT_CONFIGURED";
+    throw error;
+  }
   if (cleanEmail(user.email) === targetEmail) {
     return { user_id: user.id, email: targetEmail };
   }
@@ -540,17 +524,32 @@ async function findExistingAdminTestGrant(userId) {
   return rows[0] || null;
 }
 
+async function ensureAdminTestCreditGrant(userId, creditAmount = adminTestCreditAmount(), dependencies = {}) {
+  const findGrant = dependencies.findGrant || findExistingAdminTestGrant;
+  const insertGrant = dependencies.insertGrant || insertAdminTestCreditGrant;
+  const existing = await findGrant(userId);
+  if (existing) return { grant: existing, alreadyGranted: true };
+  const inserted = await insertGrant(userId, creditAmount);
+  if (inserted) return { grant: inserted, alreadyGranted: false };
+  const concurrent = await findGrant(userId);
+  if (concurrent) return { grant: concurrent, alreadyGranted: true };
+  const error = new Error("Admin test credit grant could not be confirmed.");
+  error.statusCode = 503;
+  throw error;
+}
+
 async function insertAdminTestCreditGrant(userId, creditAmount = adminTestCreditAmount()) {
   const rows = await supabaseServiceRest("scan_credit_events", {
     method: "POST",
-    prefer: "return=representation",
+    prefer: "resolution=ignore-duplicates,return=representation",
     body: {
       user_id: userId,
       event_type: ADMIN_TEST_CREDIT_EVENT,
       scan_type: null,
       credits_delta: creditAmount,
       scan_result_id: null,
-      source: ADMIN_TEST_CREDIT_SOURCE
+      source: ADMIN_TEST_CREDIT_SOURCE,
+      request_id: ADMIN_TEST_CREDIT_REQUEST_ID
     }
   });
   return rows[0] || null;
@@ -614,17 +613,28 @@ async function supabaseServiceRest(path, options = {}) {
 }
 
 function adminEmailSet() {
-  return new Set([
-    ...DEFAULT_ADMIN_EMAILS,
-    ...String(process.env.ADMIN_EMAILS || "")
+  return new Set(String(process.env.ADMIN_EMAILS || "")
     .split(",")
     .map(cleanEmail)
     .filter(Boolean)
-  ]);
+  );
+}
+
+function adminUserIdSet() {
+  return new Set(String(process.env.ADMIN_USER_IDS || "")
+    .split(",")
+    .map(cleanAdminUserId)
+    .filter(Boolean)
+  );
+}
+
+function cleanAdminUserId(value) {
+  const userId = String(value || "").trim().toLowerCase();
+  return ADMIN_USER_ID_PATTERN.test(userId) ? userId : "";
 }
 
 function adminTestCreditEmail() {
-  return cleanEmail(process.env.ADMIN_TEST_CREDIT_EMAIL || DEFAULT_ADMIN_TEST_CREDIT_EMAIL) || DEFAULT_ADMIN_TEST_CREDIT_EMAIL;
+  return cleanEmail(process.env.ADMIN_TEST_CREDIT_EMAIL);
 }
 
 function adminTestCreditAmount() {
@@ -736,22 +746,6 @@ function average(values) {
   return Math.round((numbers.reduce((sum, value) => sum + value, 0) / numbers.length) * 10) / 10;
 }
 
-function minutesFromEstimatedTime(value) {
-  if (!value) return null;
-  if (typeof value === "object") {
-    return minutesFromEstimatedTime(value.range || value.copy || "");
-  }
-  const numbers = String(value || "").match(/\d+/g)?.map(Number).filter(Number.isFinite) || [];
-  if (!numbers.length) return null;
-  return Math.round(numbers.reduce((sum, number) => sum + number, 0) / numbers.length);
-}
-
-function minutesOrNull(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return null;
-  return Math.max(0, Math.min(180, Math.round(number)));
-}
-
 function scoreOrNull(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return null;
@@ -832,6 +826,7 @@ function sendJson(res, statusCode, payload) {
 }
 
 module.exports = {
+  __test: { sanitizeOutcomeRow },
   handleAdminValidation,
   handleAdminGrantTestCredits,
   getAdminAuthorization,
@@ -839,5 +834,6 @@ module.exports = {
   adminTestCreditAmount,
   normalizeDecision,
   hasDecisionChanged,
-  calculateValidationMetrics
+  calculateValidationMetrics,
+  ensureAdminTestCreditGrant
 };

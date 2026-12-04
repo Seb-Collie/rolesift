@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "corpusVersion": "rolesift-decision-quality-v1",
+  "caseCount": 5000,
+  "seed": 20260802,
+  "indexSha256": "898a3fd23162b24234b2b0e2b82ef8def5e2688f346d47daff510717c8973266",
+  "expandedSha256": "2f1d05af7b50d802f803b877d8bce29022577f8a7be4d9771ba4b3f720804979",
+  "generatedBy": "scripts/generate-decision-quality-corpus.js"
+}

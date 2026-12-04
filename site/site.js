@@ -7,7 +7,7 @@ const examples = [
     tone: "fit",
     summary: "Looks worth a closer look based on the active job posting text and saved profile signals.",
     blocker: "SQL is requested but not clearly evidenced yet.",
-    timeSaved: "Worth 30-45 minutes if the SQL gap can be addressed",
+    timeWorthiness: "Confirm the SQL requirement before tailoring",
     nextAction: "Prioritise, then tailor around reporting, retail, and project evidence.",
     signals: ["Salary listed", "Hybrid pattern clear", "Excel/reporting evidence helps"]
   },
@@ -19,7 +19,7 @@ const examples = [
     tone: "caution",
     summary: "Could be relevant, but pay, employer identity, and commission wording need checking first.",
     blocker: "No clear salary or official company domain visible.",
-    timeSaved: "Check blockers before spending 45 minutes applying",
+    timeWorthiness: "Check the role details before tailoring",
     nextAction: "Ask for base salary and employee status before tailoring.",
     signals: ["Remote role", "Marketing interest fits", "Risk details are missing"]
   },
@@ -31,7 +31,7 @@ const examples = [
     tone: "miss",
     summary: "May not be the best use of application time unless the seniority requirement is flexible.",
     blocker: "The listing asks for 3+ shipped products despite the junior title.",
-    timeSaved: "45-75 minutes saved if deprioritised",
+    timeWorthiness: "Clarify seniority before investing application time",
     nextAction: "Clarify whether graduates are considered before starting a design task.",
     signals: ["Salary band shown", "Responsibilities clear", "Seniority likely too high"]
   }
@@ -97,7 +97,7 @@ function renderExample(example) {
           <div>
             <strong>Verdict</strong>
             <p>${escapeHtml(example.summary)}</p>
-            <small>${escapeHtml(example.timeSaved)}</small>
+            <small>${escapeHtml(example.timeWorthiness)}</small>
           </div>
           <b>${example.score}<small>/100</small></b>
         </div>

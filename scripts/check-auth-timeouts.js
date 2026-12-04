@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const http = require("node:http");
 
 const root = path.resolve(__dirname, "..");
 const extensionAuthSource = fs.readFileSync(path.join(root, "src", "lib", "supabaseAuth.js"), "utf8");
@@ -15,10 +16,66 @@ main().catch((error) => {
 
 async function main() {
   await assertServerAuthRequestsSettle();
+  await assertServerAuthBodiesSettle();
   await assertExtensionRefreshTimeoutPreservesUsableSession();
   await assertExtensionRefreshTimeoutPreservesExpiredSessionForRetry();
   await assertDefinitiveRefreshRejectionClearsSession();
   console.log("PASS auth timeout checks");
+}
+
+async function assertServerAuthBodiesSettle() {
+  const { fetchSupabaseAuth } = require("../api/supabase-auth");
+  const previousTimeout = process.env.SUPABASE_AUTH_TIMEOUT_MS;
+  process.env.SUPABASE_AUTH_TIMEOUT_MS = "250";
+  const timers = new Set();
+  let disconnectedBodies = 0;
+  const server = http.createServer((req, res) => {
+    res.writeHead(req.url === "/invalid" ? 401 : req.url === "/empty" ? 204 : 200, {
+      "Content-Type": "application/json"
+    });
+    res.flushHeaders();
+    if (req.url === "/slow" || req.url === "/never") {
+      res.on("close", () => { if (!res.writableEnded) disconnectedBodies += 1; });
+      if (req.url === "/slow") timers.add(setTimeout(() => res.end('{"id":"too-late"}'), 1000));
+    } else if (req.url === "/invalid") res.end('{"error":"invalid credentials"}');
+    else if (req.url === "/malformed") res.end("not json");
+    else if (req.url === "/empty") res.end();
+    else res.end('{"id":"normal-user"}');
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (const route of ["/slow", "/never"]) {
+      const start = Date.now();
+      let watchdog;
+      try {
+        await assert.rejects(Promise.race([
+          fetchSupabaseAuth(`${base}${route}`),
+          new Promise((_, reject) => { watchdog = setTimeout(() => reject(new Error("body deadline missing")), 1500); })
+        ]), { code: "SUPABASE_AUTH_TIMEOUT", statusCode: 504 });
+      } finally {
+        clearTimeout(watchdog);
+      }
+      assert.ok(Date.now() - start < 1200, "header-first auth bodies must remain bounded");
+    }
+    const normal = await fetchSupabaseAuth(`${base}/normal`);
+    assert.equal(normal.data.id, "normal-user");
+    assert.equal(normal.response.status, 200);
+    const invalid = await fetchSupabaseAuth(`${base}/invalid`);
+    assert.equal(invalid.response.status, 401);
+    assert.equal(invalid.data.error, "invalid credentials");
+    assert.deepEqual((await fetchSupabaseAuth(`${base}/malformed`)).data, {});
+    assert.equal((await fetchSupabaseAuth(`${base}/empty`)).response.status, 204);
+    assert.equal(disconnectedBodies, 2, "timeouts must abort both stalled upstream connections");
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    restoreEnv("SUPABASE_AUTH_TIMEOUT_MS", previousTimeout);
+  }
 }
 
 async function assertServerAuthRequestsSettle() {

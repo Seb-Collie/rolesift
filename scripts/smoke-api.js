@@ -147,8 +147,11 @@ async function run() {
 
   await test("static server blocks backend, repo, and dotfile paths", async () => {
     const vercelIgnore = fs.readFileSync(path.join(PROJECT_ROOT, ".vercelignore"), "utf8");
-    if (!/^site\/dev-\*\.html$/m.test(vercelIgnore)) {
-      throw new Error(".vercelignore must exclude local-only site/dev-*.html shells from production uploads.");
+    if (!/^site\/dev-\*$/m.test(vercelIgnore)) {
+      throw new Error(".vercelignore must exclude local-only site/dev-* shells from production uploads.");
+    }
+    if (!/^site\/admin-image-generator\*$/m.test(vercelIgnore) || /^site\/admin-\*$/m.test(vercelIgnore)) {
+      throw new Error(".vercelignore must keep admin image tools private without excluding authenticated admin validation.");
     }
     const blockedPaths = [
       "/.env.local",
@@ -162,6 +165,11 @@ async function run() {
       "/site/dev-dashboard.html",
       "/site/dev-setup.html",
       "/src/background/index.js",
+      "/src/content/index.js",
+      "/src/lib/apiClient.js",
+      "/src/lib/supabaseAuth.js",
+      "/src/options/options.html",
+      "/src/popup/popup.html",
       "/src/prompts/jobAnalysisPrompt.js",
       "/supabase/migrations/20260514110000_private_scan_history_metadata.sql"
     ];
@@ -174,8 +182,10 @@ async function run() {
     }
 
     expectStatus(await requestText("/site/index.html"), 200);
-    expectStatus(await requestText("/preview/index.html"), 200);
-    expectStatus(await requestText("/src/options/options.html"), 200);
+    expectStatus(await requestText("/preview/index.html"), 404);
+    expectStatus(await requestText("/site/admin-image-generator.html"), 404);
+    expectStatus(await requestText("/admin/validation"), 200);
+    expectStatus(await requestText("/src/lib/applicationPlaybookShared.js"), 200);
   });
 
   await test("GET /api/account-status unauthenticated returns 401 JSON", async () => {
@@ -571,7 +581,7 @@ async function run() {
               overallVerdict: "apply",
               confidence: "high",
               summary: "This cached result must not be returned after entitlement denial.",
-              roleSiftMeta: { pipelineVersion: "rolesift_scan_pipeline_v3" }
+              roleSiftMeta: { pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION }
             },
             credits_charged: 10,
             created_at: new Date().toISOString(),
@@ -2177,9 +2187,10 @@ async function run() {
       process.env.PAID_CHECKOUT_ENABLED = "false";
       process.env.PUBLIC_PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
 
-      const response = await harness.postCheckout({ plan: "starter" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 403);
       expectError(response, "CHECKOUT_DISABLED_FOR_LIMITED_ACCESS");
       if (response.json?.message !== PAID_CHECKOUT_DISABLED_MESSAGE) {
@@ -2200,8 +2211,9 @@ async function run() {
     try {
       process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
-      const response = await harness.postCheckout({ plan: "starter" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 409);
       expectError(response, "ACCOUNT_DELETION_IN_PROGRESS");
       if (harness.stripeCalls.keys.length || harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
@@ -2223,6 +2235,7 @@ async function run() {
       "STRIPE_PLUS_PRICE_ID",
       "STRIPE_PRO_PRICE_ID",
       "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_PRO_MONTHLY_PRICE_ID",
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
@@ -2232,9 +2245,10 @@ async function run() {
       delete process.env.STRIPE_PLUS_PRICE_ID;
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_PRO_PLAN_PRICE_ID;
+      delete process.env.STRIPE_PRO_MONTHLY_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "starter" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_NOT_CONFIGURED");
     } finally {
@@ -2243,7 +2257,7 @@ async function run() {
     }
   });
 
-  await test("POST /api/create-checkout-session ignores legacy STRIPE_PRO_PRICE_ID for Plus", async () => {
+  await test("POST /api/create-checkout-session does not fall back to legacy prices for new Pro", async () => {
     const harness = loadCheckoutWithMockAuth();
     const env = preserveEnv([
       "PAID_CHECKOUT_ENABLED",
@@ -2253,18 +2267,21 @@ async function run() {
       "STRIPE_PLUS_PRICE_ID",
       "STRIPE_PRO_PRICE_ID",
       "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_PRO_MONTHLY_PRICE_ID",
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
       process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       delete process.env.STRIPE_STARTER_PRICE_ID;
       delete process.env.STRIPE_PLUS_PRICE_ID;
       process.env.STRIPE_PRO_PRICE_ID = "price_legacy_plus_should_be_ignored";
       delete process.env.STRIPE_PRO_PLAN_PRICE_ID;
+      delete process.env.STRIPE_PRO_MONTHLY_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_NOT_CONFIGURED");
     } finally {
@@ -2283,18 +2300,21 @@ async function run() {
       "STRIPE_PLUS_PRICE_ID",
       "STRIPE_PRO_PRICE_ID",
       "STRIPE_PRO_PLAN_PRICE_ID",
+      "STRIPE_PRO_MONTHLY_PRICE_ID",
       "STRIPE_SPRINT_PRICE_ID"
     ]);
     try {
       process.env.PAID_CHECKOUT_ENABLED = "true";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_duplicate";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_duplicate";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_PRICE_ID_CONFLICT");
     } finally {
@@ -2303,7 +2323,7 @@ async function run() {
     }
   });
 
-  await test("shared Stripe price mapping is one-to-one for checkout and webhooks", async () => {
+  await test("legacy Stripe prices retain unambiguous webhook mappings", async () => {
     const {
       getStripePlanPriceId,
       stripePlanFromPriceId
@@ -2317,7 +2337,7 @@ async function run() {
     };
 
     if (getStripePlanPriceId("plus", env) !== "price_smoke_plus") {
-      throw new Error("Checkout did not resolve the exact Plus price env var.");
+      throw new Error("Legacy price lookup did not resolve the exact Plus price env var.");
     }
     if (stripePlanFromPriceId("price_smoke_plus", env) !== "plus") {
       throw new Error("Webhook mapping did not resolve the Plus price consistently.");
@@ -2360,14 +2380,16 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const first = await harness.postCheckout({ plan: "plus" });
-      const second = await harness.postCheckout({ plan: "plus" });
+      const first = await harness.postCheckout({ plan: "pro" });
+      const second = await harness.postCheckout({ plan: "pro" });
       expectStatus(first, 200);
       expectStatus(second, 200);
       if (first.json?.sessionId !== second.json?.sessionId) {
@@ -2386,7 +2408,7 @@ async function run() {
       }
       const firstKey = firstCall.requestOptions.idempotencyKey || "";
       const secondKey = secondCall.requestOptions.idempotencyKey || "";
-      if (!firstKey || firstKey !== secondKey || !firstKey.startsWith("rolesift_checkout_v1_plus_")) {
+      if (!firstKey || firstKey !== secondKey || !firstKey.startsWith("rolesift_checkout_v2_pro_")) {
         throw new Error(`Expected deterministic user+plan+customer idempotency key, received ${JSON.stringify({ firstKey, secondKey })}.`);
       }
       if (firstKey.includes("smoke-checkout-reuse") || firstKey.includes("cus_smoke_existing")) {
@@ -2413,9 +2435,9 @@ async function run() {
           status: "open",
           mode: "subscription",
           client_reference_id: "smoke-checkout-open-session",
-          metadata: { rolesift_plan: "plus", stripe_price_id: "price_smoke_plus" },
+          metadata: { rolesift_plan: "pro", stripe_price_id: "price_smoke_new_pro" },
           line_items: {
-            data: [{ price: { id: "price_smoke_plus" } }]
+            data: [{ price: { id: "price_smoke_new_pro" } }]
           }
         }
       ]
@@ -2434,13 +2456,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 200);
       if (response.json?.sessionId !== "cs_smoke_open" || response.json?.reused !== true) {
         throw new Error(`Expected existing open checkout session to be reused, received ${JSON.stringify(response.json)}.`);
@@ -2469,9 +2493,9 @@ async function run() {
           status: "open",
           mode: "subscription",
           client_reference_id: "smoke-checkout-stale-open-session",
-          metadata: { rolesift_plan: "plus", stripe_price_id: "price_smoke_old_plus" },
+          metadata: { rolesift_plan: "pro", stripe_price_id: "price_smoke_pro" },
           line_items: {
-            data: [{ price: { id: "price_smoke_old_plus" } }]
+            data: [{ price: { id: "price_smoke_pro" } }]
           }
         }
       ]
@@ -2490,13 +2514,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 200);
       if (response.json?.sessionId === "cs_smoke_stale" || response.json?.reused === true) {
         throw new Error(`Expected stale open checkout session to be ignored, received ${JSON.stringify(response.json)}.`);
@@ -2517,15 +2543,15 @@ async function run() {
     try {
       process.env.PAID_CHECKOUT_ENABLED = "true";
 
-      const priceResponse = await harness.postCheckout({ plan: "plus", price: "price_client_supplied" });
+      const priceResponse = await harness.postCheckout({ plan: "pro", price: "price_client_supplied" });
       expectStatus(priceResponse, 400);
       expectError(priceResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
 
-      const customerResponse = await harness.postCheckout({ plan: "plus", customer_id: "cus_client_supplied" });
+      const customerResponse = await harness.postCheckout({ plan: "pro", customer_id: "cus_client_supplied" });
       expectStatus(customerResponse, 400);
       expectError(customerResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
 
-      const returnUrlResponse = await harness.postCheckout({ plan: "plus", return_url: "https://evil.example/return" });
+      const returnUrlResponse = await harness.postCheckout({ plan: "pro", return_url: "https://evil.example/return" });
       expectStatus(returnUrlResponse, 400);
       expectError(returnUrlResponse, "CLIENT_BILLING_FIELD_FORBIDDEN");
 
@@ -2558,13 +2584,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_CUSTOMER_LOOKUP_UNAVAILABLE");
       if (harness.stripeCalls.checkoutSessions.length || harness.stripeCalls.customerCreates.length) {
@@ -2602,13 +2630,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 409);
       expectError(response, "ACTIVE_STRIPE_SUBSCRIPTION_EXISTS");
       if (harness.stripeCalls.checkoutSessions.length !== 0) {
@@ -2649,13 +2679,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 409);
       expectError(response, "ACTIVE_STRIPE_SUBSCRIPTION_EXISTS");
       if (harness.stripeCalls.customerSearches.length !== 1) {
@@ -2688,6 +2720,7 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
 
       const noCustomer = await harness.postPortal({});
       expectStatus(noCustomer, 409);
@@ -2717,6 +2750,7 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
 
       const forbidden = await harness.postPortal({ customer: "cus_client_supplied" });
       expectStatus(forbidden, 400);
@@ -2762,11 +2796,12 @@ async function run() {
       process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_live_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID;
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const untrustedCheckout = await checkoutHarness.postCheckout({ plan: "plus" });
+      const untrustedCheckout = await checkoutHarness.postCheckout({ plan: "pro" });
       expectStatus(untrustedCheckout, 503);
       expectError(untrustedCheckout, "STRIPE_RETURN_URL_UNTRUSTED");
       if (checkoutHarness.stripeCalls.checkoutSessions.length !== 0) {
@@ -2835,13 +2870,15 @@ async function run() {
       process.env.NEXT_PUBLIC_SUPABASE_URL = "https://smoke.supabase.co";
       process.env.SUPABASE_SERVICE_ROLE_KEY = "smoke-service-role";
       process.env.STRIPE_SECRET_KEY = "sk_test_smoke";
+      process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID = "bpc_smoke_config";
       process.env.STRIPE_STARTER_PRICE_ID = "price_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const checkout = await harness.postCheckout({ plan: "plus" });
+      const checkout = await harness.postCheckout({ plan: "pro" });
       expectStatus(checkout, 503);
       expectError(checkout, "STRIPE_MODE_MISMATCH");
 
@@ -2881,13 +2918,14 @@ async function run() {
       process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_test_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_MODE_MISMATCH");
-      if (harness.stripeCalls.priceRetrieves.length !== 1 || harness.stripeCalls.priceRetrieves[0] !== "price_test_smoke_plus") {
+      if (harness.stripeCalls.priceRetrieves.length !== 1 || harness.stripeCalls.priceRetrieves[0] !== "price_smoke_new_pro") {
         throw new Error(`Expected production checkout to verify price livemode, received ${JSON.stringify(harness.stripeCalls.priceRetrieves)}.`);
       }
       if (harness.stripeCalls.checkoutSessions.length !== 0) {
@@ -2932,10 +2970,11 @@ async function run() {
       process.env.STRIPE_STARTER_PRICE_ID = "price_live_smoke_starter";
       process.env.STRIPE_PLUS_PRICE_ID = "price_live_smoke_plus";
       process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_live_smoke_pro";
+      process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_smoke_new_pro";
       delete process.env.STRIPE_PRO_PRICE_ID;
       delete process.env.STRIPE_SPRINT_PRICE_ID;
 
-      const response = await harness.postCheckout({ plan: "plus" });
+      const response = await harness.postCheckout({ plan: "pro" });
       expectStatus(response, 503);
       expectError(response, "STRIPE_PRICE_PLAN_MISMATCH");
       if (harness.stripeCalls.checkoutSessions.length !== 0) {
@@ -3341,7 +3380,10 @@ function loadAuthRoutesWithMockSupabase() {
     filename: supabaseAuthPath,
     loaded: true,
     exports: {
-      fetchSupabaseAuth: (...args) => global.fetch(...args),
+      fetchSupabaseAuth: async (...args) => {
+        const response = await global.fetch(...args);
+        return { response, data: await response.json().catch(() => ({})) };
+      },
       getSupabasePublicConfig: () => ({
         url: "https://smoke.supabase.co",
         anonKey: "smoke-anon-key",
@@ -3597,6 +3639,14 @@ function loadCheckoutWithMockAuth(options = {}) {
         }
       },
       billingPortal: {
+        configurations: { retrieve: async () => options.portalConfiguration || {
+          active: true,
+          features: {
+            subscription_update: { enabled: false },
+            subscription_cancel: { enabled: true, mode: "at_period_end" },
+            payment_method_update: { enabled: true }, invoice_history: { enabled: true }
+          }
+        } },
         sessions: {
           create: async (params) => {
             stripeCalls.portalSessions.push({ params });
@@ -3624,7 +3674,7 @@ function loadCheckoutWithMockAuth(options = {}) {
             livemode: options.priceLivemode !== undefined ? Boolean(options.priceLivemode) : true,
             active: true,
             currency: "gbp",
-            unit_amount: amountByPlan[plan],
+            unit_amount: priceId.includes("new_pro") ? 799 : amountByPlan[plan],
             lookup_key: `rolesift_${plan}_monthly`,
             recurring: { interval: "month" },
             metadata: { rolesift_plan: plan }
@@ -3696,7 +3746,7 @@ function loadCheckoutWithMockAuth(options = {}) {
     filename: acquisitionPath,
     loaded: true,
     exports: {
-      getAcquisitionConfig: () => ({ valid: true, paidCheckoutEnabled: true })
+      getAcquisitionConfig: options.acquisitionConfig || (() => ({ valid: true, paidCheckoutEnabled: true }))
     }
   };
   require.cache[accountDeletionPath] = {
@@ -3792,6 +3842,13 @@ async function startSmokeServer(port) {
       NODE_ENV: "production",
       HOST: DEFAULT_HOST,
       PORT: String(port),
+      APP_BASE_URL: "https://rolesift.test",
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "smoke-local-anon-placeholder",
+      SUPABASE_SERVICE_ROLE_KEY: "smoke-local-service-role-placeholder",
+      OPENAI_API_KEY: "smoke-openai-key-placeholder",
+      STRIPE_SECRET_KEY: "smoke-stripe-key-placeholder",
+      STRIPE_WEBHOOK_SECRET: "smoke-stripe-webhook-placeholder",
       ROLESIFT_DISABLE_OPERATIONAL_MONITORING: "true",
       ROLESIFT_PRIVACY_CONTROLLER_NAME: "RoleSift Smoke Test Operator",
       ROLESIFT_PRIVACY_CONTROLLER_ADDRESS: "1 Smoke Test Street, London, SW1A 1AA"
@@ -4054,7 +4111,7 @@ function validJobFitProfile() {
       graduation_year: 2026,
       education_summary: ["Final-year business and analytics student"],
       experience_summary: ["Customer-facing internship with basic CRM reporting", "University analytics project", "Presentation experience"],
-      skills: ["Excel", "Stakeholder communication", "customer research", "data analysis"],
+      skills: ["Excel", "Excel reporting", "Stakeholder communication", "customer research", "data analysis"],
       tools_platforms: ["Microsoft Excel", "CRM"],
       seniority_level: "student",
       profile_completeness: "medium"
@@ -4126,6 +4183,7 @@ function stripeBillingEnvKeys() {
     "STRIPE_PLUS_PRICE_ID",
     "STRIPE_PRO_PRICE_ID",
     "STRIPE_PRO_PLAN_PRICE_ID",
+    "STRIPE_PRO_MONTHLY_PRICE_ID",
     "STRIPE_SPRINT_PRICE_ID"
   ];
 }
@@ -4163,6 +4221,9 @@ function sleep(ms) {
 }
 
 module.exports = {
+  loadCheckoutWithMockAuth,
+  mockStripeSubscriptionLookup,
+  stripeBillingEnvKeys,
   createScanPersistenceFetchMock,
   fetchResponse,
   loadAnalyzeJobWithMockAuth,

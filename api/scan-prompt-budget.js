@@ -1,4 +1,4 @@
-const SCAN_ANALYSIS_PIPELINE_VERSION = "rolesift_scan_pipeline_v3";
+const SCAN_ANALYSIS_PIPELINE_VERSION = "rolesift_scan_pipeline_v19";
 
 const MAX_PROMPT_JOB_DESCRIPTION_CHARS = Object.freeze({
   quick: 8_000,

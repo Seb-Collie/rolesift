@@ -1,9 +1,21 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const { assertSafeLocalCloudConfiguration } = require("./api/runtime-safety");
 
 const ROOT_DIR = resolveProjectRoot();
-loadEnvLocal();
+const envLocal = loadEnvLocal();
+// Vercel imports this handler; `node server.js` starts the local listener.
+// Hosting flags must never bypass the guard for a direct local launch.
+const importedVercelHandler = require.main !== module &&
+  process.env.VERCEL === "1" &&
+  ["production", "preview"].includes(process.env.VERCEL_ENV);
+if (!importedVercelHandler) {
+  assertSafeLocalCloudConfiguration({
+    runtimeEnv: process.env,
+    sourceKeys: envLocal.keys
+  });
+}
 
 const { handleAnalyzeJob } = require("./api/analyze-job");
 const { handleAccountStatus } = require("./api/account-status");
@@ -380,9 +392,13 @@ function isAllowedStaticPath(relativePath) {
 }
 
 function isBlockedPublicStaticPath(cleanPath) {
-  if (process.env.SERVE_DEV_PAGES === "1") return false;
+  if (process.env.SERVE_DEV_PAGES === "1" && process.env.NODE_ENV !== "production" && !process.env.VERCEL) return false;
   if (process.env.NODE_ENV !== "production" && !process.env.VERCEL) return false;
-  return /^site\/dev-[^/]+\.html$/i.test(cleanPath);
+  return (/^src(?:\/|$)/i.test(cleanPath) && cleanPath !== "src/lib/applicationPlaybookShared.js") ||
+    /^preview(?:\/|$)/i.test(cleanPath) ||
+    /^site\/dev-/i.test(cleanPath) ||
+    /^site\/developer(?:-|\.|\/)/i.test(cleanPath) ||
+    /^site\/admin-(?!validation\.html$)/i.test(cleanPath);
 }
 
 function safePath(pathname) {
@@ -441,23 +457,30 @@ function resolveProjectRoot() {
 
 function loadEnvLocal() {
   const envPath = path.join(ROOT_DIR, ".env.local");
-  if (!fs.existsSync(envPath)) return;
+  if (!fs.existsSync(envPath)) return { loaded: false, keys: [] };
 
-  if (loadWithDotenv(envPath)) return;
-  loadWithFallbackParser(envPath);
+  const dotenvValues = loadWithDotenv(envPath);
+  const values = dotenvValues || loadWithFallbackParser(envPath);
+  return {
+    loaded: true,
+    keys: Object.entries(values)
+      .filter(([, value]) => String(value || "").trim())
+      .map(([key]) => key)
+  };
 }
 
 function loadWithDotenv(envPath) {
   try {
-    require("dotenv").config({ path: envPath, override: false });
-    return true;
+    const result = require("dotenv").config({ path: envPath, override: false });
+    return result.parsed || {};
   } catch {
-    return false;
+    return null;
   }
 }
 
 function loadWithFallbackParser(envPath) {
   const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
+  const parsed = {};
   for (const line of lines) {
     let trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
@@ -466,9 +489,12 @@ function loadWithFallbackParser(envPath) {
     if (separatorIndex === -1) continue;
     const key = trimmed.slice(0, separatorIndex).trim();
     const rawValue = trimmed.slice(separatorIndex + 1).trim();
-    if (!key || process.env[key]) continue;
-    process.env[key] = unquoteEnvValue(rawValue);
+    if (!key) continue;
+    const value = unquoteEnvValue(rawValue);
+    parsed[key] = value;
+    if (!process.env[key]) process.env[key] = value;
   }
+  return parsed;
 }
 
 function unquoteEnvValue(value) {

@@ -27,12 +27,35 @@ async function main() {
 
     seedUser(concurrentUser, "starter", 2);
     await testConcurrentReservationsCannotOverspend();
+    await testConcurrentAdminGrantIsUnique();
     testBetaToPaidEntitlementIsolation();
     testServiceOnlyFunctions();
     console.log("Credit-ledger lifecycle and concurrency tests passed.");
   } finally {
     runSql(`delete from auth.users where id in ('${lifecycleUser}', '${concurrentUser}', '${transitionUser}');`, { allowFailure: true });
   }
+}
+
+async function testConcurrentAdminGrantIsUnique() {
+  const grantSql = `
+    insert into public.scan_credit_events (
+      user_id, event_type, credits_delta, source, request_id
+    ) values (
+      '${concurrentUser}', 'admin_test_credit_grant', 1000, 'admin_test', 'admin_test_credit_grant_v1'
+    )
+    on conflict do nothing
+    returning id::text;
+  `;
+  const attempts = await Promise.all([executePsqlAsync(grantSql), executePsqlAsync(grantSql)]);
+  assert.ok(attempts.every((attempt) => attempt.code === 0), "concurrent admin grant inserts must settle idempotently");
+  assert.equal(attempts.filter((attempt) => attempt.stdout.trim()).length, 1, "exactly one concurrent admin grant insert must win");
+  assert.equal(Number(scalar(`
+    select count(*)::text from public.scan_credit_events
+    where user_id = '${concurrentUser}'
+      and event_type = 'admin_test_credit_grant'
+      and source = 'admin_test'
+      and request_id = 'admin_test_credit_grant_v1';
+  `)), 1);
 }
 
 function assertDisposableDatabase() {

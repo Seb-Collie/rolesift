@@ -9,7 +9,7 @@
       "sector": "technology"
     },
     "roleSiftMeta": {
-      "pipelineVersion": "rolesift_scan_pipeline_v3",
+      "pipelineVersion": "rolesift_scan_pipeline_v19",
       "scanType": "quick"
     }
   },

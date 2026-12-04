@@ -1416,28 +1416,14 @@
     }[verdict] || "Worth checking first";
   }
 
-  function getEstimatedTimeSaved(verdict) {
-    const values = {
-      apply: {
-        range: "0-15 minutes",
-        minutesLow: 0,
-        minutesHigh: 15,
-        copy: "Time saved by confirming this is worth prioritising."
-      },
-      maybe: {
-        range: "20-40 minutes",
-        minutesLow: 20,
-        minutesHigh: 40,
-        copy: "Time saved by clarifying what to fix before you tailor."
-      },
-      skip: {
-        range: "45-75 minutes",
-        minutesLow: 45,
-        minutesHigh: 75,
-        copy: "Time saved if you deprioritise this application."
-      }
+  function getEstimatedTimeSaved() {
+    // Compatibility only: verdicts do not measure a user's time savings.
+    return {
+      range: "Not measured",
+      minutesLow: null,
+      minutesHigh: null,
+      copy: "Time savings have not been measured."
     };
-    return values[verdict] || values.maybe;
   }
 
   function isConditionalApplyDecision(decision) {

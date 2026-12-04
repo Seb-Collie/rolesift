@@ -6,6 +6,7 @@ const {
   getAcquisitionConfig,
   validatePublicProductionConfig
 } = require("../api/acquisition-config");
+const { assertReleaseRuntime } = require("./release-runtime");
 
 loadLocalEnvironment();
 
@@ -19,6 +20,16 @@ const production = requirePublicProduction
   ? validatePublicProductionConfig(process.env)
   : { ok: acquisition.valid, errors: acquisition.errors };
 const errors = production.errors.slice();
+let releaseRuntimeOk = true;
+
+if (requirePublicProduction) {
+  try {
+    assertReleaseRuntime(process.version, "Public production preflight");
+  } catch (error) {
+    releaseRuntimeOk = false;
+    errors.push(error.message);
+  }
+}
 
 if (expectedMode && acquisition.mode !== expectedMode) {
   errors.push(`Expected acquisition mode ${expectedMode}, but the configured mode is ${acquisition.mode}.`);
@@ -45,6 +56,7 @@ const summary = {
   supportProductionReady: acquisition.supportEmailProductionReady,
   publicProductionRequired: requirePublicProduction,
   checks: {
+    releaseRuntime: requirePublicProduction ? releaseRuntimeOk ? "pass" : "fail" : "not_required",
     acquisition: acquisition.valid ? "pass" : "fail",
     support: requirePublicProduction
       ? acquisition.supportEmailProductionReady ? "pass" : "fail"

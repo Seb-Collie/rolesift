@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "policyVersion": "rolesift-decision-quality-policy-vnext-20261202",
+  "sourceCorpusVersion": "rolesift-decision-quality-v1",
+  "sourceFiles": {
+    "scripts/lib/decision-quality-corpus.js": "cff8af6e02c11221aaebe03f3d216722d56d2129065d642a348dad89e760c753",
+    "evals/decision-quality/v1/case-index.jsonl": "898a3fd23162b24234b2b0e2b82ef8def5e2688f346d47daff510717c8973266",
+    "evals/decision-quality/v1/manifest.json": "622c44fdf18d6295a854df595484037a82ac476eddc057d2aa9e46aa055f2ac4",
+    "docs/launch/assessment-policy-vnext-oracles.json": "53a6bc012dba37c087b6c8548d46951cf79b611247ffe0b96db807d816295060",
+    "evals/decision-quality/v1/thresholds.json": "9650e014975be75579009cf49b17956291ed166eb3c43160779f380ce489eedf"
+  },
+  "expectedCounts": {
+    "apply": 2450,
+    "maybe": 1000,
+    "skip": 1000,
+    "ambiguous": 50,
+    "reject": 500
+  },
+  "mappingSha256": "69fffef1778bef2611d41702e7de74a3ee30d8e74ad10a12fb172ad1ddaeda0c",
+  "frozenAt": "2026-12-02T18:20:59.304Z",
+  "adjudication": {
+    "unknown": "Missing named capability, alternatives, degree or reordered requirement remains unknown; a non-exhaustive qualification list does not establish absence.",
+    "explicitNegative": "Relevant duration below minimum, required sponsorship, inability to attend, and unqualified internship/project experience ONLY remain unmet.",
+    "seniorityScope": "The unqualified final internship/project-only statement is exhaustive; generic production-support/coordinator leads do not prove eight years of platform leadership. A domain-scoped limitation would require a separate oracle.",
+    "ambiguousDegree": "Final-year business/analytics student plus unqualified Economics bachelor may describe different awards. Apply or Maybe permitted only with completion-chronology caveat; do not invent another award or assert all degrees incomplete.",
+    "heldOutScope": "Independent realistic held-out cases80-99 are not silently extrapolated into this generated corpus. Their dedicated acceptance gates remain separate."
+  },
+  "addedZeroToleranceGates": [
+    "strictActionMismatches",
+    "missingSpecificConfirmation",
+    "unresolvedHighBlockers",
+    "definitiveUnknownClaims",
+    "missingAmbiguousCaveat",
+    "runtimeChangedDuringRun"
+  ]
+}

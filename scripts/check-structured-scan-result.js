@@ -60,8 +60,8 @@ function assertDeepTierUsesModelStrategicEvidence() {
     "fixture",
     { scanType: "deep" }
   );
-  assert.match(result.proStrategy.hiddenRoleReality, /product reporting/i);
-  assert.ok(result.proStrategy.recruiterPriorities.some((item) => /explain findings/i.test(item)));
+  assert.match(result.proStrategy.hiddenRoleReality, /analysing product usage.*communicating insight/i);
+  assert.ok(result.proStrategy.recruiterPriorities.some((item) => /presentation experience.*stakeholder communication/i.test(item)));
   assert.ok(result.applicationStrategyPlan.recruiter_questions.some((item) => /SQL is expected/i.test(item)));
 }
 

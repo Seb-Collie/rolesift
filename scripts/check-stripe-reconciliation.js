@@ -21,11 +21,26 @@ main().catch((error) => {
 });
 
 async function main() {
-  const original = preserveEnv(["STRIPE_STARTER_PRICE_ID", "STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PLAN_PRICE_ID"]);
+  const original = preserveEnv(["STRIPE_STARTER_PRICE_ID", "STRIPE_PLUS_PRICE_ID", "STRIPE_PRO_PLAN_PRICE_ID", "STRIPE_PRO_MONTHLY_PRICE_ID"]);
   process.env.STRIPE_STARTER_PRICE_ID = "price_starter";
   process.env.STRIPE_PLUS_PRICE_ID = "price_plus";
   process.env.STRIPE_PRO_PLAN_PRICE_ID = "price_pro";
+  process.env.STRIPE_PRO_MONTHLY_PRICE_ID = "price_new_pro";
   try {
+    await test("new monthly Pro syncs billing terms and repeat reconciliation is a no-op", async () => {
+      const subscription = sub('sub_monthly', USERS[0], 'cus_monthly', 'active', 'pro');
+      subscription.current_period_start = 1000;
+      subscription.items.data[0].price.id = 'price_new_pro';
+      const store = fakeStore([]);
+      const options = { stripe: fakeStripe({ customers: [customer('cus_monthly', USERS[0])], subscriptions: [subscription], invoices: [], charges: [] }), store, scope: { type: 'user', userId: USERS[0] }, mode: 'apply', operatorId: 'release-bot', confirmation: APPLY_CONFIRMATION };
+      await runStripeReconciliation(options);
+      assert.equal(store.state.rows.get(USERS[0]).billing_model, 'pro_200_monthly');
+      assert.equal(store.state.rows.get(USERS[0]).current_period_start, iso(1000));
+      const writes = store.state.syncs.length;
+      await runStripeReconciliation(options);
+      assert.equal(store.state.syncs.length, writes);
+    });
+
     await test("central policy covers active, trialing, failed, pending, cancelled, refunded, disputed, and partial states", () => {
       assert.equal(evaluateSubscriptionEntitlement(sub("sub_active", USERS[0], "cus_a", "active", "plus"), { plan: "plus" }).accessPlan, "plus");
       assert.equal(evaluateSubscriptionEntitlement(sub("sub_trial", USERS[0], "cus_a", "trialing", "starter"), { plan: "starter" }).access, "grant");
@@ -42,6 +57,26 @@ async function main() {
         refunded: "manual_review_revoke",
         partially_refunded: "manual_review_revoke"
       });
+    });
+
+    await test("portal cancel_at scheduling is reported without revoking active paid access", async () => {
+      for (const cancellation of [{ cancel_at_period_end: true }, { cancel_at_period_end: false, cancel_at: 1798831720 }]) {
+        const subscription = { ...sub("sub_portal", USERS[0], "cus_portal", "active", "starter"), ...cancellation };
+        const decision = evaluateSubscriptionEntitlement(subscription, { plan: "starter" });
+        assert.equal(decision.scheduledCancellation, true);
+        assert.equal(decision.paidAccess, true);
+        const store = fakeStore([]);
+        const summary = await runStripeReconciliation({
+          stripe: fakeStripe({ customers: [customer("cus_portal", USERS[0])], subscriptions: [subscription], invoices: [], charges: [] }),
+          store, scope: { type: "all" }, operatorId: "release-bot"
+        });
+        assert.equal(summary.codes.scheduled_cancellation, 1);
+        assert(store.state.audits.every((audit) => audit.metadata.scheduledCancellation === true));
+        assert.equal(evaluateSubscriptionEntitlement({ ...subscription, status: "canceled" }, { plan: "starter" }).paidAccess, false);
+      }
+      for (const cancel_at of [null, 0, -1, "1798831720"]) {
+        assert.equal(evaluateSubscriptionEntitlement({ status: "active", cancel_at_period_end: false, cancel_at }, { plan: "starter" }).scheduledCancellation, false);
+      }
     });
 
     await test("payment presentation never exposes raw underscored status and explains access", () => {
@@ -131,6 +166,53 @@ async function main() {
       assert.equal(summary.ok, true);
     });
 
+    await test("current Stripe invoice payments link paginated refunds and disputes without affecting unrelated charges", async () => {
+      for (const exception of ["none", "partial", "full", "dispute"]) {
+        const userId = USERS[0];
+        const fixture = {
+          customers: [customer("cus_modern", userId)],
+          subscriptions: [sub("sub_modern", userId, "cus_modern", "active", "plus")],
+          invoices: [{ id: "in_modern", customer: "cus_modern", created: 1000, status: "paid", parent: { subscription_details: { subscription: "sub_modern" } } }],
+          charges: [
+            { id: "ch_unrelated", customer: "cus_modern", payment_intent: "pi_unrelated", amount: 1000, amount_refunded: 1000, refunded: true },
+            { id: "ch_current", customer: "cus_modern", payment_intent: { id: "pi_current" }, amount: 1000, amount_refunded: exception === "full" ? 1000 : exception === "partial" ? 1 : 0, disputed: exception === "dispute" }
+          ],
+          invoicePayments: [
+            { id: "inpay_a", invoice: "in_modern", payment: { type: "payment_intent", payment_intent: "pi_failed" } },
+            { id: "inpay_b", invoice: "in_modern", payment: { type: "payment_intent", payment_intent: "pi_current" } }
+          ],
+          pageSize: 1
+        };
+        const store = fakeStore([]);
+        const summary = await runStripeReconciliation({
+          stripe: fakeStripe(fixture), store, scope: { type: "user", userId },
+          mode: "apply", operatorId: "release-bot", confirmation: APPLY_CONFIRMATION
+        });
+        assert.equal(summary.ok, true);
+        assert.equal(summary.manualReviews, exception === "none" ? 0 : 1);
+        assert.equal(store.state.rows.get(userId).profile_plan, exception === "none" ? "plus" : "free");
+        assert.equal(store.state.rows.get(userId).billing_review_required, exception !== "none");
+        if (exception !== "none") assert.equal(summary.codes[{ partial: "partially_refunded", full: "refunded", dispute: "disputed" }[exception]], 1);
+      }
+    });
+
+    await test("invoice-payment lookup failures cannot silently preserve or grant paid access", async () => {
+      const userId = USERS[0];
+      const stripe = fakeStripe({
+        customers: [customer("cus_lookup", userId)],
+        subscriptions: [sub("sub_lookup", userId, "cus_lookup", "active", "plus")],
+        invoices: [{ id: "in_lookup", customer: "cus_lookup", subscription: "sub_lookup" }]
+      });
+      stripe.invoicePayments.list = async () => { const error = new Error("lookup unavailable"); error.statusCode = 503; throw error; };
+      const store = fakeStore([]);
+      await assert.rejects(runStripeReconciliation({
+        stripe, store, scope: { type: "user", userId }, mode: "apply",
+        operatorId: "release-bot", confirmation: APPLY_CONFIRMATION
+      }), /lookup unavailable/);
+      assert.equal(store.state.syncs.length, 0);
+      assert.equal(store.state.releases, 1);
+    });
+
     await test("apply synchronizes subscription and profile atomically through the store and is idempotent on replay", async () => {
       const userId = USERS[0];
       const fixture = {
@@ -152,6 +234,7 @@ async function main() {
       assert.equal(store.state.syncs.length, 1);
       assert.equal(store.state.rows.get(userId).plan, "plus");
       assert.equal(store.state.rows.get(userId).profile_plan, "plus");
+      assert.equal(store.state.rows.get(userId).billing_review_required, false);
 
       const second = await runStripeReconciliation({
         stripe: fakeStripe(fixture),
@@ -164,6 +247,19 @@ async function main() {
       assert.equal(second.discrepancies, 0);
       assert.equal(second.appliedRepairs, 0);
       assert.equal(store.state.syncs.length, 1);
+    });
+
+    await test("verified clean Stripe state clears a stored hold even when other columns already match", async () => {
+      const userId = USERS[0];
+      const subscription = sub("sub_clear", userId, "cus_clear", "active", "plus");
+      const store = fakeStore([{ user_id: userId, stripe_customer_id: "cus_clear",
+        stripe_subscription_id: "sub_clear", status: "active", plan: "plus", profile_plan: "plus",
+        current_period_end: new Date(subscription.current_period_end * 1000).toISOString(), billing_review_required: true }]);
+      const result = await runStripeReconciliation({ stripe: fakeStripe({
+        customers: [customer("cus_clear", userId)], subscriptions: [subscription], invoices: [], charges: []
+      }), store, scope: { type: "user", userId }, mode: "apply", operatorId: "release-bot", confirmation: APPLY_CONFIRMATION });
+      assert.equal(result.appliedRepairs, 1);
+      assert.equal(store.state.rows.get(userId).billing_review_required, false);
     });
 
     await test("an apply failure is audit-visible, non-zero in the summary, and releases the lease", async () => {
@@ -186,7 +282,7 @@ async function main() {
       assert.equal(store.state.releases, 1);
     });
 
-    console.log(`Stripe reconciliation checks passed (${passed}/8).`);
+    console.log(`Stripe reconciliation checks passed (${passed}).`);
   } finally {
     restoreEnv(original);
   }
@@ -287,7 +383,8 @@ function fakeStripe(fixture) {
     },
     subscriptions: { list: (params) => page(subscriptions.filter((item) => item.customer === params.customer), params, pageSize) },
     invoices: { list: (params) => page(invoices.filter((item) => item.customer === params.customer), params, pageSize) },
-    charges: { list: (params) => page(charges.filter((item) => item.customer === params.customer), params, pageSize) }
+    charges: { list: (params) => page(charges.filter((item) => item.customer === params.customer), params, pageSize) },
+    invoicePayments: { list: (params) => page((fixture.invoicePayments || []).filter((item) => item.invoice === params.invoice), params, pageSize) }
   };
 }
 
@@ -337,7 +434,9 @@ function fakeStore(rows, options = {}) {
         status: desired.status,
         plan: desired.storedPlan,
         profile_plan: desired.accessPlan,
-        current_period_end: desired.currentPeriodEnd
+        billing_review_required: desired.billingReviewRequired,
+        current_period_end: desired.currentPeriodEnd,
+        current_period_start: desired.currentPeriodStart, billing_model: desired.billingModel
       });
     }
   };

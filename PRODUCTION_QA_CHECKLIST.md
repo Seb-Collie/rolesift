@@ -1,6 +1,6 @@
 # RoleSift Production QA Checklist
 
-Use this checklist before beta expansion, paid launch, and every Chrome Web Store submission.
+Use this checklist before beta expansion, paid launch, and every Chrome Web Store submission. The [current ship plan](SHIP_PLAN.md) and [0.1.39 submission packet](release/chrome-web-store-0.1.39/README.md) take precedence over historical direct-capture checks. Public third-party scanning is manual paste.
 
 ## Website
 
@@ -76,11 +76,11 @@ Use this checklist before beta expansion, paid launch, and every Chrome Web Stor
 
 ## Chrome Extension
 
-- [ ] Build the private extension package.
-- [ ] Validate manifest references.
-- [ ] Load `dist/rolesift-private-test` unpacked in Chrome.
+- [ ] Build and identify the public package with `npm run package:extension:release`.
+- [ ] Validate the exact extracted ZIP and record its source, version, SHA and inventory.
+- [ ] Load the extracted public ZIP unpacked in Chrome; later repeat acceptance with the actual Store-installed item.
 - [ ] Confirm browser support copy says Google Chrome is currently supported and does not claim Edge, Brave, Opera, Firefox, Safari, or mobile browser support.
-- [ ] Confirm `npm run package:extension:private` remains the private package path for Chrome Web Store/private release QA.
+- [ ] Keep `npm run package:extension:private` and `dist/rolesift-private-test.zip` for separate private QA; never upload them to the public item.
 - [ ] Confirm popup opens without `ERR_FILE_NOT_FOUND`.
 - [ ] Confirm options page opens.
 - [ ] Confirm icons render at 16, 32, 48, and 128px.

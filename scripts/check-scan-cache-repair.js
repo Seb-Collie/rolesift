@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
@@ -13,6 +14,7 @@ const {
   validJobText
 } = require("./smoke-api");
 const { scoreStructuredScanEvidence } = require("../api/scan-scoring");
+const { SCAN_ANALYSIS_PIPELINE_VERSION } = require("../api/analyze-job");
 const ScanContext = require("../src/lib/scanContext");
 const { strategicInsightsForScan, validStructuredScanAnalysis } = require("./structured-scan-fixtures");
 
@@ -500,12 +502,7 @@ function attachMatchingCachedIdentity(row = {}, body = {}) {
 }
 
 function testIdentityHash(value = "") {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  return `identity_v2_${crypto.createHash("sha256").update(String(value || ""), "utf8").digest("hex")}`;
 }
 
 function cachedResultJson(overrides = {}) {
@@ -522,7 +519,7 @@ function cachedResultJson(overrides = {}) {
     missingInformation: [],
     structuredScanAnalysis: quickStructured(),
     roleSiftMeta: {
-      pipelineVersion: "rolesift_scan_pipeline_v3",
+      pipelineVersion: SCAN_ANALYSIS_PIPELINE_VERSION,
       scanType: "quick"
     },
     ...overrides

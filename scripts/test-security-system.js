@@ -344,7 +344,10 @@ async function runAdminAuthorizationChecks() {
   await test("admin test credit amount is bounded", () => {
     const env = preserveEnv(["ADMIN_TEST_CREDIT_EMAIL", "ADMIN_TEST_CREDIT_AMOUNT"]);
     try {
+      delete process.env.ADMIN_TEST_CREDIT_EMAIL;
+      assert.equal(admin.adminTestCreditEmail(), "", "test-credit target should be unconfigured by default");
       process.env.ADMIN_TEST_CREDIT_EMAIL = "security-suite@example.test";
+      assert.equal(admin.adminTestCreditEmail(), "security-suite@example.test");
       process.env.ADMIN_TEST_CREDIT_AMOUNT = "250";
       assert.equal(admin.adminTestCreditAmount(), 250);
       process.env.ADMIN_TEST_CREDIT_AMOUNT = "1001";
@@ -356,28 +359,34 @@ async function runAdminAuthorizationChecks() {
     }
   });
 
-  await test("non-admin users cannot open admin validation dashboard", async () => {
+  await test("admin access denies by default and ignores profile roles", async () => {
     const env = preserveEnv([
       "ADMIN_EMAILS",
-      "NEXT_PUBLIC_SUPABASE_URL",
-      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-      "SUPABASE_SERVICE_ROLE_KEY"
+      "ADMIN_USER_IDS"
     ]);
     const previousFetch = global.fetch;
     const adminPath = require.resolve("../api/admin-validation");
     delete require.cache[adminPath];
     try {
-      process.env.ADMIN_EMAILS = "owner@rolesift.test";
-      process.env.NEXT_PUBLIC_SUPABASE_URL = "https://security-suite.supabase.co";
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "security-suite-anon";
-      process.env.SUPABASE_SERVICE_ROLE_KEY = "security-suite-service-role";
-      global.fetch = async () => ({
-        ok: true,
-        text: async () => JSON.stringify([{ user_id: "user-1", email: "student@example.test", role: "user" }])
-      });
+      delete process.env.ADMIN_EMAILS;
+      delete process.env.ADMIN_USER_IDS;
+      global.fetch = async () => { throw new Error("admin authorization must not read profiles.role"); };
       const adminModule = require("../api/admin-validation");
-      const auth = await adminModule.getAdminAuthorization({ id: "user-1", email: "student@example.test" });
+      const auth = await adminModule.getAdminAuthorization({
+        id: "11111111-1111-4111-8111-111111111111",
+        email: "student@example.test",
+        role: "admin"
+      });
       assert.equal(auth.allowed, false);
+      const source = read("api/admin-validation.js");
+      const grantScript = read("scripts/grant-admin-test-credits.js");
+      const envExample = read(".env.example");
+      assert.doesNotMatch(source, /profiles\.role|readAdminProfile|DEFAULT_ADMIN_EMAILS|DEFAULT_ADMIN_TEST_CREDIT_EMAIL/);
+      assert.doesNotMatch(source, /@gmail\.com/i, "admin validation should not compile personal email defaults");
+      assert.doesNotMatch(grantScript, /@gmail\.com/i, "admin credit tooling should not compile a personal target email");
+      assert.match(grantScript, /process\.env\.ADMIN_TEST_CREDIT_EMAIL/, "admin credit tooling should require an explicit target email");
+      assert.match(envExample, /^ADMIN_USER_IDS=$/m, "server configuration should document immutable admin user IDs");
+      assert.match(envExample, /^ADMIN_TEST_CREDIT_EMAIL=$/m, "server configuration should document the explicit test-credit target");
     } finally {
       global.fetch = previousFetch;
       restoreEnv(env);
@@ -386,14 +395,35 @@ async function runAdminAuthorizationChecks() {
   });
 
   await test("configured admin email is authorized", async () => {
-    const env = preserveEnv(["ADMIN_EMAILS"]);
+    const env = preserveEnv(["ADMIN_EMAILS", "ADMIN_USER_IDS"]);
     const adminPath = require.resolve("../api/admin-validation");
     delete require.cache[adminPath];
     try {
       process.env.ADMIN_EMAILS = "owner@rolesift.test";
+      delete process.env.ADMIN_USER_IDS;
       const adminModule = require("../api/admin-validation");
       const auth = await adminModule.getAdminAuthorization({ id: "admin-1", email: "owner@rolesift.test" });
       assert.equal(auth.allowed, true);
+    } finally {
+      restoreEnv(env);
+      delete require.cache[adminPath];
+    }
+  });
+
+  await test("configured immutable admin user ID is authorized", async () => {
+    const env = preserveEnv(["ADMIN_EMAILS", "ADMIN_USER_IDS"]);
+    const adminPath = require.resolve("../api/admin-validation");
+    delete require.cache[adminPath];
+    try {
+      delete process.env.ADMIN_EMAILS;
+      process.env.ADMIN_USER_IDS = "22222222-2222-4222-8222-222222222222";
+      const adminModule = require("../api/admin-validation");
+      const auth = await adminModule.getAdminAuthorization({
+        id: "22222222-2222-4222-8222-222222222222",
+        email: "renamed-admin@example.test"
+      });
+      assert.equal(auth.allowed, true);
+      assert.equal(auth.method, "ADMIN_USER_IDS");
     } finally {
       restoreEnv(env);
       delete require.cache[adminPath];
@@ -711,13 +741,13 @@ async function runAiAndPaymentAbuseProtectionChecks() {
 
   await test("repeated checkout attempts for the same user and plan reuse one Stripe idempotency key instead of minting a new one per click", () => {
     const { buildCheckoutIdempotencyKey } = require("../api/create-checkout-session");
-    const first = buildCheckoutIdempotencyKey("user-abuse-1", "plus", "cus_abuse1");
-    const second = buildCheckoutIdempotencyKey("user-abuse-1", "plus", "cus_abuse1");
-    const differentUser = buildCheckoutIdempotencyKey("user-abuse-2", "plus", "cus_abuse1");
-    const differentPlan = buildCheckoutIdempotencyKey("user-abuse-1", "pro", "cus_abuse1");
+    const first = buildCheckoutIdempotencyKey("user-abuse-1", "pro", "cus_abuse1", "price_new_pro");
+    const second = buildCheckoutIdempotencyKey("user-abuse-1", "pro", "cus_abuse1", "price_new_pro");
+    const differentUser = buildCheckoutIdempotencyKey("user-abuse-2", "pro", "cus_abuse1", "price_new_pro");
+    const differentPrice = buildCheckoutIdempotencyKey("user-abuse-1", "pro", "cus_abuse1", "price_old_pro");
     assert.equal(first, second, "repeated clicks from the same user/plan/customer should collapse to one Stripe call");
     assert.notEqual(first, differentUser);
-    assert.notEqual(first, differentPlan);
+    assert.notEqual(first, differentPrice);
   });
 
   await test("Stripe billing portal session creation is rate limited per IP and per user before any Stripe API call", () => {
@@ -755,6 +785,7 @@ async function runStripeWebhookContracts() {
 
 async function runDelegatedSecuritySuites() {
   const suites = [
+    "scripts/check-runtime-safety.js",
     "scripts/check-scan-data-minimization.js",
     "scripts/check-scan-payload-validation.js",
     "scripts/check-domain-policy.js",

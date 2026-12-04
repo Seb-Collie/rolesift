@@ -10110,15 +10110,6 @@ body.pricing-page .plan-grid [data-plan-card="free"] {
   display: none !important;
 }
 
-/* Hide the "Checkout opens after testing" disabled action button on each plan card */
-body.pricing-page .plan-grid .plan-action {
-  display: none !important;
-}
-
-body.pricing-page [data-checkout-status] {
-  display: none !important;
-}
-
 /* Plan card styling — match the site colour profile */
 body.pricing-page .plan-grid {
   display: grid !important;
@@ -17375,7 +17366,7 @@ body.dashboard-app-page .dashboard-card {
 
 .qf-metric-row {
   display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 12px !important;
 }
 
@@ -22612,9 +22603,9 @@ body.dashboard-app-page .dashboard-card-actions .button {
 }
 
 .playbook-progress-fill-29 { width: 29%; }
-.credit-budget-quick { width: 27%; }
-.credit-budget-profile { width: 17%; }
-.credit-budget-strategy { width: 6%; }
+.credit-budget-quick { width: 72.728%; }
+.credit-budget-profile { width: 18.181%; }
+.credit-budget-strategy { width: 9.091%; }
 .dashboard-card-spaced { margin-top: 20px; }
 .support-form-intro { color: #64748b; margin-bottom: 20px; }
 .form-field-wide,
@@ -22952,3 +22943,8 @@ body.dashboard-app-page .applications-shell .record-overflow-panel a {
     min-height: 44px !important;
   }
 }
+
+/* Free + one Pro offer; both cards remain visible on the pricing page. */
+body.pricing-page .plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+body.pricing-page .plan-grid [data-plan-card="free"] { display: flex !important; }
+@media (max-width: 640px) { body.pricing-page .plan-grid { grid-template-columns: 1fr !important; } }

@@ -36,8 +36,9 @@ Do not select `public_paid` until all of these are true:
 
 - `PAID_CHECKOUT_ENABLED=true` and `PUBLIC_PAID_CHECKOUT_ENABLED=true`.
 - Stripe secret and webhook keys are configured in the correct environment.
-- Starter, Plus, and Pro have distinct canonical price IDs.
-- The billing portal configuration exists.
+- `STRIPE_PRO_MONTHLY_PRICE_ID` selects the sole new-sale offer: Pro, £7.99 GBP every month. Keep Starter, Plus and old Pro price mappings for existing subscriptions.
+- `ROLESIFT_PRO_OFFER_READY=true` is permitted only after approving the new-offer quota and completing the checks in `free-pro-foundation.md`; default false.
+- The pinned billing portal configuration is active, disallows subscription updates/plan switching, supports period-end cancellation, payment-method updates and invoice history. Validate this before deploying the foundation so existing customers retain portal access.
 - Reconciliation fixtures, dry-run output, ownership, and recovery procedures have passed; then set `STRIPE_RECONCILIATION_READY=true`.
 - Production uses live-mode Stripe configuration.
 

@@ -1,0 +1,80 @@
+name: Launch CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: launch-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fast:
+    name: Offline application checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install locked dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify QA isolation
+        run: node scripts/qa-launch-self-test.js
+      - name: Run regressions, local API smoke, migration contracts and static build
+        run: node scripts/qa-launch-run.js fast
+      - name: Keep sanitized command evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: launch-ci-fast-${{ github.run_id }}
+          path: artifacts/launch-ci/fast.json
+          if-no-files-found: warn
+          retention-days: 14
+  database:
+    name: Disposable Postgres contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: postgres
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install the local database client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Replay migrations and test RLS, credits, concurrency and deletion
+        env:
+          ROLESIFT_REPLAY_ADMIN_DB_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/postgres
+          ROLESIFT_DISPOSABLE_DB: '1'
+        run: node scripts/qa-launch-run.js database
+      - name: Keep sanitized command evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: launch-ci-database-${{ github.run_id }}
+          path: artifacts/launch-ci/database.json
+          if-no-files-found: warn
+          retention-days: 14

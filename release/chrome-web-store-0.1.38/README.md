@@ -1,6 +1,8 @@
 # RoleSift Chrome Web Store submission — 0.1.38
 
-This folder contains the human-reviewed submission material for the public item `bcfdfkgonaljdogklcbopkpfflbicdol`. It does not authorize an upload or publication.
+> Historical packet. For the current manual-paste 0.1.39 candidate, use [the replacement packet](../chrome-web-store-0.1.39/README.md). Extraction and permission descriptions below do not describe the current public package.
+
+This folder contains historical submission material for the public item `bcfdfkgonaljdogklcbopkpfflbicdol`. It does not authorize an upload or publication.
 
 Build and verify with Node 22:
 

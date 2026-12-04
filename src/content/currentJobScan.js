@@ -1022,7 +1022,6 @@
   function currentJobIdentitySnapshot(extracted = {}) {
     const provider = cleanText(extracted.provider || "").toLowerCase();
     const providerJobId = cleanText(extracted.providerJobId || extracted.currentJobIdFromUrl || "");
-    if (providerJobId) return `provider:${provider}:${providerJobId}`;
     const normalize = root.RoleSiftScanContext?.normalizeIdentityText;
     const title = typeof normalize === "function"
       ? normalize(extracted.jobTitle || extracted.title || "")
@@ -1035,18 +1034,13 @@
     const hash = typeof contentHash === "function"
       ? contentHash(description)
       : simpleIdentityContentHash(description);
+    if (providerJobId) return `provider:${provider}:${providerJobId}:${hash}`;
     if (!title && !company && !description) return "";
     return `content:${provider}:${title}:${company}:${hash}`;
   }
 
   function simpleIdentityContentHash(value = "") {
-    const text = cleanText(value).toLowerCase();
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `fnv1a_${(hash >>> 0).toString(16)}_${text.length}`;
+    return cleanText(value) ? "sha256_unavailable" : "";
   }
 
   function buildNonLinkedInReadinessWaitFields(initial = {}, retried = {}, waitResult = {}) {
@@ -8591,12 +8585,7 @@
     if (!text) return "";
     const sharedHash = root.RoleSiftScanContext?.contentHash;
     if (typeof sharedHash === "function") return cleanText(sharedHash(text));
-    let hash = 2166136261;
-    for (let index = 0; index < text.length; index += 1) {
-      hash ^= text.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return `fnv1a_${(hash >>> 0).toString(16).padStart(8, "0")}_${text.length}`;
+    return "sha256_unavailable";
   }
 
   function directJobDescriptionSimilaritySignature(description = "") {

@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const vm = require("node:vm");
 
@@ -23,6 +24,8 @@ async function main() {
   checkDeletedCacheFilter();
   checkSignupRecovery();
   checkPasteScannerContract();
+  checkSetupStatusAccessibility();
+  checkPublicWebArtifactContract();
   checkMobileNavigationFocus();
   checkLocalXlsxAndCsp();
   checkSafePublicFallbacks();
@@ -112,6 +115,83 @@ function checkSafePublicFallbacks() {
   const css = read("site/site.css");
   assert.doesNotMatch(css, /transition:\s*all\b/, "site transitions should name the properties they animate");
   assert.match(css, /\.faq-item > summary:focus-visible[\s\S]*outline:\s*3px solid/, "FAQ disclosures should retain a visible keyboard focus ring");
+}
+
+function checkSetupStatusAccessibility() {
+  const setup = read("site/setup.html");
+  const app = read("site/app.js");
+  assert.match(setup, /id="setupSaveStatus"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/, "setup must expose a persistent live status target");
+  assert.match(setup, /id="jobFitProfileStatus"[^>]*role="status"[^>]*aria-live="polite"/, "CV extraction status must be announced");
+  assert.match(app, /placeSetupStatusInActiveStep\(state\.step\)/, "setup status must move into the active wizard step");
+  assert.match(app, /Please enter your first name before continuing[\s\S]{0,120}control:\s*nameInput/, "missing first name must identify its invalid control");
+  assert.match(app, /showSetupFieldError\(consent,\s*"Please confirm you agree to save/, "missing storage consent must use the active setup error region");
+  assert.match(app, /control\.setAttribute\("aria-describedby",[\s\S]{0,180}control\.setAttribute\("aria-invalid",\s*"true"\)[\s\S]{0,120}control\.focus/, "setup errors must associate and focus the invalid control");
+  assert.match(app, /if \(nextStep > state\.step\) \{[\s\S]{0,260}validateSetupStep\(s, state\)/, "forward step-indicator navigation must validate every unfinished prior step");
+  assert.doesNotMatch(app, /nextStep !== 3/, "first-run users must not bypass name and CV setup through the third step indicator");
+  const saveHandler = app.slice(app.indexOf("async function handleSaveJobFitProfile"), app.indexOf("function renderJobFitProfileReview"));
+  assert.doesNotMatch(saveHandler, /renderJobFitProfileStatus/, "step-four save feedback must not be written into the hidden CV extraction step");
+}
+
+function checkPublicWebArtifactContract() {
+  const {
+    copyPublicArtifacts,
+    listFiles,
+    verifyPublicArtifact,
+    verifyNavbarFixMarker
+  } = require("./build-vercel");
+  const artifactRoot = fs.mkdtempSync(path.join(os.tmpdir(), "rolesift-public-artifact-"));
+  try {
+    copyPublicArtifacts(root, artifactRoot);
+    verifyPublicArtifact(artifactRoot);
+    verifyNavbarFixMarker(artifactRoot);
+
+    const inventory = listFiles(artifactRoot);
+    for (const required of [
+      "site/index.html",
+      "site/admin-validation.html",
+      "site/setup.html",
+      "site/playbook.html",
+      "site/app.js",
+      "site/site.css",
+      "site/assets/brand/rolesift-logo-dark.png",
+      "src/lib/applicationPlaybookShared.js"
+    ]) {
+      assert.ok(inventory.includes(required), `public artifact must retain ${required}`);
+    }
+    assert.equal(inventory.some((file) => /^preview\//i.test(file)), false, "public artifact must exclude the preview sandbox");
+    assert.deepEqual(
+      inventory.filter((file) => /^site\/admin-/i.test(file)),
+      ["site/admin-validation.html"],
+      "public artifact must expose only the authenticated admin validation page"
+    );
+    assert.equal(inventory.some((file) => /^site\/(?:dev-|developer)/i.test(file)), false, "public artifact must exclude developer pages");
+    assert.deepEqual(inventory.filter((file) => file.startsWith("src/")), ["src/lib/applicationPlaybookShared.js"], "public artifact must not publish extension source trees");
+
+    const forbiddenFixture = path.join(artifactRoot, "site", "dev-regression-fixture.html");
+    fs.writeFileSync(forbiddenFixture, "fixture", "utf8");
+    assert.throws(() => verifyPublicArtifact(artifactRoot), /Forbidden development\/test artifact/, "post-build inventory verification must reject a newly introduced fixture");
+  } finally {
+    fs.rmSync(artifactRoot, { recursive: true, force: true });
+  }
+
+  const vercel = JSON.parse(read("vercel.json"));
+  const buildSources = vercel.builds.map((build) => build.src);
+  const routes = new Map(vercel.routes.map((route) => [route.src, route]));
+  assert.equal(buildSources.includes("preview/**"), false, "Vercel must not publish the preview sandbox");
+  assert.equal(buildSources.includes("src/popup/**"), false, "Vercel must not publish extension popup source");
+  assert.equal(buildSources.includes("src/content/**"), false, "Vercel must not publish extension content-script source");
+  assert.ok(buildSources.includes("src/lib/applicationPlaybookShared.js"), "Vercel must retain the RolePath shared browser library");
+  assert.equal(routes.get("/preview/(.*)")?.status, 404, "Vercel must fail closed for preview sandbox routes");
+  assert.equal(routes.get("/site/developer(.*)")?.status, 404, "Vercel must fail closed for developer routes");
+  assert.equal(routes.get("/admin/validation/?")?.dest, "/site/admin-validation.html", "Vercel must retain the authenticated admin validation route");
+  assert.equal(routes.get("/site/admin-(?!validation\\.html$)(.*)")?.status, 404, "Vercel must fail closed for other static admin pages");
+  const vercelIgnore = read(".vercelignore");
+  assert.doesNotMatch(vercelIgnore, /^site\/admin-\*$/m, "Vercel ignore rules must not remove admin validation");
+  assert.match(vercelIgnore, /^site\/admin-image-generator\*$/m, "Vercel ignore rules must keep local admin image tools private");
+  const server = read("server.js");
+  assert.match(server, /SERVE_DEV_PAGES === "1" && process\.env\.NODE_ENV !== "production" && !process\.env\.VERCEL/, "the local developer-page override must be ignored in production and on Vercel");
+  assert.match(server, /\^preview\(\?:\\\/\|\$\)/, "production Node serving must also block the preview sandbox");
+  assert.match(server, /\^site\\\/admin-\(\?!validation\\\.html\$\)/, "production Node serving must expose only admin validation");
 }
 
 function checkAdminTestCreditConfig() {

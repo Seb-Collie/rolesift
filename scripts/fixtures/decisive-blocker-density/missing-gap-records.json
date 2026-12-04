@@ -1,0 +1,1339 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-12-02T18:56:44.824Z",
+  "baselineRuntimeSha256": "705cd91d6136a312ac7605715a364d806142ce8eb6afa609c109078cc6698b35",
+  "status": "Recorded parent-resolver regressions, separate from density-branch assertions",
+  "records": [
+    {
+      "id": "dqv1:full:81:1",
+      "context": {
+        "jobDescription": "Junior Web Developer\nExample Employer 2\nLocation: London, United Kingdom\nAbout the role\nBuild accessible web interfaces and resolve customer defects. Essential: commercial React experience and JavaScript. Candidates must already have at least two years of commercial React experience. Personal projects cannot substitute for this requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "jobMetadata": {
+          "title": "Junior Web Developer",
+          "company": "Example Employer 2",
+          "location": "London, United Kingdom",
+          "sourceMode": "manual_paste",
+          "scanInputMode": "manual_paste",
+          "scanInputModeSource": "sourceMode",
+          "sourceDomain": "",
+          "sourceUrl": "",
+          "restrictedSource": true,
+          "eligibleForSharedJobInventory": false,
+          "descriptionState": "manual_paste",
+          "scanQuality": "manual_paste",
+          "extractionMethod": "manual_paste",
+          "providerJobId": "",
+          "jobIdentityFingerprint": "identity_v2_bcf4124cbffc25de204fad0144e3508812b2ecd9d5899e311a0b8626c96cd96a",
+          "jobIdentity": {
+            "version": 1,
+            "provider": "",
+            "providerJobId": "",
+            "canonicalUrl": "",
+            "title": "Junior Web Developer",
+            "company": "Example Employer 2",
+            "contentHash": "sha256_d3b6905ce48cbba61e045eef9fc00d806a59e9a818c75908032d533159bd0775_458",
+            "evidence": [],
+            "fingerprint": "identity_v2_bcf4124cbffc25de204fad0144e3508812b2ecd9d5899e311a0b8626c96cd96a"
+          },
+          "selectedExtractionPath": "",
+          "fallbackExtractorUsed": false,
+          "fallbackSourceType": "",
+          "broadDomFallbackUsed": false,
+          "extractionMode": "",
+          "aboutTheJobFound": false,
+          "aboutAnchorSearchAttempted": false,
+          "aboutTheJobAnchorPath": "",
+          "aboutTheJobAnchorPreview": "",
+          "aboutTheJobAnchorBoundingBox": {},
+          "aboutTheJobAnchorVisibility": "",
+          "aboutAnchorOnlyNodeTextLength": 0,
+          "aboutTheJobSelectedParentPath": "",
+          "aboutTheJobSelectedParentTextLength": 0,
+          "aboutTheJobParentCandidates": [],
+          "aboutTheJobContainerPath": "",
+          "aboutTheJobContainerTag": "",
+          "aboutTheJobContainerTextLength": 0,
+          "extractedAboutJobLength": 0,
+          "extractedAboutJobPreview": "",
+          "aboutJobStopBoundary": "",
+          "routeType": "",
+          "currentJobIdFromUrl": "",
+          "directJobUrl": "",
+          "directJobOpenRequired": false,
+          "directJobOpenIsOptional": false,
+          "directJobOpenReason": "",
+          "isDirectJobView": false,
+          "isCollectionOrSearchRoute": false,
+          "directJobLayoutMode": "",
+          "activeContainerType": "",
+          "publicGuestDirectJobEvidence": false,
+          "rightColumnRequired": false,
+          "rightColumnSkippedReason": "",
+          "aboutTheJobSearchScope": "",
+          "onlyFooterCandidatesDetected": false,
+          "zeroSizeCandidateCount": 0,
+          "initialCandidateCount": 0,
+          "initialOnlyFooterCandidatesDetected": false,
+          "initialDocumentContainsAboutJob": false,
+          "readinessWaitAttempted": false,
+          "readinessWaitReason": "",
+          "readinessWaitMaxMs": 0,
+          "readinessWaitElapsedMs": 0,
+          "readinessRetryCount": 0,
+          "readinessResolved": false,
+          "readinessResolvedReason": "",
+          "postWaitDocumentContainsAboutJob": false,
+          "postWaitCandidateCount": 0,
+          "postWaitOnlyFooterCandidatesDetected": false,
+          "postWaitActivePanelFound": false,
+          "postWaitAboutTheJobFound": false,
+          "postWaitCandidateClassifications": [],
+          "finalFailureAfterReadiness": false,
+          "finalAutoScanState": "",
+          "fallbackPrimaryAction": "",
+          "fallbackSecondaryAction": "",
+          "jobDescriptionUnavailableReason": "",
+          "clipboardPasteAvailable": false,
+          "manualPasteCtaShown": false,
+          "actionRequiredCode": "",
+          "activePanelFound": null,
+          "activeColumnFound": null,
+          "roleSpecSignalScore": 0,
+          "roleSpecSignals": [],
+          "employerOverviewScore": 0
+        },
+        "jobFitProfile": {
+          "version": "rolesift-compact-profile-summary-v1",
+          "educationBackground": "BSc Computer Science graduate; JavaScript and React personal projects for six months; No commercial development experience",
+          "seniorityLevel": "entry_level",
+          "targetRoles": [
+            "Junior Web Developer"
+          ],
+          "targetIndustries": [],
+          "targetLocations": [
+            "London, United Kingdom"
+          ],
+          "workPreferences": {
+            "remote": false,
+            "hybrid": false,
+            "onsite": false,
+            "roleTypes": [],
+            "rightToWork": "",
+            "startDate": "",
+            "salaryExpectation": ""
+          },
+          "startDatePreferences": {
+            "availabilityType": "not_provided",
+            "earliestAvailableStartDate": "not_provided",
+            "preferredStartWindow": "not_provided",
+            "graduationOrCourseEndDate": "not_provided"
+          },
+          "keyExperience": [
+            "BSc Computer Science graduate",
+            "JavaScript and React personal projects for six months",
+            "No commercial development experience"
+          ],
+          "projectsCoursework": [
+            "BSc Computer Science graduate",
+            "JavaScript and React personal projects for six months",
+            "No commercial development experience"
+          ],
+          "skillsTools": [
+            "BSc Computer Science graduate",
+            "JavaScript and React personal projects for six months",
+            "No commercial development experience"
+          ],
+          "leadershipCommunity": [],
+          "strongestEvidence": [
+            "BSc Computer Science graduate",
+            "JavaScript and React personal projects for six months",
+            "No commercial development experience"
+          ],
+          "knownGaps": [],
+          "userConstraints": [],
+          "profileCompleteness": "medium",
+          "preferencesCompleteness": "partial",
+          "profileStatus": "complete",
+          "source": "structured_job_fit_profile",
+          "evidenceDetails": {
+            "educationSummary": [
+              "BSc Computer Science graduate",
+              "JavaScript and React personal projects for six months",
+              "No commercial development experience"
+            ],
+            "experienceEvidence": [
+              "BSc Computer Science graduate",
+              "JavaScript and React personal projects for six months",
+              "No commercial development experience"
+            ],
+            "projectEvidence": [
+              "BSc Computer Science graduate",
+              "JavaScript and React personal projects for six months",
+              "No commercial development experience"
+            ],
+            "commercialEvidence": [],
+            "leadershipEvidence": [],
+            "certifications": [],
+            "extractionCaveats": []
+          }
+        },
+        "profileEvidenceText": "BSc Computer Science graduate. JavaScript and React personal projects for six months. No commercial development experience.",
+        "profilePresent": true,
+        "scanType": "full"
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "web development",
+        "seniority_level": "entry_level",
+        "matched_skills": [
+          "JavaScript"
+        ],
+        "missing_skills": [
+          "commercial React experience"
+        ],
+        "transferable_skills": [
+          "JavaScript and React personal projects for six months"
+        ],
+        "hard_blockers": [
+          {
+            "label": "mandatory commercial React experience unmet",
+            "evidence": "Candidates must already have at least two years of commercial React experience.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "personal projects do not replace the mandatory React requirement",
+            "evidence": "Personal projects cannot substitute for this requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "review is against stated requirements",
+            "evidence": "Applications are reviewed against the requirements above.",
+            "severity": "medium"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "unknown",
+          "summary": "A BSc is shown, but the listing does not ask for a degree.",
+          "profile_evidence": [
+            "BSc Computer Science graduate"
+          ],
+          "job_evidence": [
+            "Junior Web Developer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "No commercial React experience is shown; only personal projects are visible.",
+          "profile_evidence": [
+            "No commercial development experience",
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Essential: commercial React experience",
+            "Candidates must already have at least two years of commercial React experience."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "partial",
+          "summary": "JavaScript matches; React is requested as commercial experience and is not evidenced commercially in the profile.",
+          "profile_evidence": [
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Essential: commercial React experience and JavaScript.",
+            "JavaScript."
+          ]
+        },
+        "seniority_risk": {
+          "level": "low",
+          "summary": "The title is junior and the profile is entry_level.",
+          "evidence": "Junior Web Developer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "The role is screened against strict requirements, including commercial React experience.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: junior role but commercial React experience is required and personal projects cannot substitute, so the application is unlikely to clear screening without that evidence.",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "Add a clear commercial React example if one exists.",
+          "Show any paid or contract web work with React and your exact contribution.",
+          "Keep JavaScript project evidence separate from commercial experience claims.",
+          "If applying anyway, tailor only to accessible web interfaces and defect fixing."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Candidates must already have at least two years of commercial React experience.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Candidates must already have at least two years of commercial React experience."
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «JavaScript and React personal projects for six months» as transferable evidence for «Essential: commercial React experience»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: commercial React experience"
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Junior Web Developer",
+          "Location: London, United Kingdom",
+          "Essential: commercial React experience and JavaScript.",
+          "Candidates must already have at least two years of commercial React experience.",
+          "Personal projects cannot substitute for this requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No commercial React work is visible.",
+          "No right-to-work or start-date evidence is visible."
+        ]
+      },
+      "baselineRepaired": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "web development",
+        "seniority_level": "entry_level",
+        "matched_skills": [
+          "JavaScript"
+        ],
+        "missing_skills": [],
+        "transferable_skills": [
+          "JavaScript and React personal projects for six months"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Mandatory requirement needs confirmation: Essential: commercial React experience",
+            "evidence": "Essential: commercial React experience",
+            "severity": "medium"
+          },
+          {
+            "label": "Mandatory requirement not met: Candidates must already have at least two years of commercial React experience.",
+            "evidence": "Candidates must already have at least two years of commercial React experience.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Personal projects cannot substitute for this requirement.",
+            "evidence": "Personal projects cannot substitute for this requirement.",
+            "severity": "high"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "unknown",
+          "summary": "Evidence status: unknown. Profile evidence: BSc Computer Science graduate. Job evidence: Junior Web Developer.",
+          "profile_evidence": [
+            "BSc Computer Science graduate"
+          ],
+          "job_evidence": [
+            "Junior Web Developer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "Evidence status: weak. Profile evidence: No commercial development experience. Job evidence: Candidates must already have at least two years of commercial React experience..",
+          "profile_evidence": [
+            "No commercial development experience",
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Candidates must already have at least two years of commercial React experience.",
+            "Essential: commercial React experience"
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "unknown",
+          "summary": "Evidence status: unknown. Profile evidence: JavaScript and React personal projects for six months. Job evidence: Essential: commercial React experience.",
+          "profile_evidence": [
+            "JavaScript and React personal projects for six months"
+          ],
+          "job_evidence": [
+            "Essential: commercial React experience",
+            "Essential: commercial React experience and JavaScript.",
+            "JavaScript."
+          ]
+        },
+        "seniority_risk": {
+          "level": "low",
+          "summary": "Junior Web Developer",
+          "evidence": "Junior Web Developer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Applications are reviewed against the requirements above.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Junior Web Developer",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "Add a clear commercial React example if one exists.",
+          "Keep JavaScript project evidence separate from commercial experience claims.",
+          "If applying anyway, tailor only to accessible web interfaces and defect fixing."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Candidates must already have at least two years of commercial React experience.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Candidates must already have at least two years of commercial React experience."
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «JavaScript and React personal projects for six months» as transferable evidence for «Essential: commercial React experience»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: commercial React experience"
+              ],
+              "profile_evidence": [
+                "JavaScript and React personal projects for six months"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Junior Web Developer",
+          "Location: London, United Kingdom",
+          "Essential: commercial React experience and JavaScript.",
+          "Candidates must already have at least two years of commercial React experience.",
+          "Personal projects cannot substitute for this requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "Confirm whether you meet: Essential: commercial React experience",
+          "No commercial React work is visible.",
+          "No right-to-work or start-date evidence is visible."
+        ]
+      },
+      "expectedPreservedMissing": [
+        "commercial React experience"
+      ],
+      "reason": "Explicit negative is misresolved or broad source-unit coverage removes independent gap; do not treat as density-policy-only failure."
+    },
+    {
+      "id": "dqv1:full:91:0",
+      "context": {
+        "jobDescription": "Senior Cloud Engineer\nExample Employer 12\nLocation: London, United Kingdom\nAbout the role\nOwn production infrastructure and mentor engineers. Essential: five years of production AWS administration, including incident response. Academic coursework does not meet the experience requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "jobMetadata": {
+          "title": "Senior Cloud Engineer",
+          "company": "Example Employer 12",
+          "location": "London, United Kingdom",
+          "sourceMode": "manual_paste",
+          "scanInputMode": "manual_paste",
+          "scanInputModeSource": "sourceMode",
+          "sourceDomain": "",
+          "sourceUrl": "",
+          "restrictedSource": true,
+          "eligibleForSharedJobInventory": false,
+          "descriptionState": "manual_paste",
+          "scanQuality": "manual_paste",
+          "extractionMethod": "manual_paste",
+          "providerJobId": "",
+          "jobIdentityFingerprint": "identity_v2_c3e7a012c14c58fc396a04508c3068224acaeacb3e6d2539bb1aff8b9f238d9d",
+          "jobIdentity": {
+            "version": 1,
+            "provider": "",
+            "providerJobId": "",
+            "canonicalUrl": "",
+            "title": "Senior Cloud Engineer",
+            "company": "Example Employer 12",
+            "contentHash": "sha256_9caa49426379e853a837c014977f1ec9ad1e2c9e8237511965f4b3bc0fe22f43_404",
+            "evidence": [],
+            "fingerprint": "identity_v2_c3e7a012c14c58fc396a04508c3068224acaeacb3e6d2539bb1aff8b9f238d9d"
+          },
+          "selectedExtractionPath": "",
+          "fallbackExtractorUsed": false,
+          "fallbackSourceType": "",
+          "broadDomFallbackUsed": false,
+          "extractionMode": "",
+          "aboutTheJobFound": false,
+          "aboutAnchorSearchAttempted": false,
+          "aboutTheJobAnchorPath": "",
+          "aboutTheJobAnchorPreview": "",
+          "aboutTheJobAnchorBoundingBox": {},
+          "aboutTheJobAnchorVisibility": "",
+          "aboutAnchorOnlyNodeTextLength": 0,
+          "aboutTheJobSelectedParentPath": "",
+          "aboutTheJobSelectedParentTextLength": 0,
+          "aboutTheJobParentCandidates": [],
+          "aboutTheJobContainerPath": "",
+          "aboutTheJobContainerTag": "",
+          "aboutTheJobContainerTextLength": 0,
+          "extractedAboutJobLength": 0,
+          "extractedAboutJobPreview": "",
+          "aboutJobStopBoundary": "",
+          "routeType": "",
+          "currentJobIdFromUrl": "",
+          "directJobUrl": "",
+          "directJobOpenRequired": false,
+          "directJobOpenIsOptional": false,
+          "directJobOpenReason": "",
+          "isDirectJobView": false,
+          "isCollectionOrSearchRoute": false,
+          "directJobLayoutMode": "",
+          "activeContainerType": "",
+          "publicGuestDirectJobEvidence": false,
+          "rightColumnRequired": false,
+          "rightColumnSkippedReason": "",
+          "aboutTheJobSearchScope": "",
+          "onlyFooterCandidatesDetected": false,
+          "zeroSizeCandidateCount": 0,
+          "initialCandidateCount": 0,
+          "initialOnlyFooterCandidatesDetected": false,
+          "initialDocumentContainsAboutJob": false,
+          "readinessWaitAttempted": false,
+          "readinessWaitReason": "",
+          "readinessWaitMaxMs": 0,
+          "readinessWaitElapsedMs": 0,
+          "readinessRetryCount": 0,
+          "readinessResolved": false,
+          "readinessResolvedReason": "",
+          "postWaitDocumentContainsAboutJob": false,
+          "postWaitCandidateCount": 0,
+          "postWaitOnlyFooterCandidatesDetected": false,
+          "postWaitActivePanelFound": false,
+          "postWaitAboutTheJobFound": false,
+          "postWaitCandidateClassifications": [],
+          "finalFailureAfterReadiness": false,
+          "finalAutoScanState": "",
+          "fallbackPrimaryAction": "",
+          "fallbackSecondaryAction": "",
+          "jobDescriptionUnavailableReason": "",
+          "clipboardPasteAvailable": false,
+          "manualPasteCtaShown": false,
+          "actionRequiredCode": "",
+          "activePanelFound": null,
+          "activeColumnFound": null,
+          "roleSpecSignalScore": 0,
+          "roleSpecSignals": [],
+          "employerOverviewScore": 0
+        },
+        "jobFitProfile": {
+          "version": "rolesift-compact-profile-summary-v1",
+          "educationBackground": "Computer science graduate with an AWS coursework project; No paid cloud infrastructure employment or production incident response experience",
+          "seniorityLevel": "experienced",
+          "targetRoles": [
+            "Senior Cloud Engineer"
+          ],
+          "targetIndustries": [],
+          "targetLocations": [
+            "London, United Kingdom"
+          ],
+          "workPreferences": {
+            "remote": false,
+            "hybrid": false,
+            "onsite": false,
+            "roleTypes": [],
+            "rightToWork": "",
+            "startDate": "",
+            "salaryExpectation": ""
+          },
+          "startDatePreferences": {
+            "availabilityType": "not_provided",
+            "earliestAvailableStartDate": "not_provided",
+            "preferredStartWindow": "not_provided",
+            "graduationOrCourseEndDate": "not_provided"
+          },
+          "keyExperience": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "projectsCoursework": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "skillsTools": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "leadershipCommunity": [],
+          "strongestEvidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "knownGaps": [],
+          "userConstraints": [],
+          "profileCompleteness": "medium",
+          "preferencesCompleteness": "partial",
+          "profileStatus": "complete",
+          "source": "structured_job_fit_profile",
+          "evidenceDetails": {
+            "educationSummary": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "experienceEvidence": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "projectEvidence": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "commercialEvidence": [],
+            "leadershipEvidence": [],
+            "certifications": [],
+            "extractionCaveats": []
+          }
+        },
+        "profileEvidenceText": "Computer science graduate with an AWS coursework project. No paid cloud infrastructure employment or production incident response experience.",
+        "profilePresent": true,
+        "scanType": "full"
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud/infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [
+          "production AWS administration",
+          "incident response",
+          "production infrastructure ownership"
+        ],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Missing required production AWS experience",
+            "evidence": "Essential: five years of production AWS administration, including incident response.",
+            "severity": "high"
+          },
+          {
+            "label": "Senior-level experience not evidenced",
+            "evidence": "No paid cloud infrastructure employment or production incident response experience",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Coursework is not enough for this role",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "Onboarding is supported but does not remove the gap",
+            "evidence": "We offer structured onboarding and support from the team.",
+            "severity": "low"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "No education requirement is stated in the listing.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": []
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "The role wants five years of production AWS administration with incident response, but the profile shows no paid cloud infrastructure or production incident response experience.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "weak",
+          "summary": "The profile shows AWS coursework, but not the required production AWS administration or incident response work.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "high",
+          "summary": "The listing is for a senior cloud engineer role with substantial production experience.",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Senior role with a strong experience threshold will likely attract people with direct production AWS backgrounds.",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: senior cloud engineer role, five years of production AWS administration, including incident response, and academic coursework does not meet the experience requirement point to a poor fit for an unproven produ...",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "Add any real production AWS administration examples if they exist.",
+          "State incident response involvement only if you have actually done it.",
+          "If applying, be explicit that the AWS evidence is coursework and not production experience.",
+          "Tailor only if you can show a direct, relevant production example."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Essential: five years of production AWS administration, including incident response.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «Computer science graduate with an AWS coursework project» as transferable evidence for «Essential: five years of production AWS administration, including incident response.»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement."
+        ],
+        "uncertainty_flags": [
+          "No right-to-work or location constraint is stated beyond London.",
+          "No explicit evidence of production AWS administration is visible in the profile."
+        ]
+      },
+      "baselineRepaired": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud/infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Mandatory requirement needs confirmation: including incident response.",
+            "evidence": "including incident response.",
+            "severity": "medium"
+          },
+          {
+            "label": "Mandatory requirement not met: Essential: five years of production AWS administration",
+            "evidence": "Essential: five years of production AWS administration",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Academic coursework does not meet the experience requirement.",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "Evidence status: not visible. Profile evidence: Computer science graduate with an AWS coursework project.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": []
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "Evidence status: weak. Profile evidence: No paid cloud infrastructure employment or production incident response experience. Job evidence: Essential: five years of production AWS administration.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration",
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "unknown",
+          "summary": "Evidence status: unknown. Profile evidence: Computer science graduate with an AWS coursework project. Job evidence: including incident response..",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "including incident response.",
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "high",
+          "summary": "Senior Cloud Engineer",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Senior Cloud Engineer",
+          "evidence": "Senior Cloud Engineer"
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: senior cloud engineer role, five years of production AWS administration, including incident response, and academic coursework does not meet the experience requirement point to a poor fit for an unproven produ...",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "If applying, be explicit that the AWS evidence is coursework and not production experience."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Essential: five years of production AWS administration, including incident response.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «Computer science graduate with an AWS coursework project» as transferable evidence for «Essential: five years of production AWS administration, including incident response.»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [],
+          "positioning_priorities": [],
+          "recruiter_questions": []
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement."
+        ],
+        "uncertainty_flags": [
+          "Confirm whether you meet: including incident response.",
+          "No right-to-work or location constraint is stated beyond London.",
+          "No explicit evidence of production AWS administration is visible in the profile."
+        ]
+      },
+      "expectedPreservedMissing": [
+        "production AWS administration",
+        "incident response"
+      ],
+      "reason": "Explicit negative is misresolved or broad source-unit coverage removes independent gap; do not treat as density-policy-only failure."
+    },
+    {
+      "id": "dqv1:deep:91:2",
+      "context": {
+        "jobDescription": "Senior Cloud Engineer\nExample Employer 12\nLocation: London, United Kingdom\nAbout the role\nOwn production infrastructure and mentor engineers. Essential: five years of production AWS administration, including incident response. Academic coursework does not meet the experience requirement.\nWe offer structured onboarding and support from the team. Applications are reviewed against the requirements above.",
+        "jobMetadata": {
+          "title": "Senior Cloud Engineer",
+          "company": "Example Employer 12",
+          "location": "London, United Kingdom",
+          "sourceMode": "manual_paste",
+          "scanInputMode": "manual_paste",
+          "scanInputModeSource": "sourceMode",
+          "sourceDomain": "",
+          "sourceUrl": "",
+          "restrictedSource": true,
+          "eligibleForSharedJobInventory": false,
+          "descriptionState": "manual_paste",
+          "scanQuality": "manual_paste",
+          "extractionMethod": "manual_paste",
+          "providerJobId": "",
+          "jobIdentityFingerprint": "identity_v2_c3e7a012c14c58fc396a04508c3068224acaeacb3e6d2539bb1aff8b9f238d9d",
+          "jobIdentity": {
+            "version": 1,
+            "provider": "",
+            "providerJobId": "",
+            "canonicalUrl": "",
+            "title": "Senior Cloud Engineer",
+            "company": "Example Employer 12",
+            "contentHash": "sha256_9caa49426379e853a837c014977f1ec9ad1e2c9e8237511965f4b3bc0fe22f43_404",
+            "evidence": [],
+            "fingerprint": "identity_v2_c3e7a012c14c58fc396a04508c3068224acaeacb3e6d2539bb1aff8b9f238d9d"
+          },
+          "selectedExtractionPath": "",
+          "fallbackExtractorUsed": false,
+          "fallbackSourceType": "",
+          "broadDomFallbackUsed": false,
+          "extractionMode": "",
+          "aboutTheJobFound": false,
+          "aboutAnchorSearchAttempted": false,
+          "aboutTheJobAnchorPath": "",
+          "aboutTheJobAnchorPreview": "",
+          "aboutTheJobAnchorBoundingBox": {},
+          "aboutTheJobAnchorVisibility": "",
+          "aboutAnchorOnlyNodeTextLength": 0,
+          "aboutTheJobSelectedParentPath": "",
+          "aboutTheJobSelectedParentTextLength": 0,
+          "aboutTheJobParentCandidates": [],
+          "aboutTheJobContainerPath": "",
+          "aboutTheJobContainerTag": "",
+          "aboutTheJobContainerTextLength": 0,
+          "extractedAboutJobLength": 0,
+          "extractedAboutJobPreview": "",
+          "aboutJobStopBoundary": "",
+          "routeType": "",
+          "currentJobIdFromUrl": "",
+          "directJobUrl": "",
+          "directJobOpenRequired": false,
+          "directJobOpenIsOptional": false,
+          "directJobOpenReason": "",
+          "isDirectJobView": false,
+          "isCollectionOrSearchRoute": false,
+          "directJobLayoutMode": "",
+          "activeContainerType": "",
+          "publicGuestDirectJobEvidence": false,
+          "rightColumnRequired": false,
+          "rightColumnSkippedReason": "",
+          "aboutTheJobSearchScope": "",
+          "onlyFooterCandidatesDetected": false,
+          "zeroSizeCandidateCount": 0,
+          "initialCandidateCount": 0,
+          "initialOnlyFooterCandidatesDetected": false,
+          "initialDocumentContainsAboutJob": false,
+          "readinessWaitAttempted": false,
+          "readinessWaitReason": "",
+          "readinessWaitMaxMs": 0,
+          "readinessWaitElapsedMs": 0,
+          "readinessRetryCount": 0,
+          "readinessResolved": false,
+          "readinessResolvedReason": "",
+          "postWaitDocumentContainsAboutJob": false,
+          "postWaitCandidateCount": 0,
+          "postWaitOnlyFooterCandidatesDetected": false,
+          "postWaitActivePanelFound": false,
+          "postWaitAboutTheJobFound": false,
+          "postWaitCandidateClassifications": [],
+          "finalFailureAfterReadiness": false,
+          "finalAutoScanState": "",
+          "fallbackPrimaryAction": "",
+          "fallbackSecondaryAction": "",
+          "jobDescriptionUnavailableReason": "",
+          "clipboardPasteAvailable": false,
+          "manualPasteCtaShown": false,
+          "actionRequiredCode": "",
+          "activePanelFound": null,
+          "activeColumnFound": null,
+          "roleSpecSignalScore": 0,
+          "roleSpecSignals": [],
+          "employerOverviewScore": 0
+        },
+        "jobFitProfile": {
+          "version": "rolesift-compact-profile-summary-v1",
+          "educationBackground": "Computer science graduate with an AWS coursework project; No paid cloud infrastructure employment or production incident response experience",
+          "seniorityLevel": "experienced",
+          "targetRoles": [
+            "Senior Cloud Engineer"
+          ],
+          "targetIndustries": [],
+          "targetLocations": [
+            "London, United Kingdom"
+          ],
+          "workPreferences": {
+            "remote": false,
+            "hybrid": false,
+            "onsite": false,
+            "roleTypes": [],
+            "rightToWork": "",
+            "startDate": "",
+            "salaryExpectation": ""
+          },
+          "startDatePreferences": {
+            "availabilityType": "not_provided",
+            "earliestAvailableStartDate": "not_provided",
+            "preferredStartWindow": "not_provided",
+            "graduationOrCourseEndDate": "not_provided"
+          },
+          "keyExperience": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "projectsCoursework": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "skillsTools": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "leadershipCommunity": [],
+          "strongestEvidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "knownGaps": [],
+          "userConstraints": [],
+          "profileCompleteness": "medium",
+          "preferencesCompleteness": "partial",
+          "profileStatus": "complete",
+          "source": "structured_job_fit_profile",
+          "evidenceDetails": {
+            "educationSummary": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "experienceEvidence": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "projectEvidence": [
+              "Computer science graduate with an AWS coursework project",
+              "No paid cloud infrastructure employment or production incident response experience"
+            ],
+            "commercialEvidence": [],
+            "leadershipEvidence": [],
+            "certifications": [],
+            "extractionCaveats": []
+          }
+        },
+        "profileEvidenceText": "Computer science graduate with an AWS coursework project. No paid cloud infrastructure employment or production incident response experience.",
+        "profilePresent": true,
+        "scanType": "deep"
+      },
+      "raw": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [
+          "production AWS administration",
+          "incident response"
+        ],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "mandatory experience unmet: five years of production AWS administration, including incident response",
+            "evidence": "Essential: five years of production AWS administration, including incident response.",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "academic coursework is not accepted as the required experience",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          },
+          {
+            "label": "senior ownership and mentoring expected",
+            "evidence": "Own production infrastructure and mentor engineers.",
+            "severity": "medium"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "No explicit education requirement is listed; the profile shows a computer science degree and AWS coursework, but that does not establish a required match.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": [
+            "Senior Cloud Engineer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "The role needs five years of production AWS administration with incident response, while the profile shows no paid cloud infrastructure employment or production incident response experience.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "weak",
+          "summary": "The profile shows AWS coursework exposure, but the job requires production AWS administration and incident response, which are not evidenced.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "high",
+          "summary": "This is a senior role with ownership and mentoring, but the profile evidence does not show the required senior production AWS background.",
+          "evidence": "Senior Cloud Engineer; Own production infrastructure and mentor engineers."
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "The listing is reviewed against the stated requirements, and the core requirement is a senior production AWS background with incident response.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: Essential five years of production AWS administration, including incident response; Academic coursework does not meet the experience requirement; Applications are reviewed against the requirements above.",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "State the AWS coursework project clearly as academic evidence, not production experience.",
+          "If accurate, add any real incident response, on-call, or production support examples.",
+          "Add any cloud operations work that shows ownership, checking, and outcome.",
+          "Do not claim senior AWS administration unless you can evidence production scope and duration."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Essential: five years of production AWS administration, including incident response.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «Computer science graduate with an AWS coursework project» as transferable evidence for «Essential: five years of production AWS administration, including incident response.»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [
+            {
+              "insight": "For «Own production infrastructure and mentor engineers.», clarify the deliverable, audience and success measure before judging the day-to-day fit.",
+              "job_evidence": [
+                "Own production infrastructure and mentor engineers."
+              ],
+              "profile_evidence": []
+            }
+          ],
+          "positioning_priorities": [
+            {
+              "insight": "First resolve «Essential: five years of production AWS administration, including incident response.» before heavy tailoring; ask what evidence or alternative route the employer accepts.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "recruiter_questions": [
+            "What evidence would satisfy «Essential: five years of production AWS administration, including incident response.» at this level?",
+            "Are equivalent routes accepted for «Applications are reviewed against the requirements above.», and how are they assessed?"
+          ]
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Own production infrastructure and mentor engineers.",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "No explicit right-to-work or location eligibility issue is visible.",
+          "No evidence of production AWS administration in the profile.",
+          "No evidence of incident response experience in the profile."
+        ]
+      },
+      "baselineRepaired": {
+        "schema_version": "rolesift_scan_analysis_evidence_v2",
+        "role_category": "software",
+        "sector": "cloud infrastructure",
+        "seniority_level": "senior",
+        "matched_skills": [],
+        "missing_skills": [],
+        "transferable_skills": [
+          "Computer science graduate with an AWS coursework project"
+        ],
+        "hard_blockers": [
+          {
+            "label": "Mandatory requirement needs confirmation: including incident response.",
+            "evidence": "including incident response.",
+            "severity": "medium"
+          },
+          {
+            "label": "Mandatory requirement not met: Essential: five years of production AWS administration",
+            "evidence": "Essential: five years of production AWS administration",
+            "severity": "high"
+          }
+        ],
+        "soft_risks": [
+          {
+            "label": "Academic coursework does not meet the experience requirement.",
+            "evidence": "Academic coursework does not meet the experience requirement.",
+            "severity": "high"
+          }
+        ],
+        "education_match_evidence": {
+          "status": "not_visible",
+          "summary": "Evidence status: not visible. Profile evidence: Computer science graduate with an AWS coursework project. Job evidence: Senior Cloud Engineer.",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project"
+          ],
+          "job_evidence": [
+            "Senior Cloud Engineer"
+          ]
+        },
+        "experience_match_evidence": {
+          "status": "weak",
+          "summary": "Evidence status: weak. Profile evidence: No paid cloud infrastructure employment or production incident response experience. Job evidence: Essential: five years of production AWS administration.",
+          "profile_evidence": [
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "Essential: five years of production AWS administration",
+            "Essential: five years of production AWS administration, including incident response.",
+            "Academic coursework does not meet the experience requirement."
+          ]
+        },
+        "skills_match_evidence": {
+          "status": "unknown",
+          "summary": "Evidence status: unknown. Profile evidence: Computer science graduate with an AWS coursework project. Job evidence: including incident response..",
+          "profile_evidence": [
+            "Computer science graduate with an AWS coursework project",
+            "No paid cloud infrastructure employment or production incident response experience"
+          ],
+          "job_evidence": [
+            "including incident response.",
+            "Essential: five years of production AWS administration, including incident response."
+          ]
+        },
+        "seniority_risk": {
+          "level": "unknown",
+          "summary": "The listing does not provide enough grounded evidence for this risk.",
+          "evidence": ""
+        },
+        "competition_risk": {
+          "level": "high",
+          "summary": "Applications are reviewed against the requirements above.",
+          "evidence": "Applications are reviewed against the requirements above."
+        },
+        "application_roi": {
+          "level": "low",
+          "reasoning": "Inference: Essential five years of production AWS administration, including incident response; Academic coursework does not meet the experience requirement; Applications are reviewed against the requirements above.",
+          "recommended_time_investment": "Pause tailoring; revisit only if the blocking requirement can be satisfied."
+        },
+        "recommended_action": "skip",
+        "cv_improvement_suggestions": [
+          "State the AWS coursework project clearly as academic evidence, not production experience.",
+          "If accurate, add any real incident response, on-call, or production support examples.",
+          "Add any cloud operations work that shows ownership, checking, and outcome."
+        ],
+        "strategic_insights": {
+          "screening_risks": [
+            {
+              "insight": "Before tailoring, confirm what evidence satisfies «Essential: five years of production AWS administration, including incident response.»; adjacent experience alone may not meet the requirement.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "cv_emphasis": [
+            {
+              "insight": "Use «Computer science graduate with an AWS coursework project» as transferable evidence for «Essential: five years of production AWS administration, including incident response.»; state the remaining gap instead of implying direct experience.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "Computer science graduate with an AWS coursework project"
+              ]
+            }
+          ],
+          "hidden_role_reality": [
+            {
+              "insight": "For «Own production infrastructure and mentor engineers.», clarify the deliverable, audience and success measure before judging the day-to-day fit.",
+              "job_evidence": [
+                "Own production infrastructure and mentor engineers."
+              ],
+              "profile_evidence": []
+            }
+          ],
+          "positioning_priorities": [
+            {
+              "insight": "First resolve «Essential: five years of production AWS administration, including incident response.» before heavy tailoring; ask what evidence or alternative route the employer accepts.",
+              "job_evidence": [
+                "Essential: five years of production AWS administration, including incident response."
+              ],
+              "profile_evidence": [
+                "No paid cloud infrastructure employment or production incident response experience"
+              ]
+            }
+          ],
+          "recruiter_questions": [
+            "What evidence would satisfy «Essential: five years of production AWS administration, including incident response.» at this level?",
+            "Are equivalent routes accepted for «Applications are reviewed against the requirements above.», and how are they assessed?"
+          ]
+        },
+        "evidence_quotes_from_job": [
+          "Senior Cloud Engineer",
+          "Location: London, United Kingdom",
+          "Own production infrastructure and mentor engineers.",
+          "Essential: five years of production AWS administration, including incident response.",
+          "Academic coursework does not meet the experience requirement.",
+          "Applications are reviewed against the requirements above."
+        ],
+        "uncertainty_flags": [
+          "Confirm whether you meet: including incident response.",
+          "No explicit right-to-work or location eligibility issue is visible.",
+          "No evidence of production AWS administration in the profile.",
+          "No evidence of incident response experience in the profile."
+        ]
+      },
+      "expectedPreservedMissing": [
+        "production AWS administration",
+        "incident response"
+      ],
+      "reason": "Explicit negative is misresolved or broad source-unit coverage removes independent gap; do not treat as density-policy-only failure."
+    }
+  ]
+}

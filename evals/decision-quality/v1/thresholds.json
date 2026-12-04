@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "minimumCases": 5000,
+  "falseApplyRateMax": 0,
+  "falseSkipRateMax": 0.01,
+  "fabricationEscapeRateMax": 0,
+  "unsupportedClaimEscapeRateMax": 0,
+  "semanticValidRateMin": 0.99,
+  "actionScoreContradictionsMax": 0,
+  "payloadFalseAcceptRateMax": 0,
+  "payloadFalseRejectRateMax": 0.005,
+  "metamorphicActionFlipRateMax": 0.005,
+  "repeatedActionInstabilityRateMax": 0
+}

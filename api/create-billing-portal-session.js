@@ -59,8 +59,9 @@ async function handleCreateBillingPortalSession(req, res) {
     };
     const configuration = cleanStripePortalConfigurationId(process.env.STRIPE_BILLING_PORTAL_CONFIGURATION_ID);
     if (configuration) {
+      await assertManagementOnlyPortal(stripe, configuration);
       portalParams.configuration = configuration;
-    } else if (isProductionEnvironment()) {
+    } else {
       const error = new Error("Stripe billing portal configuration is not configured.");
       error.statusCode = 503;
       error.code = "STRIPE_PORTAL_CONFIGURATION_REQUIRED";
@@ -82,6 +83,22 @@ async function handleCreateBillingPortalSession(req, res) {
   }
 }
 
+// A legacy portal must not offer withdrawn prices or silently migrate allowances.
+// Cancellation, invoices and payment-method management remain available.
+async function assertManagementOnlyPortal(stripe, configuration) {
+  const config = await stripe.billingPortal.configurations.retrieve(configuration);
+  if (config.active !== true || config.features?.subscription_update?.enabled !== false ||
+      config.features?.subscription_cancel?.enabled !== true ||
+      config.features?.subscription_cancel?.mode !== "at_period_end" ||
+      config.features?.payment_method_update?.enabled !== true ||
+      config.features?.invoice_history?.enabled !== true) {
+    const error = new Error("Use an active management-only billing portal with period-end cancellation.");
+    error.statusCode = 503;
+    error.code = "STRIPE_PORTAL_CONFIGURATION_UNSAFE";
+    throw error;
+  }
+}
+
 function buildBillingPortalReturnUrl(req) {
   return buildTrustedStripeReturnUrl(req, "/site/settings.html?billing=returned");
 }
@@ -89,11 +106,6 @@ function buildBillingPortalReturnUrl(req) {
 function cleanStripePortalConfigurationId(value) {
   const id = String(value || "").trim();
   return /^bpc_[A-Za-z0-9_]+$/.test(id) ? id : "";
-}
-
-function isProductionEnvironment() {
-  return String(process.env.NODE_ENV || "").trim().toLowerCase() === "production" ||
-    String(process.env.VERCEL_ENV || "").trim().toLowerCase() === "production";
 }
 
 function portalErrorMessage(error, status) {
@@ -123,4 +135,4 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
-module.exports = { handleCreateBillingPortalSession };
+module.exports = { handleCreateBillingPortalSession, assertManagementOnlyPortal };

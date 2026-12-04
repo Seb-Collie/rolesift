@@ -385,7 +385,7 @@ async function exportUserData(req) {
     safeReadOwnedRows(req, "priority_plan_events", user.id, true),
     safeReadOwnedRows(req, "application_playbook_steps", user.id, true),
     safeReadOwnedRows(req, "scan_validation_events", user.id, true),
-    safeReadBetaFeedbackRows(req, user),
+    safeReadOwnedRows(req, "beta_feedback", user.id, true),
     safeReadOwnedRows(req, "beta_trials", user.id, true),
     safeReadOwnedRows(req, "invite_code_redemptions", user.id, true),
     safeReadOwnedRows(req, "scan_events", user.id, true),
@@ -513,16 +513,6 @@ async function safeReadSubjectRows(req, tableName, subjectId) {
     if (isMissingTableError(error)) return [];
     throw error;
   }
-}
-
-async function safeReadBetaFeedbackRows(req, user) {
-  const [owned, emailMatched] = await Promise.all([
-    safeReadOwnedRows(req, "beta_feedback", user.id, true),
-    safeReadEmailRows(req, "beta_feedback", user.email)
-  ]);
-  const rows = new Map();
-  for (const row of [...owned, ...emailMatched]) rows.set(row?.id || JSON.stringify(row), row);
-  return [...rows.values()];
 }
 
 async function safeDeleteOwnedRows(req, tableName, userId) {

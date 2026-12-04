@@ -19,7 +19,7 @@ function allowedCorsOrigin(origin) {
 function configuredAllowedOrigins() {
   const raw = String(process.env.ROLESIFT_ALLOWED_ORIGINS || process.env["ROLE" + "CHECK_ALLOWED_ORIGINS"] || "");
   return new Set(
-    raw
+    [raw, require("./stripe-sandbox-preview").stripeSandboxPreviewOrigin(process.env)].join(",")
       .split(",")
       .map((item) => normalizeConfiguredOrigin(item))
       .filter(Boolean)

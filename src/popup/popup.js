@@ -94,6 +94,7 @@ const FULL_CONTENT_SCRIPT_FILES = [
   "src/lib/jobMetadata.js",
   "src/lib/shared.js",
   "src/lib/scanContext.js",
+  "src/lib/scanLifecycle.js",
   "src/content/extractors/googleJobs.js",
   "src/content/extractors/genericJobBoards.js",
   "src/content/extractors/universalJobPosting.js",
@@ -115,7 +116,7 @@ let accountStatusRefreshing = false;
 let accountStatusCached = false;
 let requiresLogin = false;
 let requiresBackend = false;
-let selectedScanType = "full";
+let selectedScanType = "quick";
 let scanSelectionBlockStatusActive = false;
 let currentTabContext = { detected: false };
 let activeTabId = 0;
@@ -134,6 +135,7 @@ let manualResultState = null;
 let manualResultActiveTab = "decision";
 let activeManualScanRequestId = "";
 let activePopupScanPhase = "";
+let pendingPopupScanRetry = null;
 let savedScanHandoffs = [];
 let savedScanHandoffState = null;
 let scanLongRunningTimer = null;
@@ -1385,7 +1387,51 @@ async function loadInitialState() {
   currentTabContext = await loadActiveTabScanContext();
   activeContextSignature = scanContextSignature(currentTabContext);
   await applyPendingManualSelectionFallback();
+  await hydratePendingPopupScanRetry();
   renderPopupState();
+  if (pendingPopupScanRetry?.requestId) renderPendingPopupScanState();
+}
+
+async function rememberPendingPopupScanRetry({ requestId, scanType, mode, job = {}, scanContext = {} } = {}) {
+  const response = await sendRuntimeMessageWithTimeout({
+    type: "REMEMBER_PENDING_SCAN",
+    pending: { requestId, scanType, mode, job, scanContext, sourceRoute: mode }
+  }, 1200, null).catch(() => null);
+  pendingPopupScanRetry = response?.pending || { requestId, scanType, mode };
+  return pendingPopupScanRetry;
+}
+
+async function clearPendingPopupScanRetry(requestId = "") {
+  if (requestId && pendingPopupScanRetry?.requestId && pendingPopupScanRetry.requestId !== requestId) return;
+  await sendRuntimeMessageWithTimeout({ type: "CLEAR_PENDING_SCAN", requestId }, 1200, null).catch(() => null);
+  pendingPopupScanRetry = null;
+}
+
+async function hydratePendingPopupScanRetry() {
+  const response = await sendRuntimeMessageWithTimeout({ type: "GET_PENDING_SCAN" }, 1200, null).catch(() => null);
+  const pending = response?.pending || null;
+  if (!pending?.requestId) return;
+  pendingPopupScanRetry = pending;
+  selectedScanType = normalizeScanType(pending.scanType || selectedScanType);
+  if (pending.mode === "manual_paste") {
+    openManualScanFallback();
+    const manualJob = pending.manualJob || {};
+    if (manualJobText) manualJobText.value = RoleSiftShared.cleanText(manualJob.text || "");
+    if (manualJobUrl) manualJobUrl.value = RoleSiftShared.cleanText(manualJob.url || "");
+    if (manualJobTitle) manualJobTitle.value = RoleSiftShared.cleanText(manualJob.title || "");
+    if (manualCompany) manualCompany.value = RoleSiftShared.cleanText(manualJob.company || "");
+    if (manualLocation) manualLocation.value = RoleSiftShared.cleanText(manualJob.location || "");
+  }
+}
+
+function renderPendingPopupScanState() {
+  renderManualResult({
+    ok: false,
+    title: "Scan status not confirmed",
+    message: "This scan may still complete. Credit settlement is not confirmed yet.",
+    helpText: "Check this scan again with the same request before starting another scan.",
+    retryPendingScan: true
+  });
 }
 
 async function applyPendingManualSelectionFallback() {
@@ -2009,14 +2055,17 @@ function renderScanSelection() {
     const cost = scanCost(selectedScanType, currentAccountStatus);
     const betaSuffix = selectedScanType === "deep" ? betaApplicationStrategySuffix(currentAccountStatus) : "";
     if (manualMode) {
-      scanButton.textContent = manualScanInProgress ? "Scanning…" : `Scan pasted job — ${cost} credits${betaSuffix}`;
+      scanButton.textContent = manualScanInProgress ? "Scanning…" : `Scan pasted job — ${cost} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}${betaSuffix}`;
       scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress || pastedChars < MIN_MANUAL_SCAN_TEXT_CHARS;
     } else if (safeCurrentJobMode) {
-      scanButton.textContent = currentJobScanInProgress ? "Scanning…" : `Scan this job — ${cost} credits${betaSuffix}`;
+      scanButton.textContent = currentJobScanInProgress ? "Scanning…" : `Scan this job — ${cost} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}${betaSuffix}`;
       scanButton.disabled = accountBlocked || Boolean(scanBlocked) || currentJobScanInProgress;
     } else {
-      scanButton.textContent = `${manualMode ? "Scan pasted job" : "Scan this job"} — ${cost} credits${betaSuffix}`;
+      scanButton.textContent = `${manualMode ? "Scan pasted job" : "Scan this job"} — ${cost} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}${betaSuffix}`;
       scanButton.disabled = accountBlocked || Boolean(scanBlocked) || manualScanInProgress;
+    }
+    if (selectedScanType !== "quick" && !manualScanInProgress && !currentJobScanInProgress) {
+      scanButton.textContent = `${scanDisplayLabel(selectedScanType)} — ${cost} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}${betaSuffix}`;
     }
   }
 }
@@ -2104,7 +2153,7 @@ function renderCredits(auth, accountStatus, backendReady) {
   }
 
   creditsRemaining.textContent = `${remaining} / ${allowance}`;
-  creditsPlan.textContent = accountStatus?.beta_active
+  creditsPlan.textContent = accountStatus?.scanQuota ? "scans this billing period" : accountStatus?.beta_active
     ? `Early access ends in ${Number(accountStatus.beta_days_remaining || 0)}d`
     : `${creditWindowLabel(creditWindowFromAccountStatus(accountStatus))} credits`;
 }
@@ -2140,7 +2189,7 @@ function renderAuthStatus(auth, accountStatus, backendReady) {
   } else if (profileSetupRequired) {
     authStatusEl.textContent = "Complete your profile to start scanning.";
   } else if (hasNoCredits) {
-    authStatusEl.textContent = "No credits remaining.";
+    authStatusEl.textContent = accountStatus?.scanQuota ? "No scans remaining this billing period." : "No credits remaining.";
   } else if (hasSomeInsufficientScans) {
     authStatusEl.textContent = "Some scans need a higher plan or more credits.";
   } else {
@@ -2173,7 +2222,7 @@ function renderScanButtons(accountStatus, signedIn, backendReady) {
   });
 
   document.querySelectorAll("[data-scan-cost]").forEach((label) => {
-    label.textContent = `${scanCost(label.dataset.scanCost, accountStatus)} credits`;
+    label.textContent = `${scanCost(label.dataset.scanCost, accountStatus)} ${accountStatus?.scanQuota ? "scan" : "credits"}`;
   });
 }
 
@@ -2282,6 +2331,11 @@ function handleScanClick(scanType) {
 async function startCurrentJobScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
+  const retryRequestId = RoleSiftShared.cleanText(options.requestId || "");
+  if (pendingPopupScanRetry && pendingPopupScanRetry.requestId !== retryRequestId) {
+    statusEl.textContent = "Check the pending scan status before starting another scan.";
+    return;
+  }
   const policySourceUrl = currentTabContext?.url || activeTabUrl || "";
   if (!isDirectScanAllowedUrl(policySourceUrl)) {
     openManualScanFallback();
@@ -2297,10 +2351,11 @@ async function startCurrentJobScan(scanType, options = {}) {
     renderPopupState();
     return;
   }
-  clearManualResultState({ clearInputs: false });
+  clearManualResultState({ clearInputs: false, resetScanType: false });
+  selectedScanType = normalizedScanType;
   currentJobScanInProgress = true;
   manualResultActiveTab = "decision";
-  const requestId = createPopupRequestId();
+  const requestId = retryRequestId || createPopupRequestId();
   activeManualScanRequestId = requestId;
   activePopupScanPhase = "preparing";
   startScanLongRunningNotice(requestId);
@@ -2618,7 +2673,6 @@ async function startCurrentJobScan(scanType, options = {}) {
       optionalHostPermissionPattern,
       optionalHostPermissionDescriptor: permissionDescriptor,
       optionalHostAccessPrechecked: reportedHostPermissionRequired,
-      showFindOriginalListing: jobDescriptionUnavailable,
       manualPasteCtaShown: true
     });
     return;
@@ -2954,11 +3008,28 @@ async function startCurrentJobScan(scanType, options = {}) {
   }
 
   if (activeManualScanRequestId !== requestId) return;
+  if (response?.code === "REQUEST_TIMEOUT") {
+    activeManualScanRequestId = "";
+    activePopupScanPhase = "";
+    currentJobScanInProgress = false;
+    setCurrentJobScanBusy(false, normalizedScanType);
+    await rememberPendingPopupScanRetry({ requestId, scanType: normalizedScanType, mode: "current_job", job, scanContext });
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan status not confirmed",
+      message: "RoleSift stopped waiting, but this scan may still complete. Credit settlement is not confirmed yet.",
+      helpText: "Check this scan again with the same request before starting another scan.",
+      retryPendingScan: true
+    });
+    return;
+  }
   if (response?.deliveryState === RoleSiftScanLifecycle.SAVED_RESULT_HANDOFF_STATE && response?.savedResultHandoff) {
     activeManualScanRequestId = "";
     activePopupScanPhase = "";
     currentJobScanInProgress = false;
     setCurrentJobScanBusy(false, normalizedScanType);
+    await clearPendingPopupScanRetry(requestId);
     queueSavedScanHandoff(response.savedResultHandoff);
     statusEl.textContent = "";
     renderPopupState();
@@ -2989,22 +3060,31 @@ async function startCurrentJobScan(scanType, options = {}) {
 
   if (!response?.ok) {
     const message = response?.error || "Could not scan the active job posting.";
-    const pendingSettlement = response?.settlementState === "pending" || ["SCAN_STATUS_PENDING", "SCAN_REPAIR_PENDING", "SCAN_ALREADY_IN_PROGRESS"].includes(String(response?.code || ""));
+    const settlement = RoleSiftScanLifecycle.settlementStatus(response);
+    const pendingSettlement = settlement.pending;
+    const retainedPendingSettlement = pendingPopupScanRetry?.requestId === requestId && !settlement.terminal;
+    const reconciliationPending = pendingSettlement || retainedPendingSettlement;
+    const refundedSettlement = settlement.state === "refunded" || settlement.state === "stale_refunded";
     const transportStartError = ["SCAN_TRANSPORT_FAILED", "BACKEND_UNAVAILABLE"].includes(String(response?.code || ""));
     const payloadQualityError = ["NO_JOB_TEXT", "JOB_LISTING_PAGE", "JOB_TEXT_INVALID", "CACHED_SCAN_STALE_JOB_TEXT"].includes(String(response.code || ""));
+    if (pendingSettlement) await rememberPendingPopupScanRetry({ requestId: response?.requestId || requestId, scanType: normalizedScanType, mode: "current_job", job, scanContext });
+    else if (settlement.terminal) await clearPendingPopupScanRetry(requestId);
     recordResponseScannerDebug(response);
     statusEl.textContent = message;
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: pendingSettlement ? "Scan still processing" : transportStartError ? "Scan could not start" : payloadQualityError ? "Job description not captured" : "Scan could not finish",
+      title: reconciliationPending ? "Scan status not confirmed" : transportStartError ? "Scan could not start" : payloadQualityError ? "Job description not captured" : "Scan could not finish",
       message,
       helpText: response?.helpText || "",
-      fallbackActions: payloadQualityError
+      fallbackActions: payloadQualityError || refundedSettlement,
+      retryMode: "current_job",
+      retryPendingScan: reconciliationPending
     });
     return;
   }
   recordResponseScannerDebug(response);
+  await clearPendingPopupScanRetry(requestId);
 
   if (response.accountStatus?.ok || response.serverUsage) {
     applyBackendState({
@@ -3265,6 +3345,27 @@ async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = 
   const allFrames = Boolean(options.allFrames);
   const requestId = RoleSiftShared.cleanText(options.requestId || "");
   const target = allFrames ? { tabId, allFrames: true } : { tabId, frameIds: [0] };
+  const timeoutMs = Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS);
+  if (SAFE_CURRENT_JOB_SCRIPT_FILES.length === 0) {
+    const startedAt = Date.now();
+    const direct = await promiseWithTimeout(chrome.scripting.executeScript({
+      target,
+      func: rolesiftExtractCurrentJobFrame,
+      args: [targetUrl, SAFE_CURRENT_JOB_REQUIRED_HELPER_VERSION, requestId]
+    }), timeoutMs, null);
+    if (!Array.isArray(direct)) {
+      return { frameResults: [], frameExecutions: [], injectionFrameCount: 0, injectionTimedOut: false, extractionTimedOut: true };
+    }
+    const attempts = direct.map((entry) => ({
+      frameId: Number(entry?.frameId || 0),
+      result: entry?.result || null,
+      terminalStatus: entry?.result ? "response" : "timeout",
+      responseReceived: Boolean(entry?.result),
+      durationMs: Math.max(0, Date.now() - startedAt),
+      errorCode: entry?.result ? "" : "FRAME_EXTRACTION_TIMEOUT"
+    }));
+    return framePassResult(attempts, direct.length, false);
+  }
   const injected = await promiseWithTimeout(chrome.scripting.executeScript({
     target,
     files: SAFE_CURRENT_JOB_SCRIPT_FILES
@@ -3274,7 +3375,6 @@ async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = 
   }
   const frameIds = [...new Set(injected.map((entry) => Number(entry?.frameId)).filter(Number.isFinite))];
   if (!frameIds.length && !allFrames) frameIds.push(0);
-  const timeoutMs = Number(options.extractTimeoutMs || SAFE_CURRENT_JOB_EXTRACT_TIMEOUT_MS);
   const attempts = await Promise.all(frameIds.map(async (frameId) => {
     const startedAt = Date.now();
     try {
@@ -3304,6 +3404,10 @@ async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = 
       };
     }
   }));
+  return framePassResult(attempts, injected.length, false);
+}
+
+function framePassResult(attempts, injectionFrameCount, injectionTimedOut) {
   const frameResults = attempts
     .filter((attempt) => attempt.result)
     .map((attempt) => ({
@@ -3319,8 +3423,8 @@ async function runSafeCurrentJobExtractionPass(tabId, targetUrl = "", options = 
   return {
     frameResults,
     frameExecutions: attempts.map(({ result, ...attempt }) => attempt),
-    injectionFrameCount: injected.length,
-    injectionTimedOut: false,
+    injectionFrameCount,
+    injectionTimedOut,
     extractionTimedOut: attempts.some((attempt) => attempt.terminalStatus === "timeout")
   };
 }
@@ -4292,6 +4396,11 @@ function debugPopupScanner(event, details = {}) {
 async function startManualScan(scanType, options = {}) {
   const normalizedScanType = normalizeScanType(scanType);
   if (manualScanInProgress || currentJobScanInProgress || activeManualScanRequestId) return;
+  const retryRequestId = RoleSiftShared.cleanText(options.requestId || "");
+  if (pendingPopupScanRetry && pendingPopupScanRetry.requestId !== retryRequestId) {
+    statusEl.textContent = "Check the pending scan status before starting another scan.";
+    return;
+  }
   const accessBlock = scanBlockInfo(normalizedScanType, currentAccountStatus, {
     allowCachedReplay: Boolean(options.allowCachedReplay)
   });
@@ -4302,7 +4411,8 @@ async function startManualScan(scanType, options = {}) {
     return;
   }
   const text = RoleSiftShared.cleanText(manualJobText?.value || "");
-  clearManualResultState({ clearInputs: false });
+  clearManualResultState({ clearInputs: false, resetScanType: false });
+  selectedScanType = normalizedScanType;
   if (isPopupScannerDebugEnabled()) resetScannerDebugState();
   recordScannerDebugStage("frontend", {
     scanButtonClicked: true,
@@ -4347,7 +4457,7 @@ async function startManualScan(scanType, options = {}) {
 
   manualScanInProgress = true;
   manualResultActiveTab = "decision";
-  const requestId = createPopupRequestId();
+  const requestId = retryRequestId || createPopupRequestId();
   activeManualScanRequestId = requestId;
   activePopupScanPhase = "preparing";
   startScanLongRunningNotice(requestId);
@@ -4449,6 +4559,33 @@ async function startManualScan(scanType, options = {}) {
   }
 
   if (activeManualScanRequestId !== requestId) return;
+  if (response?.code === "REQUEST_TIMEOUT") {
+    activeManualScanRequestId = "";
+    activePopupScanPhase = "";
+    manualScanInProgress = false;
+    setManualScanBusy(false, normalizedScanType);
+    await rememberPendingPopupScanRetry({ requestId, scanType: normalizedScanType, mode: "manual_paste", job, scanContext });
+    renderPopupState();
+    renderManualResult({
+      ok: false,
+      title: "Scan status not confirmed",
+      message: "RoleSift stopped waiting, but this scan may still complete. Credit settlement is not confirmed yet.",
+      helpText: "Check this scan again with the same request before starting another scan.",
+      retryPendingScan: true
+    });
+    return;
+  }
+  if (response?.deliveryState === RoleSiftScanLifecycle.SAVED_RESULT_HANDOFF_STATE && response?.savedResultHandoff) {
+    activeManualScanRequestId = "";
+    activePopupScanPhase = "";
+    manualScanInProgress = false;
+    setManualScanBusy(false, normalizedScanType);
+    await clearPendingPopupScanRetry(requestId);
+    queueSavedScanHandoff(response.savedResultHandoff);
+    statusEl.textContent = "";
+    renderPopupState();
+    return;
+  }
   if (!RoleSiftScanContext.matches(scanContext, response?.scanContext || {}) ||
       !popupResponseIdentityMatches(response, scanContext, job)) {
     discardPopupStaleScan(requestId, normalizedScanType, true);
@@ -4461,15 +4598,24 @@ async function startManualScan(scanType, options = {}) {
   setManualScanBusy(false, normalizedScanType);
   if (!response?.ok) {
     const message = response?.error || "Could not scan the pasted job text.";
-    const pendingSettlement = response?.settlementState === "pending" || ["SCAN_STATUS_PENDING", "SCAN_REPAIR_PENDING", "SCAN_ALREADY_IN_PROGRESS"].includes(String(response?.code || ""));
+    const settlement = RoleSiftScanLifecycle.settlementStatus(response);
+    const pendingSettlement = settlement.pending;
+    const retainedPendingSettlement = pendingPopupScanRetry?.requestId === requestId && !settlement.terminal;
+    const reconciliationPending = pendingSettlement || retainedPendingSettlement;
+    const refundedSettlement = settlement.state === "refunded" || settlement.state === "stale_refunded";
     const transportStartError = ["SCAN_TRANSPORT_FAILED", "BACKEND_UNAVAILABLE"].includes(String(response?.code || ""));
+    if (pendingSettlement) await rememberPendingPopupScanRetry({ requestId: response?.requestId || requestId, scanType: normalizedScanType, mode: "manual_paste", job, scanContext });
+    else if (settlement.terminal) await clearPendingPopupScanRetry(requestId);
     statusEl.textContent = message;
     renderPopupState();
     renderManualResult({
       ok: false,
-      title: pendingSettlement ? "Scan still processing" : transportStartError ? "Scan could not start" : "Scan could not finish",
+      title: reconciliationPending ? "Scan status not confirmed" : transportStartError ? "Scan could not start" : "Scan could not finish",
       message,
-      helpText: response?.helpText || ""
+      helpText: response?.helpText || "",
+      fallbackActions: refundedSettlement,
+      retryMode: "manual_paste",
+      retryPendingScan: reconciliationPending
     });
     recordScannerDebugStage("background", {
       returnedErrorCode: response?.code || "SCAN_FAILED",
@@ -4480,6 +4626,7 @@ async function startManualScan(scanType, options = {}) {
     return;
   }
   recordResponseScannerDebug(response);
+  await clearPendingPopupScanRetry(requestId);
 
   if (response.accountStatus?.ok || response.serverUsage) {
     applyBackendState({
@@ -4511,7 +4658,7 @@ function setManualScanBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Scanning…" : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Scanning…" : `Scan pasted job — ${scanCost(scanType, currentAccountStatus)} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}`;
 }
 
 function setCurrentJobScanBusy(isBusy, scanType) {
@@ -4520,7 +4667,7 @@ function setCurrentJobScanBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Scanning…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Scanning…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}`;
 }
 
 function setDirectScanLaunchBusy(isBusy, scanType) {
@@ -4528,10 +4675,50 @@ function setDirectScanLaunchBusy(isBusy, scanType) {
   scanButton.disabled = Boolean(isBusy);
   scanButton.classList.toggle("is-loading", Boolean(isBusy));
   scanButton.setAttribute("aria-busy", isBusy ? "true" : "false");
-  scanButton.textContent = isBusy ? "Opening scan…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} credits`;
+  scanButton.textContent = isBusy ? "Opening scan…" : `Scan this job — ${scanCost(scanType, currentAccountStatus)} ${currentAccountStatus?.scanQuota ? "scan" : "credits"}`;
 }
 
 function handleManualResultAction(action) {
+  if (action === "upgrade-full" || action === "upgrade-deep") {
+    const target = action === "upgrade-full" ? "full" : "deep";
+    if (!manualResultState?.result || RoleSiftShared.SCAN_COSTS[target] <= RoleSiftShared.SCAN_COSTS[manualResultState.scanType]) return;
+    const block = scanBlockInfo(target, currentAccountStatus);
+    if (block) { statusEl.textContent = scanSelectionBlockStatusText(block); return; }
+    const cost = scanCost(target, currentAccountStatus);
+    if (!window.confirm(currentAccountStatus?.scanQuota ? `${scanDisplayLabel(target)} — 1 scan from your monthly allowance. Continue?` : `${scanDisplayLabel(target)} — up to ${cost} credits. Eligible same-job upgrades cost only the difference. Continue?`)) return;
+    const scan = manualResultState.mode === "current_job" ? startCurrentJobScan(target) : startManualScan(target);
+    scan.catch(error => {
+      manualScanInProgress = false;
+      currentJobScanInProgress = false;
+      renderPopupState();
+      statusEl.textContent = error?.message || "Could not start deeper analysis.";
+    });
+    return;
+  }
+  if (action === "retry-pending-scan") {
+    const pending = pendingPopupScanRetry;
+    if (!pending?.requestId) return;
+    const retry = pending.mode === "manual_paste"
+      ? startManualScan(pending.scanType, { allowCachedReplay: true, requestId: pending.requestId })
+      : startCurrentJobScan(pending.scanType, { allowCachedReplay: true, requestId: pending.requestId });
+    retry.catch((error) => {
+      manualScanInProgress = false;
+      currentJobScanInProgress = false;
+      renderPopupState();
+      statusEl.textContent = error?.message || "Could not check the pending scan status.";
+    });
+    return;
+  }
+  if (action === "retry-manual-paste") {
+    clearManualResultState({ clearInputs: false, resetScanType: false });
+    renderPopupState();
+    startManualScan(selectedScanType, { allowCachedReplay: true }).catch((error) => {
+      manualScanInProgress = false;
+      renderPopupState();
+      statusEl.textContent = error?.message || "Could not retry the pasted job scan.";
+    });
+    return;
+  }
   if (action === "add-to-priority-plan") {
     const scanResultId = manualResultState?.result?.roleSiftMeta?.scanResultId || manualResultState?.response?.scan_result_id || "";
     openPriorityPlanPage(scanResultId);
@@ -4592,15 +4779,6 @@ function handleManualResultAction(action) {
     });
     return;
   }
-  if (action === "find-original-listing") {
-    statusEl.textContent = "Original listing search is not available yet. Open the full LinkedIn job page or paste the job description to scan safely.";
-    recordScannerDebugStage("frontend", {
-      backendResolveAttempted: false,
-      originalListingResolverUnavailable: true,
-      apiCallAttempted: false
-    });
-    return;
-  }
   if (action === "back-to-linkedin-list") {
     backToLinkedInJobList(pendingBackToLinkedInListUrl || currentTabContext?.backToListUrl || "").catch((error) => {
       statusEl.textContent = error?.message || "Could not return to the LinkedIn job list.";
@@ -4608,7 +4786,7 @@ function handleManualResultAction(action) {
     return;
   }
   if (action === "try-current-job") {
-    clearManualResultState({ clearInputs: false });
+    clearManualResultState({ clearInputs: false, resetScanType: false });
     renderPopupState();
     startCurrentJobScan(selectedScanType).catch((error) => {
       currentJobScanInProgress = false;
@@ -4734,7 +4912,8 @@ async function requestOptionalHostPermissionAndRetry() {
   await startCurrentJobScan(selectedScanType, { retriedAfterPermission: true, optionalHostPermissionPattern: pattern });
 }
 
-function clearManualResultState({ clearInputs = false, sourceUrl = "" } = {}) {
+function clearManualResultState({ clearInputs = false, sourceUrl = "", resetScanType = true } = {}) {
+  if (resetScanType) selectedScanType = "quick";
   clearScanLongRunningNotice();
   manualScanInProgress = false;
   currentJobScanInProgress = false;
@@ -4987,13 +5166,7 @@ function popupResponseIdentityMatches(response = {}, scanContext = {}, job = {})
 }
 
 function popupIdentityHash(value = "") {
-  const text = String(value || "");
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `identity_v1_${(hash >>> 0).toString(16).padStart(8, "0")}`;
+  return RoleSiftScanContext.identityHash(value);
 }
 
 function popupIdentityCanonicalUrl(value = "", acceptedProviderJobId = "") {
@@ -5102,7 +5275,7 @@ function renderSavedScanHandoff(handoff = {}) {
       <span>Saved result</span>
       <strong>Your scan finished after the job page changed</strong>
     </div>
-    <p class="manual-result-primary-copy">The result was saved successfully${credits ? ` and used ${credits} credits` : ""}. It is not being shown as the current job result.</p>
+    <p class="manual-result-primary-copy">The result was saved successfully${currentAccountStatus?.scanQuota ? " and used 1 scan" : credits ? ` and used ${credits} credits` : ""}. It is not being shown as the current job result.</p>
     <p>Open the exact saved result from your private scan history.</p>
     <div class="manual-result-actions">
       <button type="button" class="manual-primary-action" data-manual-result-action="view-saved-result">View saved result</button>
@@ -5150,7 +5323,7 @@ function renderManualScanResult(result = {}, response = {}, options = {}) {
         <h2 id="manualResultHeading">${escapeHtml(decisionLabel)}</h2>
         ${fitBand ? `<p class="manual-result-fit-band">${escapeHtml(fitBand)}</p>` : ""}
         ${jobContext ? `<p class="manual-result-job-context">${escapeHtml(jobContext)}</p>` : ""}
-        ${response.cached ? `<p class="manual-result-cache-status">Cached replay · 0 credits used</p>` : ""}
+        ${response.cached ? `<p class="manual-result-cache-status">Cached replay · ${currentAccountStatus?.scanQuota ? "0 scans" : "0 credits"} used</p>` : ""}
         <div class="manual-result-meta-row" aria-label="Scan summary">
           <span>${escapeHtml(confidence)}</span>
           <span>${escapeHtml(verdictSummaryLabel(verdict))}</span>
@@ -5184,6 +5357,9 @@ function renderManualScanResult(result = {}, response = {}, options = {}) {
       ${renderManualResultTabContent(enrichedResult, response, scanType)}
     </div>
 
+    <div class="manual-result-actions" aria-label="Optional deeper analysis">
+      ${["full", "deep"].filter(type => RoleSiftShared.SCAN_COSTS[type] > RoleSiftShared.SCAN_COSTS[scanType] && !scanBlockInfo(type, currentAccountStatus)).map(type => `<button type="button" data-manual-result-action="upgrade-${type}">${escapeHtml(scanDisplayLabel(type))} — ${currentAccountStatus?.scanQuota ? "1 scan" : `up to ${scanCost(type, currentAccountStatus)} credits`}</button>`).join("")}
+    </div>
     <div class="manual-result-actions" aria-label="Scan actions">
       ${(() => {
         const scanResultId = enrichedResult?.roleSiftMeta?.scanResultId || response?.scan_result_id || "";
@@ -5218,9 +5394,6 @@ function renderManualResult(state = {}) {
   const clipboardButton = showClipboardPaste
     ? `<button type="button" data-manual-result-action="paste-from-clipboard">Paste from clipboard</button>`
     : "";
-  const findOriginalButton = state.showFindOriginalListing
-    ? `<button type="button" data-manual-result-action="find-original-listing">Find original listing</button>`
-    : "";
   const permissionTargetLabel = state.optionalHostPermissionDescriptor?.supportedProvider
     ? state.optionalHostPermissionDescriptor.providerLabel
     : "this site";
@@ -5247,19 +5420,21 @@ function renderManualResult(state = {}) {
     ${state.helpText ? `<p>${escapeHtml(state.helpText)}</p>` : ""}
     ${state.meta ? `<p class="manual-result-note">${escapeHtml(state.meta)}</p>` : ""}
     ${bullets.length ? `<ul class="manual-result-next-steps">${bullets.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
-    ${directJobPrimary ? `
+    ${state.retryPendingScan ? `
+      <div class="manual-result-actions">
+        <button type="button" class="manual-primary-action" data-manual-result-action="retry-pending-scan">Check scan status</button>
+      </div>
+    ` : directJobPrimary ? `
       <div class="manual-result-actions">
         <button type="button" class="manual-primary-action" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
         ${secondaryPasteButton}
         ${clipboardButton}
-        ${findOriginalButton}
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
     ` : pendingDirectJobUrl && state.directJobOpenIsOptional ? `
       <div class="manual-result-actions">
         ${pasteButton}
         ${clipboardButton}
-        ${findOriginalButton}
         <button type="button" data-manual-result-action="open-direct-linkedin-job">Open full job page</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
@@ -5273,8 +5448,7 @@ function renderManualResult(state = {}) {
         ${allowSitePermissionButton}
         ${pasteButton}
         ${clipboardButton}
-        ${findOriginalButton}
-        <button type="button" data-manual-result-action="try-current-job">Try again</button>
+        <button type="button" data-manual-result-action="${state.retryMode === "manual_paste" ? "retry-manual-paste" : "try-current-job"}">Try again</button>
         ${pendingBackToLinkedInListUrl ? `<button type="button" data-manual-result-action="back-to-linkedin-list">Back to LinkedIn job list</button>` : ""}
       </div>
     ` : pendingBackToLinkedInListUrl ? `
@@ -5347,7 +5521,6 @@ function renderManualDecisionTab(result = {}, response = {}) {
     result.final_decision?.reasoning,
     result.shouldApply?.reasoning
   );
-  const timeSaved = result.estimatedTimeSaved || RoleSiftShared.getEstimatedTimeSaved?.(verdict) || {};
   const meta = result.roleSiftMeta || result["role" + "CheckMeta"] || {};
   const scanQuality = meta.scanQuality || manualResultState?.job?.scanQuality || "";
   const historySaved = Boolean(meta.scanResultId || response.scan_result_id);
@@ -5376,7 +5549,6 @@ function renderManualDecisionTab(result = {}, response = {}) {
       ${improvements.length ? renderManualListCard("What to tailor", improvements) : ""}
       <div class="manual-value-grid manual-supporting-metrics">
         ${renderManualValue("Time-worthiness", result.timeWorthiness || RoleSiftShared.getTimeWorthiness?.(verdict) || "Worth checking")}
-        ${renderManualValue("Estimated time saved", timeSaved.range || "Depends", timeSaved.copy || "")}
         ${renderManualValue("Confidence", result.confidenceLevel || RoleSiftShared.getConfidenceLevel?.(result, manualResultState?.job || {}) || result.confidence || "Medium")}
       </div>
       ${scanQuality && scanQuality !== "expanded_current_job" && scanQuality !== "manual_paste" ? `<p class="manual-result-note manual-result-note-warning">Scan quality warning: this active job posting text may be incomplete. Paste the opened job description text if the result looks thin.</p>` : ""}
@@ -5473,7 +5645,7 @@ function renderManualQuestionsTab(result = {}) {
   const questions = normaliseResultList([
     ...normaliseResultList(result.questionsToAsk, 10),
     ...normaliseResultList(strategy.recruiter_questions || strategy.recruiterQuestions, 5)
-  ], 12);
+  ], 12).filter((question, index, all) => all.indexOf(question) === index);
   const notesText = [notes.seniorityAssessment, notes.applicationAdvice].map(cleanResultText).filter(Boolean);
   return `
     <section class="manual-result-section">
@@ -5492,7 +5664,7 @@ function renderManualPlusAnalysis(result = {}) {
   const emphasis = normaliseResultList(plus.whatToEmphasise, 5);
   return `
     <div class="manual-tier-extra">
-      <h3>Plus · Fit + Risk Analysis</h3>
+      <h3>Profile Match · Fit + Risk Analysis</h3>
       ${redFlags.length ? renderManualListCard("Recruiter red flags", redFlags, "manual-warning-card") : ""}
       ${plus.biggestRejectionRisk ? renderManualTextCard("Biggest rejection risk", formatResultItem(plus.biggestRejectionRisk), "manual-warning-card") : ""}
       ${plus.effortRecommendation ? renderManualTextCard("Effort recommendation", effortRecommendationLabel(plus.effortRecommendation)) : ""}
@@ -6010,6 +6182,7 @@ function scanBlockInfo(scanType, accountStatus, options = {}) {
   if (allowance === null) return null;
   const remaining = creditsAvailableForScan(normalizedScanType, accountStatus);
   const cost = scanCost(normalizedScanType, accountStatus);
+  if (accountStatus?.scanQuota && remaining < cost && !options.allowCachedReplay) return { code: "MONTHLY_SCAN_LIMIT_REACHED", message: "All 200 scans are used or in progress for this billing period.", helpText: "Your allowance renews with your subscription. No overage charges apply.", showPricing: false };
   if (remaining < cost) {
     // Explicit replays may reach the backend cache lookup, which happens before
     // allowance enforcement and never reserves credit on a miss. Initial scans
@@ -6103,6 +6276,7 @@ function setPlanBadge(label, state) {
 }
 
 function scanCost(scanType, accountStatus) {
+  if (accountStatus?.scanQuota) return 1;
   const costs = accountStatus?.scan_costs || currentAllowance?.scanCreditCosts || RoleSiftShared.SCAN_COSTS;
   if (scanType === "full") return Number(costs.full_cv ?? costs.full ?? RoleSiftShared.SCAN_COSTS.full);
   return Number(costs[scanType] ?? RoleSiftShared.SCAN_COSTS[scanType] ?? RoleSiftShared.SCAN_COSTS.full);
@@ -6149,11 +6323,12 @@ function disallowedScanMessage(plan, scanType) {
   if (currentPlan === "starter" && normalizedScanType === "deep") return "Application Strategy scans are not included in Starter.";
   if (currentPlan === "free" && currentAccountStatus?.beta_expired && normalizedScanType !== "quick") return "Your Early Access Pro period has ended. Profile Match and Application Strategy require a paid plan.";
   if (currentPlan === "free" && normalizedScanType !== "quick") return "Free users can only use Quick Check.";
-  if (normalizedScanType === "deep") return "This scan type requires Plus or Pro.";
+  if (normalizedScanType === "deep") return "This scan type requires Pro or an eligible existing subscription.";
   return "This scan type is not included in your current plan.";
 }
 
 function creditsLeft(accountStatus) {
+  if (accountStatus?.scanQuota) return accountStatus.scanQuota.remaining;
   const value = Number(accountStatus?.credits_remaining ?? currentAllowance?.creditsRemaining ?? 0);
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
@@ -6170,6 +6345,7 @@ function privateBetaLimitMessage(scanType, accountStatus) {
 }
 
 function creditAllowance(accountStatus) {
+  if (accountStatus?.scanQuota) return accountStatus.scanQuota.limit;
   const value = accountStatus?.credit_allowance ?? accountStatus?.weekly_credit_allowance ?? currentAllowance?.creditsAllowed;
   if (value === null) return null;
   const numeric = Number(value);
@@ -6183,6 +6359,7 @@ function allowanceFromAccountStatus(accountStatus) {
   return {
     ok: true,
     currentPlan: normalizePlan(accountStatus.plan || accountStatus.planKey),
+    scanQuota: accountStatus.scanQuota || null,
     creditsAllowed: allowance,
     creditsRemaining: remaining,
     creditsUsed: allowance === null ? 0 : Math.max(0, allowance - remaining),

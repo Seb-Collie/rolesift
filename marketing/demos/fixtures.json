@@ -1,0 +1,18 @@
+{
+  "status": "synthetic_only",
+  "profile": {
+    "displayName": "Demo Student",
+    "education": "BSc Geography, fictional Example University, in progress, expected July 2027. No classification awarded yet.",
+    "experience": "Volunteer events coordinator, fictional Campus Study Society, September 2025 to June 2026. Coordinated a team rota and summarised attendee feedback in Excel. University project: cleaned a small public dataset and presented descriptive charts. No commercial analyst employment.",
+    "skills": ["Excel", "written communication", "basic data analysis"],
+    "preferences": "London; can attend an office two days a week. Eligibility and sponsorship details not provided."
+  },
+  "job": {
+    "title": "Graduate Research Assistant",
+    "company": "Example Research Studio (fictional)",
+    "location": "London, two office days per week",
+    "url": "https://jobs.example.test/graduate-research-assistant",
+    "text": "Fictional demonstration advert. Example Research Studio seeks a Graduate Research Assistant in London, with two office days per week. Start date: September 2027. Essential: a completed degree by the start date, experience organising information in Excel or Google Sheets, and clear written communication. Desirable: experience presenting research findings. University projects and volunteering examples are welcome. Tasks include maintaining project spreadsheets, summarising survey findings and preparing clear notes for colleagues. Salary, sponsorship and other eligibility conditions are not stated in this fictional example. Ask the fictional employer for clarification rather than assuming them. This is not a real vacancy."
+  },
+  "captureRules": ["No real names, CVs, tokens, emails or account identifiers", "Persistent visible label: ILLUSTRATIVE DEMO · SYNTHETIC DATA · SIMULATED RESULT", "Manual paste only", "2 / 5 / 10 credits are scan costs, not subscription prices", "Mock capture is visual evidence only; it does not establish provider, billing, storage, authentication or quality correctness"]
+}

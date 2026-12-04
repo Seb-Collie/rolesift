@@ -1,0 +1,6 @@
+# Rebuild locally; never publish draft generation or synthetic fixture outputs.
+generated/
+reports/weekly-*.md
+reports/performance-report.md
+reports/validation.json
+reports/capture-log*.txt

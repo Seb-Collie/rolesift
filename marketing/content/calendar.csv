@@ -1,0 +1,31 @@
+day,priority,content_id,channel,format,action,gate
+1,core,L03,LinkedIn plus approved channel,public launch announcement,Review actual release and approved destination; optional D02 companion,full public-release gates and founder approval
+2,optional,C01,Instagram,carousel,Repurpose day 1 concept,editorial approval
+3,core,D02,Reels or TikTok,product demo,Capture actual manual-paste flow,release capture approval
+4,optional,F01,LinkedIn,founder post,Write only from founder's actual observations,founder factual review
+5,core,V01,Reels or TikTok,video,Record required versus preferred example,editorial approval
+6,optional,H03,Reels or TikTok,hook variant,Prepare alternate opening without paid activation,no paid run approved
+7,review,REVIEW,Offline,review,Enter aggregate metrics and note missing data,no posting
+8,core,V02,Reels or TikTok,video,Use one truthful synthetic project example,editorial approval
+9,optional,C03,Instagram,carousel,Repurpose degree checklist,editorial approval
+10,core,V03,Reels or TikTok,video,Explain the fictional OR requirement,editorial approval
+11,optional,F03,LinkedIn,founder post,Explain why evidence matters,founder factual review
+12,core,V05,Reels or TikTok,video,Separate degree subject and classification,editorial approval
+13,optional,C04,Instagram,carousel,Repurpose three-column worksheet,editorial approval
+14,review,REVIEW,Offline,review,Compare like-for-like windows; keep small samples inconclusive,no posting
+15,core,V13,Reels or TikTok,video,Show requirement evidence and question columns,editorial approval
+16,optional,C05,Instagram,carousel,Use practical-constraints checklist,editorial approval
+17,core,V14,Reels or TikTok,video,Show one honest tailoring example,editorial approval
+18,optional,F05,LinkedIn,founder post,Show synthetic profile review,verified profile capture
+19,core,V16,Reels or TikTok,video,Clarify score limitations,editorial approval
+20,optional,H08,Reels or TikTok,hook variant,Prepare alternative opening; no spend,no paid run approved
+21,review,REVIEW,Offline,review,Review useful questions and prepare unsent replies,no posting or outreach
+22,core,D01,Reels or TikTok,product demo,Capture synthetic profile creation,verified profile capture
+23,optional,C07,Instagram,carousel,Repurpose profile-review checklist,approved release wording
+24,core,D08,Reels or TikTok,product demo,Frame verified 2 5 10 selector; omit subscription prices,approved costs and capture
+25,optional,F09,LinkedIn,founder update,Use actual dated completed work,founder factual review
+26,core,V19,Reels or TikTok,video,Choose one decision-changing question,editorial approval
+27,optional,C10,Instagram,carousel,Repurpose review routine,editorial approval
+28,review,REVIEW,Offline,review,Document learning and next controlled experiment,no posting
+29,optional,F08,LinkedIn,feedback request,Use approved staffed feedback route; no public CVs,founder review and support availability
+30,review,REVIEW,Offline,review,Choose next month's three themes from real feedback,no posting

@@ -4,6 +4,19 @@
   const STALE_RESULT_STATE = "stale_result";
   const DEFAULT_HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
   const DEFAULT_HANDOFF_LIMIT = 5;
+  const PENDING_SETTLEMENT_CODES = new Set([
+    "SCAN_STATUS_PENDING",
+    "SCAN_REPAIR_PENDING",
+    "SCAN_ALREADY_IN_PROGRESS"
+  ]);
+  const TERMINAL_SETTLEMENT_STATES = new Set([
+    "saved",
+    "completed",
+    "already_completed",
+    "refunded",
+    "stale_refunded",
+    "not_started"
+  ]);
   const POPUP_DEBUG_BOOLEAN_FIELDS = new Set([
     "contentScriptLoaded", "scanButtonClicked", "extractorFunctionCalled", "titleFound", "companyFound",
     "locationFound", "directJobOpenRequired", "directJobOpenIsOptional", "scanUserInitiated",
@@ -46,6 +59,29 @@
 
   function isManualSubmission(context = {}) {
     return /manual_paste|user_selected_section|selected_text/i.test(String(context.sourceRoute || ""));
+  }
+
+  function settlementStatus(response = {}) {
+    const source = response && typeof response === "object" && !Array.isArray(response) ? response : {};
+    const code = String(source.code || source.error || "").trim().toUpperCase();
+    let state = String(
+      source.settlementState ||
+      source.settlement_state ||
+      source.result?.roleSiftMeta?.settlementState ||
+      source.result?.roleSiftMeta?.settlement_state ||
+      source.result?.["role" + "CheckMeta"]?.settlementState ||
+      source.result?.["role" + "CheckMeta"]?.settlement_state ||
+      ""
+    ).trim().toLowerCase();
+    const reconciliationPreflightFailure = source.pendingReconciliation === true && state === "not_started" && source.ok !== true;
+    const pending = state === "pending" || PENDING_SETTLEMENT_CODES.has(code) || reconciliationPreflightFailure;
+    if (pending && !state) state = "pending";
+    const terminal = !pending && Boolean(
+      TERMINAL_SETTLEMENT_STATES.has(state) ||
+      source.ok === true ||
+      source.savedResultHandoff
+    );
+    return Object.freeze({ state, pending, terminal });
   }
 
   function settledResult(result = {}) {
@@ -137,6 +173,7 @@
     SAVED_RESULT_HANDOFF_STATE,
     STALE_RESULT_STATE,
     isManualSubmission,
+    settlementStatus,
     settledResult,
     resultDeliveryState,
     createSavedResultHandoff,

@@ -31,7 +31,7 @@ function evaluateSubscriptionEntitlement(subscription, options = {}) {
       storedPlan: plan || "free",
       reason: exception,
       status,
-      scheduledCancellation: Boolean(subscription?.cancel_at_period_end),
+      scheduledCancellation: hasScheduledCancellation(subscription),
       policy: BILLING_EXCEPTION_POLICY[exception]
     });
   }
@@ -44,7 +44,7 @@ function evaluateSubscriptionEntitlement(subscription, options = {}) {
         storedPlan: "free",
         reason: "missing_or_invalid_plan",
         status,
-        scheduledCancellation: Boolean(subscription?.cancel_at_period_end),
+        scheduledCancellation: hasScheduledCancellation(subscription),
         policy: "manual_review_revoke"
       });
     }
@@ -54,7 +54,7 @@ function evaluateSubscriptionEntitlement(subscription, options = {}) {
       storedPlan: plan,
       reason: status === "trialing" ? "trialing" : "active",
       status,
-      scheduledCancellation: Boolean(subscription?.cancel_at_period_end),
+      scheduledCancellation: hasScheduledCancellation(subscription),
       policy: "stripe_status"
     });
   }
@@ -104,6 +104,12 @@ function evaluateSubscriptionEntitlement(subscription, options = {}) {
     scheduledCancellation: false,
     policy: "manual_review_revoke"
   });
+}
+
+function hasScheduledCancellation(subscription) {
+  if (TERMINAL_SUBSCRIPTION_STATUSES.has(subscriptionStatus(subscription))) return false;
+  return subscription?.cancel_at_period_end === true ||
+    (Number.isFinite(subscription?.cancel_at) && subscription.cancel_at > 0);
 }
 
 function policyDecision(input) {
@@ -203,6 +209,7 @@ module.exports = {
   KNOWN_SUBSCRIPTION_STATUSES,
   BILLING_EXCEPTION_POLICY,
   evaluateSubscriptionEntitlement,
+  hasScheduledCancellation,
   selectAuthoritativeSubscription,
   subscriptionStatus,
   subscriptionPeriodEnd,
